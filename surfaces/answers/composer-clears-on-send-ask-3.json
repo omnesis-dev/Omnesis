@@ -1,6 +1,0 @@
-{
-  "journeys": ["ask"],
-  "owed": {
-    "macos": "Empty the composer as soon as a message is sent, and put refused words back. DesktopChat.swift clears its input only once the library has accepted the message."
-  }
-}

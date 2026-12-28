@@ -15,6 +15,11 @@ Once linked, open **Settings → General → Manage my account** to manage your 
 Omnesis account in a browser. This opens the account page without sending
 library credentials. The Web portal button opens the library itself.
 
+When setup offers a sign-in code, use it on another device or choose **Continue
+on This Mac** to open the system sign-in window. You can open the library while
+this Mac connects for collection. Setup waits for the collector to pair before
+showing that everything is ready, even in an empty library.
+
 If you choose background collection, the two approvals cover library access
 and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
@@ -52,6 +57,9 @@ can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
 **Sources → Add a source → Web Pages** offers Safari setup alongside browser
 extension installation and pairing. After connecting a new source from the
 catalog, **Done** returns to the page where you opened the catalog.
+When a joined Mac briefly loses contact with its library, the catalog reopens
+with the same search once the Mac reconnects. Choose the source again if you
+were partway through its setup.
 
 In **Sources**, **More connections** suggests missing connections. A paired phone
 or browser counts even when offline. The assistant suggestion appears only when

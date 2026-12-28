@@ -128,6 +128,13 @@ class Journey: XCTestCase {
     /// then gone through in the browser that has the owner's passkey.
     func allowPage(line: UInt = #line) throws {
         let agree = system.dialogs.buttons["Continue"].firstMatch
+        let local = element("account-step-local")
+        let choice = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in local.exists || agree.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [choice], timeout: Self.appears), .completed, line: line)
+        if local.exists {
+            XCTAssertFalse(agree.exists, "macOS must wait for the local sign-in choice", line: line)
+            try click(local, line: line)
+        }
         try see(agree, line: line).click()
         gone(agree, line: line)
     }

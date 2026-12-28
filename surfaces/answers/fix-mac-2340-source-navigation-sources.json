@@ -1,0 +1,8 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "Only the native Mac window lost its catalog when its local proxy changed. The shared desktop already waits for collectors and keeps pages during a brief outage. The portal, iPhone and Android catalogs do not use the Mac window or proxy.",
+    "phones": "Only the native Mac window lost its catalog when its local proxy changed. The shared desktop already waits for collectors and keeps pages during a brief outage. The portal, iPhone and Android catalogs do not use the Mac window or proxy.",
+    "linux-windows": "Only the native Mac window lost its catalog when its local proxy changed. The shared desktop already waits for collectors and keeps pages during a brief outage. The portal, iPhone and Android catalogs do not use the Mac window or proxy."
+  }
+}

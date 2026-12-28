@@ -85,3 +85,29 @@ describe("only main saves the reference embedding model", () => {
     expect(cache[1].if).toContain("github.ref == 'refs/heads/main'");
   });
 });
+
+// The same limit holds for every other cache a workflow saves: a pull
+// request's quarter-gigabyte desktop analytics build evicted main's, and the
+// x64 macOS desktop job then spent most of its time rebuilding it.
+describe("only main saves any explicit cache", () => {
+  const saves = readdirSync(dir)
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .flatMap((file) =>
+      Object.entries(parse(readFileSync(join(dir, file), "utf8")).jobs ?? {}).flatMap(
+        ([name, job]) =>
+          (job.steps ?? [])
+            .filter((step) => step.uses?.startsWith("actions/cache/save@"))
+            .map((step) => ({ id: `${file} ${name} ${step.name ?? step.uses}`, step })),
+      ),
+    );
+
+  test("there are explicit cache saves", () => {
+    expect(saves.length).toBeGreaterThan(3);
+  });
+
+  for (const { id, step } of saves) {
+    test(id, () => {
+      expect(step.if).toContain("github.ref == 'refs/heads/main'");
+    });
+  }
+});

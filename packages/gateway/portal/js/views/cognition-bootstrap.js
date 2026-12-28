@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import {
   getCognitionBootstrap,
   getCognitionBootstrapBacklog,
+  getCognitionBootstrapInventory,
   getCognitionBootstrapTimeline,
   getCognitionBudget,
   getStatus,
@@ -23,7 +24,7 @@ import {
 import { TimelineHero } from "./cognition-timeline.js";
 import { KnowledgeHistoryTimeline } from "./knowledge-history-timeline.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
-import { StatCard, fmtRel, fmtTs } from "./cognition.js";
+import { LoadState, StatCard, fmtRel, fmtTs, useLoader } from "./cognition.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
@@ -587,6 +588,7 @@ export function KnowledgeInventoryMilestones({ inventory = [], heading = true })
 }
 
 export function KnowledgeBootstrapPanel({
+  inventoryState,
   timeline,
   timelineLoading,
   timelineError,
@@ -604,6 +606,7 @@ export function KnowledgeBootstrapPanel({
   onToggle,
 }) {
   const admission = status.admission;
+  const inventory = status.inventory ?? inventoryState?.data?.inventory;
   return html`<div class="brain-discovery">
     ${blockedGate && html`<p class="brain-discovery-stored">${t("brain.diagnostics.discovery.storedMilestones")}</p>`}
     ${error && html`<div class="debug-error" role="alert">${error}</div>`}
@@ -630,8 +633,9 @@ export function KnowledgeBootstrapPanel({
     </section>
     <div class="brain-discovery-diagnostics">
       <section class="brain-diagnostic-section" aria-label=${t("brain.diagnostics.discovery.sourceDiagnostics")}>
-        <header class="brain-diagnostic-section-heading"><h2>${t("brain.diagnostics.discovery.sourceDiagnostics")}</h2><span>${t("brain.diagnostics.discovery.milestones", { count: (status.inventory ?? []).length, value: formatNumber((status.inventory ?? []).length) })}</span></header>
-        <${KnowledgeInventoryMilestones} inventory=${status.inventory ?? []} heading=${false} />
+        <header class="brain-diagnostic-section-heading"><h2>${t("brain.diagnostics.discovery.sourceDiagnostics")}</h2>${inventory && html`<span>${t("brain.diagnostics.discovery.milestones", { count: inventory.length, value: formatNumber(inventory.length) })}</span>`}</header>
+        ${inventoryState && html`<${LoadState} loading=${!inventory && !inventoryState.error} error=${inventoryState.error} onRetry=${inventoryState.reload} />`}
+        ${inventory && html`<${KnowledgeInventoryMilestones} inventory=${inventory} heading=${false} />`}
       </section>
       <section class="brain-diagnostic-section" aria-label=${t("brain.diagnostics.discovery.coverageMilestones")}>
         <header class="brain-diagnostic-section-heading"><h2>${t("brain.diagnostics.discovery.coverageMilestones")}</h2><span>${t("brain.diagnostics.discovery.outcomes", { count: (status.revisionCoverage ?? []).length, value: formatNumber((status.revisionCoverage ?? []).length) })}</span></header>
@@ -652,10 +656,7 @@ export function BootstrapTab() {
   const [budget, setBudget] = useState(null);
   const [pausing, setPausing] = useState(false);
   const [pauseError, setPauseError] = useState(null);
-  const [timeline, setTimeline] = useState(null);
   const [timelinePhase, setTimelinePhase] = useState("interpretation");
-  const [timelineError, setTimelineError] = useState(null);
-  const [timelineLoading, setTimelineLoading] = useState(true);
   const [starting, setStarting] = useState(false);
 
   // The feature gate, so a disabled Brain gets its notice rather than its
@@ -709,23 +710,23 @@ export function BootstrapTab() {
   }, [loadBudget]);
   useVisiblePoll(loadBudget, 15_000);
 
-  // The hero picture. Asks for the cached snapshot first, so arriving at the
-  // page never itself pays for a corpus scan; if the gateway holds nothing, it
-  // computes once and the answer is then good for minutes.
-  const loadTimeline = useCallback(() => {
-    setTimelineLoading(true);
-    return getCognitionBootstrapTimeline({ cached: 1 })
-      .then((t) => (t?.pending ? getCognitionBootstrapTimeline() : t))
-      .then((t) => {
-        setTimeline(t?.pending ? null : t);
-        setTimelineError(null);
-      })
-      .catch((err) => setTimelineError(err?.message ?? String(err)))
-      .finally(() => setTimelineLoading(false));
-  }, []);
-  useEffect(() => {
-    if (status) void loadTimeline();
-  }, [loadTimeline, status !== null, status?.mode]);
+  // The gateway serves its cached snapshot or shares a single in-flight scan.
+  // Asking for the snapshot directly saves a second round trip on a cold visit.
+  const scope = [status !== null, status?.mode, status?.excludedSources, status?.horizon?.horizonMs];
+  const {
+    data: timeline, loading: fetchingTimeline, error: timelineError, reload: loadTimeline,
+  } = useLoader(() => status ? getCognitionBootstrapTimeline() : null, scope);
+
+  const timelineLoading = fetchingTimeline || (!timeline && !timelineError);
+
+  // Older gateways include the inventory inline. On current gateways, keep
+  // the corpus scan independent of the controls and the monthly timeline.
+  const needsInventory = status?.mode === "knowledge" && !status.inventory;
+  const inventoryState = useLoader(
+    () => needsInventory ? getCognitionBootstrapInventory() : null,
+    [...scope, needsInventory, status?.recentWindowMs],
+  );
+  useVisiblePoll(inventoryState.reload, 60_000, { enabled: needsInventory });
 
   const beginBackfill = useCallback(async () => {
     setStarting(true);
@@ -823,6 +824,7 @@ export function BootstrapTab() {
 
   if (status.mode === "knowledge")
     return html`<${KnowledgeBootstrapPanel}
+      inventoryState=${needsInventory ? inventoryState : null}
       timeline=${timeline}
       timelineLoading=${timelineLoading}
       timelineError=${timelineError}

@@ -58,13 +58,20 @@ int main(int argc, char **argv) {
 
 // A spawned gateway that dies by a signal inside a native addon leaves only its
 // core file behind, and only when the lane that started it allowed one.
+const linuxDesktop = parse(
+  readFileSync(join(root, ".github", "workflows", "linux-desktop.yml"), "utf8"),
+);
+
 describe("E2E lanes keep the native stacks of crashed processes", () => {
-  for (const [job, lane] of [
-    ["e2e", "lane [linux-e2e]"],
-    ["e2e-embedder", "lane [embedder-e2e]"],
+  for (const [workflow, job, lane] of [
+    [ci, "e2e", "lane [linux-e2e]"],
+    [ci, "e2e-embedder", "lane [embedder-e2e]"],
+    // The Linux application runs on GTK; a use-after-free there leaves only a
+    // GLib warning in its log (#2345).
+    [linuxDesktop, "roles", "Play the journeys of each role"],
   ]) {
     test(job, () => {
-      const steps = ci.jobs[job].steps;
+      const steps = workflow.jobs[job].steps;
       const at = (predicate) => steps.findIndex(predicate);
       const enable = at((step) => step.run === "scripts/ci/native-crash-stacks.sh enable");
       const run = at((step) => step.name === lane);

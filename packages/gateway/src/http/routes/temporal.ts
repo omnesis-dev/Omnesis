@@ -48,8 +48,9 @@ export interface TemporalRoutesDeps {
   clock?: (() => number) | undefined;
 }
 
-/** A page is at most this many items. */
-const MAX_PAGE_LIMIT = 100;
+// Each cursor repeats projection ranking and coverage for the whole window.
+// Allow the admin Calendar to read dense windows in fewer round trips.
+const MAX_PAGE_LIMIT = 1_000;
 
 export function mountTemporalRoutes(app: RouteApp, deps: TemporalRoutesDeps): void {
   const options: TemporalQueryOptions = {
@@ -109,17 +110,20 @@ export function mountTemporalRoutes(app: RouteApp, deps: TemporalRoutesDeps): vo
     // `app.onError`, which is where an internal fault belongs.
     const cursor = c.req.query("cursor");
     const page = await service()
-      .query({
-        from: new Date(fromMs).toISOString(),
-        to: new Date(toMs).toISOString(),
-        timeZone,
-        ...(origins ? { origins } : {}),
-        ...(kinds ? { kinds } : {}),
-        ...(modalities ? { modalities } : {}),
-        ...(statuses ? { statuses } : {}),
-        ...(limit !== undefined ? { limit } : {}),
-        ...(cursor ? { cursor } : {}),
-      })
+      .query(
+        {
+          from: new Date(fromMs).toISOString(),
+          to: new Date(toMs).toISOString(),
+          timeZone,
+          ...(origins ? { origins } : {}),
+          ...(kinds ? { kinds } : {}),
+          ...(modalities ? { modalities } : {}),
+          ...(statuses ? { statuses } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor ? { cursor } : {}),
+        },
+        { maxPageSize: MAX_PAGE_LIMIT },
+      )
       .catch(toBadRequest);
     return c.json({
       nowMs: now(),

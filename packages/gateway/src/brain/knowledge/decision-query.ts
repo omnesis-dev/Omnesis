@@ -90,6 +90,9 @@ function view(
   };
 }
 
+const legacyDiscoveryFilter = `run_id IS NULL AND purpose='discovery'
+  AND rubric_version='knowledge-discovery-value-v3' AND created_at BETWEEN ? AND ?`;
+
 /** Bounded, metadata-only run audit. Legacy discovery association is read-only and conservative. */
 export function listKnowledgeDecisionsForRun(db: Database.Database, runId: string) {
   return db.transaction(() => readRunDecisions(db, runId))();
@@ -123,6 +126,25 @@ function readRunDecisions(db: Database.Database, runId: string) {
       .get();
     return result();
   }
+  // Older purposes/rubrics and ambiguous identity are intentionally not inferred.
+  const unassociated = db
+    .prepare<[number, number], { id: string }>(
+      "SELECT id FROM knowledge_decisions WHERE run_id IS NULL AND work_id IS NULL AND created_at BETWEEN ? AND ? LIMIT 501",
+    )
+    .all(run.started, run.finished);
+  // Only old discovery judgements can require comparing overlapping batches.
+  // Probe this run's interval before reading documents or scanning the frontier.
+  // A work association alone does not rule out a historical run match.
+  const needsMatching = db
+    .prepare(
+      `SELECT 1 FROM knowledge_decisions INDEXED BY knowledge_decision_run
+       WHERE ${legacyDiscoveryFilter} LIMIT 1`,
+    )
+    .get(run.started, run.finished);
+  if (!needsMatching) {
+    legacyIncomplete = unassociated.length > 0;
+    return result();
+  }
   const sources = db
     .prepare<
       [string],
@@ -145,6 +167,10 @@ function readRunDecisions(db: Database.Database, runId: string) {
     JOIN documents d ON ${sourceDocumentJoin} WHERE b.run_id=? AND length(d.content)<=24000 LIMIT 51`,
     )
     .all(runId);
+  if (sources.length === 0) {
+    legacyIncomplete = unassociated.length > 0;
+    return result();
+  }
   if (sources.length > 50) {
     legacyIncomplete = true;
     return result();
@@ -235,9 +261,8 @@ function readRunDecisions(db: Database.Database, runId: string) {
     });
     const decisions = db
       .prepare<[string, number, number], DecisionRow>(
-        `SELECT ${projection} FROM knowledge_decisions WHERE run_id IS NULL AND purpose='discovery'
-       AND rubric_version='knowledge-discovery-value-v3' AND input_fingerprint=?
-       AND created_at BETWEEN ? AND ? ORDER BY created_at,id LIMIT 51`,
+        `SELECT ${projection} FROM knowledge_decisions WHERE input_fingerprint=?
+       AND ${legacyDiscoveryFilter} ORDER BY created_at,id LIMIT 51`,
       )
       .all(fingerprint, run.started, run.finished);
     if (decisions.length > 50) {
@@ -277,12 +302,6 @@ function readRunDecisions(db: Database.Database, runId: string) {
     (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
   );
   truncated ||= items.length > 500;
-  // Older purposes/rubrics and ambiguous identity are intentionally not inferred.
-  const unassociated = db
-    .prepare<[number, number], { id: string }>(
-      "SELECT id FROM knowledge_decisions WHERE run_id IS NULL AND work_id IS NULL AND created_at BETWEEN ? AND ? LIMIT 501",
-    )
-    .all(run.started, run.finished);
   legacyIncomplete ||=
     unassociated.length > 500 || unassociated.some((row) => !matched.has(row.id));
   return { items: items.slice(0, 500), truncated, legacyIncomplete };

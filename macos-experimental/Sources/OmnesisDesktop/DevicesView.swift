@@ -65,7 +65,7 @@ struct DesktopDeviceRow: Decodable, Identifiable, Equatable {
     /// Its platform's mark, or a laptop or desktop for a computer (`laptop` is this Mac's own answer).
     @MainActor
     func art(isThisMac: Bool = false, laptop: Bool? = nil) -> DesktopIdentityArt {
-        DesktopDeviceIcon.art(kind: kind, name: name, thisMac: isThisMac, laptop: laptop)
+        DesktopDeviceIcon.art(kind: isThisMac ? "collector" : kind, name: name, thisMac: isThisMac, laptop: laptop)
     }
 
     func detail(isThisMac: Bool, now: Date = Date()) -> String {
@@ -139,13 +139,11 @@ final class DesktopDevicesModel {
         devices.filter(\.removed)
     }
 
-    /// The devices a person connected, without this Mac's own app credential: this Mac already has a
-    /// row through its collector, and the app's credential is how the window reaches the library, not
-    /// a device of its own. The gateway's first-start credential is internal too; the app retires it.
+    /// Show this Mac once, through its collector once paired or through the app on a library-only Mac.
     func people(appDeviceId: String?, thisMac: String?) -> [DesktopDeviceRow] {
         active.filter { device in
             if device.kind == "cli", device.name == "bootstrap" { return false }
-            return !(device.id == appDeviceId && thisMac != nil && appDeviceId != thisMac)
+            return device.id != appDeviceId || device.id == thisMac
         }
     }
 
@@ -224,7 +222,8 @@ struct DesktopDevicesView: View {
     }
 
     private var thisMac: String? {
-        store.api?.connection.collectorDeviceId
+        let connection = store.api?.connection
+        return store.state.usesLibraryOnly ? connection?.deviceId : connection?.collectorDeviceId
     }
 
     private var listed: [DesktopDeviceRow] {
@@ -318,11 +317,12 @@ struct DesktopDevicesView: View {
 
     private func row(_ device: DesktopDeviceRow) -> some View {
         let isThisMac = device.id == thisMac
+        let appOnly = isThisMac && store.state.usesLibraryOnly && device.needsPairing != true
         return DesktopListRow(
             title: device.name,
-            detail: device.detail(isThisMac: isThisMac),
+            detail: appOnly ? "This Mac" : device.detail(isThisMac: isThisMac),
             art: device.art(isThisMac: isThisMac, laptop: store.serverPower.observation?.laptop),
-            status: actionStatus(device) ?? device.status
+            status: actionStatus(device) ?? (appOnly ? nil : device.status)
         ) {
             if device.needsPairing == true {
                 Button("Reconnect") { reconnecting = device }.buttonStyle(DesktopButtonStyle(primary: true))

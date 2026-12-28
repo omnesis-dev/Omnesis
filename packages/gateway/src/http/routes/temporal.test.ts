@@ -106,6 +106,21 @@ describe("GET /temporal/window", () => {
     };
   };
 
+  test("returns a dense Calendar page with all mentions past the default service cap", async () => {
+    db.transaction(() => {
+      for (let i = 0; i < 105; i++) seedMention(`event-${i}`);
+    })();
+    const from = Date.UTC(2026, 9, 12);
+    const res = await app.request(
+      `/temporal/window?from=${from}&to=${from + 86_400_000}&timeZone=UTC&origins=mention&limit=1000`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    expect(res.status).toBe(200);
+    const page = (await res.json()) as { items: { id: string }[]; truncated: boolean };
+    expect(new Set(page.items.map((item) => item.id)).size).toBe(105);
+    expect(page.truncated).toBe(false);
+  });
+
   test("serves date mentions with the Brain off, and hides unworthy mail while the gate is active", async () => {
     const kept = seedMention("kept", "keep");
     const dropped = seedMention("dropped", "drop");

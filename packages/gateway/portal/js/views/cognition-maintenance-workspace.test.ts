@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeBatches: vi.fn(), getKnowledgeBatch: vi.fn(), getDocumentSummariesBulk: vi.fn(), getKnowledgePendingWork: vi.fn(), getKnowledgeDecisionAudit: vi.fn() }));
+const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeBatches: vi.fn(), getKnowledgeBatch: vi.fn(), getDocumentSummariesBulk: vi.fn(), getKnowledgeNode: vi.fn(), getKnowledgePendingWork: vi.fn(), getKnowledgeDecisionAudit: vi.fn() }));
 vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...api }));
 // @ts-expect-error — portal modules are plain JavaScript.
 import { KnowledgeMaintenanceTab } from "./cognition-maintenance.js";
@@ -65,6 +65,19 @@ it("leads with every reason and links each batch and run separately", async () =
   ]);
   expect(older.querySelector("strong")?.textContent).toBe("Batch older");
   expect(older.querySelector("a.km-run-link")).toBeNull();
+});
+
+it("renders batch titles from the snapshot without fetching individual inputs", async () => {
+  api.getKnowledgeBatch.mockResolvedValueOnce({
+    tier: "routine", status: "completed", frontier: [
+      { nodeId: "page", inputFingerprint: "first", status: "changed", subjectRef: { kind: "wiki", title: "Workshop notes" } },
+      { nodeId: "source:doc", inputFingerprint: "second", status: "skipped", subjectRef: null },
+    ],
+  });
+  await mount("batch_example");
+  expect(host.querySelector(".km-node-list")?.textContent).toContain("Workshop notes");
+  expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
+  expect(api.getKnowledgeNode).not.toHaveBeenCalled();
 });
 
 it("keeps timing and identifiers when a deep link points outside the first batch page", async () => {
