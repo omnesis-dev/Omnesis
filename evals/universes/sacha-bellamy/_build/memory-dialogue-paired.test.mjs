@@ -3,7 +3,7 @@
 
 import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { pairedDialogue, verifiedDialogue } from "../../../brain-life/dialogue-paired.mts";
 import { originalEvidence } from "../../../brain-life/dialogue-evidence.mts";
@@ -11,6 +11,8 @@ import { prepareRegrade } from "../../../brain-life/dialogue-grade.mts";
 import { assignment, dryGrade, gradeOnce } from "../../../brain-life/dialogue-judge.mts";
 import { digest, journal, readPrivate, write } from "../../../brain-life/dialogue-run.mts";
 import { score } from "../../../brain-life/dialogue-trace.mts";
+import { backup, exclusive, sealResult } from "../../../brain-life/qualification-custody.mts";
+import { verify } from "../../../brain-life/qualification-verify.mts";
 
 function fixture(size = 1, absent = []) {
   const parent = mkdtempSync(join(realpathSync(tmpdir()), "dialogue-pair-"));
@@ -119,6 +121,7 @@ async function capture({ log, data }, n = 1, options = {}) {
     navigation,
     miss,
     partialQuote,
+    fullBatches,
   } = options;
   const probe = data.probes[n - 1];
   const { id, question, kind, gold } = probe;
@@ -154,7 +157,22 @@ async function capture({ log, data }, n = 1, options = {}) {
     citations: [],
     navigation,
   };
-  if (cite) {
+  if (cite && fullBatches) {
+    // One read, six batches within the 16-item cap, then the final reply.
+    const citation = { id: data.rows[0].id, quote: data.rows[0].content };
+    for (let i = 0; i < 6; i++) {
+      trace.steps.push({
+        tool: "annotate_many",
+        args: { annotations: Array(16).fill({ documentId: citation.id, quote: citation.quote }) },
+        ms: 1,
+        hits: [],
+        reads: [],
+        errors: [],
+        citations: 16,
+      });
+      trace.citations.push(...Array(16).fill(citation));
+    }
+  } else if (cite) {
     trace.steps.push({
       tool: "annotate_many",
       args: {},
@@ -177,6 +195,7 @@ async function capture({ log, data }, n = 1, options = {}) {
     usage,
     ms: 3,
     guardMs: 1,
+    guardExit: 0,
     outcome,
   }));
   if (fused) rounds.at(-1).citedAnswerHash = digest(trace.answer);
@@ -202,6 +221,82 @@ async function capture({ log, data }, n = 1, options = {}) {
   const result = await gradeOnce(log, item, run, async () => 0, new AbortController().signal);
   expect(result).toBe(status === "gradeFailed" ? "invalid-grade" : undefined);
 }
+
+it("keeps an oversized verified packet in the denominator and finishes the next judgment", async () => {
+  const seed = fixture(2).open("seed");
+  const root = join(dirname(seed.root), "fictional-qualification");
+  await exclusive(root, true, async () => {
+    const split = "holdout";
+    const directory = join(root, split);
+    const data = {
+      ...seed.data,
+      split,
+      rows: seed.data.rows.map((row) => ({
+        ...row,
+        content: row.content.padEnd(1024, "x"),
+      })),
+    };
+    const binding = "a".repeat(64);
+    const log = journal(directory, "live", data.rows, data.probes, split, binding);
+    const suite = { split, directory, log, data };
+    const verifyRun = () => verify({ root, binding, suites: [suite] });
+    const packet = (probe) =>
+      assignment(log, probe, data.references.get(probe.id), originalEvidence(log, data));
+    const [first, second] = data.probes;
+    for (const [i, probe] of data.probes.entries()) {
+      await capture(suite, i + 1, { status: "ungraded", fullBatches: i === 0 });
+      for (const round of log.captured(probe.id).rounds) {
+        const marker = log.file(probe.id, round.number === 1 ? "attempt" : "round-" + round.number);
+        backup(root, split, basename(marker), marker);
+      }
+      sealResult(root, split, log.file(probe.id, "result"));
+      expect(verifyRun().stage).toBe(i === 0 ? "capture" : "grade");
+    }
+    const oversized = packet(first);
+    expect(oversized.input.length).toBeGreaterThan(100_000);
+    expect(() => dryGrade(log, oversized)).toThrow(/Oversized/);
+    expect(() => assignment(log, first, " ", originalEvidence(log, data))).toThrow(/Invalid/);
+    expect(() => assignment(log, first, data.references.get(first.id))).toThrow(/Invalid/);
+    const next = packet(second);
+    dryGrade(log, next);
+    await gradeOnce(
+      log,
+      next,
+      async () => ({
+        ...usage,
+        text: JSON.stringify({
+          id: second.id,
+          verdict: "correct",
+          action: "answer",
+          namesAlternatives: false,
+          asksWhich: false,
+          supported: true,
+          reason: "Precise.",
+        }),
+      }),
+      async () => 0,
+      new AbortController().signal,
+    );
+    const marker = log.file(second.id, "grade-attempt");
+    backup(root, split, basename(marker), marker);
+    sealResult(root, split, log.file(second.id, "grade-result"));
+    const report = verifyRun();
+    expect(report.stage).toBe("complete");
+    expect(report.final.overall).toMatchObject({
+      questions: 2,
+      delivered: 2,
+      graded: 1,
+      correct: 1,
+      completeRead: 2,
+      failures: { oversizedGrade: 1 },
+    });
+    expect(report.final.usage[0].judge.calls).toBe(1);
+    expect(verifyRun()).toEqual(report);
+    // Even an otherwise matching grade key is invalid for a terminal skip.
+    write(log.file(first.id, "grade-dry"), oversized.key);
+    expect(verifyRun).toThrow(/Orphan judgment/);
+  });
+});
 
 it("compares old and fused replies on the same roster, separates evidence from judgments and emits no text", async () => {
   const { open, compare } = fixture(4, [4]);

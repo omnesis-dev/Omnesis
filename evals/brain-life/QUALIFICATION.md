@@ -25,6 +25,8 @@ the indexed originals and binds the journals to this candidate, directory,
 guard, model, rubric and assignment. The binding includes a digest of the
 sanitized model entry and managed CLI version. Each capture or grading batch
 checks its actual prepared catalog against that same digest before admission.
+After every successful quota check, the bridge verifies the prepared file
+byte for byte before reserving a model call.
 The report can be read without a model catalog. Freezing makes no model call. Only `live`
 can run owner chats and independent judgments. It rechecks the candidate
 and enforces the external quota guard for every model call. Progress counts
@@ -47,7 +49,11 @@ or replacement. The user message specifies that same UTC cutoff. The
 gateway's internal clock and recency scoring still use wall time.
 
 All capture work precedes grading. The [originals-v2 judge](dialogue-judge.mts)
-gets one answer with its verified quotations and grading key. Reference
+gets one answer with its verified quotations and grading key. A verified
+packet exceeding 100,000 UTF-16 code units counts as an `oversizedGrade`
+failure. The answer remains delivered and its reads count. No judge call
+is reserved for it, and grading continues with the next eligible answer.
+Invalid receipts or source evidence still stop verification. Reference
 answers and evidence keys never enter the gateway or the answering model.
 The primary denominator includes all 194 assignments, including failed
 and interrupted attempts. Use `withEvidence` as the denominator for

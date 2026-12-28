@@ -122,8 +122,11 @@ function arm(root: string, log: Log, data: Survey) {
     }
     const item =
       result && !result.failure ? assignment(log, probe, references.get(id)!, evidence) : undefined;
-    if (item) items.push(item);
-    const g = judgment(log, id, item, has);
+    // A delivered packet above the qualification limit retains its read
+    // evidence, but no grade artifacts may exist for it.
+    const eligible = item?.oversized ? undefined : item;
+    if (eligible) items.push(eligible);
+    const g = judgment(log, id, eligible, has);
     check(log.mode === "live" || !g.calls, "Unexpected judgment of a puppet chat");
     const state = !reserved
       ? "unattempted"
@@ -131,13 +134,15 @@ function arm(root: string, log: Log, data: Survey) {
         ? "interrupted"
         : !item
           ? "failed"
-          : g.graded
-            ? "graded"
-            : g.interrupted
-              ? "gradeInterrupted"
-              : g.failures
-                ? "gradeFailed"
-                : "ungraded";
+          : item.oversized
+            ? "oversizedGrade"
+            : g.graded
+              ? "graded"
+              : g.interrupted
+                ? "gradeInterrupted"
+                : g.failures
+                  ? "gradeFailed"
+                  : "ungraded";
     const nav = item?.evidence.navigation;
     const usage = started.flatMap((r) => (r.usage ? [r.usage] : []));
     const input = usage.reduce((n, u) => n + count(u.inputTokens), 0);
@@ -184,8 +189,8 @@ function arm(root: string, log: Log, data: Survey) {
   for (const n of Object.values(totals)) if (n !== null) count(n);
   const judge = gradeReport(log, items);
   check(
-    totals.finished === judge.eligible &&
-      totals.attempted === judge.eligible + failures.length + interrupted.length &&
+    totals.finished === judge.eligible + cases.filter((r) => r.state === "oversizedGrade").length &&
+      totals.attempted === totals.finished + failures.length + interrupted.length &&
       totals.unknownUsage === cases.reduce((n, r) => n + r.unknownUsage, 0),
     "Inconsistent dialogue totals",
   );

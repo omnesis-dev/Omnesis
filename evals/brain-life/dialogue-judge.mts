@@ -58,7 +58,10 @@ function instructions(version: Version, followUp = false) {
 /** An existing set of dry requests pins its judge. A second rubric must
  * use a fresh grading directory, never a mixture within one arm. */
 export function judgeVersion(log: Log, probes: readonly Probe[]) {
-  let version: Version | null = log.split === "choices-dev" ? current : null;
+  // Qualification checks the same originals-v2 packet even before the first
+  // dry grade. Its size can differ from the legacy quotes-only projection.
+  let version: Version | null =
+    log.split === "choices-dev" || log.split.endsWith("holdout") ? current : null;
   for (const p of probes) {
     const path = log.file(p.id, "grade-dry");
     if (!existsSync(path)) continue;
@@ -146,7 +149,11 @@ export function assignment(
           },
     ),
   });
-  if (!reference.trim() || input.length > 100_000) throw Error("Invalid judgment packet");
+  // Only a fully verified qualification packet may settle without a judge.
+  // Never truncate it or turn a missing key or invalid quotation into a miss.
+  const oversized = input.length > 100_000;
+  if (!reference.trim() || (oversized && !(evidence && log.split.endsWith("holdout"))))
+    throw Error("Invalid judgment packet");
   const version = evidence ? current : "quotes-v1";
   const key = {
     id,
@@ -158,6 +165,7 @@ export function assignment(
   return {
     key,
     input,
+    oversized,
     kind,
     evidence: prior ? score(visible, gold) : result.score,
     allSourcesQuoted: gold.every((g) => citations.some((c) => c.id === g.id && c.quote?.trim())),
@@ -199,6 +207,7 @@ export function evaluate(item: Assignment, raw: unknown) {
 }
 
 export function dryGrade(log: Log, item: Assignment) {
+  if (item.oversized) throw Error("Oversized judgment packet");
   const path = log.file(item.key.id, "grade-dry");
   if (!existsSync(path)) write(path, item.key);
   if (digest(readPrivate(path)) !== digest(item.key)) throw Error("Changed judgment input");
@@ -226,6 +235,7 @@ export async function gradeOnce(
     );
   };
   if (
+    item.oversized ||
     log.mode !== "live" ||
     existsSync(attempt) ||
     existsSync(output) ||

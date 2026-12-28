@@ -103,7 +103,10 @@ export function phase(expected: readonly Position[], rows: readonly Status[]) {
     if (row.state === "ungraded") pendingGrade = true;
     else if (["graded", "gradeInterrupted", "gradeFailed"].includes(row.state)) {
       if (!row.dry || pendingGrade) throw Error("Skipped qualification judgment");
-    } else if (row.dry || !["unattempted", "interrupted", "failed"].includes(row.state)) {
+    } else if (
+      row.dry ||
+      !["unattempted", "interrupted", "failed", "oversizedGrade"].includes(row.state)
+    ) {
       throw Error("Unknown qualification status");
     }
   }

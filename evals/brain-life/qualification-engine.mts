@@ -45,7 +45,7 @@ async function capture(run: Qualification, guard: string, progress: Progress) {
 }
 
 // The judge receives exactly one sealed, independently sourced v2 packet
-// per successful conversation. No judgment exists while a chat is pending.
+// per eligible conversation. No judgment exists while a chat is pending.
 function prepareGrades(run: Qualification) {
   return run.suites.flatMap((suite) => {
     const { data, log } = suite;
@@ -56,6 +56,7 @@ function prepareGrades(run: Qualification) {
       if (!existsSync(log.file(id, "result")) || log.captured(id).failure) return [];
       const item = assignment(log, probe, references.get(id)!, evidence);
       if (item.key.judge !== "originals-v2") throw Error("Wrong qualification rubric");
+      if (item.oversized) return [];
       dryGrade(log, item);
       return existsSync(log.file(id, "grade-attempt")) ? [] : [{ suite, item }];
     });

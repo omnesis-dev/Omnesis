@@ -166,7 +166,13 @@ export async function withModel(
         if (path) rmSync(path, { force: true });
       }
     };
-    await work(run, quotaGuard(guard, cwd), stop.signal, runtime.stamp);
+    const quota = quotaGuard(guard, cwd);
+    const check: Guard = async (signal) => {
+      const exit = await quota(signal);
+      if (exit === 0) await runtime.verifyCatalog();
+      return exit;
+    };
+    await work(run, check, stop.signal, runtime.stamp);
     // A gateway failure between model rounds may be caught and recorded by
     // work(). Never let a cancelled batch return as an ordinary paid failure
     // that a caller can follow with another batch and a fresh controller.

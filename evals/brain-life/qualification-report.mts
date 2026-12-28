@@ -27,6 +27,7 @@ function summarize(rows: Entry[]) {
     "roundLimit",
     "bridge",
     "gradeInterrupted",
+    "oversizedGrade",
     "gradeModel",
     "gradeCancelled",
     "invalidGrade",

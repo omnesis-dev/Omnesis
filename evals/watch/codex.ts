@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { resolveManagedCodexNativeCommand, resolveCodexRuntimeCommand } from "@omnesis/agent";
 import { sanitizeManagedCodexModelCatalog } from "@omnesis/agent/src/codex-managed-model-catalog.js";
@@ -75,11 +75,33 @@ export async function codexCatalogStamp(models: string[]) {
   return (await resolveCatalog(models)).stamp;
 }
 
+// The external guard and CLI share a working directory. Keep the exact
+// prepared bytes in memory so even an in-place change is detectable.
+export async function writeCodexCatalog(
+  cwd: string,
+  catalog: ReturnType<typeof sanitizeManagedCodexModelCatalog>,
+) {
+  const path = join(cwd, "catalog.json");
+  const bytes = Buffer.from(JSON.stringify(catalog));
+  await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+  return {
+    path,
+    async verifyCatalog() {
+      const stat = await lstat(path);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.size !== bytes.length ||
+        !(await readFile(path)).equals(bytes)
+      )
+        throw Error("The prepared model catalog changed");
+    },
+  };
+}
+
 export async function prepareCodex(cwd: string, models: string[]) {
   const { command, catalog, stamp } = await resolveCatalog(models);
-  const path = join(cwd, "catalog.json");
-  await writeFile(path, JSON.stringify(catalog), { flag: "wx", mode: 0o600 });
-  return { command, cwd, path, stamp };
+  return { command, cwd, stamp, ...(await writeCodexCatalog(cwd, catalog)) };
 }
 
 // Only synthetic prompts cross this boundary. Keep model input off argv and

@@ -33,7 +33,8 @@ function outcome(suite: Suite, row: Entry) {
             : issue
               ? "bridge"
               : "gateway";
-  } else if (row.state === "gradeInterrupted") row.failure = "gradeInterrupted";
+  } else if (row.state === "gradeInterrupted" || row.state === "oversizedGrade")
+    row.failure = row.state;
   else if (row.state === "graded" || row.state === "gradeFailed") {
     // verifiedDialogue has already rechecked the complete grade and input.
     const grade = readPrivate(log.file(row.id, "grade-result")) as {

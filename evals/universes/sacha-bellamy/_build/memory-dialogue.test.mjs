@@ -60,11 +60,19 @@ vi.mock("node:child_process", async (load) => ({
   spawn: launch,
   execFile: exec,
 }));
-vi.mock("../../../watch/codex.ts", async (load) => ({
-  ...(await load()),
-  codexCatalogStamp: async () => "e".repeat(64),
-  prepareCodex: async (cwd) => ({ command: "stub", path: "catalog", cwd, stamp: "e".repeat(64) }),
-}));
+vi.mock("../../../watch/codex.ts", async (load) => {
+  const codex = await load();
+  return {
+    ...codex,
+    codexCatalogStamp: async () => "e".repeat(64),
+    prepareCodex: async (cwd) => ({
+      command: "stub",
+      cwd,
+      stamp: "e".repeat(64),
+      ...(await codex.writeCodexCatalog(cwd, { models: [{ slug: "synthetic-a" }] })),
+    }),
+  };
+});
 it("checks the exact prepared model identity before a guarded batch", async () => {
   const frozen = await modelStamp();
   expect(frozen).toBe("e".repeat(64));
@@ -1170,6 +1178,35 @@ it("runs the absolute guard without shell, arguments, output or ambient credenti
   expect(opts.timeout).toBeGreaterThan(0);
   child.emit("exit", 80);
   expect(await checking).toBe(80);
+});
+
+it("checks the prepared catalog again after each successful guard, before reserving a turn", async () => {
+  const reserve = vi.fn();
+  const model = vi.fn();
+  await withModel(process.execPath, async (_run, check, stop) => {
+    for (const change of [false, true]) {
+      launch.mockImplementationOnce((_command, _args, { cwd }) => {
+        const child = new EventEmitter();
+        queueMicrotask(() => {
+          if (change)
+            writeFileSync(
+              join(cwd, "catalog.json"),
+              JSON.stringify({ models: [{ slug: "synthetic-b" }] }),
+            );
+          child.emit("exit", 0);
+        });
+        return child;
+      });
+      if (!change) await expect(check(stop)).resolves.toBe(0);
+      else {
+        const session = dialogue(question, model, check, reserve);
+        await expect(session.complete(initial(), stop)).rejects.toThrow("guard");
+        expect(session.rounds).toEqual([{ number: 1, started: false }]);
+      }
+    }
+  });
+  expect(reserve).not.toHaveBeenCalled();
+  expect(model).not.toHaveBeenCalled();
 });
 
 it("checks the same explicit Codex home as the model and refuses profile drift", async () => {
