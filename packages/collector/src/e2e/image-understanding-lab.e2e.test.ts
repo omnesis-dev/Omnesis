@@ -142,7 +142,7 @@ test(
   async () => {
     await harness.restartGateway();
     expect((await offered()).lab.imageUnderstanding).toBe(true);
-    await library.reaches({ state: "ready", described: 1 }, gatewayBootBudgetMs() + 60_000);
+    await library.reaches({ state: "ready", described: 1 });
   },
   gatewayBootBudgetMs() + 60_000,
 );
