@@ -264,6 +264,33 @@ describe("decay sweep", () => {
     expect(pendingCheck(id)?.next_attempt_at).toBe(clockNow + 300);
   });
 
+  test("an interrupted policy change is reconciled even after the original setting returns", async () => {
+    const ids = [seedLoop(clockNow), seedLoop(clockNow)];
+    await sweep();
+    const gate = writeOps();
+    let enqueues = 0;
+    await expect(
+      runDecaySweepPass({
+        db,
+        writeGate: {
+          ...gate,
+          enqueueCognitionRun: async (input, now) => {
+            if (++enqueues === 2) throw new Error("shutdown");
+            return gate.enqueueCognitionRun(input, now);
+          },
+        },
+        clock: () => clockNow,
+        getBackoff: () => ({ ...cfg, backoffBaseMs: 300 }),
+        log,
+      }),
+    ).rejects.toThrow("shutdown");
+    const times = () => ids.map((id) => pendingCheck(id)?.next_attempt_at).sort();
+    expect(times()).toEqual([clockNow + 100, clockNow + 300]);
+    expect(await sweep()).toMatchObject({ swept: true, scheduled: 1 });
+    expect(times()).toEqual([clockNow + 100, clockNow + 100]);
+    expect(await sweep()).toMatchObject({ swept: false });
+  });
+
   test("a kept check doubles the back-off; each further keep doubles again up to the cap", async () => {
     const loopId = seedLoop(10_000);
     await sweep();

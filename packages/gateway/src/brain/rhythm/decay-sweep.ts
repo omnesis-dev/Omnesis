@@ -160,6 +160,12 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
     return { swept: false, scheduled: 0, cancelled: 0 };
   }
 
+  // A crash after the first changed schedule must force reconciliation
+  // even if the operator restores the old policy before the next tick.
+  // Publish a matching policy only after every replacement has settled.
+  if (policyChanged && priorPolicy)
+    await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, "");
+
   const now = deps.clock();
   const idGen = deps.idGen ?? (() => crypto.randomUUID());
   const pending = pendingDecaySchedules(deps.db, DECAY_CHECK_DEDUPE_PREFIX);
@@ -205,12 +211,8 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
     staleKeys.length > 0 ? await deps.writeGate.retractUnclaimedCognitionRuns(staleKeys) : 0;
 
   // Leave this generation outstanding across restarts until the claim
-  // settles. A partial policy pass must be revisited even if its setting
-  // changes back before the next tick. Other loops already match by key.
-  if (deferred) {
-    if (policyChanged && priorPolicy)
-      await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, "");
-  } else {
+  // settles. Other loops already match by key.
+  if (!deferred) {
     if (policyChanged) await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, policy);
     await deps.writeGate.setCognitionEngineState(
       COGNITION_DECAY_SWEPT_VERSION_KEY,

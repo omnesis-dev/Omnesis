@@ -248,6 +248,19 @@ The gateway retains proof digests for up to 16 focused claims per page and
 ordinary reread. These digests grant no read of a supporting document.
 The historical lens always requires source checks.
 
+When a question asks for one answer, owner chat first uses earlier turns
+and records to narrow the subject. If a different plausible choice would
+change the answer, the agent should ask which one using short distinguishing
+labels and keep the possible answers out of the question and citations.
+Updates about one subject still require reconciliation. These are model
+instructions. The gateway cannot guarantee that the model asks.
+
+A turn with automatically opened originals can also cite another record,
+such as an earlier chat. On a follow-up, an ordinary fetch can satisfy the
+fresh-read requirement for that record. Publication rechecks its visibility,
+source and revision together with the batch. This gives the record no
+eligibility for automatic recall.
+
 ### Which facts reach a turn
 
 Local chat refreshes a selection from the owner's profile for each message,
@@ -1251,6 +1264,13 @@ shared phrase, supplies two independent links, and the current passage covers
 at least two question terms. When the two records cover distinct parts of a question, a pair of longer
 shared words can connect them. A compound noun can differentiate shortlists
 beside two exact matches. The ranking groups plural and possessive spellings.
+
+A question can request a detail missing from the current update. For a
+same-page link, the earlier sentence can supply a distinctive term that
+only it mentions alongside at least two shared subject terms. That subject
+must distinguish the current item from other visible items. A three-letter
+modifier can break the tie. When both updates fall today, the word “today”
+alone does not justify a second read against a more specific match.
 
 A tie between older observations can point to one clear current entry
 without displaying either older one. Conflicting codes, different calendar
@@ -2644,8 +2664,10 @@ day and scheduling settings. An unrelated loop change leaves the due time
 and retry count intact. A review can change its own schedule. If a sweep
 arrives while that review is running, it leaves the current attempt intact
 and checks again after settlement. The completed review keeps its history
-and token usage. The next appointment gets a separate run. User tasks
-remain exempt.
+and token usage. The next appointment gets a separate run. A scheduling
+policy change invalidates the previous completion marker before the first
+replacement. After an interruption the next sweep checks the schedule even
+if the old settings have been restored. User tasks remain exempt.
 
 ### Empty morning briefs
 

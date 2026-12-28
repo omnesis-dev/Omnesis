@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
+import { focusProbe } from "../../../brain-life/awareness/links-focus.mts";
 import { episodes } from "../../../brain-life/awareness/links-story.mts";
 import {
   probeLinks,
@@ -60,4 +61,19 @@ it("only credits a history proposal after the specific original it explains", ()
   expect(proposedPair([current, distractor, { ...prior, companion: "source:b" }])).toBe(false);
   expect(proposedPair([prior, current])).toBe(false);
   expect(proposedPair([distractor, prior])).toBe(false);
+});
+
+it("keeps the two missing notes out of the 64 answerable requests and counts unnecessary reads", () => {
+  const { rows, totals, single, joint, missing } = focusProbe();
+  expect(rows).toHaveLength(96);
+  expect(new Set(rows.map((r) => r.id)).size).toBe(16);
+  expect(totals).toMatchObject({ cases: 96, required: 128 });
+  expect([single.cases, joint.cases, missing.cases]).toEqual([32, 32, 32]);
+  expect(missing.complete).toBe(0);
+  for (const r of rows) {
+    expect(r.hits + r.extra).toBe(r.selected.length);
+    if (r.kind === "missingFirst") expect(r.selected).not.toContain("first");
+    if (r.kind === "missingSecond") expect(r.selected).not.toContain("second");
+    if (r.paired) expect(r).toMatchObject({ hits: 2, required: 2, primary: true, complete: true });
+  }
 });

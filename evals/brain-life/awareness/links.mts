@@ -8,6 +8,7 @@ import {
   renderOrientationBriefs,
 } from "@omnesis/gateway/src/brain/knowledge/orientation-briefs.js";
 import { orientationWindow } from "@omnesis/gateway/src/brain/knowledge/orientation-clock.js";
+import { focusProbe } from "./links-focus.mjs";
 import { episodes, type Episode } from "./links-story.mjs";
 import type { OrientationCandidate as Item } from "@omnesis/gateway/src/brain/knowledge/orientation-types.js";
 
@@ -257,7 +258,13 @@ export function probeLinks(stories: readonly Episode[] = episodes) {
 }
 if (import.meta.main) {
   const [kind, ...rest] = process.argv.slice(2);
-  if (rest.length || (kind !== undefined && kind !== "same-day" && kind !== "companions"))
-    throw Error("Expected links.mts [same-day|companions]");
-  process.stdout.write(JSON.stringify(probeLinks(kind ? sameDay(kind) : episodes)) + "\n");
+  if (
+    rest.length ||
+    (kind !== undefined && kind !== "same-day" && kind !== "companions" && kind !== "focus")
+  )
+    throw Error("Expected links.mts [same-day|companions|focus]");
+  process.stdout.write(
+    JSON.stringify(kind === "focus" ? focusProbe() : probeLinks(kind ? sameDay(kind) : episodes)) +
+      "\n",
+  );
 }

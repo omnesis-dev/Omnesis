@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { CitationReads, UnsupportedSearchFilterError } from "@omnesis/agent";
+import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createAnnotateTool } from "@omnesis/agent/src/tools/annotate.js";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
@@ -538,6 +539,81 @@ describe("maintained knowledge read boundary", () => {
       expect(reads.snapshot(turn)).toContainEqual(
         expect.objectContaining({ documentId: "broadside", full: false }),
       );
+    },
+  );
+
+  test.each([
+    "enabled",
+    "disabled",
+    "changed",
+    "removed",
+    "opt-out",
+    "recalled",
+    "new-survey",
+  ] as const)(
+    "explicit follow-up reads can cite chat from a mixed opening without admitting it as a new original (%s)",
+    async (mode) => {
+      insertGatewayAuthoredDocument({
+        id: "interview",
+        sourceId: OMNESIS_CHAT_SOURCE_ID,
+        content: "I chose indigo.",
+      });
+      insertDocument({
+        id: "swatch",
+        sourceId: "files:studio",
+        title: "Palette",
+        content: "The indigo sample arrived.",
+      });
+      const reads = new CitationReads();
+      const docs = createGatewayDocumentPort(db);
+      const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+      expect(search.originalSnapshot?.(["interview"])).toBeNull();
+      const turn = {
+        sessionId: "palette",
+        messageId: "follow-up",
+        caller: { kind: "operator" as const },
+        priorRecallIds: new Set(["swatch", "interview"]),
+      };
+      if (mode === "recalled") expect(reads.requireSurveyReads(turn, ["interview"])).toBe(true);
+      const fetch = createFetchManyTool({ port: docs, citationReads: reads });
+      const documents = [{ documentId: "interview" }, { documentId: "swatch" }];
+      const fetched = await fetch.invoke({ documents }, turn);
+      expect(fetched).toMatchObject({ items: [{ kind: "document" }, { kind: "document" }] });
+      let enabled = mode !== "disabled";
+      const cite = createAnnotateManyTool({
+        port: docs,
+        citationReads: reads,
+        checkOwnerQuotes: () => enabled,
+        originalsCurrent: search.originalsCurrent,
+      });
+      const publication: { check?: () => void } = {};
+      const result = await cite.invoke(
+        {
+          annotations: [
+            { documentId: "interview", quote: "I chose indigo." },
+            { documentId: "swatch", quote: "The indigo sample arrived." },
+          ],
+        },
+        { ...turn, citationPublication: publication },
+      );
+      if (mode === "changed")
+        db.prepare("UPDATE documents SET content_hash='edited' WHERE id='interview'").run();
+      if (mode === "removed")
+        db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run(
+          OMNESIS_CHAT_SOURCE_ID,
+        );
+      if (mode === "new-survey") expect(reads.requireSurveyReads(turn, ["interview"])).toBe(true);
+      if (mode === "opt-out") enabled = false;
+      publication.check?.();
+      const ok = { kind: "annotate.recorded" };
+      const error = { kind: "error", code: "citation_read_required" };
+      expect(result).toMatchObject({
+        items: [
+          mode === "enabled" || mode === "disabled" ? ok : error,
+          mode === "opt-out" ? error : ok,
+        ],
+      });
+      expect(search.originalSnapshot?.(["interview"])).toBeNull();
     },
   );
 

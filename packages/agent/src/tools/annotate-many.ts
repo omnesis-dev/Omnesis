@@ -16,7 +16,7 @@ import { annotateArgsSchema, createAnnotateTool, type AnnotateToolDeps } from ".
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
-import type { SearchPort } from "./types.js";
+import type { CitationSourceRead, SearchPort } from "./types.js";
 
 function batchSchema(item = annotateArgsSchema) {
   return z.object({
@@ -48,7 +48,7 @@ export function ownerRecallCitations() {
 
 type BatchDeps = AnnotateToolDeps & Pick<SearchPort, "originalsCurrent">;
 interface PendingOriginal {
-  row: { documentId: string; sourceId: string; revision?: string };
+  row: CitationSourceRead;
   current: () => boolean;
   requiresBrain: boolean;
 }
@@ -141,14 +141,16 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
               if (!proof) return;
               const { documentId, sourceId } = item.ref;
               pending.set(item, {
-                row: { documentId, sourceId, revision: proof.revision },
+                row: {
+                  documentId,
+                  sourceId,
+                  revision: proof.revision,
+                  ...(proof.explicitFollowUp ? { explicitFollowUp: true } : {}),
+                },
                 current: proof.current,
                 // An explicit fetch after opt-out can satisfy a prior
                 // citation without granting a new automatic read.
-                requiresBrain:
-                  scoped !== deps ||
-                  reads.requiresRead(ctx, item.documentId) ||
-                  !ctx.priorRecallIds?.has(item.documentId),
+                requiresBrain: scoped !== deps || !proof.explicitFollowUp,
               });
             })
           : scoped === deps

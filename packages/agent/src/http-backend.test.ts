@@ -951,6 +951,7 @@ describe("HttpChatBackend", () => {
       );
       expect(send).toHaveBeenCalledTimes(3);
       const schema = JSON.parse(send.mock.calls[0]![1].body).tools[1].function.parameters;
+      expect(schema.properties.finalAnswer.description).toContain("unresolved choice");
       expect(schema.properties.finalAnswer.description).toContain(
         "Omit this field for any wiki citation",
       );

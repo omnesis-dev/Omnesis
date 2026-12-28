@@ -145,6 +145,7 @@ Run two offline development probes from the repository root. Neither sends a mod
 node --import tsx evals/brain-life/awareness/links.mts
 node --import tsx evals/brain-life/awareness/links.mts same-day
 node --import tsx evals/brain-life/awareness/links.mts companions
+node --import tsx evals/brain-life/awareness/links.mts focus
 node --import tsx evals/brain-life/awareness/arrival-replay.mts
 ```
 
@@ -153,5 +154,7 @@ The first probe supplies the production highlight selector with 12 fictional sit
 `current` counts proposals to open the current record. `supported` counts useful older highlights out of 36 intended connections. `pair` requires both originals proposed in order with a dependency on the current one. `extra` counts other older highlights, `previous` the subset about earlier visits, and `nearby` proposals for the distracting recent record. `characters` is the change in UTF-16 code units across all displays. This probe starts with prepared observations. It cannot measure interpretation, actual delivery, citation or answer quality.
 
 The `same-day` variant supplies another 18 stories in six languages. A nearby event competes for attention on the same day. The seven variants per story give 126 cases including 54 intended connections. The `companions` variant adds 14 independently authored situations in seven languages, 98 cases with 42 intended connections. In each set, two controls per story hold the observations fixed and change the question. `soloHits` counts proposals for just the neighbouring event’s target, `soloExtra` tracks cases also suggesting a different record, and `both` counts comparisons offered both events. Score the controls separately. Remapped IDs and reversed input order must give the same outcome. These cases guide development, so use a separate frozen set to check generalization.
+
+The `focus` probe keeps two current events and two standing notes in each of 16 fictional stories. Two questions need just one record. Two ask for the current event and a different specific detail from an earlier note. In the last two variations that note is absent. Missing cases count the available record and any unnecessary proposal. They can never count as complete. Score 128 available targets in 96 openings, with reversed input order and permuted IDs as a stability check. Count every extra proposal, including useful background the question did not ask for. `exact` counts complete openings with no extras among the 64 answerable questions. Proposals precede the live access checks, so these figures cannot establish delivery or answer quality.
 
 The arrival replay opens a copy of each of the twelve arrival database images, constructs a real owner view and attempts to read each proposed original through the production reader. It validates the positions, exact bodies and dependencies of opened originals. Count additional cross-checks separately from required facts and off-topic originals. This measures available evidence before a model response. Only a full chat run can measure whether the model actually uses it.

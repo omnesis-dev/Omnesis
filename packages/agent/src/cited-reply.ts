@@ -13,7 +13,7 @@ const finalAnswer = z
   .min(1)
   .max(32000)
   .describe(
-    "Submit your complete reply here only when every annotation quotes an original body read this turn. Omit this field for any wiki citation and reply after the call. Make this the sole tool call with no separate text. Every exact quote must pass before the reply is sent.",
+    "Submit one settled reply. Every annotation must quote an original body read this turn. Omit this field for any wiki citation or unresolved choice. If two subjects fit one request, ask which one before giving values. Use one call without separate text. All quotes must pass.",
   );
 const candidate = z.object({
   finalAnswer,

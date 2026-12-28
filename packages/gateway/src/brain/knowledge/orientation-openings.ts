@@ -227,6 +227,64 @@ function appointmentLink(
   );
 }
 
+// Keep an existing strict subset rule. When both are in today's
+// selection, a literal “today” on the weaker match cannot outweigh
+// actual subject detail. Yesterday and tomorrow still distinguish them.
+const todayWord = /^(?:today|aujourd['’]hui|heute|heutige|oggi|hoje|vandaag)$/u;
+function coversMore(query: Set<string>, other: Row, current: Row, prior?: Row) {
+  let adds = false,
+    dayOnly = false,
+    subject = false;
+  for (const term of query) {
+    const has = other.surface.has(term);
+    if (current.surface.has(term) || prior?.surface.has(term)) {
+      if (has) continue;
+      if (!other.today || !current.today || !todayWord.test(term)) return false;
+      dayOnly = true;
+    } else if (has) {
+      adds = true;
+      if (!relative.test(term) && !weak.has(term)) subject = true;
+    }
+  }
+  return adds && (!dayOnly || subject);
+}
+
+// A question can ask for an update plus one particular standing rule.
+// Require an attribute unique to one candidate, in the same sentence as
+// two subject words. A shorter modifier can break a tie on a shared title,
+// never replace either of those two anchors.
+function requestedDetail(rows: Row[], chosen: Row[], query: Set<string>, question: string) {
+  const terms = [...query].filter(
+    (t) => /^\p{L}{4,}$/u.test(t) && !relative.test(t) && !weak.has(t),
+  );
+  const unique = terms.filter(
+    (t) => t.length >= 5 && rows.filter((r) => r.surface.has(t)).length === 1,
+  );
+  const modifiers = shortTerms(question);
+  const labels = new Map(
+    chosen.map((r) => [r, new Set([...r.surface, ...shortTerms(r.entry.text)])]),
+  );
+  return (prior: Row, recent: Row) => {
+    const details = unique.filter((t) => prior.surface.has(t));
+    if (!details.length) return false;
+    const subject = terms.filter((t) => prior.surface.has(t) && recent.surface.has(t));
+    if (subject.length < 2) return false;
+    const distinct = [...subject, ...modifiers].filter(
+      (t) =>
+        labels.get(recent)?.has(t) &&
+        !chosen.some((other) => other !== recent && labels.get(other)?.has(t)),
+    );
+    if (!distinct.length) return false;
+    return prior.entry.text.split(/[.!?。！？]+/u).some((sentence) => {
+      const part = words(sentence);
+      if (subject.filter((t) => part.has(t)).length < 2 || !details.some((t) => part.has(t)))
+        return false;
+      const short = shortTerms(sentence);
+      return distinct.some((t) => part.has(t) || short.has(t));
+    });
+  };
+}
+
 /** Require specific independent support for bringing up the past.
  * A page already connects its own observations. For appointments,
  * require extra links such as a shared name or a distinctive phrase. */
@@ -237,6 +295,7 @@ export function earlierContext(
   question: string,
 ): { recent: Row; prior?: Row } | undefined {
   if (query.size < 3 || !rows.some((r) => r.entry.kind === "fact")) return;
+  const addsDetail = requestedDetail(rows, chosen, query, question);
   const requested = qualifiers(question);
   const labels = new Map(chosen.map((r) => [r, qualifiers(r.entry.text)]));
   const named = new Map(chosen.map((r) => [r, names(r.entry.text)]));
@@ -297,10 +356,23 @@ export function earlierContext(
           // This observation covers a part of the question missing
           // from the current one. Check each side adds its own detail.
           const split = shared > 0 && extra >= 2 && hits - shared >= 2;
-          if (!outside && shared < 3 && !split) return [];
-          if (hits < 2 && !exact && outside < 3) return [];
-          if (!extra && !(shared >= 3 && outside > 0 && descriptive.test(prior.entry.text)))
-            return [];
+          if (!(context && shared >= 2 && addsDetail(prior, recent))) {
+            // The page link alone cannot break a tie between two
+            // current events that share every cue in the question.
+            if (
+              !outside &&
+              chosen.some(
+                (other) =>
+                  other !== recent &&
+                  [...query].every((t) => !recent.surface.has(t) || other.surface.has(t)),
+              )
+            )
+              return [];
+            if (!outside && shared < 3 && !split) return [];
+            if (hits < 2 && !exact && outside < 3) return [];
+            if (!extra && !(shared >= 3 && outside > 0 && descriptive.test(prior.entry.text)))
+              return [];
+          }
         } else {
           // The earlier observation repeats a subject the current
           // passage already names. Require new information and a link
@@ -323,16 +395,7 @@ export function earlierContext(
         // Do not let a weak joint match defeat a more specific current
         // one covering the same terms. A tie can still need both records.
         const score = hits + extra;
-        if (
-          chosen.some(
-            (other) =>
-              other !== recent &&
-              common(query, other.surface) > score &&
-              [...query].every(
-                (t) => !(prior.surface.has(t) || recent.surface.has(t)) || other.surface.has(t),
-              ),
-          )
-        )
+        if (chosen.some((other) => other !== recent && coversMore(query, other, recent, prior)))
           return [];
         return [{ prior, recent, context, score }];
       });
@@ -512,8 +575,7 @@ export function proposeOriginals(
         selected.some(
           (s) =>
             (!modifiers.has(row) || modifiers.has(s)) &&
-            common(query, s.surface) > cues.size &&
-            common(cues, s.surface) === cues.size &&
+            coversMore(query, s, row) &&
             !row.entry.refs.some((ref) => ref.startsWith("wiki:") && s.entry.refs.includes(ref)),
         )
       )

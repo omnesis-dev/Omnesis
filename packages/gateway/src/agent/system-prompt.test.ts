@@ -76,6 +76,11 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).toContain("`unopened` hits with fetch_many before relying on them");
     expect(text).toContain("answer without another lookup");
     expect(text).toContain("Match the subject before giving a value");
+    expect(text).toContain("Would a different choice change the answer?");
+    expect(text).toContain("ask which one and stop");
+    expect(text).toContain("Use the user's selection on the next turn");
+    expect(text).toContain("A missing fact calls for retrieval");
+    expect(text).not.toContain("available retrieval paths are genuinely exhausted");
     expect(text).toContain(
       "Keep all candidate values out of the question, choices, quotes and notes",
     );
@@ -92,6 +97,8 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     ]) {
       const prompt = buildSystemPrompt({ ...owner, ...partial });
       expect(prompt).not.toContain("knowledge_recall");
+      expect(prompt).not.toContain("Would a different choice change the answer?");
+      expect(prompt).toContain("available retrieval paths are genuinely exhausted");
       expect(prompt).not.toContain("an OPEN row in Brain highlights");
       expect(prompt).toContain("primary corpus lookup");
       expect(prompt).not.toContain("survey=true");

@@ -96,6 +96,15 @@ export class UnsupportedSearchFilterError extends Error {
   }
 }
 
+/** Host receipt only. An ordinary read can satisfy a previous turn's
+ * citation check without making the document a candidate for automatic recall. */
+export interface CitationSourceRead {
+  documentId: string;
+  sourceId: string;
+  revision?: string;
+  explicitFollowUp?: true;
+}
+
 export interface SearchPort {
   /** Internal owner recall only. Null invalidates the entire pending batch. */
   originalSnapshot?(ids: readonly string[]): string | null;
@@ -103,9 +112,7 @@ export interface SearchPort {
   originalRevision?(documentId: string): string | null;
   /** One fresh, synchronous visibility and revision check for every
    * original in an owner citation batch just before returning a reply. */
-  originalsCurrent?(
-    reads: readonly { documentId: string; sourceId: string; revision?: string }[],
-  ): boolean;
+  originalsCurrent?(reads: readonly CitationSourceRead[]): boolean;
   /** Rehydrate a survey shortlist in one authorized snapshot, in request
    * order. For selected originals without a search passage, include a
    * bounded opening when available. Null withdraws the batch. */

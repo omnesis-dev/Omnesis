@@ -330,6 +330,38 @@ describe("historical context and original selection", () => {
     expect(open(two.text)).toContain("second");
     expect(open("An unrelated sale starts today.")).not.toContain("second");
   });
+  it("does not treat a literal today as a different subject for two current records", () => {
+    const main = dated("The spring lantern parade is in the village square.", "main");
+    const ids = (when: string) =>
+      show(
+        [
+          main,
+          dated("The spring lantern sale is " + when + " by the school.", "shop", false, "shop"),
+        ],
+        "Where is the spring lantern parade " + when + "?",
+      ).proposals.map((p) => p.documentId);
+    expect(ids("today")).toEqual(["main"]);
+    expect(ids("tomorrow")).toContain("shop");
+  });
+  it("keeps a short subject modifier when two events share the entire longer title", () => {
+    const first = dated("El taller de luz en Jardín Alto comienza a las cinco.", "lamps");
+    const second = dated(
+      "El taller de mosaicos en Jardín Alto comienza a las dos.",
+      "tiles",
+      false,
+      "other",
+    );
+    const older = dated(
+      "El taller de luz en Jardín Alto ofrece linternas para todos.",
+      "older",
+      true,
+    );
+    const ask = "¿Cuándo comienza el taller de luz en Jardín Alto y hay linternas?";
+    expect(show([first, second, older], ask).proposals).toContainEqual(
+      expect.objectContaining({ documentId: "older", companionId: "lamps" }),
+    );
+    expect(show([first, second, older], ask.replace("de luz ", "")).earlier).toBeUndefined();
+  });
   it("an attached noun can protect an additional record beside two exact terms", () => {
     const a = dated("Die neue Karte für die Brücke kommt heute per Post.", "letter");
     const b = dated(
@@ -473,6 +505,39 @@ describe("historical context and original selection", () => {
       show([update, { ...rule, text: "Copper permits are for the musicians." }], ask).earlier,
     ).toBeUndefined();
   });
+  it("selects the requested attribute on a shared subject even without a new keyword for the current record", () => {
+    const current = dated("The windmill workshop starts at noon outside.", "time");
+    const ink = dated("The windmill workshop stores brushes in the porcelain cup.", "tools", true);
+    const fee = dated(
+      "The windmill workshop accepts vouchers for the entrance fee.",
+      "tickets",
+      true,
+    );
+    const other = dated("The windmill garden is open at noon.", "garden", false, "garden");
+    const rows = [other, current, ink, fee];
+    const question = "When is the windmill workshop";
+    expect(show(rows, question + "?").earlier).toBeUndefined();
+    for (const [detail, doc] of [
+      ["where are the brushes", "tools"],
+      ["can I use vouchers", "tickets"],
+    ] as const) {
+      const pick = show(rows, question + " and " + detail + "?");
+      expect(pick.proposals).toContainEqual(
+        expect.objectContaining({ documentId: doc, companionId: "time" }),
+      );
+    }
+    const ask = question + " and where are the brushes?";
+    for (const conflict of [
+      dated("The windmill workshop puts brushes in the red case.", "second", true),
+      dated("The windmill workshop charged for brushes last year.", "expired", true),
+      dated("The windmill workshop in hall 17 stores brushes by the door.", "other-room", true),
+    ]) {
+      const check = [current, fee, conflict];
+      if (conflict.refs.includes("source:second")) check.push(ink);
+      expect(show(check, ask).earlier).toBeUndefined();
+    }
+  });
+
   it("distinguishes an explicit secondary subject from a mention of the common title", () => {
     const policy = dated("The marine volunteers share the amber forge.", "policy", true);
     const shift = dated("The kiln booking at the amber forge includes the cobalt shelf.", "shift");

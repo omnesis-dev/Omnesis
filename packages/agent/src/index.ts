@@ -304,6 +304,7 @@ export {
   UnsupportedSearchFilterError,
 } from "./tools/types.js";
 export type {
+  CitationSourceRead,
   SearchPort,
   SearchPortInput,
   SearchPortFilters,

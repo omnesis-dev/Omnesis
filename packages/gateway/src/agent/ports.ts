@@ -47,7 +47,11 @@ import {
 } from "../brain/knowledge/document-context.js";
 import { revalidateFocusedAuthorities } from "../brain/knowledge/qualified-support.js";
 import { knowledgePageReadAuthority } from "../brain/knowledge/read-authority.js";
-import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
+import {
+  joinedKnowledgeSourceRevisionSql,
+  readKnowledgeSourceRevision,
+} from "../brain/knowledge/source-revision.js";
+import { unsuppressedOriginalSql } from "../brain/knowledge/storage-source-fence.js";
 import { STREAM_COLUMN } from "../analytics/internal.js";
 import { ScopedSqlDeniedError } from "../analytics/sandbox-tables.js";
 import { readDocConnections } from "../brain/doc-connections.js";
@@ -104,6 +108,7 @@ import type {
   PersonPort,
   PersonPortInput,
   PersonPortResult,
+  CitationSourceRead,
   SearchPort,
   SearchPortInput,
   SearchPortResult,
@@ -137,6 +142,42 @@ function unitNameFor(
   sourceId: string,
 ): string | undefined {
   return syncStatus?.get(sourceId as SourceId)?.unitName;
+}
+
+// A previous answer may have mixed an automatically opened original with
+// explicitly fetched material such as a chat. Recheck ordinary reads against
+// their document visibility, without granting access to any recall path.
+function citationSourcesCurrent(
+  db: Db,
+  reads: readonly CitationSourceRead[],
+  knowledgeReads: boolean,
+) {
+  const check = () => {
+    const automatic = liveOriginals(
+      db,
+      reads.filter((row) => !row.explicitFollowUp).map((row) => row.documentId),
+    );
+    const ordinary = reads.some((row) => row.explicitFollowUp)
+      ? db.prepare<[string], { source: string; revision: string }>(
+          `SELECT d.source_id source, ${joinedKnowledgeSourceRevisionSql()} revision
+       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+       WHERE d.id=? AND COALESCE(r.deleted,0)=0
+       AND NOT EXISTS (SELECT 1 FROM removed_sources WHERE id=d.source_id)
+       AND ${unsuppressedOriginalSql}`,
+        )
+      : undefined;
+    return reads.every(({ documentId, sourceId, revision, explicitFollowUp }) => {
+      if (
+        explicitFollowUp &&
+        (taskDocumentHidden(db, documentId) ||
+          (!knowledgeReads && isKnowledgeReadDocument(db, documentId)))
+      )
+        return false;
+      const row = explicitFollowUp ? ordinary?.get(documentId) : automatic.get(documentId);
+      return !!revision && row?.source === sourceId && row.revision === revision;
+    });
+  };
+  return db.inTransaction ? check() : db.transaction(check)();
 }
 
 // ─── SearchPort ────────────────────────────────────────────────────────────
@@ -206,18 +247,8 @@ export function createGatewaySearchPort(
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
           originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
-          originalsCurrent: (
-            reads: readonly { documentId: string; sourceId: string; revision?: string }[],
-          ) => {
-            const live = liveOriginals(
-              db,
-              reads.map((row) => row.documentId),
-            );
-            return reads.every(({ documentId, sourceId, revision }) => {
-              const row = live.get(documentId);
-              return !!revision && row?.source === sourceId && row.revision === revision;
-            });
-          },
+          originalsCurrent: (reads: readonly CitationSourceRead[]) =>
+            citationSourcesCurrent(db, reads, knowledgeReads),
           originalPreviews: (
             hits: readonly DocRef[],
             includeOpening?: ReadonlySet<string>,

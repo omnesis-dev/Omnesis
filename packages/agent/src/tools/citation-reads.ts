@@ -95,10 +95,13 @@ export class CitationReads {
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
     if (!receipt || receipt.projection) return;
+    const explicitFollowUp = !!historical && !ids?.has(documentId);
     return {
+      explicitFollowUp,
       revision: receipt.sourceRevision,
       current: () =>
         (!ids || this.required.get(turn) === ids) &&
+        (!explicitFollowUp || !this.requiresRead(ctx, documentId)) &&
         this.reads.get(key) === receipt &&
         (!receipt.valid || receipt.valid()),
     };

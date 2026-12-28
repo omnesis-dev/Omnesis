@@ -19,17 +19,18 @@ export function ownerRetrievalRoutes(surface: {
   citations: boolean;
 }) {
   const routes = [
-    "Use the shortest route that settles every part of the question.",
-    "- First look for opened bodies in Open originals or rows ending in OPEN in Brain highlights. Use those if sufficient. Other highlight rows are leads only. For broader context start from the life overview. For known IDs batch fetch_many. For a precise unknown use knowledge_recall with the user's question and up to two search phrases.",
+    "Settle each part with the fewest reads.",
+    "- Use sufficient bodies from Open originals or Brain highlights rows ending in OPEN. Other highlight rows are leads only. For context start from the life overview. Batch known IDs in fetch_many. Otherwise use knowledge_recall with the question and up to two search phrases.",
     "- " + planRecall,
-    "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true only to choose records for a later read. If a premise is missing, target it and pass ids read this turn as alreadyRead. Stop when a lookup adds nothing.",
+    "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true for leads only. Target gaps with this turn's read IDs in alreadyRead. Stop on no gain.",
     "- " + reconcileRecall,
-    "- Match the subject before giving a value. Ignore values for other matches. If several still fit, ask using only distinguishing names. Keep all candidate values out of the question, choices, quotes and notes. Cite only the ambiguity. A cancellation without a replacement leaves the value unknown. If settled, cite and answer without another lookup.",
-    "- For folder membership use browse_source. Discover sources without sourceId, find the container by name, follow nextAfter and disclose membershipIncomplete. Read the relevant documents before using their contents. Verify any lookup_people annotation at its source.",
+    "- Match the subject before giving a value. Reconcile updates first. Cancellation alone leaves a replacement unknown. Compare all requested options.",
+    "- One result requested? Apply every clue. Would a different choice change the answer? If yes and the user hasn't chosen, ask which one and stop. Rank and recency cannot choose. Ask and cite just the distinguishing labels in the user's language. Keep all candidate values out of the question, choices, quotes and notes. Use the user's selection on the next turn. If settled, cite and answer without another lookup.",
+    "- For folders use browse_source without sourceId to discover sources. Locate by name, follow nextAfter and disclose membershipIncomplete. Read documents. Verify lookup_people annotations at source.",
     surface.graph
-      ? "- Read provenance.facts, resolve labels in documents and check limits. Labels are not ids. Fetch the latest substantive message and any document the answer turns on. Treat refCount as connectivity only. For seeds that are all attachments or parts, trace_connections defaults to depth 2."
+      ? "- Check provenance.facts and limits. Labels are not ids. Resolve them in documents. Read decisive records and the latest substantive update. refCount measures connectivity. With only attachments or parts, trace_connections defaults to depth 2."
       : "- Use refCount and the breadcrumb to find context. They show only nearby records. High connectivity does not establish relevance.",
-    "- Use includeNeighbors for direct links. neighborsTruncated means more exist. Use trace_connections to identify a parent or follow unexplored links. Keep depth small in long threads. State when a walk stopped early and affects coverage.",
+    "- includeNeighbors gives direct links. neighborsTruncated signals more. Use trace_connections for parents or missing links, shallow in long threads. Disclose coverage limits.",
   ];
   if (surface.temporal)
     routes.push(
@@ -43,8 +44,8 @@ export function ownerRetrievalRoutes(surface: {
     );
   if (surface.citations)
     routes.push(
-      "- Even a one-word factual reply needs support. Match each requested part to its own source. For a settled answer, copy the shortest continuous quote with subject and value, including the decisive condition. Answer in the order requested, even if the records arrived in a different order. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. An unrelated record cannot support absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
-      "- For an individual dated SQL row pass its non-null rowIdentities[i] reference and the observed snapshot to cite_record. Never substitute a SQL value for a document id. Aggregates, joins and timeless rows have no citable event.",
+      "- Ground each part, even a one-word reply. For a settled answer, copy the shortest continuous quote with subject and value, including the decisive condition. Answer in the order requested. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit unrelated hits, even for absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
+      "- For a dated SQL row use cite_record with non-null rowIdentities[i] and the observed snapshot. SQL values aren't document ids. No event for aggregates, joins or timeless rows.",
     );
   return routes.join("\n");
 }
