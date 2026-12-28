@@ -196,6 +196,105 @@ function openInBrowser(url: string): void {
   }
 }
 
+type Choice = SerializedProviderCredentialsSpec["fields"][number];
+
+/** Ask for the value a step hangs on, into `fields`; false when the user cancels. */
+async function askChoice(choice: Choice, fields: Record<string, string>): Promise<boolean> {
+  const prompts = await import("@clack/prompts");
+  const chosen = await prompts.select({
+    message: choice.label,
+    initialValue: choice.default,
+    options: [...(choice.options ?? [])],
+  });
+  if (prompts.isCancel(chosen)) {
+    prompts.cancel("Cancelled — credentials not set up.");
+    return false;
+  }
+  fields[choice.name] = String(chosen);
+  return true;
+}
+
+/** A guide's Markdown for a terminal: bold names as bold, values to copy in colour. */
+export function guideText(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/gu, `${c.bold}$1${c.reset}`)
+    .replace(/`([^`\n]+)`/gu, `${c.cyan}$1${c.reset}`);
+}
+
+/**
+ * Explain what is needed and walk the user through the provider's site, one
+ * step at a time. A step's choice goes into `fields`. False when they cancel.
+ */
+async function walkSteps(
+  providerName: string,
+  spec: SerializedProviderCredentialsSpec,
+  sameHost: boolean,
+  fields: Record<string, string>,
+): Promise<boolean> {
+  const prompts = await import("@clack/prompts");
+  console.log(`\n${c.bold}${providerName} credentials setup${c.reset}\n`);
+  console.log(guideText(spec.wizard.intro));
+  console.log();
+  console.log(`${c.dim}Why?${c.reset} ${guideText(spec.wizard.why)}`);
+  console.log();
+  console.log(
+    `${c.dim}Estimated time: ~${spec.wizard.estMinutes} minute${spec.wizard.estMinutes === 1 ? "" : "s"}.${c.reset}`,
+  );
+  console.log();
+
+  const proceed = await prompts.confirm({
+    message: "Ready to start?",
+    initialValue: true,
+  });
+  if (prompts.isCancel(proceed) || proceed === false) {
+    prompts.cancel("Cancelled — credentials not set up.");
+    return false;
+  }
+
+  // Walk the steps sequentially. Each step waits for the user before
+  // moving on so they can work through the platform's UI without losing
+  // context.
+  for (let i = 0; i < spec.wizard.steps.length; i++) {
+    const step = spec.wizard.steps[i];
+    const stepNum = `${i + 1}/${spec.wizard.steps.length}`;
+    console.log(`\n${c.bold}[${stepNum}] ${step.title}${c.reset}\n`);
+    const choice = stepChoice(step, spec.fields);
+    if (choice) {
+      if (!(await askChoice(choice, fields))) return false;
+      console.log();
+    }
+    const page = step.kind === "open-url" ? step.url : undefined;
+    if (page) console.log(`Open  ${c.cyan}${page}${c.reset}\n`);
+    console.log(guideText(stepBody(step, spec.fields, fields)));
+
+    if (page) {
+      if (sameHost) {
+        const open = await prompts.confirm({
+          message: "Open the page in your browser now?",
+          initialValue: true,
+        });
+        if (prompts.isCancel(open)) {
+          prompts.cancel("Cancelled.");
+          return false;
+        }
+        if (open) openInBrowser(page);
+      } else {
+        console.log(`\n${c.dim}Open the page in a browser on any computer.${c.reset}`);
+      }
+    }
+
+    // Don't gate the last step — we'll prompt for the field values next.
+    if (i < spec.wizard.steps.length - 1) {
+      const cont = await prompts.confirm({ message: "Done — continue?", initialValue: true });
+      if (prompts.isCancel(cont) || cont === false) {
+        prompts.cancel("Cancelled — credentials not set up.");
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Walk the user through a provider's setup steps and collect the fields it
  * declares. Returns the cleaned values, or `null` if the user cancelled.
@@ -211,6 +310,8 @@ export async function collectCredentialFields(
     sameHost: boolean;
     perAccount?: boolean;
     host?: WizardHost;
+    /** Ask for the values only: the user has been through the steps. */
+    fieldsOnly?: boolean;
   },
 ): Promise<Record<string, string> | null> {
   const prompts = await import("@clack/prompts");
@@ -224,77 +325,14 @@ export async function collectCredentialFields(
   const origin = await fetchWizardOrigin();
   const spec = expandSpecTokens(entry.spec, origin);
 
-  console.log(`\n${c.bold}${providerName} credentials setup${c.reset}\n`);
-  console.log(spec.wizard.intro);
-  console.log();
-  console.log(`${c.dim}Why?${c.reset} ${spec.wizard.why}`);
-  console.log();
-  console.log(
-    `${c.dim}Estimated time: ~${spec.wizard.estMinutes} minute${spec.wizard.estMinutes === 1 ? "" : "s"}.${c.reset}`,
-  );
-  console.log();
-
-  const proceed = await prompts.confirm({
-    message: "Ready to start?",
-    initialValue: true,
-  });
-  if (prompts.isCancel(proceed) || proceed === false) {
-    prompts.cancel("Cancelled — credentials not set up.");
-    return null;
-  }
-
-  // Walk the steps sequentially. Each step waits for the user before
-  // moving on so they can work through the platform's UI without losing
-  // context.
   const fields: Record<string, string> = {};
-  for (let i = 0; i < spec.wizard.steps.length; i++) {
-    const step = spec.wizard.steps[i];
-    const stepNum = `${i + 1}/${spec.wizard.steps.length}`;
-    console.log(`\n${c.bold}[${stepNum}] ${step.title}${c.reset}\n`);
-    const choice = stepChoice(step, spec.fields);
-    if (choice) {
-      const chosen = await prompts.select({
-        message: choice.label,
-        initialValue: choice.default,
-        options: choice.options ?? [],
-      });
-      if (prompts.isCancel(chosen)) {
-        prompts.cancel("Cancelled — credentials not set up.");
-        return null;
-      }
-      fields[choice.name] = String(chosen);
-      console.log();
+  if (ctx.fieldsOnly) {
+    for (const step of spec.wizard.steps) {
+      const choice = stepChoice(step, spec.fields);
+      if (choice && !(await askChoice(choice, fields))) return null;
     }
-    console.log(stepBody(step, spec.fields, fields));
-
-    if (step.kind === "open-url" && step.url) {
-      console.log();
-      console.log(`  ${c.cyan}${step.url}${c.reset}`);
-      if (ctx.sameHost) {
-        const open = await prompts.confirm({
-          message: "Open this URL in your browser now?",
-          initialValue: true,
-        });
-        if (prompts.isCancel(open)) {
-          prompts.cancel("Cancelled.");
-          return null;
-        }
-        if (open) openInBrowser(step.url);
-      } else {
-        console.log(
-          `\n${c.dim}(CLI is on a different host than the collector — open the URL manually on whichever machine has a browser.)${c.reset}`,
-        );
-      }
-    }
-
-    // Don't gate the last step — we'll prompt for the field values next.
-    if (i < spec.wizard.steps.length - 1) {
-      const cont = await prompts.confirm({ message: "Done — continue?", initialValue: true });
-      if (prompts.isCancel(cont) || cont === false) {
-        prompts.cancel("Cancelled — credentials not set up.");
-        return null;
-      }
-    }
+  } else if (!(await walkSteps(providerName, spec, ctx.sameHost, fields))) {
+    return null;
   }
 
   console.log(`\n${c.bold}Paste the credentials you just created${c.reset}`);
@@ -308,7 +346,9 @@ export async function collectCredentialFields(
 
   for (const field of spec.fields) {
     if (field.hidden) {
-      const value = fields[field.name] ?? field.default;
+      // The guide is where the user registers the default, so without it only
+      // what they chose is sent.
+      const value = fields[field.name] ?? (ctx.fieldsOnly ? undefined : field.default);
       if (value) fields[field.name] = value;
       continue;
     }
@@ -354,6 +394,7 @@ export async function runCredentialsWizard(
     deviceId: string;
     sameHost: boolean;
     host?: WizardHost;
+    fieldsOnly?: boolean;
   },
 ): Promise<boolean> {
   // Refuse before collecting anything. The collector rejects a provider-wide
@@ -371,6 +412,29 @@ export async function runCredentialsWizard(
   const fields = await collectCredentialFields(entry, ctx);
   if (!fields) return false;
   return saveProviderCredentials(entry, ctx.deviceId, fields);
+}
+
+/**
+ * After a provider refused the saved application credential: offer to enter it
+ * again, without the setup steps. Returns whether a new one was saved; false
+ * when the user would rather not, or when the credential belongs to one account
+ * and is asked for by the sign-in itself.
+ */
+export async function reenterCredentials(deviceId: string, fileKey: string): Promise<boolean> {
+  const status = await fetchCredentialsStatus(deviceId);
+  const entry = status.items.find((item) => item.fileKey === fileKey);
+  if (!entry || entry.spec.perAccount) return false;
+  const prompts = await import("@clack/prompts");
+  const again = await prompts.confirm({
+    message: `Enter the ${entry.providerName} credentials again?`,
+    initialValue: true,
+  });
+  if (again !== true) return false;
+  return runCredentialsWizard(entry, {
+    deviceId,
+    sameHost: isSameHostAsCollector(status.hostname),
+    fieldsOnly: true,
+  });
 }
 
 /**

@@ -373,17 +373,18 @@ describe("POST /admin/auth-flows", () => {
 
 describe("a client that catches the provider's redirect itself", () => {
   test.each([
-    ["denied", "access_denied"],
-    ["failed", "an error the gateway has no words for"],
+    ["denied", "access_denied", "denied"],
+    ["failed", "an error the gateway has no words for", "unknown"],
   ])(
     "its %s sign-in ends the flow the way the gateway's own address does",
-    async (reason, error) => {
+    async (reason, error, code) => {
       const flow = startFlow("awaiting-user");
       const res = await postCancel(flow.id, JSON.stringify({ reason }));
       expect(res.status).toBe(200);
       expect(authFlows.get(flow.id)).toMatchObject({
         state: "error",
-        errorDetail: { code: "denied" },
+        errorMessage: friendlyOauthError(error),
+        errorDetail: { code },
       });
       expect(sendCommand).toHaveBeenCalledWith(
         COLLECTOR_DEVICE_ID,
@@ -557,7 +558,7 @@ describe("GET /oauth/callback", () => {
     const flow = startFlow("awaiting-user");
     const res = await getCallback(`state=${flow.id}&code=cb%40code`);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("Authorization received");
+    expect(await res.text()).toContain("Sign-in received");
     // Hono decodes the query param — the collector gets the decoded code.
     expect(sendCommand).toHaveBeenCalledWith(
       COLLECTOR_DEVICE_ID,
@@ -587,8 +588,16 @@ describe("GET /oauth/callback", () => {
     expect((await getCallback(`state=${flow.id}&code=one`)).status).toBe(200);
     const replay = await getCallback(`state=${flow.id}&code=two`);
     expect(replay.status).toBe(409);
-    expect(await replay.text()).toContain("already used");
+    expect(await replay.text()).toContain("already received");
     expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
+
+  test("a redirect for a sign-in that already ended is not called received", async () => {
+    const flow = startFlow("error");
+    const late = await getCallback(`state=${flow.id}&code=late`);
+    expect(late.status).toBe(409);
+    expect(await late.text()).toContain("has ended or expired");
+    expect(sendCommand).not.toHaveBeenCalled();
   });
 
   test("?error= on an awaiting flow flips it to error AND tells the collector someone refused", async () => {
@@ -616,12 +625,17 @@ describe("GET /oauth/callback", () => {
     );
   });
 
-  test("an unrecognised provider error is still a refusal, with the generic sentence", async () => {
+  test("an unrecognised provider error is told apart from a refusal and keeps the generic sentence", async () => {
     const flow = startFlow("awaiting-user");
     await getCallback(`state=${flow.id}&error=${encodeURIComponent("<script>oops</script>")}`);
     const detail = sendCommand.mock.calls[0]?.[2]?.detail as string;
     expect(detail).toBe(friendlyOauthError("anything-unmapped"));
     expect(detail).not.toContain("script");
+    // Nobody declined, so no client may say the sign-in was cancelled.
+    expect(authFlows.get(flow.id)).toMatchObject({
+      errorMessage: detail,
+      errorDetail: { code: "unknown" },
+    });
   });
 
   test("?error= on a non-awaiting flow leaves the flow untouched and sends nothing", async () => {

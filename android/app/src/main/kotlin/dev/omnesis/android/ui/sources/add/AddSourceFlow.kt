@@ -18,6 +18,7 @@ import dev.omnesis.android.transport.sourcesetup.SourceHost
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.transport.sourcesetup.SourceSetupGuide
+import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -100,8 +101,28 @@ class AddSourceFlow(
     /** Changing one computer's part in a source that exists already. */
     private data class MemberChange(val source: ListedSource, val isJoin: Boolean)
 
-    var stage by mutableStateOf<Stage>(Stage.Working(words(R.string.add_source_checking)))
-        private set
+    private var shownStage by mutableStateOf<Stage>(Stage.Working(words(R.string.add_source_checking)))
+    var stage: Stage
+        get() = shownStage
+        private set(next) {
+            if (next !is Stage.Working) {
+                if (firstPage == null) firstPage = next::class
+                if (firstPage != next::class) hasLeftFirstPage = true
+            }
+            shownStage = next
+        }
+
+    /** The kind of page the setup began with. */
+    private var firstPage: KClass<out Stage>? = null
+    private var hasLeftFirstPage = false
+
+    /** Whether the page says what the source is: the first one does, unless it is a sign-in or how the setup ended. */
+    val introducesSource: Boolean
+        get() = when (stage) {
+            is Stage.SigningIn, is Stage.SignInFailed, is Stage.Done, is Stage.Notice, is Stage.Failed -> false
+            else -> !hasLeftFirstPage && (firstPage == null || firstPage == stage::class)
+        }
+
     var device by mutableStateOf<SourceHost?>(null)
         private set
     var form by mutableStateOf(AddSourceForm.memberOf(offer))
@@ -120,6 +141,9 @@ class AddSourceFlow(
     private var joinAfterEnabling: SourceHost? = null
     private var runningIds: Set<String> = emptySet()
     private var accountCredentials: Map<String, String>? = null
+
+    /** What was picked in the credentials guide, for when they have to be entered again. */
+    private var credentialChoices: Map<String, String> = emptyMap()
     private var signedIn: SignInRecord? = null
     private var work: Job? = null
     private var hasLeft = false
@@ -367,6 +391,7 @@ class AddSourceFlow(
         val ask = (stage as? Stage.Credentials)?.ask ?: return
         val device = device ?: return
         credentialsProblem = null
+        credentialChoices = ask.choicesIn(fields)
         if (ask.isAccount) {
             accountCredentials = fields
             goTo(newSignIn())
@@ -394,13 +419,15 @@ class AddSourceFlow(
     }
 
     override fun changeCredentials() {
-        offer.credentials?.let { askForCredentials(it.fileKey) }
+        offer.credentials?.let { askForCredentials(it.fileKey, again = true) }
     }
 
-    private fun askForCredentials(fileKey: String) {
+    private fun askForCredentials(fileKey: String, again: Boolean = false) {
         val device = device ?: return
         perform(checking()) {
-            gateway.credentialsUnder(fileKey, device)?.let { Stage.Credentials(it) } ?: Stage.Failed(words(R.string.add_source_error_fallback))
+            gateway.credentialsUnder(fileKey, device)
+                ?.let { Stage.Credentials(it.copy(opensOnFields = again, choices = credentialChoices)) }
+                ?: Stage.Failed(words(R.string.add_source_error_fallback))
         }
     }
 
@@ -444,10 +471,10 @@ class AddSourceFlow(
     private val memberParams get() = form.params.filterKeys { it in offer.memberNames }
 
     /** The source's name, with its account when it has one of its own. */
-    private fun named(sourceId: String): String {
-        val account = sourceId.substringAfter(':', "")
-        return if (account.isEmpty() || account == "local") offer.name else "${offer.name} ($account)"
-    }
+    private fun named(sourceId: String): String = accountOf(sourceId)?.let { "${offer.name} ($it)" } ?: offer.name
+
+    /** The account of a source; null for one that has none of its own. */
+    private fun accountOf(sourceId: String): String? = sourceId.substringAfter(':', "").takeUnless { it.isEmpty() || it == "local" }
 
     private fun signInReport() = AddSourceReport(notices = signedIn?.notices.orEmpty(), accessEndsAt = signedIn?.accessEndsAt)
 
@@ -487,7 +514,7 @@ class AddSourceFlow(
                 } else {
                     // The computer still runs on the sign-in this one replaced.
                     gateway.finishSigningInAgain(device.id, offer.provider.id, source.accountId)
-                    report.with(words(R.string.add_source_renewed_title, named(source.id)), words(R.string.add_source_renewed_tail))
+                    report.with(words(R.string.add_source_already_connected, accountOf(source.id) ?: offer.name), words(R.string.add_source_renewed_tail))
                 }
             ExistingAccountChoice.Join -> {
                 gateway.joinSource(source.id, device.id, memberParams)
@@ -504,7 +531,7 @@ class AddSourceFlow(
         val added = gateway.addSource(
             AddSourceRequest(device.id, offer.id, accounts, form.params.ifEmpty { null }, form.chosenSettings.ifEmpty { null }),
         )
-        added.fold(report) { so, id -> so.with(words(R.string.add_source_added_title, named(id)), words(R.string.add_source_added_tail)) }
+        added.fold(report) { so, id -> so.with(words(R.string.add_source_added_title, offer.name), connectedAs(accountOf(id))) }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

@@ -1833,8 +1833,7 @@
     <string name="add_source_sign_in_covers">Этот вход охватывает ещё не добавленные аккаунты %2$s: %1$s. Выберите, какие добавить.</string>
     <string name="add_source_already_list">Уже добавлено: %1$s</string>
     <string name="add_source_connect_different">Использовать другой аккаунт %1$s</string>
-    <string name="add_source_added_title">%1$s добавлен.</string>
-    <string name="add_source_added_tail">Синхронизация скоро начнётся.</string>
+    <string name="add_source_added_title">Источник «%1$s» добавлен</string>
     <string name="add_source_joined_title">Теперь %1$s читает %2$s.</string>
     <string name="add_source_updated_title">Настройки на %1$s изменены.</string>
     <string name="add_source_updated_tail">Они применятся со следующей синхронизации.</string>
@@ -1862,16 +1861,10 @@
     <string name="add_source_scan_with">Отсканируйте этот код в %1$s</string>
     <string name="add_source_linked_devices">Откройте %1$s на телефоне и воспользуйтесь настройкой связанных устройств.</string>
     <string name="add_source_loopback_machine">компьютер, который читает этот источник</string>
-    <string name="add_source_loopback_title">Завершите этот вход на %1$s</string>
     <string name="add_source_copy_link">Копировать ссылку</string>
     <string name="add_source_link_copied">Ссылка скопирована. Откройте её на другом компьютере.</string>
-    <string name="add_source_continue_here">Всё равно продолжить здесь</string>
-    <string name="add_source_continue_here_open">Последняя страница не загрузится в этом браузере. Когда дойдёте до неё, скопируйте её адрес и откройте его в браузере на %1$s.</string>
-    <string name="add_source_continue_here_paste">Последняя страница не загрузится в этом браузере. Когда дойдёте до неё, скопируйте её адрес и вставьте его ниже или откройте в браузере на %1$s.</string>
-    <string name="add_source_open_here">Открыть страницу входа здесь</string>
-    <string name="add_source_paste_label">Адрес последней страницы или код из него</string>
-    <string name="add_source_paste_placeholder">https://…?code=… или только код</string>
-    <string name="add_source_submit_code">Отправить код</string>
+    <string name="add_source_paste_label">Адрес последней страницы</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Отправка…</string>
     <string name="add_source_code_submitted">Код отправлен. Завершаем вход…</string>
     <string name="add_source_code_already">Код для этого входа уже получен. Больше ничего вставлять не нужно.</string>
@@ -1913,7 +1906,7 @@
     <string name="add_source_all_added">Все аккаунты %1$s, найденные на %2$s, уже добавлены.</string>
     <string name="add_source_adding">Добавление источника…</string>
     <string name="add_source_checking">Проверка…</string>
-    <string name="add_source_renewed_tail">Его источники продолжат работу при следующей синхронизации.</string>
+    <string name="add_source_renewed_tail">Вход обновлён.</string>
     <string name="add_source_refused_member_paused">Уже настроен на %1$s, но приостановлен. Возобновите его в разделе «Источники».</string>
     <string name="add_source_refused_member">Уже настроен на %1$s.</string>
     <string name="add_source_refused_paused">Приостановлен на %1$s. Возобновите его в разделе «Источники», прежде чем добавлять на %2$s.</string>
@@ -1929,7 +1922,6 @@
     <string name="add_source_open_sign_in">Открыть страницу входа</string>
     <string name="add_source_return_here">Затем вернитесь сюда. Этот экран продолжит сам.</string>
     <string name="add_source_comes_back">Когда вы завершите вход, этот телефон вернёт вас сюда.</string>
-    <string name="add_source_declined">Вы отклонили вход, поэтому ничего не подключено.</string>
     <string name="add_source_refused_by_provider">Провайдер завершил вход, не предоставив доступ.</string>
     <string name="sign_in_page_done_title">Назад в Omnesis</string>
     <string name="sign_in_page_done">Omnesis получил данные входа и завершает его. Эту страницу можно закрыть.</string>
@@ -1937,7 +1929,6 @@
     <string name="sign_in_page_refused">Ничего не подключено. Закройте эту страницу и вернитесь в Omnesis.</string>
     <string name="add_source_loopback_screen_waits">Последняя страница этого входа загружается только на %1$s. Откройте там эту ссылку в любом браузере. Этот экран ждёт и продолжит сам.</string>
     <string name="add_source_loopback_waiting">Ожидание входа на %1$s…</string>
-    <string name="add_source_share_link">Поделиться ссылкой</string>
     <string name="add_source_share_code">Поделиться кодом</string>
     <string name="add_source_qr_same_phone">Если приложение для сканирования на этом телефоне, отправьте код на другой экран и отсканируйте его там.</string>
     <string name="add_source_unsupported_step">Приложение не может показать этот шаг входа. Обновите приложение и войдите снова.</string>
@@ -1948,7 +1939,6 @@
     <string name="add_source_wrong_account">Вы вошли как %1$s, но этот источник принадлежит %2$s. Войдите снова и выберите этот аккаунт.</string>
     <string name="add_source_scope_missing">Этому телефону не разрешено управлять источниками.</string>
     <string name="add_source_empty_body">Добавьте здесь свой первый источник.</string>
-    <string name="add_source_use_different_creds">Изменить учётные данные</string>
     <string name="source_admin_details">Подробности</string>
     <string name="source_admin_device_offline">Не в сети</string>
     <string name="source_admin_detach_shared_details">Если к этому моменту каждое устройство хранит собственные данные, отправленное этим устройством будет удалено.</string>
@@ -1960,9 +1950,25 @@
     <string name="add_source_connect_computer">Подключить компьютер</string>
     <string name="add_source_more_sources">Другие источники</string>
     <string name="add_source_move_instead">Перенести на другой компьютер</string>
-    <string name="add_source_not_back">Не вернулось само?</string>
-    <string name="add_source_other_way">Войти другим способом</string>
-    <string name="add_source_other_way_body">Если страница не открывается или сервис отклоняет вход, попробуйте другой способ.</string>
+    <string name="add_source_not_back">Не вернулось?</string>
+    <string name="add_source_other_way">Попробовать другой способ</string>
+    <string name="add_source_ways_title">Выберите другой способ вернуться после входа.</string>
+    <string name="add_source_ways_title_elsewhere">Выберите способ вернуться после входа.</string>
+    <string name="add_source_way_gateway">Ваш gateway</string>
+    <string name="add_source_way_page">Страница входа Omnesis</string>
+    <string name="add_source_way_phone">Этот телефон</string>
+    <string name="add_source_way_current">Используется сейчас</string>
+    <string name="add_source_way_passed_over">Пропущен в прошлый раз</string>
+    <string name="add_source_paste_yourself">Вставить самостоятельно</string>
+    <string name="add_source_paste_yourself_body">Завершите вход в любом браузере, затем вставьте адрес последней страницы.</string>
+    <string name="add_source_open_in_browser">Открыть в браузере</string>
+    <string name="add_source_awaiting_return">Ожидание входа. Если вы закрыли страницу, откройте её снова.</string>
+    <string name="add_source_connected_as">Подключено как %1$s. Omnesis уже читает данные.</string>
+    <string name="add_source_reading_now">Omnesis уже читает данные.</string>
+    <string name="add_source_already_connected">%1$s: уже подключено.</string>
+    <string name="add_source_cancelled_title">Вход отменён</string>
+    <string name="add_source_cancelled_body">Ничего не подключено.</string>
+    <string name="add_source_enter_again">Ввести снова</string>
     <string name="add_source_now_shared">Теперь %1$s может читать и другой компьютер.</string>
     <string name="source_detail_sync_now">Синхронизировать сейчас</string>
     <string name="source_detail_recent_items">Недавние элементы</string>

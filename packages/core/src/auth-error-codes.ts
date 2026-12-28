@@ -58,8 +58,9 @@
  *     Retryable once the operator frees it, which is why it cannot be
  *     `unsupported`, and local, which is why it cannot be `unavailable`.
  *   - `unknown` — the subprocess exited (or its stdout closed) without
- *     ever emitting a terminal `complete` or `error` event. Catch-all
- *     for "we lost the child mid-flow" cases.
+ *     ever emitting a terminal `complete` or `error` event, or the platform
+ *     sent the browser back with an error that is not a refusal. Its message
+ *     is all there is to explain it.
  */
 export const AUTH_ERROR_CODES = [
   "missing-credentials",

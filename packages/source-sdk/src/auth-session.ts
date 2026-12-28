@@ -41,7 +41,7 @@
  */
 
 import { object, toSourceParams, type ConfigField, type ConfigSchema } from "./config-schema.js";
-import type { SignInReturnTo } from "@omnesis/core";
+import type { ReturnWay, SignInReturnTo } from "@omnesis/core";
 import type { ConnectionState } from "./connection-state.js";
 import type { ProviderHost } from "./source-host.js";
 
@@ -110,6 +110,12 @@ export interface RedirectChallenge extends ChallengeCommon {
    * client sends as `returns.skip` to start over on it.
    */
   otherWay?: string[];
+  /**
+   * Added by the host: every way this sign-in could come back, in the order they
+   * are tried, when there are several. A client lists them and starts over on
+   * the one the user picks by sending its `skip` as `returns.skip`.
+   */
+  ways?: ReturnWay[];
   /**
    * Added by the gateway where signing in from any device is offered: the client
    * may take the redirect to `localhost` itself. Without it a client leaves that

@@ -46,8 +46,9 @@ final class DesktopSourceFlow {
     @ObservationIgnored var pollBackoff: (Int) -> Duration = DesktopSourceText.backoff(after:)
     /// The browser came back to this Mac, and its answer is on the way to the collecting computer.
     private(set) var signInReturned = false
-    /// Why the browser came back without access. It is no reason not to offer the sign-in again.
-    private(set) var refusedInBrowser: String?
+    /// How the browser came back without access. It is no reason not to offer the sign-in again.
+    private(set) var browserRefusal: BrowserRefusal?
+    enum BrowserRefusal { case declined, ended }
     @ObservationIgnored private var catcher: DesktopSignInCatcher?
     /// What the sign-in was started without, once it has started over another way.
     @ObservationIgnored private var skippedWays: [String]?
@@ -63,10 +64,16 @@ final class DesktopSourceFlow {
     var complete = false
     var needsCredentials = false
     var credentialsStep = 0
+    /// The steps are where the person registers what a hidden field holds.
+    var sawCredentialsSteps = false
     var gatewayOrigin: String?
     var notices: [AuthSnapshot.Notice] = []
     var pendingMove: DesktopSourceSettingsSnapshot?
     var keptPausedAfterMove = false
+    /// The accounts this setup brought into the library.
+    var addedAccounts: [String] = []
+    /// The accounts that were there before and are collected with a new sign-in.
+    var renewedAccounts: [String] = []
     let access = DesktopCollectionAccessFlow()
     var needsAccess = false
     private var unverifiedAccessChoices: Set<String> = []
@@ -121,8 +128,8 @@ final class DesktopSourceFlow {
     private var selectedCredentials: [String: String] {
         var selected: [String: String] = [:]
         for field in descriptor.credentials?.fields ?? [] {
-            let value = credentials[field.name] ?? (field.hidden == true ? field.default.map(expand) : nil)
-            if field.hidden == true, value?.isEmpty == true { continue }
+            let value = credentials[field.name] ?? (field.hidden == true && sawCredentialsSteps ? field.default.map(expand) : nil)
+            if field.hidden == true, value?.isEmpty != false { continue }
             selected[field.name] = value
         }
         return selected
@@ -450,7 +457,7 @@ final class DesktopSourceFlow {
     private func startAuthentication(_ current: Int, without ways: [String]? = nil) async throws {
         guard !descriptor.hasCompanionGuide else { throw DesktopAPIError.message("Open companion setup to continue.") }
         stopCatching()
-        refusedInBrowser = nil
+        browserRefusal = nil
         skippedWays = ways
         opensNextPage = ways != nil
         endsAtLibrary = false
@@ -546,6 +553,7 @@ final class DesktopSourceFlow {
                 try await api.mutate("POST", "admin/sources/add", body: [
                     "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": selectedParams,
                 ])
+                addedAccounts.append(account)
             }
         }
         try check(current)
@@ -561,6 +569,7 @@ final class DesktopSourceFlow {
             "deviceId": deviceId, "providerType": descriptor.provider?.id ?? descriptor.id,
             "accountId": account, "sourceType": descriptor.id,
         ])
+        if !addedAccounts.contains(account), !renewedAccounts.contains(account) { renewedAccounts.append(account) }
     }
 
     func confirmMove() async {
@@ -667,7 +676,7 @@ final class DesktopSourceFlow {
                             needsCredentials = true
                         }
                         if let message = next.errorMessage { DesktopSourceText.log(message) }
-                        error = refusedInBrowser ?? next.errorDetail?.remedy ?? "The sign-in didn’t finish. Try again."
+                        error = failure(of: next)
                         return
                     }
                     try await Task.sleep(for: .seconds(1))
@@ -681,6 +690,32 @@ final class DesktopSourceFlow {
                 }
             }
         }
+    }
+
+    /// What the person reads about a sign-in that ended with an error.
+    private func failure(of ended: AuthSnapshot) -> String {
+        if browserRefusal == .declined { return Self.nothingConnected }
+        if browserRefusal == .ended { return Self.notConnected }
+        let remedy = ended.errorDetail?.remedy
+        if wasCancelled, ended.errorMessage?.isEmpty != false, remedy?.isEmpty != false { return Self.nothingConnected }
+        guard accessKeyWasRefused || wasCancelled else { return remedy ?? "The sign-in didn’t finish. Try again." }
+        // The source names what was refused, which its remedy may leave out. It
+        // also says "denied" when a platform turns the account down.
+        let said = ended.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = [said, remedy.flatMap { said?.contains($0) == true ? nil : $0 }].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return "The provider didn’t accept the details you entered." }
+        return parts.map { ".!?…".contains($0.suffix(1)) ? $0 : "\($0)." }.joined(separator: " ")
+    }
+
+    /// The person turned the request down at the provider.
+    var wasCancelled: Bool {
+        guard auth?.state == "error" else { return false }
+        return browserRefusal.map { $0 == .declined } ?? (auth?.errorDetail?.code == "denied")
+    }
+
+    /// The provider does not know the access key the person entered, and there is a form to enter it again.
+    var accessKeyWasRefused: Bool {
+        auth?.state == "error" && auth?.errorDetail?.code == "credential-rejected" && descriptor.credentials != nil
     }
 
     /// Whether a sign-in opened at `url` in this Mac's browser can end here on behalf of the computer that
@@ -698,9 +733,19 @@ final class DesktopSourceFlow {
         DesktopReturnPage.origin(api.connection.capture?.url ?? api.connection.url)
     }
 
+    /// What to start over without to have the sign-in end the next way, when there is one.
+    var otherWay: [String]? {
+        auth?.pendingChallenge?.challenge.otherWay.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Every way the sign-in can come back, when the library lists them.
+    var returnWays: [SourceReturnWay] {
+        auth?.pendingChallenge?.challenge.ways?.list ?? []
+    }
+
     /// The sign-in asks for a browser and can start over to end another way.
     var hasAnotherWay: Bool {
-        auth?.pendingChallenge?.challenge.otherWay?.isEmpty == false
+        otherWay != nil || !returnWays.isEmpty
     }
 
     /// The sign-in was left for another way and the new one has not said what it needs.
@@ -713,8 +758,8 @@ final class DesktopSourceFlow {
     /// otherwise opens as it would without this Mac listening. True once the page is open.
     func openSignIn(at url: URL, in browser: (URL) -> Bool) async -> Bool {
         let challenge = auth?.pendingChallenge?.challenge
-        if await !catchReturn(of: url), hasAnotherWay, challenge?.otherWay != skippedWays {
-            await signInAnotherWay()
+        if await !catchReturn(of: url), let otherWay, otherWay != skippedWays {
+            await signIn(without: otherWay)
             return false
         }
         guard auth != nil else { return false }
@@ -728,10 +773,9 @@ final class DesktopSourceFlow {
         return true
     }
 
-    /// Leaves this sign-in for one that ends somewhere else, and opens its page.
-    func signInAnotherWay() async {
-        guard isCurrentAPI?() != false, !busy, let previous = flowId, hasAnotherWay,
-              let ways = auth?.pendingChallenge?.challenge.otherWay else { return }
+    /// Leaves this sign-in for one that comes back another way than `ways`, and opens its page.
+    func signIn(without ways: [String]) async {
+        guard isCurrentAPI?() != false, !busy, let previous = flowId, auth?.pendingChallenge != nil else { return }
         generation += 1
         let current = generation
         observation?.cancel()
@@ -819,7 +863,7 @@ final class DesktopSourceFlow {
             if let scope { body["scope"] = scope }
             try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: body)
         case .refused(let denied):
-            refusedInBrowser = denied ? Self.declined : Self.notConnected
+            browserRefusal = denied ? .declined : .ended
             try await api.mutate(
                 "POST", "admin/auth-flows/\(pathPart(flowId))/cancel", body: ["reason": denied ? "denied" : "failed"]
             )
@@ -847,7 +891,7 @@ final class DesktopSourceFlow {
                 throw DesktopAPIError.message("This sign-in step expired. Cancel and start again.")
             }
             if challenge.kind == "redirect" {
-                guard let text = answer["url"], !text.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
+                guard let text = answer["url"], !text.isEmpty else { throw DesktopAPIError.message("Paste the address of the last page.") }
                 try await sendPasted(text, page: challenge.url, to: flowId, current)
             } else {
                 var values: [String: Any] = [:]
@@ -912,9 +956,9 @@ final class DesktopSourceFlow {
     }
 
     var canRetryAuthentication: Bool {
-        if refusedInBrowser != nil { return true }
+        if wasCancelled || browserRefusal != nil { return true }
         guard let code = auth?.errorDetail?.code else { return true }
-        return !["denied", "unsupported", "insecure-connection", "identity-mismatch", "duplicate"].contains(code)
+        return !["unsupported", "insecure-connection", "identity-mismatch", "duplicate"].contains(code)
     }
 
     func reviewCredentials() async {
@@ -981,7 +1025,10 @@ final class DesktopSourceFlow {
         let cleanup = presentationCleanup
         presentationCleanup = nil
         await cleanup?.value
-        guard let previous, !complete else { return }
+        guard !complete else { return }
+        addedAccounts = []
+        renewedAccounts = []
+        guard let previous else { return }
         do { try await api.mutate("POST", "admin/auth-flows/\(pathPart(previous))/cancel") }
         catch { if generation == current { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
@@ -1043,7 +1090,7 @@ final class DesktopSourceFlow {
 
 extension DesktopSourceFlow {
     static let reconnecting = "Omnesis can’t check on the sign-in right now. It keeps trying."
-    static let declined = "Access was declined in the browser, so Omnesis can’t read this source."
+    static let nothingConnected = "Nothing was connected."
     static let notConnected = "The provider ended the sign-in without giving access. Nothing was connected. Try again."
     static let otherAddress = "That isn’t the address this sign-in ended on. Copy it from the last page and paste it again."
     static let returnPages = DesktopSignInCatcher.Pages(

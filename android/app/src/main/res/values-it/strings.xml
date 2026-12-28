@@ -1789,8 +1789,7 @@
     <string name="add_source_sign_in_covers">Questo accesso comprende %1$s account %2$s non ancora aggiunti. Scegli quelli da aggiungere.</string>
     <string name="add_source_already_list">Già aggiunti: %1$s</string>
     <string name="add_source_connect_different">Usa un altro account %1$s</string>
-    <string name="add_source_added_title">%1$s aggiunta.</string>
-    <string name="add_source_added_tail">La sincronizzazione inizierà a breve.</string>
+    <string name="add_source_added_title">%1$s aggiunta</string>
     <string name="add_source_joined_title">Ora %1$s legge %2$s.</string>
     <string name="add_source_updated_title">Impostazioni modificate su %1$s.</string>
     <string name="add_source_updated_tail">Si applicano dalla prossima sincronizzazione.</string>
@@ -1818,16 +1817,10 @@
     <string name="add_source_scan_with">Scansiona questo codice con %1$s</string>
     <string name="add_source_linked_devices">Apri %1$s sul telefono e usa l\'impostazione dei dispositivi collegati.</string>
     <string name="add_source_loopback_machine">il computer che legge questa sorgente</string>
-    <string name="add_source_loopback_title">Completa questo accesso su %1$s</string>
     <string name="add_source_copy_link">Copia link</string>
     <string name="add_source_link_copied">Link copiato. Aprilo sull\'altro computer.</string>
-    <string name="add_source_continue_here">Continua comunque qui</string>
-    <string name="add_source_continue_here_open">L\'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e aprilo in un browser su %1$s.</string>
-    <string name="add_source_continue_here_paste">L\'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e incollalo qui sotto, oppure aprilo in un browser su %1$s.</string>
-    <string name="add_source_open_here">Apri qui la pagina di accesso</string>
-    <string name="add_source_paste_label">Indirizzo dell’ultima pagina, o il codice che contiene</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — oppure solo il codice</string>
-    <string name="add_source_submit_code">Invia codice</string>
+    <string name="add_source_paste_label">Indirizzo dell’ultima pagina</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Invio…</string>
     <string name="add_source_code_submitted">Codice inviato. Completamento dell’accesso…</string>
     <string name="add_source_code_already">Questo accesso ha già il suo codice. Non serve incollare altro.</string>
@@ -1869,7 +1862,7 @@
     <string name="add_source_all_added">Tutti gli account %1$s trovati su %2$s sono già stati aggiunti.</string>
     <string name="add_source_adding">Aggiunta della sorgente…</string>
     <string name="add_source_checking">Verifica in corso…</string>
-    <string name="add_source_renewed_tail">Le sue sorgenti riprendono alla prossima sincronizzazione.</string>
+    <string name="add_source_renewed_tail">Il suo accesso è stato rinnovato.</string>
     <string name="add_source_refused_member_paused">Già configurata su %1$s, ma in pausa. Riprendila da Sorgenti.</string>
     <string name="add_source_refused_member">Già configurata su %1$s.</string>
     <string name="add_source_refused_paused">In pausa su %1$s. Riprendila da Sorgenti prima di aggiungerla a %2$s.</string>
@@ -1885,7 +1878,6 @@
     <string name="add_source_open_sign_in">Apri la pagina di accesso</string>
     <string name="add_source_return_here">Poi torna qui. Questa schermata prosegue da sola.</string>
     <string name="add_source_comes_back">Quando hai finito di accedere, questo telefono ti riporta qui.</string>
-    <string name="add_source_declined">Hai rifiutato l’accesso, quindi non è stato collegato nulla.</string>
     <string name="add_source_refused_by_provider">Il fornitore ha terminato l’accesso senza concedere l’autorizzazione.</string>
     <string name="sign_in_page_done_title">Torna a Omnesis</string>
     <string name="sign_in_page_done">Omnesis ha ricevuto l’accesso e lo sta completando. Puoi chiudere questa pagina.</string>
@@ -1893,7 +1885,6 @@
     <string name="sign_in_page_refused">Non è stato collegato nulla. Puoi chiudere questa pagina e tornare a Omnesis.</string>
     <string name="add_source_loopback_screen_waits">L’ultima pagina di questo accesso si carica solo su %1$s. Apri questo link lì, in qualsiasi browser. Questa schermata resta in attesa e prosegue da sola.</string>
     <string name="add_source_loopback_waiting">In attesa dell’accesso su %1$s…</string>
-    <string name="add_source_share_link">Condividi link</string>
     <string name="add_source_share_code">Condividi il codice</string>
     <string name="add_source_qr_same_phone">Se l’app che lo scansiona è su questo telefono, condividi il codice su un altro schermo e scansionalo da lì.</string>
     <string name="add_source_unsupported_step">Questa app non può mostrare questo passaggio dell’accesso. Aggiorna l’app, poi accedi di nuovo.</string>
@@ -1904,7 +1895,6 @@
     <string name="add_source_wrong_account">Hai effettuato l’accesso come %1$s, ma questa sorgente appartiene a %2$s. Accedi di nuovo e scegli quell’account.</string>
     <string name="add_source_scope_missing">Questo telefono non è autorizzato a gestire le sorgenti.</string>
     <string name="add_source_empty_body">Aggiungi qui la tua prima sorgente.</string>
-    <string name="add_source_use_different_creds">Modifica le credenziali</string>
     <string name="source_admin_details">Dettagli</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se al momento dell’operazione ogni dispositivo ha dati propri, ciò che questo dispositivo ha inviato viene eliminato.</string>
@@ -1916,9 +1906,25 @@
     <string name="add_source_connect_computer">Collega un computer</string>
     <string name="add_source_more_sources">Altre sorgenti</string>
     <string name="add_source_move_instead">Spostala su un altro computer</string>
-    <string name="add_source_not_back">Non è tornato da solo?</string>
-    <string name="add_source_other_way">Accedi in un altro modo</string>
-    <string name="add_source_other_way_body">Se la pagina non si apre o il fornitore rifiuta l’accesso, prova in un altro modo.</string>
+    <string name="add_source_not_back">Non è tornato?</string>
+    <string name="add_source_other_way">Prova un altro modo</string>
+    <string name="add_source_ways_title">Scegli un altro modo per far tornare l’accesso.</string>
+    <string name="add_source_ways_title_elsewhere">Scegli in che modo far tornare l’accesso.</string>
+    <string name="add_source_way_gateway">Il tuo gateway</string>
+    <string name="add_source_way_page">Pagina di accesso di Omnesis</string>
+    <string name="add_source_way_phone">Questo telefono</string>
+    <string name="add_source_way_current">In uso</string>
+    <string name="add_source_way_passed_over">Saltato l’ultima volta</string>
+    <string name="add_source_paste_yourself">Incolla tu l’indirizzo</string>
+    <string name="add_source_paste_yourself_body">Completa l’accesso in qualsiasi browser, poi incolla l’indirizzo dell’ultima pagina.</string>
+    <string name="add_source_open_in_browser">Apri nel browser</string>
+    <string name="add_source_awaiting_return">In attesa dell’accesso. Se hai chiuso la pagina, aprila di nuovo.</string>
+    <string name="add_source_connected_as">Connesso come %1$s. Omnesis sta già leggendo i dati.</string>
+    <string name="add_source_reading_now">Omnesis sta già leggendo i dati.</string>
+    <string name="add_source_already_connected">%1$s era già connesso.</string>
+    <string name="add_source_cancelled_title">Accesso annullato</string>
+    <string name="add_source_cancelled_body">Non è stato collegato nulla.</string>
+    <string name="add_source_enter_again">Inseriscile di nuovo</string>
     <string name="add_source_now_shared">Ora un altro computer può leggere %1$s.</string>
     <string name="source_detail_sync_now">Sincronizza ora</string>
     <string name="source_detail_recent_items">Elementi recenti</string>

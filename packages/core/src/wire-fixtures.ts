@@ -175,7 +175,29 @@ export const CONTRACT_MESSAGE_FIXTURES: readonly WireFixture[] = [
         url: "https://accounts.example.com/authorize?state=fixture-flow&redirect_uri=https%3A%2F%2Fsignin.example.com%2Freturn",
         via: "page",
         page: "https://signin.example.com/return",
-        otherWay: ["page"],
+        otherWay: ["https://signin.example.com/return"],
+        ways: [
+          {
+            via: "gateway",
+            address: "https://omnesis.example.com/oauth/callback",
+            skip: ["https://signin.example.com/return", "localhost"],
+            passedOver: true,
+          },
+          {
+            via: "page",
+            address: "https://signin.example.com/return",
+            skip: ["https://omnesis.example.com/oauth/callback", "localhost"],
+            current: true,
+          },
+          {
+            via: "loopback",
+            address: "http://localhost:3000/oauth2callback",
+            skip: [
+              "https://omnesis.example.com/oauth/callback",
+              "https://signin.example.com/return",
+            ],
+          },
+        ],
         catchable: true,
       },
       expectsAnswer: true,

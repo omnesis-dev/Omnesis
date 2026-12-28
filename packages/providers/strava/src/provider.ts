@@ -354,10 +354,9 @@ function tokenExchangeFailure(status: number, body: string): AuthFailure {
   if (status === 401 || /invalid_client/.test(body)) {
     return new AuthFailure(
       "credential-rejected",
-      `Strava refused this install's API application (HTTP ${status}).`,
+      "Strava says the client ID or the client secret is wrong.",
       {
-        remedy:
-          "Check the client ID and secret against the Strava API settings page, set them again, then retry.",
+        remedy: "Copy both again from Strava's API settings page, then enter them here.",
       },
     );
   }

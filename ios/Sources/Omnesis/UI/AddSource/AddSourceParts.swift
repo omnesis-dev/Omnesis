@@ -12,11 +12,12 @@ enum AddSourceShape {
 /// A short message in a tinted box, with an optional title above it.
 struct AddSourceNote: View {
     enum Tone {
-        case info, success, warning, danger
+        case info, neutral, success, warning, danger
 
         var color: Color {
             switch self {
             case .info: Theme.accent
+            case .neutral: Theme.textSecondary
             case .success: Theme.success
             case .warning: Theme.warning
             case .danger: Theme.danger
@@ -26,6 +27,7 @@ struct AddSourceNote: View {
         var symbol: String {
             switch self {
             case .info: "info.circle.fill"
+            case .neutral: "minus.circle.fill"
             case .success: "checkmark.circle.fill"
             case .warning: "exclamationmark.triangle.fill"
             case .danger: "exclamationmark.circle.fill"
@@ -166,7 +168,7 @@ struct AddSourceFold<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
                 HStack {
                     Text(title).foregroundStyle(Theme.accent).multilineTextAlignment(.leading)
@@ -177,6 +179,7 @@ struct AddSourceFold<Content: View>: View {
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                         .accessibilityHidden(true)
                 }
+                .padding(.vertical, Theme.Spacing.sm)
                 .frame(minHeight: Theme.tapTarget)
                 .contentShape(.rect)
             }

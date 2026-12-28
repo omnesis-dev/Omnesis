@@ -24,33 +24,39 @@ import {
 
 const log = createLogger("collector:sign-in");
 
-/** What a gateway that says nothing about the browser leaves: a redirect to `localhost`. */
-const UNKNOWN_BROWSER: ReturnOptions = { localhost: "paste", page: false, gateways: [], skip: [] };
-
 /**
- * The way back for this sign-in, or undefined for a provider that registers no
- * addresses and for credentials saved without a list: those keep the one
- * address the provider always used.
+ * The way back for this sign-in, or undefined to leave it to the provider,
+ * which ends it on `publicBaseUrl` or on `localhost` as it always does. That is
+ * so for a provider that registers no addresses, for credentials saved without
+ * a list, and where neither the gateway nor the client says anything about the
+ * browser (`options` is undefined).
  */
 export async function chooseSignInReturn(
   spec: ProviderCredentialsSpec | undefined,
   options: ReturnOptions | undefined,
   configDir: string,
+  publicBaseUrl?: string,
 ): Promise<ReturnChoice | undefined> {
   if (!spec?.returnAddresses) return undefined;
   const saved = await readProviderCredentials(spec.fileKey, configDir);
   const registered = saved?.[RETURN_ADDRESSES_FIELD];
   if (!registered) return undefined;
+  const { localhost } = spec.returnAddresses;
   const choose = (from: ReturnOptions) =>
-    chooseReturn(registered, saved[PASSED_OVER_ADDRESSES_FIELD] ?? "", from);
-  const browser = options ?? UNKNOWN_BROWSER;
-  const choice = choose(browser);
+    chooseReturn(registered, saved[PASSED_OVER_ADDRESSES_FIELD] ?? "", from, localhost);
+  if (!options) {
+    // The provider may not know that its public address is not on the list.
+    if (!publicBaseUrl) return undefined;
+    const known = choose({ localhost: "paste", page: false, gateways: [publicBaseUrl], skip: [] });
+    return known.returnTo.via === "gateway" ? undefined : { returnTo: known.returnTo };
+  }
+  const choice = choose(options);
   // A provider listens on its `localhost` address whoever catches the redirect,
   // so a program that holds it here would end the sign-in before it starts.
   if (choice.returnTo.via !== "loopback" || !choice.otherWay) return choice;
-  if (await isFree(spec.returnAddresses.localhost)) return choice;
-  log.info(`${spec.returnAddresses.localhost} is taken on this computer; using another way back`);
-  return choose({ ...browser, skip: choice.otherWay });
+  if (await isFree(localhost)) return choice;
+  log.info(`${localhost} is taken on this computer; using another way back`);
+  return choose({ ...options, skip: choice.otherWay });
 }
 
 /**
@@ -85,6 +91,25 @@ export async function rememberPassedOver(
     // The sign-in itself succeeded; the next one only starts without this hint.
     log.warn(`Could not note the return addresses passed over: ${toErrorMessage(error)}`);
   }
+}
+
+/**
+ * `fields` as they are saved. Credentials entered again without the list, for
+ * the app the saved ones belong to, keep it: the addresses are still registered
+ * there. Another app has its own, so nothing is carried over to it.
+ */
+export async function keepReturnAddresses(
+  spec: ProviderCredentialsSpec,
+  fields: Record<string, string>,
+  configDir: string,
+): Promise<Record<string, string>> {
+  if (!spec.returnAddresses || fields[RETURN_ADDRESSES_FIELD]) return fields;
+  const saved = await readProviderCredentials(spec.fileKey, configDir).catch(() => null);
+  const registered = saved?.[RETURN_ADDRESSES_FIELD];
+  const isSameApp = spec.fields.every(
+    ({ name, secret }) => secret || (saved?.[name] ?? "") === (fields[name] ?? ""),
+  );
+  return registered && isSameApp ? { ...fields, [RETURN_ADDRESSES_FIELD]: registered } : fields;
 }
 
 /** Whether a listener could take `address`, a `localhost` URL, on this computer. */
