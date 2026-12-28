@@ -1,0 +1,8 @@
+{
+  "journeys": ["notes", "ask"],
+  "notNeeded": {
+    "portal": "A lost connection does not close the page there: the draft stays where it is written (the Linux and Windows applications hold it in conversations.unsent). Only the Mac app rebuilt its pages with an empty one.",
+    "phones": "A lost connection does not close the page there: the draft stays where it is written (the Linux and Windows applications hold it in conversations.unsent). Only the Mac app rebuilt its pages with an empty one.",
+    "linux-windows": "A lost connection does not close the page there: the draft stays where it is written (the Linux and Windows applications hold it in conversations.unsent). Only the Mac app rebuilt its pages with an empty one."
+  }
+}

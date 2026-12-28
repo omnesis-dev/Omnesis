@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/safari"],
-  "notNeeded": {
-    "macos": "The Mac app's Safari extension is built from this same bundle (macos-experimental/project.yml takes ios/Sources/OmnesisSafariExtension/Resources). The change is in the shared capture rules, which also keep pages at the gateway's other listed addresses out; the Mac app's own code hands over one gateway host as before and needs no change."
-  }
-}

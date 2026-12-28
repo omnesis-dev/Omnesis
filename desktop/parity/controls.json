@@ -41,7 +41,6 @@
     "source-actions-*": "sources-table",
     "source-move-title": "source-setup",
     "source-move-details": "source-setup",
-    "collecting-data-*": "collecting-data",
     "computer-address-failure": "inline-pairing-error",
     "computer-address-waiting": "phone-pairing-waiting",
     "pairing-install-extension": "source-guide-link-*",
@@ -85,6 +84,18 @@
     "update-confirm": "update-go-back"
   },
   "macosOnly": [
+    {
+      "reason": "Only the Mac app can cancel its own start, so only it has a page for a cancelled one.",
+      "controls": ["startup-cancelled", "startup-cancelled-retry"]
+    },
+    {
+      "reason": "The Linux and Windows applications say why a library cannot start in a change of their own, under the same names. Remove this entry with it.",
+      "controls": ["library-start-failure", "library-start-restore"]
+    },
+    {
+      "reason": "The Linux and Windows applications still owe a way to finish without collecting: surfaces/answers names it.",
+      "controls": ["resume-library-use-only"]
+    },
     {
       "reason": "The Mac app can request a fresh service status while waiting for its collector identity. The shared desktop checklist opens Devices and refreshes automatically.",
       "controls": ["setup-check-collector"]

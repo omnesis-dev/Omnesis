@@ -37,6 +37,7 @@
       "OmnesisDesktop/DesktopDevicePairing.swift",
       "OmnesisDesktop/DesktopStoreLinks.swift",
       "OmnesisDesktop/DeviceIcons.swift",
+      "OmnesisDesktop/DesktopDeviceLeaving.swift",
       "OmnesisDesktop/DevicesView.swift"
     ],
     "linux-windows": ["screens/devices/", "library/qr.ts"]
