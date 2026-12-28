@@ -140,7 +140,12 @@ export function resolveInboundLinks(
   let documentPhoneRegion: string | undefined;
   if (meta) {
     const parsed = documentsMetadataCodec.parseWithFallback(meta.metadata, { rowId: docId }) as {
-      extra?: { threadId?: unknown; conversationId?: unknown; iCalUID?: unknown };
+      extra?: {
+        threadId?: unknown;
+        conversationId?: unknown;
+        iCalUID?: unknown;
+        eventId?: unknown;
+      };
       ingestionContext?: { phoneRegion?: string };
     };
     documentPhoneRegion = parsed.ingestionContext?.phoneRegion;
@@ -158,12 +163,11 @@ export function resolveInboundLinks(
       resolved += threadResult.changes;
     }
 
-    // 5. Calendar-event match via iCalUID. Cross-source by
-    // design — an ICS attachment from outlook-email links to the
-    // matching event in google-calendar (or, in future, any other
-    // calendar-source). No same-source scoping clause.
-    const iCalUID = parsed?.extra?.iCalUID;
-    if (typeof iCalUID === "string" && iCalUID.length > 0) {
+    // 5. Calendar-event match via either identifier an event carries.
+    // Cross-source by design — an ICS attachment from one source links to
+    // the matching event in another. No same-source scoping clause.
+    for (const identifier of [parsed?.extra?.iCalUID, parsed?.extra?.eventId]) {
+      if (typeof identifier !== "string" || identifier.length === 0) continue;
       const calResult = db
         .prepare(
           `UPDATE document_links SET target_doc_id = ?, resolved_at = ?
@@ -171,7 +175,7 @@ export function resolveInboundLinks(
            AND normalized_target = ?
            AND source_doc_id != ?`,
         )
-        .run(docId, now, iCalUID, docId);
+        .run(docId, now, identifier, docId);
       resolved += calResult.changes;
     }
   }
@@ -389,25 +393,34 @@ function resolveSharesPhoneLink(
 }
 
 /**
- * Resolve an `iCalUID` to the calendar event document carrying it.
- * Cross-source by design — an ICS attachment from `outlook-email:...`
- * resolves to a `google-calendar:...` event with the matching UID. The
- * event source must populate `metadata.extra.iCalUID` (Google Calendar
- * and Apple Calendar do this).
+ * Resolve a calendar-event identifier to the event document carrying it, as
+ * its RFC 5545 `metadata.extra.iCalUID` or else as the calendar service's own
+ * `metadata.extra.eventId`. Cross-source by design — the document naming the
+ * event and the event itself usually come from different sources. The same
+ * event held by several calendars matches more than once; any copy will do.
  */
 function resolveCalendarEventLink(
   db: Db,
-  iCalUID: string,
+  identifier: string,
   sourceDocId: string,
 ): { docId: string } | null {
-  const row = db
-    .prepare<[string, string], { id: string }>(
-      `SELECT id FROM documents
-        WHERE json_extract(metadata, '$.extra.iCalUID') = ?
-          AND id != ?
-        LIMIT 1`,
-    )
-    .get(iCalUID, sourceDocId);
+  // One statement per path: each is served by its own partial expression
+  // index, which the path must be spelled out literally to match.
+  const row =
+    db
+      .prepare<[string, string], { id: string }>(
+        `SELECT id FROM documents
+          WHERE json_extract(metadata, '$.extra.iCalUID') = ? AND id != ?
+          LIMIT 1`,
+      )
+      .get(identifier, sourceDocId) ??
+    db
+      .prepare<[string, string], { id: string }>(
+        `SELECT id FROM documents
+          WHERE json_extract(metadata, '$.extra.eventId') = ? AND id != ?
+          LIMIT 1`,
+      )
+      .get(identifier, sourceDocId);
   return row ? { docId: row.id } : null;
 }
 

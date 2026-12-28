@@ -134,6 +134,47 @@ describe("google-drive urlCanonicalizer — collapses every Drive/Docs URL flavo
   }
 });
 
+describe("google-calendar event links — every URL naming one event shares its htmlLink form", () => {
+  const EID = "aW52ZW50ZWRldmVudDAwMSBtYXlhQGV4YW1wbGUuY29t";
+  const canonical = `https://www.google.com/calendar/event?eid=${EID}`;
+  const calendar = googleProvider.sources.find((source) => source.id === "google-calendar");
+
+  test.each([
+    canonical,
+    `${canonical}&ctz=Europe/Paris`,
+    `https://calendar.google.com/calendar/event?eid=${EID}`,
+    `https://calendar.google.com/calendar/event?action=RESPOND&eid=${EID}&rst=1&tok=invented&ctz=Europe%2FParis&hl=en&es=0`,
+    `http://calendar.google.com/calendar/event?action=VIEW&eid=${EID}`,
+    `https://calendar.google.com/calendar/u/0/event?eid=${EID}`,
+    `https://calendar.google.com/calendar/u/1/render?eid=${EID}`,
+    `https://calendar.google.com/calendar/u/0/r?eid=${EID}`,
+    `https://calendar.google.com/calendar/u/0/r/week/2026/3/2?eid=${EID}`,
+    `https://calendar.google.com/calendar/event?eid=${EID}%3D%3D&hl=en`,
+    `https://calendar.google.com/calendar/event?eid=${EID}==`,
+  ])("%s", (url) => {
+    expect(normalizeUrl(url, registry)).toBe(canonical);
+  });
+
+  test.each([
+    "https://calendar.google.com/calendar/u/0/r/week/2026/3/2",
+    "https://calendar.google.com/calendar/event?action=TEMPLATE&text=Lunch",
+    `https://www.google.com/search?eid=${EID}&q=lunch`,
+    `https://calendar.google.com/calendar/event?neid=${EID}`,
+  ])("leaves %s alone", (url) => {
+    expect(normalizeUrl(url, registry)).toBe(normalizeUrl(url));
+  });
+
+  // A link is kept for an event that has not synced yet only when its stored,
+  // canonical form matches the source's own url pattern.
+  test("the canonical form matches the declared url pattern", () => {
+    const patterns = (calendar?.urlPatterns ?? []).map(({ regex }) => new RegExp(regex));
+    expect(patterns.some((pattern) => pattern.test(canonical))).toBe(true);
+    expect(patterns.some((pattern) => pattern.test("https://www.google.com/search?q=eid"))).toBe(
+      false,
+    );
+  });
+});
+
 test("browser Gmail identities preserve explicit mailbox authority and folder aliases", () => {
   const spec = googleProvider.sources.find((source) => source.id === "gmail")?.urlCanonicalizer;
 
