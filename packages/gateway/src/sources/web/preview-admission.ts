@@ -12,9 +12,8 @@ import type { WebCapturePolicyService } from "./capture-policy.js";
  * Only while the shared policy has screenshots switched on, and only for a
  * page the policy would still let a browser capture now: an excluded or owned
  * domain, a skipped path, a pause and a page deleted for good refuse it the
- * way they refuse the page itself. The gateway's own hosts are those the policy
- * lists and the one the browser addressed, which the browser itself refuses to
- * capture.
+ * way they refuse the page itself. The gateway's own host is the one the
+ * browser addressed, which is the host the browser itself refuses to capture.
  */
 export function webPreviewAdmission(
   policy: Pick<WebCapturePolicyService, "read">,
@@ -33,7 +32,7 @@ export function webPreviewAdmission(
       return { status: 422, code: "PREVIEW_NOT_ALLOWED", message: "The page has no address" };
     }
     const verdict = judgeCaptureUrl(current, target.sourceUrl, {
-      gatewayHosts: [requestHost],
+      gatewayHost: requestHost,
       now: now(),
       externalId: target.externalId,
     });

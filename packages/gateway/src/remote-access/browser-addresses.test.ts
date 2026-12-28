@@ -24,8 +24,7 @@ function book(options: Partial<BrowserAddressesOptions> & { origins?: string[] }
 describe("BrowserAddresses", () => {
   test("names the relay's address apart from the direct ones", async () => {
     const { addresses } = book();
-    await addresses.refresh();
-    expect(addresses.current()).toEqual([
+    expect(await addresses.list()).toEqual([
       { origin: RELAY, via: "relay" },
       { origin: DOMAIN, via: "direct" },
       { origin: DEVICE, via: "direct" },
@@ -37,28 +36,25 @@ describe("BrowserAddresses", () => {
       relay: () => Promise.resolve({ origin: RELAY, trusted: false }),
       tailnet: () => ({ origin: DEVICE, trusted: false }),
     });
-    await addresses.refresh();
-    expect(addresses.current()).toEqual([{ origin: DOMAIN, via: "direct" }]);
+    expect(await addresses.list()).toEqual([{ origin: DOMAIN, via: "direct" }]);
   });
 
   test("looks again only once the list is stale, and drops an address that is gone", async () => {
     const { addresses, toRegister, pass } = book();
-    await addresses.refresh();
-    await addresses.refresh();
+    await addresses.list();
+    await addresses.list();
     expect(toRegister).toHaveBeenCalledTimes(1);
     toRegister.mockResolvedValue([DOMAIN]);
     pass(60_000);
-    await addresses.refresh();
-    expect(addresses.current()).toEqual([{ origin: DOMAIN, via: "direct" }]);
+    expect(await addresses.list()).toEqual([{ origin: DOMAIN, via: "direct" }]);
   });
 
   test("keeps the last list when a look-up fails", async () => {
     const { addresses, toRegister, pass } = book();
-    await addresses.refresh();
+    await addresses.list();
     toRegister.mockRejectedValue(new Error("no answer"));
     pass(60_000);
-    await addresses.refresh();
-    expect(addresses.current()).toHaveLength(3);
+    expect(await addresses.list()).toHaveLength(3);
   });
 
   test("a slow look-up does not hold up the reader, and its answer is used later", async () => {
@@ -67,9 +63,8 @@ describe("BrowserAddresses", () => {
       waitMs: 1,
       addresses: { toRegister: () => new Promise((resolve) => (answer = resolve)) },
     });
-    await addresses.refresh();
-    expect(addresses.current()).toBeUndefined();
+    expect(await addresses.list()).toBeUndefined();
     answer([DOMAIN]);
-    await vi.waitFor(() => expect(addresses.current()).toHaveLength(1));
+    await vi.waitFor(async () => expect(await addresses.list()).toHaveLength(1));
   });
 });

@@ -56,7 +56,12 @@ import { httpActivityName, withActivity } from "./observability/main-activity.js
 type Db = Database.Database;
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { isTokenActive, lookupToken, lookupSession } from "./data/repositories/TokenRepository.js";
+import {
+  gatewayProofs,
+  isTokenActive,
+  lookupToken,
+  lookupSession,
+} from "./data/repositories/TokenRepository.js";
 import { finishDocumentCascade } from "./absence/document-cascade.js";
 import { StorageRetentionService } from "./storage/retention.js";
 import { StorageService } from "./storage/service.js";
@@ -179,6 +184,7 @@ import {
   mountSyncStateRoutes,
 } from "./http/routes/documents.js";
 import { mountDevAnnotationsRoutes } from "./http/routes/dev-annotations.js";
+import { mountGatewayProofRoute } from "./http/routes/gateway-proof.js";
 import { mountWebCapturePolicyRoutes } from "./http/routes/web-capture-policy.js";
 import { WebCapturePolicyService } from "./sources/web/capture-policy.js";
 import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js";
@@ -2312,6 +2318,7 @@ export function createServer(
   });
   webCapturePolicyRef.current = webCapturePolicy;
   mountWebCapturePolicyRoutes(app, webCapturePolicy);
+  mountGatewayProofRoute(app, (deviceId, nonce) => gatewayProofs(db, deviceId, nonce));
 
   if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
   mountDocumentPreviewRoutes(app, previewService);

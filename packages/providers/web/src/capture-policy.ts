@@ -74,11 +74,14 @@ export interface WebCapturePolicy extends Omit<WebCaptureSettings, "screenshots"
   removedPagesTruncated: boolean;
   /**
    * The gateway's own addresses a browser elsewhere can use, besides the one it
-   * paired with. Optional on the type only because a browser may hold a policy
-   * from a gateway that sends none. Read it through {@link gatewayAddressesOf}.
+   * paired with. Present only in the answer to a browser that asked for them
+   * with {@link GATEWAY_ADDRESSES_QUERY}. Read it through {@link gatewayAddressesOf}.
    */
   gatewayAddresses?: WebCaptureGatewayAddress[];
 }
+
+/** Added to `GET /web-capture-policy` by a browser that can use the gateway's other addresses. */
+export const GATEWAY_ADDRESSES_QUERY = "addresses";
 
 /** One HTTPS origin the gateway answers on, and the way a request takes to it. */
 export interface WebCaptureGatewayAddress {
@@ -613,9 +616,10 @@ export type CaptureRefusal =
 export type CaptureVerdict = { allowed: true } | { allowed: false; reason: CaptureRefusal };
 
 /**
- * Judge one page URL against the policy. The gateway's own hosts — those the
- * policy lists and those the caller knows of — are refused so a browser never
- * indexes the Omnesis portal into the corpus, and so are the built-in mail, messaging and password-manager sites. A path that names a
+ * Judge one page URL against the policy. The gateway's own host is refused so
+ * a browser never indexes the Omnesis portal into the corpus, and so are the
+ * other hosts it answers on, each exactly, and the
+ * built-in mail, messaging and password-manager sites. A path that names a
  * sign-in, payment or credential flow, or carries a token of its own, is
  * refused whatever list the policy holds. `externalId` is
  * the page's content-plane id when the caller has computed it; without it the
@@ -624,7 +628,12 @@ export type CaptureVerdict = { allowed: true } | { allowed: false; reason: Captu
 export function judgeCaptureUrl(
   policy: WebCapturePolicy,
   url: string,
-  context: { gatewayHosts: readonly string[]; now: number; externalId?: string },
+  context: {
+    gatewayHost: string;
+    otherGatewayHosts?: readonly string[];
+    now: number;
+    externalId?: string;
+  },
 ): CaptureVerdict {
   let parsed: URL;
   try {
@@ -633,11 +642,9 @@ export function judgeCaptureUrl(
     return { allowed: false, reason: "invalid-url" };
   }
   const host = comparableHost(parsed.hostname);
-  const gatewayHosts = [
-    ...context.gatewayHosts,
-    ...gatewayAddressesOf(policy).map(({ origin }) => new URL(origin).hostname),
-  ];
-  if (hostIsOwned(host, gatewayHosts)) return { allowed: false, reason: "gateway-host" };
+  if (hostIsOwned(host, [context.gatewayHost]) || context.otherGatewayHosts?.includes(host)) {
+    return { allowed: false, reason: "gateway-host" };
+  }
   if (hostIsOwned(host, policy.excludedDomains)) {
     return { allowed: false, reason: "excluded-domain" };
   }

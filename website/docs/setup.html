@@ -1529,9 +1529,10 @@ omnesis.example.com {
           address before the relay, and the address you paired with first. The popup then shows the
           address you paired with, followed by <em>through the Omnesis relay</em> while the relay
           carries the connection. It uses only addresses the gateway itself lists and whose
-          certificate Chrome trusts, and never captures the portal at any of them. An address the
-          gateway gets while the browser cannot reach it at all is learned the next time it can, and
-          one the gateway stops listing remains a fallback for a day.
+          certificate Chrome trusts, sends its token to one only after the server there has proved
+          to be your gateway, and never captures the portal at any of them. An address the gateway
+          gets while the browser cannot reach it at all is learned the next time it can, and one the
+          gateway stops listing remains a fallback for a day.
         </p>
         <p>
           <strong>When the gateway is unreachable.</strong> Pages waiting to upload survive browser

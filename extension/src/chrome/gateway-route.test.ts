@@ -17,7 +17,10 @@ const LISTED: WebCaptureGatewayAddress[] = [
 ];
 const PAIRING = { gatewayUrl: PAIRED, deviceId: "browser-1" };
 
-type Behaviour = "up" | "down" | "silent" | "not-the-gateway" | { status: number };
+/** `another-gateway` is an Omnesis gateway this browser is not paired with. */
+type Behaviour =
+  "up" | "down" | "silent" | "not-the-gateway" | "another-gateway" | { status: number };
+const CHECKS = ["/health", "/devices/gateway-proof"];
 
 function policy(gatewayAddresses?: unknown): WebCapturePolicy {
   return {
@@ -60,7 +63,13 @@ function world() {
     if (pathname === "/health") {
       return Promise.resolve(Response.json({ status: "ok", version: "1.2.3" }));
     }
-    const status = behaviour === "up" ? 200 : behaviour.status;
+    if (pathname === "/devices/gateway-proof") {
+      return Promise.resolve(
+        new Response(null, { status: behaviour === "another-gateway" ? 404 : 200 }),
+      );
+    }
+    const status =
+      behaviour === "up" ? 200 : behaviour === "another-gateway" ? 401 : behaviour.status;
     return Promise.resolve(Response.json({ from: origin }, { status }));
   });
   /** A worker over the same storage; Chrome starts one whenever it likes. */
@@ -70,10 +79,17 @@ function world() {
       read: () => Promise.resolve(state.stored),
       write: (record) => Promise.resolve(void (state.stored = record ?? undefined)),
       fetch: send as unknown as typeof fetch,
+      proves: (origin, _pairing, signal) =>
+        send(`${origin}/devices/gateway-proof`, { method: "POST", signal }).then(
+          ({ status }) => status === 200,
+          () => false,
+        ),
       permitted: (origin) => Promise.resolve(state.permitted(origin)),
     });
-  const sent = () => requests.filter(({ url }) => !url.endsWith("/health"));
-  return { network, requests, sent, state, wake, send };
+  const sent = () => requests.filter(({ url }) => !CHECKS.includes(new URL(url).pathname));
+  const authorizedAt = (origin: string) =>
+    requests.some(({ url, authorized }) => url.startsWith(origin) && authorized);
+  return { network, requests, sent, authorizedAt, state, wake, send };
 }
 
 const INIT = { method: "POST", headers: { authorization: "Bearer token" }, body: "{}" };
@@ -130,24 +146,28 @@ describe("failing over", () => {
     expect(usesRelay(PAIRING, state.stored)).toBe(true);
   });
 
-  it("asks a new address who it is without the credential before it gets one", async () => {
+  it("has a new address prove who it is without the credential before it gets one", async () => {
     const { route, network, requests } = await learned();
     network[PAIRED] = "down";
     await through(from(route));
     const relay = requests.filter(({ url }) => url.startsWith(RELAY));
     expect(relay.map(({ url, authorized }) => [new URL(url).pathname, authorized])).toEqual([
-      ["/health", false],
+      ["/devices/gateway-proof", false],
       ["/documents", true],
     ]);
   });
 
-  it("never sends the credential to an address that is not an Omnesis gateway", async () => {
-    const { route, network, requests } = await learned();
-    network[PAIRED] = "down";
-    network[RELAY] = "not-the-gateway";
-    await expect(through(from(route))).rejects.toThrow("Failed to fetch");
-    expect(requests.some(({ url, authorized }) => url.startsWith(RELAY) && authorized)).toBe(false);
-  });
+  it.each(["not-the-gateway", "another-gateway"] as const)(
+    "never sends the credential to an address that is %s",
+    async (behaviour) => {
+      const { route, network, state, authorizedAt } = await learned();
+      network[PAIRED] = "down";
+      network[RELAY] = behaviour;
+      await expect(through(from(route))).rejects.toThrow("Failed to fetch");
+      expect(authorizedAt(RELAY)).toBe(false);
+      expect(usesRelay(PAIRING, state.stored)).toBe(false);
+    },
+  );
 
   it("gives up on an address that says nothing in under three seconds", async () => {
     const { route, network } = await learned();
@@ -160,7 +180,7 @@ describe("failing over", () => {
     const { route, send, sent } = await learned();
     const answered = send.getMockImplementation()!;
     send.mockImplementation(async (input, init) => {
-      if (!input.endsWith("/health")) {
+      if (!input.endsWith("/health") && !input.endsWith("/gateway-proof")) {
         await clock(8_000);
       }
       return answered(input, init);
@@ -235,7 +255,7 @@ describe("failing over", () => {
     const { route, network, requests } = await learned();
     network[PAIRED] = "down";
     await through(Promise.all([from(route), from(route), from(route)]));
-    expect(requests.filter(({ url }) => url === `${RELAY}/health`)).toHaveLength(1);
+    expect(requests.filter(({ url }) => url === `${RELAY}/devices/gateway-proof`)).toHaveLength(1);
   });
 
   it("fails as before when no address answers, and stays where it is", async () => {
@@ -312,6 +332,52 @@ describe("going back", () => {
     await route.fetch(`${RELAY}/documents`, INIT);
     expect(setup.sent().at(-1)!.url).toBe(`${PAIRED}/documents`);
     expect(usesRelay(pairing, setup.state.stored)).toBe(false);
+  });
+});
+
+describe("an address in use for a while", () => {
+  /** On the relay, with the last proof too old and the paired address not tried by itself. */
+  async function later() {
+    const setup = await learned();
+    setup.network[PAIRED] = "down";
+    await through(from(setup.route));
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    setup.state.stored = JSON.stringify({
+      ...(JSON.parse(setup.state.stored as string) as object),
+      retryAt: Date.now() + 60 * 60_000,
+    });
+    setup.requests.length = 0;
+    return setup;
+  }
+
+  it("proves itself again before it gets the credential, then not for some minutes", async () => {
+    const { wake, requests } = await later();
+    await expect(through(from(wake()), 1_000)).resolves.toBe(RELAY);
+    await expect(through(from(wake()), 1_000)).resolves.toBe(RELAY);
+    const relay = requests.filter(({ url }) => url.startsWith(RELAY));
+    expect(relay.map(({ url }) => new URL(url).pathname)).toEqual([
+      "/devices/gateway-proof",
+      "/documents",
+      "/documents",
+    ]);
+  });
+
+  it("gets nothing once its name belongs to another gateway, and the paired one is used", async () => {
+    const { route, network, state, authorizedAt } = await later();
+    network[RELAY] = "another-gateway";
+    await expect(through(from(route))).rejects.toThrow("Failed to fetch");
+    await expect(through(from(route))).rejects.toThrow("Failed to fetch");
+    expect(authorizedAt(RELAY)).toBe(false);
+    network[PAIRED] = "up";
+    await expect(through(from(route))).resolves.toBe(PAIRED);
+    expect(usesRelay(PAIRING, state.stored)).toBe(false);
+    expect(authorizedAt(RELAY)).toBe(false);
+  });
+
+  it("is asked once for requests sent together", async () => {
+    const { route, requests } = await later();
+    await through(Promise.all([from(route), from(route), from(route)]));
+    expect(requests.filter(({ url }) => url === `${RELAY}/devices/gateway-proof`)).toHaveLength(1);
   });
 });
 

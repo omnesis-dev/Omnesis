@@ -5,7 +5,7 @@
  * The gateway's addresses a paired browser may move between. A browser accepts
  * only a certificate it trusts by itself and cannot pin one, so an address the
  * gateway knows to present anything else is left out. The list goes only to
- * paired devices, in the capture policy; it is never part of a public answer.
+ * paired browsers that ask for it, in the capture policy; it is never part of a public answer.
  */
 
 import { createLogger } from "@omnesis/core";
@@ -14,10 +14,8 @@ import type { SignInAddresses } from "./sign-in-addresses.js";
 
 const log = createLogger("gateway:remote-access:browser-addresses");
 
-/** How long the list judges pushed pages before the ways in are looked at again. */
-const TTL_MS = 60_000;
-/** A browser asking for its policy gets a list no older than this, so a way just set up is there. */
-const ASKED_TTL_MS = 5_000;
+/** A browser gets a list no older than this, so a way just set up is there. */
+const TTL_MS = 5_000;
 /** A policy read waits no longer than this for a fresh list. */
 const WAIT_MS = 1_500;
 
@@ -47,17 +45,11 @@ export class BrowserAddresses {
   }
 
   /**
-   * The list as last looked up, at once; a stale one is looked up again behind
-   * it. Undefined until the first look succeeded, which is not the same as none.
+   * The list, looked up again when it is stale, waiting a bounded time for that.
+   * Undefined until the first look succeeded, which is not the same as none.
    */
-  current(): WebCaptureGatewayAddress[] | undefined {
-    if (this.olderThan(TTL_MS)) void this.lookUp();
-    return this.known?.list;
-  }
-
-  /** Bring a stale list up to date, waiting a bounded time for it. */
-  async refresh(): Promise<void> {
-    if (!this.olderThan(ASKED_TTL_MS)) return;
+  async list(): Promise<WebCaptureGatewayAddress[] | undefined> {
+    if (this.known !== null && this.now() - this.known.at < TTL_MS) return this.known.list;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       this.lookUp(),
@@ -65,14 +57,11 @@ export class BrowserAddresses {
         timer = setTimeout(resolve, this.options.waitMs ?? WAIT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
-  }
-
-  private olderThan(ms: number): boolean {
-    return this.known === null || this.now() - this.known.at >= ms;
+    return this.known?.list;
   }
 
   private lookUp(): Promise<void> {
-    this.looking ??= this.list()
+    this.looking ??= this.look()
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
         log.warn(`Could not look up the addresses browsers can use: ${reason}`);
@@ -88,7 +77,7 @@ export class BrowserAddresses {
     return this.looking;
   }
 
-  private async list(): Promise<WebCaptureGatewayAddress[]> {
+  private async look(): Promise<WebCaptureGatewayAddress[]> {
     const [origins, relay] = await Promise.all([
       this.options.addresses.toRegister(),
       this.options.relay?.() ?? null,

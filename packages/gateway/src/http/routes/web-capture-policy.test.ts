@@ -26,6 +26,7 @@ import { SourceId, type Scope } from "@omnesis/types";
 import { MAX_CAPTURED_TEXT_CHARS } from "@omnesis/provider-web/redact-secrets";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { fixedPublicAddress } from "../../public-address.js";
+import { BrowserAddresses } from "../../remote-access/browser-addresses.js";
 import { createServer } from "../../server.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
 import { AnalyticsDb } from "../../analytics-db.js";
@@ -200,24 +201,31 @@ describe("the gateway's other addresses", () => {
     app = server;
   });
 
-  test("are told to a paired browser, and an edit repeats them", async () => {
-    const listed = [{ origin: address, via: "direct" }];
-    expect((await policyFor(browserToken)).gatewayAddresses).toEqual(listed);
+  test("are told to a paired browser that asks for them", async () => {
+    const res = await call("/web-capture-policy?addresses=1", browserToken);
+    expect(await res.json()).toEqual({
+      ...(await policyFor(browserToken)),
+      gatewayAddresses: [{ origin: address, via: "direct" }],
+    });
+  });
+
+  test("change nothing for a browser that does not ask", async () => {
+    const lookUp = vi.spyOn(BrowserAddresses.prototype, "list");
+    onTestFinished(() => lookUp.mockRestore());
+    expect(await policyFor(browserToken)).not.toHaveProperty("gatewayAddresses");
     const edit = await call("/web-capture-policy/pause", browserToken, { method: "DELETE" });
-    expect(((await edit.json()) as WebCapturePolicy).gatewayAddresses).toEqual(listed);
+    expect(await edit.json()).not.toHaveProperty("gatewayAddresses");
+    // Another service on the same name is a page like any other to such a browser.
+    await pushPages(`${address}:8443/recipes`, "https://journal.example.net/post");
+    expect(webDocUrls()).toEqual(["https://journal.example.net/post", `${address}:8443/recipes`]);
+    expect(lookUp).not.toHaveBeenCalled();
   });
 
   test("are never told to someone who is not paired", async () => {
-    await policyFor(browserToken);
-    for (const path of ["/health", "/web-capture-policy"]) {
+    await call("/web-capture-policy?addresses=1", browserToken);
+    for (const path of ["/health", "/web-capture-policy?addresses=1"]) {
       expect(await (await call(path, null)).text()).not.toContain("omnesis.example.org");
     }
-  });
-
-  test("are refused as pages, also from a browser that does not know them", async () => {
-    await policyFor(browserToken);
-    await pushPages(`${address}/portal/search`, "https://journal.example.net/post");
-    expect(webDocUrls()).toEqual(["https://journal.example.net/post"]);
   });
 });
 

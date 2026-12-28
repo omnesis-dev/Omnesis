@@ -63,11 +63,8 @@ export interface WebCapturePolicyDeps {
   documentService: DocumentService;
   /** The union of every source's `ownedWebDomains`, as the collector last pushed it. */
   ownedDomains: () => readonly string[];
-  /** The addresses a paired browser may move between, looked up in the background. */
-  gatewayAddresses?: {
-    current(): WebCaptureGatewayAddress[] | undefined;
-    refresh(): Promise<void>;
-  };
+  /** The addresses a paired browser may move between. */
+  gatewayAddresses?: { list(): Promise<WebCaptureGatewayAddress[] | undefined> };
   /**
    * Whether the gateway can keep page screenshots at all. While it cannot (its
    * preview store did not open), the policy reports screenshots off and
@@ -114,7 +111,6 @@ export class WebCapturePolicyService {
       rules: DEFAULT_WEB_CAPTURE_RULES,
       removedPages: [],
       removedPagesTruncated: false,
-      ...this.gatewayAddresses(),
     };
   }
 
@@ -142,19 +138,17 @@ export class WebCapturePolicyService {
       rules: DEFAULT_WEB_CAPTURE_RULES,
       removedPages: removed.ids,
       removedPagesTruncated: removed.truncated,
-      ...this.gatewayAddresses(),
     };
   }
 
-  /** The policy with the gateway's addresses looked up again when they are stale. */
-  async readFresh(): Promise<WebCapturePolicy> {
-    await this.deps.gatewayAddresses?.refresh();
-    return this.read();
-  }
-
-  private gatewayAddresses(): Pick<WebCapturePolicy, "gatewayAddresses"> {
-    const gatewayAddresses = this.deps.gatewayAddresses?.current();
-    return gatewayAddresses ? { gatewayAddresses } : {};
+  /**
+   * The policy with the gateway's addresses, looked up again when they are
+   * stale. Only for a browser that asked: every other one gets {@link read},
+   * which waits for nothing.
+   */
+  async readWithAddresses(): Promise<WebCapturePolicy> {
+    const gatewayAddresses = await this.deps.gatewayAddresses?.list();
+    return { ...this.read(), ...(gatewayAddresses ? { gatewayAddresses } : {}) };
   }
 
   /**

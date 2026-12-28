@@ -347,7 +347,7 @@ export function createSafariBackground(deps: SafariBackgroundDeps): SafariBackgr
     const policy = await currentPolicy();
     if (!policy) return { eligible: false, reason: "no-policy", skipPasswordForms: true };
     const verdict = judgeCaptureUrl(policy, url, {
-      gatewayHosts: [await loadGatewayHost()],
+      gatewayHost: await loadGatewayHost(),
       now: now(),
     });
     const skipPasswordForms = policy.rules.skipPasswordForms;
@@ -388,7 +388,7 @@ export function createSafariBackground(deps: SafariBackgroundDeps): SafariBackgr
       }
       const externalId = await hashText(emission.normalizedUrl);
       const verdict = judgeCaptureUrl(policy, emission.normalizedUrl, {
-        gatewayHosts: [await loadGatewayHost()],
+        gatewayHost: await loadGatewayHost(),
         now: now(),
         externalId,
       });
@@ -459,7 +459,7 @@ export function createSafariBackground(deps: SafariBackgroundDeps): SafariBackgr
       const policy = await currentPolicy();
       if (!policy || !screenshotsEnabled(policy)) return false;
       const verdict = judgeCaptureUrl(policy, request.normalizedUrl, {
-        gatewayHosts: [await loadGatewayHost()],
+        gatewayHost: await loadGatewayHost(),
         now: now(),
         externalId: request.externalId,
       });

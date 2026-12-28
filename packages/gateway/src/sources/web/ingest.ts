@@ -296,7 +296,7 @@ function isHttpUrl(url: unknown): url is string {
 export function refusesWebUrl(policy: WebCapturePolicy | null | undefined, url: unknown): boolean {
   if (!isHttpUrl(url)) return true;
   if (!policy) return false;
-  return !judgeCaptureUrl({ ...policy, pause: null }, url, { gatewayHosts: [], now: 0 }).allowed;
+  return !judgeCaptureUrl({ ...policy, pause: null }, url, { gatewayHost: "", now: 0 }).allowed;
 }
 
 /** Split a batch into the documents the policy lets in and the web pages it refuses. */

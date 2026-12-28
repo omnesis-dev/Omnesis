@@ -3,8 +3,9 @@
 
 import type Database from "better-sqlite3";
 type Db = Database.Database;
-import { randomBytes, createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { gatewayProofMessage } from "@omnesis/provider-web/gateway-proof";
 import { ensurePrivateDirSync, writeSecretTextFileSync } from "@omnesis/core";
 import {
   DeviceId,
@@ -27,6 +28,7 @@ import {
   sessionsScopesCodec,
   devicesCapabilitiesCodec,
 } from "../json-columns.js";
+import { WEB_SOURCE_ID } from "../../web-dataset.js";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -207,6 +209,35 @@ export function lookupToken(db: Db, rawToken: string): ValidatedToken | null {
     deviceId: DeviceId(row.device_id),
     scopes: parseTokenScopes(row.scopes, row.id),
   };
+}
+
+/**
+ * This gateway's answers to a browser's `nonce`, one for each capture token the
+ * device holds: the browser recognises the one its own token gives. Empty for a
+ * device that is unknown, revoked or no browser.
+ */
+export function gatewayProofs(db: Db, deviceId: DeviceId, nonce: string): string[] {
+  const capture = writeScope(SourceType(WEB_SOURCE_ID));
+  return db
+    .prepare<
+      [string],
+      { id: string; token_hash: string; scopes: string; expires_at: number | null }
+    >(
+      `SELECT t.id, t.token_hash, t.scopes, t.expires_at FROM tokens t
+         JOIN devices d ON d.id = t.device_id
+        WHERE t.device_id = ? AND d.kind = 'browser' AND d.revoked_at IS NULL`,
+    )
+    .all(deviceId)
+    .filter(
+      (row) =>
+        (row.expires_at === null || row.expires_at >= now()) &&
+        parseTokenScopes(row.scopes, row.id).includes(capture),
+    )
+    .map((row) =>
+      createHmac("sha256", row.token_hash)
+        .update(gatewayProofMessage(deviceId, nonce))
+        .digest("hex"),
+    );
 }
 
 /**

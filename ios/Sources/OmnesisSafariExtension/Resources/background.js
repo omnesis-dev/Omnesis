@@ -13,30 +13,7 @@
   }
 
   // ../packages/providers/web/src/capture-policy.ts
-  var MAX_GATEWAY_ADDRESSES = 8;
-  function gatewayAddressesOf(policy) {
-    const listed = policy.gatewayAddresses;
-    if (!Array.isArray(listed)) return [];
-    const found = /* @__PURE__ */ new Map();
-    for (const entry of listed) {
-      if (typeof entry !== "object" || entry === null) continue;
-      const { origin, via } = entry;
-      if (typeof origin !== "string" || via !== "direct" && via !== "relay") continue;
-      if (!isNamedHttpsOrigin(origin) || found.has(origin)) continue;
-      found.set(origin, { origin, via });
-      if (found.size === MAX_GATEWAY_ADDRESSES) break;
-    }
-    return [...found.values()];
-  }
-  function isNamedHttpsOrigin(origin) {
-    try {
-      const url = new URL(origin);
-      const host = url.hostname;
-      return url.protocol === "https:" && url.origin === origin && /^[a-z0-9.-]+$/.test(host) && host.includes(".") && !/^[\d.]+$/.test(host) && !host.endsWith(".localhost");
-    } catch {
-      return false;
-    }
-  }
+  var GATEWAY_ADDRESSES_QUERY = "addresses";
   function screenshotsEnabled(policy) {
     return policy.screenshots?.enabled === true && policy.screenshots.available !== false;
   }
@@ -324,11 +301,9 @@
       return { allowed: false, reason: "invalid-url" };
     }
     const host = comparableHost(parsed.hostname);
-    const gatewayHosts = [
-      ...context.gatewayHosts,
-      ...gatewayAddressesOf(policy).map(({ origin }) => new URL(origin).hostname)
-    ];
-    if (hostIsOwned(host, gatewayHosts)) return { allowed: false, reason: "gateway-host" };
+    if (hostIsOwned(host, [context.gatewayHost]) || context.otherGatewayHosts?.includes(host)) {
+      return { allowed: false, reason: "gateway-host" };
+    }
     if (hostIsOwned(host, policy.excludedDomains)) {
       return { allowed: false, reason: "excluded-domain" };
     }
@@ -632,6 +607,10 @@
     base;
     read() {
       return this.policyRequest("GET", "/web-capture-policy");
+    }
+    /** The policy together with the gateway's other addresses; a gateway that has no such list sends none. */
+    readWithAddresses() {
+      return this.policyRequest("GET", `/web-capture-policy?${GATEWAY_ADDRESSES_QUERY}=1`);
     }
     async addExcludedDomain(domain, purge) {
       const body = await this.jsonRequest("POST", "/web-capture-policy/excluded-domains", {
@@ -2480,7 +2459,7 @@
       const policy = await currentPolicy();
       if (!policy) return { eligible: false, reason: "no-policy", skipPasswordForms: true };
       const verdict = judgeCaptureUrl(policy, url, {
-        gatewayHosts: [await loadGatewayHost()],
+        gatewayHost: await loadGatewayHost(),
         now: now()
       });
       const skipPasswordForms = policy.rules.skipPasswordForms;
@@ -2513,7 +2492,7 @@
         }
         const externalId = await hashText(emission.normalizedUrl);
         const verdict = judgeCaptureUrl(policy, emission.normalizedUrl, {
-          gatewayHosts: [await loadGatewayHost()],
+          gatewayHost: await loadGatewayHost(),
           now: now(),
           externalId
         });
@@ -2574,7 +2553,7 @@
         const policy = await currentPolicy();
         if (!policy || !screenshotsEnabled(policy)) return false;
         const verdict = judgeCaptureUrl(policy, request.normalizedUrl, {
-          gatewayHosts: [await loadGatewayHost()],
+          gatewayHost: await loadGatewayHost(),
           now: now(),
           externalId: request.externalId
         });

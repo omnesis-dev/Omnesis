@@ -111,6 +111,7 @@ async function gateway() {
     read: () => Promise.resolve(stored),
     write: (record) => Promise.resolve(void (stored = record)),
     permitted: () => Promise.resolve(true),
+    proves: () => Promise.resolve(true),
     fetch: ((input: string, init: RequestInit = {}) => {
       const { origin, pathname } = new URL(input);
       const paired = origin === PAIRED ? network.paired : "up";

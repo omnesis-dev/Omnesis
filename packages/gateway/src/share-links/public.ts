@@ -130,7 +130,7 @@ export function checkPage(url: URL): void {
     action.test(visible) ||
     /[\p{Cc}\\]/u.test(visible) ||
     redactShapedSecrets(visible) !== visible ||
-    !judgeCaptureUrl(builtInPolicy, url.href, { gatewayHosts: [], now: Date.now() }).allowed ||
+    !judgeCaptureUrl(builtInPolicy, url.href, { gatewayHost: "", now: Date.now() }).allowed ||
     /(?:^|[?&#;])[^?&#;=]*(?:token|signature|secret|session|credential|password)=/i.test(visible) ||
     /(?:^|[/?&#=])[A-Za-z\d_~-]{48,}(?:$|[/?&#=])/.test(opaque)
   )

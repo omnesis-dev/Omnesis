@@ -42,6 +42,7 @@ import { installFindBackground } from "./find-background.js";
 import { installOmniboxBackground } from "./omnibox-background.js";
 import { installNotesBackground } from "./notes-background.js";
 import { installSignInBackground } from "./sign-in-background.js";
+import { provesGateway } from "./gateway-proof.js";
 import { GATEWAY_ROUTE_KEY, GatewayRoute } from "./gateway-route.js";
 import { loadPairing } from "./pairing-record.js";
 import { PAIRING_ATTEMPT_KEY, resolvePairingAttempt } from "./pairing-attempt.js";
@@ -209,6 +210,10 @@ const gatewayRoute = new GatewayRoute({
       ? chrome.storage.local.remove(GATEWAY_ROUTE_KEY)
       : chrome.storage.local.set({ [GATEWAY_ROUTE_KEY]: record }),
   fetch: (input, init) => fetch(input, init),
+  proves: async (origin, { deviceId }, signal) => {
+    const config = await loadConfig();
+    return config?.deviceId === deviceId && provesGateway(fetch, origin, config, signal);
+  },
   // Chrome host match patterns cover every port of a host.
   permitted: (origin) =>
     chrome.permissions.contains({ origins: [`https://${new URL(origin).hostname}/*`] }),
@@ -267,6 +272,14 @@ async function requirePairedConfig(): Promise<ExtensionConfig> {
   return config;
 }
 
+function gatewayHostOf(config: ExtensionConfig): string {
+  try {
+    return new URL(config.gatewayUrl).hostname;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * The policy in force. A copy answers at once even when stale — a refresh then
  * runs in the background so a slow or unreachable gateway never holds up a
@@ -303,7 +316,7 @@ function refreshPolicy(
   const promise = (async () => {
     try {
       const editsBefore = adoptedEdits;
-      const policy = await policyClient(config).read();
+      const policy = await policyClient(config).readWithAddresses();
       await learnAddresses(config, policy);
       const current = await loadConfig();
       if (!current || `${current.gatewayUrl}\0${current.deviceId}` !== pairing) return fallback;
@@ -345,7 +358,8 @@ async function judgeEligibility(url: string): Promise<CaptureEligibilityResponse
   const policy = await currentPolicy();
   if (!policy) return { eligible: false, reason: "no-policy", skipPasswordForms: true };
   const verdict = judgeCaptureUrl(policy, url, {
-    gatewayHosts: await gatewayRoute.hosts(),
+    gatewayHost: gatewayHostOf(config),
+    otherGatewayHosts: await gatewayRoute.hosts(),
     now: Date.now(),
   });
   const skipPasswordForms = policy.rules.skipPasswordForms;
@@ -535,7 +549,8 @@ const screenshots = createScreenshotScheduler({
       const policy = await currentPolicy();
       if (!policy || !screenshotsEnabled(policy)) return false;
       const verdict = judgeCaptureUrl(policy, request.normalizedUrl, {
-        gatewayHosts: await gatewayRoute.hosts(),
+        gatewayHost: gatewayHostOf(config),
+        otherGatewayHosts: await gatewayRoute.hosts(),
         now: Date.now(),
         externalId: request.externalId,
       });
@@ -608,7 +623,8 @@ async function handleCapture(
     }
     const externalId = await hashText(emission.normalizedUrl);
     const verdict = judgeCaptureUrl(policy, emission.normalizedUrl, {
-      gatewayHosts: await gatewayRoute.hosts(),
+      gatewayHost: gatewayHostOf(config),
+      otherGatewayHosts: await gatewayRoute.hosts(),
       now: Date.now(),
       externalId,
     });

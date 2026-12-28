@@ -23,6 +23,7 @@ import {
   type FetchLikeResponse,
   type DurableStore,
 } from "@omnesis/extension";
+import { provesGateway } from "@omnesis/extension/chrome/gateway-proof";
 import { GatewayRoute } from "@omnesis/extension/chrome/gateway-route";
 import { judgeCaptureUrl } from "@omnesis/provider-web/capture-policy";
 import { FakeHostTailscale } from "./fake-host-tailscale.js";
@@ -76,7 +77,8 @@ import { SyntheticE2EHarness } from "./synth-harness.js";
  *   (11) a page pushed with credentials in its text — by a browser that did
  *       not redact them — is stored with them redacted, on both planes;
  *   (12) an address the gateway gets later reaches a paired browser in its
- *       policy, and in no public answer; when the paired address stops
+ *       policy when it asks, and in no public answer; the gateway proves itself
+ *       there to the browser's own token; when the paired address stops
  *       answering, a page and its visit arrive through the other one, once
  *       even when the first address had taken them, and the paired address is
  *       used again when it is back.
@@ -449,7 +451,7 @@ describe("Browser-capture push path (spawned gateway)", () => {
       "the gateway must serve a non-empty owned-domains set",
     ).toBeGreaterThan(0);
 
-    const context = { gatewayHosts: [new URL(gatewayUrl).hostname], now: Date.now() };
+    const context = { gatewayHost: new URL(gatewayUrl).hostname, now: Date.now() };
     const ownedHost = policy.ownedDomains[0]!;
     expect(judgeCaptureUrl(policy, `https://${ownedHost}/some/private/page`, context)).toEqual({
       allowed: false,
@@ -920,7 +922,7 @@ describe("Browser-capture push path (spawned gateway)", () => {
 
   test("(10) built-in sites and credential paths are refused with no policy entry", async () => {
     const policy = await new CapturePolicyClient(gatewayUrl, webToken, nodeFetch).read();
-    const context = { gatewayHosts: [new URL(gatewayUrl).hostname], now: Date.now() };
+    const context = { gatewayHost: new URL(gatewayUrl).hostname, now: Date.now() };
     // No source owns a password manager and the policy names none.
     expect(policy.ownedDomains).not.toContain("bitwarden.com");
     expect(policy.excludedDomains).not.toContain("bitwarden.com");
@@ -1005,13 +1007,16 @@ describe("Browser-capture push path (spawned gateway)", () => {
 
   test("(12) a browser moves to an address the gateway got later, and back", async () => {
     const policies = new CapturePolicyClient(gatewayUrl, webToken, nodeFetch);
-    expect((await policies.read()).gatewayAddresses).toEqual([]);
+    expect((await policies.readWithAddresses()).gatewayAddresses).toEqual([]);
 
     const other = tailscale.serve("study.tailnet.example.com", 8443, harness.gatewayPort);
     await waitForCondition(
-      async () => (await policies.read()).gatewayAddresses?.[0]?.origin === other,
+      async () => (await policies.readWithAddresses()).gatewayAddresses?.[0]?.origin === other,
       20_000,
       "the policy to list the new address",
+    );
+    expect(await policies.read(), "a browser that does not ask").not.toHaveProperty(
+      "gatewayAddresses",
     );
     const health = await (await fetch(`${gatewayUrl}/health`)).text();
     expect(health).not.toContain("tailnet.example.com");
@@ -1022,25 +1027,33 @@ describe("Browser-capture push path (spawned gateway)", () => {
     const reached: string[] = [];
     let stored: string | undefined;
     const pairing = { gatewayUrl, deviceId: browserProfile.deviceId };
+    const send = async (input: string | URL | Request, init?: RequestInit) => {
+      const { origin, pathname, search } = new URL(String(input));
+      const paired = origin === gatewayUrl;
+      const lost = network.away === "answer lost" && pathname !== "/health";
+      if (paired && network.away && !lost) throw new TypeError("fetch failed");
+      const response = await fetch(`${gatewayUrl}${pathname}${search}`, init);
+      if (paired && network.away) throw new TypeError("fetch failed");
+      if (new Headers(init?.headers).has("authorization")) reached.push(origin);
+      return response;
+    };
+    // The gateway proves itself to the token it gave this browser, and to no other.
+    const holding = (token: string) =>
+      provesGateway(send, other, { ...pairing, token }, AbortSignal.timeout(10_000));
+    expect(await holding(webToken)).toBe(true);
+    expect(await holding("omn_token_of_another_gateway")).toBe(false);
     const route = new GatewayRoute({
       pairing: () => Promise.resolve(pairing),
+      proves: (origin, { deviceId }, signal) =>
+        provesGateway(send, origin, { deviceId, token: webToken }, signal),
       read: () => Promise.resolve(stored),
       write: (record) => Promise.resolve(void (stored = record ?? undefined)),
       permitted: () => Promise.resolve(true),
-      fetch: async (input, init) => {
-        const { origin, pathname, search } = new URL(String(input));
-        const paired = origin === gatewayUrl;
-        const lost = network.away === "answer lost" && pathname !== "/health";
-        if (paired && network.away && !lost) throw new TypeError("fetch failed");
-        const response = await fetch(`${gatewayUrl}${pathname}${search}`, init);
-        if (paired && network.away) throw new TypeError("fetch failed");
-        if (pathname !== "/health") reached.push(origin);
-        return response;
-      },
+      fetch: send,
     });
     const routed: FetchLike = (input, init) =>
       route.fetch(input, { ...init, body: init.method === "GET" ? undefined : init.body });
-    await route.learn(pairing, await policies.read());
+    await route.learn(pairing, await policies.readWithAddresses());
 
     const store = new MemStore();
     const client = newClient(store, routed);
@@ -1089,18 +1102,6 @@ describe("Browser-capture push path (spawned gateway)", () => {
     await read("https://almanac.example.net/home");
     expect(new Set(reached)).toEqual(new Set([gatewayUrl]));
 
-    // A page of the portal at the new address is refused by the gateway too.
-    await client.enqueueDocument(
-      await buildWebPageDocument({
-        normalizedUrl: `${other}/portal/search`,
-        title: "Omnesis",
-        text: "An invented portal page that must stay out of the index.",
-        contentHash: await hashText("portal"),
-        visitedAt: new Date().toISOString(),
-        browserProfile,
-      }),
-    );
-    await client.drain();
     expect(await webDocCount()).toBe(before + 3);
   }, 60_000);
 });

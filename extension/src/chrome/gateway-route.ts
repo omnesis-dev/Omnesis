@@ -18,12 +18,13 @@ import type { BrowserPairing } from "./pairing-record.js";
  *
  * The other addresses come only from the capture policy, which the gateway
  * gives this browser over an authenticated connection Chrome checked the
- * certificate of. Requests move to an address only after it has answered
- * `/health` as an Omnesis gateway, asked without a credential. That is not proof
- * of WHICH gateway answers: a name the owner's own network gave to another
- * Omnesis gateway since the last policy read would pass. Nor is the address in
- * use asked again before each request: like the paired address, it is trusted by
- * its name and certificate, so whoever is given that name would get the token.
+ * certificate of. Before a credential goes to one, and again every few minutes
+ * while it is used, it must prove that it is the paired gateway (see
+ * `gateway-proof.ts`), so a name now given to another server gets nothing. An
+ * address that proves nothing is not used, which leaves the paired one, trusted
+ * by its name and certificate as it was at pairing. What remains: a server with
+ * a trusted certificate for a listed name that passes the question on to the
+ * real gateway, or that is given the name between two proofs, gets the token.
  *
  * Chrome stops the worker at any time, so the address in use and when to try a
  * better one again are kept in storage. The worker is the only writer.
@@ -35,6 +36,8 @@ export const GATEWAY_ROUTE_KEY = "omnesis.gateway.route.v1";
 const SLOW_MS = 1_000;
 /** An address that has not answered its check by then counts as unreachable. */
 const CHECK_MS = 2_500;
+/** How long an address other than the paired one is used on one proof. */
+const PROOF_MS = 10 * 60_000;
 /** Once one address has answered, how much longer a better one is waited for. */
 const GRACE_MS = 500;
 /** Between attempts to go back to a better address: doubles up to the maximum. */
@@ -61,6 +64,8 @@ interface RouteRecord {
   hosts: string[];
   /** The origin in use. */
   active: string;
+  /** When the origin in use last proved to be the gateway; the paired one needs none. */
+  provenAt: number;
   /** Failed attempts in a row to go back to a better address, and when to try next. */
   misses: number;
   retryAt: number;
@@ -71,6 +76,8 @@ export interface GatewayRouteDeps {
   read(): Promise<unknown>;
   write(record: string | null): Promise<void>;
   fetch: typeof fetch;
+  /** Whether the server at `origin` proves to be the paired gateway, asked without a credential. */
+  proves(origin: string, pairing: Pairing, signal: AbortSignal): Promise<boolean>;
   /** Whether Chrome lets the extension reach this origin; asked, never requested. */
   permitted(origin: string): Promise<boolean>;
   now?: () => number;
@@ -93,6 +100,7 @@ function recordFor(pairing: Pairing, stored: unknown, now: number): RouteRecord 
     unlisted: [],
     hosts: [],
     active: pairing.gatewayUrl,
+    provenAt: 0,
     misses: 0,
     retryAt: 0,
   };
@@ -127,6 +135,7 @@ function recordFor(pairing: Pairing, stored: unknown, now: number): RouteRecord 
     unlisted,
     hosts,
     active: known ? record.active! : pairing.gatewayUrl,
+    provenAt: typeof record.provenAt === "number" ? record.provenAt : 0,
     misses: typeof record.misses === "number" ? record.misses : 0,
     retryAt: typeof record.retryAt === "number" ? record.retryAt : 0,
   };
@@ -185,9 +194,10 @@ export class GatewayRoute {
     const pairing = await this.deps.pairing();
     const url = new URL(input);
     if (!pairing || url.origin !== pairing.gatewayUrl) return this.deps.fetch(input, init);
-    const { active, origins } = await this.route(pairing);
-    if (origins.length < 2) return this.deps.fetch(input, init);
-    if (active !== origins[0]) void this.goBack();
+    const current = await this.route(pairing);
+    if (current.origins.length < 2) return this.deps.fetch(input, init);
+    if (current.active !== current.origins[0]) void this.goBack();
+    const active = current.proven ? current.active : await this.prove(pairing, current.active);
 
     const path = `${url.pathname}${url.search}`;
     const caller = init.signal ?? undefined;
@@ -207,7 +217,8 @@ export class GatewayRoute {
     // Set once the answer is a 404 from somewhere that is not the gateway, which applied nothing.
     let refused = false;
     if (first && "response" in first) {
-      if (first.response.status !== 404 || (await this.answers(active))) return first.response;
+      if (first.response.status !== 404 || (await this.answers(pairing, active)))
+        return first.response;
       refused = true;
       next = await this.findOther(pairing, active);
     } else if (first) {
@@ -276,12 +287,11 @@ export class GatewayRoute {
     return (await this.route(pairing)).origins.filter((origin) => listed.has(origin));
   }
 
-  /** Every host the gateway has had for this pairing, none of whose pages may be captured. */
+  /** Every host the gateway has listed for this pairing, none of whose pages may be captured. */
   async hosts(): Promise<string[]> {
     const pairing = await this.deps.pairing();
     if (!pairing) return [];
-    const { hosts } = recordFor(pairing, await this.deps.read(), this.now());
-    return [new URL(pairing.gatewayUrl).hostname, ...hosts];
+    return recordFor(pairing, await this.deps.read(), this.now()).hosts;
   }
 
   /**
@@ -295,10 +305,12 @@ export class GatewayRoute {
       const { active, origins, retryAt } = await this.route(pairing);
       const better = origins.slice(0, origins.indexOf(active));
       if (better.length === 0 || (!options.now && this.now() < retryAt)) return;
-      const found = await this.firstAnswering(better);
+      const found = await this.firstAnswering(pairing, better);
       await this.update(pairing, (record) => {
         if (record.active !== active) return record;
-        if (found) return { ...record, active: found, misses: 0, retryAt: 0 };
+        if (found) {
+          return { ...record, active: found, provenAt: this.now(), misses: 0, retryAt: 0 };
+        }
         const misses = record.misses + 1;
         const pause = Math.min(RETRY_BASE_MS * 2 ** (misses - 1), RETRY_MAX_MS);
         return { ...record, misses, retryAt: this.now() + pause };
@@ -318,8 +330,9 @@ export class GatewayRoute {
 
   private async route(
     pairing: Pairing,
-  ): Promise<{ active: string; origins: string[]; retryAt: number }> {
-    const record = recordFor(pairing, await this.deps.read(), this.now());
+  ): Promise<{ active: string; proven: boolean; origins: string[]; retryAt: number }> {
+    const now = this.now();
+    const record = recordFor(pairing, await this.deps.read(), now);
     const allowed = await Promise.all(
       originsOf(pairing, record).map(async (origin) =>
         origin === pairing.gatewayUrl || (await this.deps.permitted(origin)) ? [origin] : [],
@@ -327,7 +340,17 @@ export class GatewayRoute {
     );
     const origins = allowed.flat();
     const active = origins.includes(record.active) ? record.active : pairing.gatewayUrl;
-    return { active, origins, retryAt: record.retryAt };
+    const age = now - record.provenAt;
+    const proven = active === pairing.gatewayUrl || (age >= 0 && age < PROOF_MS);
+    return { active, proven, origins, retryAt: record.retryAt };
+  }
+
+  /** `active` if it proves again to be the gateway, else another address that does, else the paired one. */
+  private async prove(pairing: Pairing, active: string): Promise<string> {
+    const other = await this.findOther(pairing, active);
+    if (other !== null) return other;
+    const now = await this.route(pairing);
+    return now.proven ? now.active : pairing.gatewayUrl;
   }
 
   /**
@@ -338,18 +361,22 @@ export class GatewayRoute {
   private findOther(pairing: Pairing, from: string): Promise<string | null> {
     if (this.finding?.from === from) return this.finding.found;
     const found = (async () => {
-      const { active, origins } = await this.route(pairing);
+      const { active, proven, origins } = await this.route(pairing);
       // Another request has moved on already.
-      if (active !== from) return active;
-      const answering = await this.firstAnswering([from, ...origins.filter((o) => o !== from)]);
-      if (answering === null || answering === from) return null;
+      if (active !== from && proven) return active;
+      const answering = await this.firstAnswering(pairing, [
+        from,
+        ...origins.filter((origin) => origin !== from),
+      ]);
+      if (answering === null) return null;
       await this.update(pairing, (record) => ({
         ...record,
-        active: answering,
-        misses: 0,
-        retryAt: this.now() + RETRY_BASE_MS,
+        provenAt: this.now(),
+        ...(record.active === answering
+          ? {}
+          : { active: answering, misses: 0, retryAt: this.now() + RETRY_BASE_MS }),
       }));
-      return answering;
+      return answering === from ? null : answering;
     })()
       .catch(() => null)
       .finally(() => {
@@ -360,10 +387,10 @@ export class GatewayRoute {
   }
 
   /** The first of `origins` in order that answers; one that answers late gives way to a later one after a short wait. */
-  private async firstAnswering(origins: string[]): Promise<string | null> {
+  private async firstAnswering(pairing: Pairing, origins: string[]): Promise<string | null> {
     const answered = new Set<string>();
     const checks = origins.map(async (origin) => {
-      const answers = await this.answers(origin);
+      const answers = await this.answers(pairing, origin);
       if (answers) answered.add(origin);
       return answers;
     });
@@ -381,8 +408,13 @@ export class GatewayRoute {
     return null;
   }
 
-  /** Whether an Omnesis gateway answers at `origin`. Sends no credential. */
-  private answers(origin: string): Promise<boolean> {
+  /**
+   * Whether the gateway answers at `origin`: the paired address by its health
+   * check, any other by its proof. Sends no credential.
+   */
+  private answers(pairing: Pairing, origin: string): Promise<boolean> {
+    const signal = AbortSignal.timeout(CHECK_MS);
+    if (origin !== pairing.gatewayUrl) return this.deps.proves(origin, pairing, signal);
     return this.deps
       .fetch(`${origin}/health`, {
         method: "GET",
@@ -390,7 +422,7 @@ export class GatewayRoute {
         cache: "no-store",
         redirect: "error",
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(CHECK_MS),
+        signal,
       })
       .then(async (response) => {
         const body = (await response.json()) as { status?: unknown; version?: unknown } | null;

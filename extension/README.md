@@ -140,11 +140,16 @@ against a real gateway with a stand-in for the app.
 - **The gateway's addresses.** `gatewayUrl` in the pairing never changes: it names the pairing
   wherever data is keyed by it, and every service builds its requests on it.
   `chrome/gateway-route.ts` is the one place that sends them to another address of the same
-  gateway. It learns those from `gatewayAddresses` in the capture policy, never from a page or a
-  message, and keeps them with the address in use under `omnesis.gateway.route.v1`. Only a request
+  gateway. It asks for those with `GET /web-capture-policy?addresses=1`, learns them from nowhere
+  else, never from a page or a message, and keeps them with the address in use under `omnesis.gateway.route.v1`. Only a request
   that gets no connection moves to another address; an HTTP answer stands, whatever its status, but
-  for a 404 from a name that no longer serves the gateway. An address is asked for `/health`
-  without a credential before the token goes to it. One it no longer lists stays a
+  for a 404 from a name that no longer serves the gateway. Before the token goes to an address other
+  than the paired one, and every ten minutes while it is used, `chrome/gateway-proof.ts` has it
+  prove that it is the paired gateway: `POST /devices/gateway-proof` answers a random nonce with an
+  HMAC keyed by the hash of this browser's token, and neither is sent. A name that now belongs to
+  another server gets nothing. A server that holds a trusted certificate for the name and passes
+  the question on to the real gateway is not detected. A gateway without the route proves nothing,
+  so only the paired address is used, as before. An address the gateway no longer lists stays a
   fallback for a day, since the gateway lists only the ways it sees working. Every host ever listed stays excluded from
   capture until the browser is unpaired. The Safari build has none of it: the app picks the address.
 - **Sign-ins that end on `localhost`.** See the next section.

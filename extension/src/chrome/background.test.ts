@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   DEFAULT_WEB_CAPTURE_RULES,
@@ -1897,7 +1898,7 @@ describe("MV3 background handoff", () => {
     let uploadAttempts = 0;
     const fetchImpl = vi.fn(async (input: string, init: { body?: string }) => {
       if (input.endsWith("/health")) return jsonResponse(200, { status: "ok", version: "9.8.7" });
-      if (input.endsWith("/web-capture-policy")) return jsonResponse(200, policyBody());
+      if (input.includes("/web-capture-policy")) return jsonResponse(200, policyBody());
       if (input.endsWith("/devices/pair")) {
         return jsonResponse(200, {
           device: {
@@ -2750,12 +2751,21 @@ describe("a gateway with more than one address", () => {
     const pages: Array<{ origin: string; body: string }> = [];
     const paths: string[] = [];
     const send = vi.fn(async (input: string, init: RequestInit = {}) => {
-      const { origin, pathname } = new URL(input);
+      const { origin, pathname, search } = new URL(input);
       if (state.down.has(origin)) throw new TypeError("Failed to fetch");
       paths.push(`${origin}${pathname}`);
       if (pathname === "/health") return Response.json(state.health);
+      if (pathname === "/devices/gateway-proof") {
+        const { deviceId, nonce } = JSON.parse(init.body as string) as Record<string, string>;
+        const secret = createHash("sha256").update("token").digest("hex");
+        const proof = createHmac("sha256", secret)
+          .update(`omnesis-gateway-proof-v1\n${deviceId}\n${nonce}`)
+          .digest("hex");
+        return Response.json({ proofs: [proof] });
+      }
       if (pathname === "/web-capture-policy") {
-        return Response.json(policyBody({ gatewayAddresses: state.listed }));
+        const asked = search === "?addresses=1";
+        return Response.json(policyBody(asked ? { gatewayAddresses: state.listed } : {}));
       }
       const body = typeof init.body === "string" ? init.body : "";
       const { documents } = JSON.parse(body || "{}") as { documents?: unknown[] };

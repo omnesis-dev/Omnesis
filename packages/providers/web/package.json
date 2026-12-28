@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./capture-policy": "./src/capture-policy.ts",
+    "./gateway-proof": "./src/gateway-proof.ts",
     "./redact-secrets": "./src/redact-secrets.ts"
   },
   "dependencies": {
