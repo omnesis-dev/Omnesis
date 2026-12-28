@@ -15,6 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
   <a href="https://x.com/Omnesisdev"><img src="https://img.shields.io/badge/X-%40Omnesisdev-black?logo=x&amp;logoColor=white" alt="Omnesis on X"></a>
   <a href="https://discord.gg/QeaNZGAs2V"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&amp;logoColor=white" alt="Join Omnesis on Discord"></a>
+  <a href="https://glama.ai/mcp/servers/omnesis-dev/Omnesis"><img src="https://glama.ai/mcp/servers/omnesis-dev/Omnesis/badges/score.svg" alt="Omnesis MCP server on Glama"></a>
 </p>
 
 <p align="center"><strong>Index, search, and reason about your entire digital life.<br>On machines you own, with the models you choose.</strong></p>
