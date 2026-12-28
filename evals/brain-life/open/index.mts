@@ -37,6 +37,7 @@ const digest = () =>
       "records.mts",
       "snapshot.mts",
       "dry.mts",
+      "../../../packages/collector/src/e2e/brain-bench/puppet-plan.ts",
       "../dialogue-bridge.mts",
       "../dialogue-protocol.mts",
       "../gateway.mts",
@@ -130,7 +131,9 @@ export async function runOpen(
             for (const [index, episode] of episodes.entries()) {
               stage = "intake";
               abort.throwIfAborted();
-              agent.arm(index, episode.maxRuns, (ctx) => {
+              const timeoutMs = check ? 30 * 60_000 : 90_000;
+              const limit = AbortSignal.any([abort, AbortSignal.timeout(timeoutMs)]);
+              agent.arm(index, episode.maxRuns, limit, (ctx) => {
                 const row = bench.runRow(ctx.runId);
                 return (
                   row?.kind === ctx.kind &&
@@ -146,8 +149,6 @@ export async function runOpen(
                   row.completed_at == null
                 );
               });
-              const timeoutMs = check ? 30 * 60_000 : 90_000;
-              const limit = AbortSignal.any([abort, AbortSignal.timeout(timeoutMs)]);
               let parked = false;
               for (const [step, now] of reviewTimes(episode).entries()) {
                 limit.throwIfAborted();

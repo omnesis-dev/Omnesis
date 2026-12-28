@@ -191,7 +191,11 @@ export function readRunContext(prompt: string): RunContext | null {
   }
   const decay = m(/no new data has touched open loop (\S+) for a while/);
   if (decay) return { ...base, flavour: "time_based.decay", subject: decay[1]!, detail: null };
-  const decayGone = m(/This is a decay status-check on (?:open )?loop (\S+)/);
+  // The missing-loop prompt puts punctuation immediately after the id.
+  // Bind each form to the gateway's delimiter rather than trimming the id.
+  const decayGone =
+    m(/This is a decay status-check on open loop (\S+), but that loop no longer exists/) ??
+    m(/This is a decay status-check on loop (\S+) \("/);
   if (decayGone)
     return { ...base, flavour: "time_based.decay.gone", subject: decayGone[1]!, detail: null };
 

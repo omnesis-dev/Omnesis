@@ -125,6 +125,7 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
     episode = -1,
     remaining = 0;
   let current: ((ctx: RunContext) => boolean) | undefined;
+  let deadline: AbortSignal | undefined;
   let failure: string | undefined;
   function halt(stage: string): never {
     failure ??= stage;
@@ -140,10 +141,16 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
     get failure() {
       return failure;
     },
-    arm(index: number, maxRuns: number | undefined, active: (ctx: RunContext) => boolean) {
+    arm(
+      index: number,
+      maxRuns: number | undefined,
+      limit: AbortSignal,
+      active: (ctx: RunContext) => boolean,
+    ) {
       if (busy || failure || current || index !== episode + 1) return halt("activation");
       episode = index;
       remaining = maxRuns ?? 100;
+      deadline = limit;
       current = active;
     },
     disarm() {
@@ -152,12 +159,13 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
       // and its actual status, but never pay for another turn in that run.
       if (pending) closed.add(pending.runId);
       pending = undefined;
+      deadline = undefined;
       current = undefined;
     },
     async complete(raw: unknown, cancellation: AbortSignal) {
-      if (busy || failure || !current) return halt("concurrent-or-unarmed");
+      if (busy || failure || !current || !deadline) return halt("concurrent-or-unarmed");
       busy = true;
-      const signal = AbortSignal.any([cancellation, stop.signal]);
+      const signal = AbortSignal.any([cancellation, stop.signal, deadline]);
       let stage = "request";
       try {
         signal.throwIfAborted();

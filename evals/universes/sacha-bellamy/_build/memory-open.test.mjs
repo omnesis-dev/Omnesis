@@ -92,7 +92,13 @@ function follow(response) {
   });
   return body;
 }
-function fixture({ actions = [invoke, finish], guard = 0, maxCalls = 5 } = {}) {
+function fixture({
+  actions = [invoke, finish],
+  guard = 0,
+  maxCalls = 5,
+  active = () => true,
+  limit = signal,
+} = {}) {
   const parent = mkdtempSync(join(realpathSync(tmpdir()), "open-bench-"));
   onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
   const root = join(parent, "capture");
@@ -115,7 +121,7 @@ function fixture({ actions = [invoke, finish], guard = 0, maxCalls = 5 } = {}) {
     };
   });
   const gate = session(log, { run, check }, maxCalls);
-  gate.arm(0, 1, () => true);
+  gate.arm(0, 1, limit, active);
   function record(tools = [{ tool: next }], status = "completed") {
     log.step(0, {
       at,
@@ -262,6 +268,48 @@ it("accepts a task age check, never a scheduled instruction", async () => {
     }
   }
 });
+it.each([
+  "This is a decay status-check on open loop loop_1, but that loop no longer exists (a later run or the owner removed it). There is nothing to check — finish without creating anything.",
+  'This is a decay status-check on loop loop_1 ("Loan"), but its state is now "closed" — it is no longer an open loop, so no decay check applies. Finish without changing anything.',
+])("binds retired-task checks to the exact scheduled loop id", async (prompt) => {
+  const body = packet();
+  body.messages[1].content =
+    formatCognitionRunEnvelope({ runId: "run_1", attempt: 1, kind: "time_based" }) + "\n" + prompt;
+  body.tools[0].function.name = "open_loop_search";
+  for (const decayCheckLoopId of ["loop_1", "loop_10", "loop_1,"]) {
+    const { gate, check } = fixture({
+      actions: [finish],
+      active: (ctx) => ctx.subject === decayCheckLoopId,
+    });
+    if (decayCheckLoopId === "loop_1") {
+      await gate.complete(body, signal);
+      expect(check).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(gate.complete(body, signal)).rejects.toThrow(/invalid-workflow/);
+      expect(check).not.toHaveBeenCalled();
+    }
+  }
+});
+it.each(["guard", "model"])("cancels the in-flight %s when the episode ends", async (phase) => {
+  const deadline = new AbortController();
+  const { gate, check, run, root } = fixture({ limit: deadline.signal });
+  const started = Promise.withResolvers();
+  const block = (signal) =>
+    new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      started.resolve();
+    });
+  if (phase === "guard") check.mockImplementationOnce(block);
+  else run.mockImplementationOnce((_system, _input, signal) => block(signal));
+  const pending = gate.complete(packet(), signal);
+  await started.promise;
+  deadline.abort();
+  await expect(pending).rejects.toThrow(phase === "guard" ? /quota/ : /inference/);
+  expect(run).toHaveBeenCalledTimes(phase === "guard" ? 0 : 1);
+  expect(existsSync(join(root, "start-1"))).toBe(phase === "model");
+  expect(existsSync(join(root, "finish-1"))).toBe(false);
+});
+
 it("checks both caps before invoking a guard", async () => {
   const single = fixture({ maxCalls: 1 });
   const original = await single.gate.complete(packet(), signal);
