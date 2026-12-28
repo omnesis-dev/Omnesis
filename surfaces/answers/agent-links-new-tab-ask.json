@@ -1,0 +1,7 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "phones": "A link in an answer already opens outside the conversation: the phones and the Mac app hand it to the system, and the Linux and Windows apps call openUrl. Only a browser page can be replaced by a link.",
+    "desktop": "A link in an answer already opens outside the conversation: the phones and the Mac app hand it to the system, and the Linux and Windows apps call openUrl. Only a browser page can be replaced by a link."
+  }
+}
