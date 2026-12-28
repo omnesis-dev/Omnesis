@@ -260,15 +260,20 @@ function runSchemaSetupInTxn(db: Db): void {
   // `BINARY_EXTRACTED_DOC_TYPES` set in `domain/LinkGraphService.ts`.
   ensureAttachmentContentHashIndex(db);
 
-  // Partial index supporting calendar-event link resolution by
-  // RFC 5545 iCalUID. `resolveCalendarEventLink` queries by
-  // `json_extract(metadata, '$.extra.iCalUID')`; without an expression
-  // index it would scan every document on every link insert. Partial on
-  // `IS NOT NULL` keeps the index tiny — only event docs land here.
+  // Partial indexes supporting calendar-event link resolution by RFC 5545
+  // iCalUID and by the calendar service's event id.
+  // `resolveCalendarEventLink` queries by each `json_extract` below; without
+  // an expression index it would scan every document on every link insert.
+  // Partial on `IS NOT NULL` keeps them tiny — only event docs land here.
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_documents_ical_uid
        ON documents(json_extract(metadata, '$.extra.iCalUID'))
        WHERE json_extract(metadata, '$.extra.iCalUID') IS NOT NULL`,
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_documents_calendar_event_id
+       ON documents(json_extract(metadata, '$.extra.eventId'))
+       WHERE json_extract(metadata, '$.extra.eventId') IS NOT NULL`,
   );
 
   // Expression index for contact-type documents. The boot-time

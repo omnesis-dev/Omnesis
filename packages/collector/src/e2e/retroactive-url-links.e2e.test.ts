@@ -356,6 +356,74 @@ describe("retroactive URL links across synthetic source arrival orders", () => {
     }
   });
 
+  test("a new canonicalizer repairs links stored unresolved, whose target never changes", async () => {
+    const roles = {
+      traversalHubPrefixes: ["synth-bookmarks"],
+      fallbackRepresentationPrefixes: ["web"],
+      referenceOnlyPrefixes: ["synth-bookmarks"],
+      patterns: [...GITHUB_PATTERNS, { regex: "events\\.example\\.net/.*[?&]key=([^&]+)" }],
+    };
+    const canonical = "https://events.example.net/event?key=spring-fair";
+    await postDeclarations(collector.token, roles);
+    await harness.pushDocuments(
+      collector,
+      [
+        {
+          sourceId: TRANSCRIPTS,
+          externalId: "transcript-stored-variants",
+          title: "Synthetic invitation",
+          content:
+            "Yes https://events.example.net/reply?answer=yes&key=spring-fair or " +
+            "no https://events.example.net/reply?answer=no&key=spring-fair",
+          metadata: { documentType: "conversation" },
+        },
+        {
+          sourceId: OWNER,
+          externalId: "owner-stored-variants",
+          title: "Synthetic spring fair",
+          content: "Structured event record.",
+          metadata: { documentType: "event", sourceUrl: canonical },
+        },
+      ],
+      { token: harness.bootstrapToken },
+    );
+    await expect
+      .poll(
+        async () => {
+          await runLinkJobs();
+          return readState("stored-variants");
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual({ linkCount: 2, targetSourceId: null, sameResourceCount: 0 });
+
+    const declared = await fetch(`${harness.gatewayUrl}/admin/link-declarations`, {
+      method: "POST",
+      headers: headers(collector.token),
+      body: JSON.stringify({
+        canonicalizers: [
+          {
+            hosts: ["events.example.net"],
+            rules: [
+              {
+                match: "^https://events[.]example[.]net/[^?]*[?](?:.*&)?key=([a-z-]+).*$",
+                replacement: "https://events.example.net/event?key=$1",
+              },
+            ],
+          },
+        ],
+        ...roles,
+      }),
+    });
+    expect(declared.status).toBe(200);
+    const recompute = await fetch(
+      `${harness.gatewayUrl}/admin/url-canonicalizers/recompute-source-urls?background=true`,
+      { method: "POST", headers: headers(collector.token), body: "{}" },
+    );
+    expect(recompute.status, await recompute.text()).toBe(202);
+    await expectState("stored-variants", { targetSourceId: OWNER, sameResourceCount: 0 });
+  });
+
   function descriptor(id: string): Record<string, unknown> {
     return {
       id,
