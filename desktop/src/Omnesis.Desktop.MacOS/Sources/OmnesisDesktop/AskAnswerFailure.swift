@@ -11,6 +11,7 @@ struct DesktopAnswerFailure: Equatable {
     /// What puts it right in the AI settings: another model, or the service's own key or account.
     enum Remedy: Equatable { case model, service }
 
+    let code: String
     let message: String
     let remedy: Remedy?
     let details: String
@@ -26,6 +27,7 @@ struct DesktopAnswerFailure: Equatable {
 
     init(code: String?, message said: String, provider: AgentProviderFailureDetail?) {
         let code = code ?? ""
+        self.code = code
         // An answer read back from the library's history carries the status only in its message.
         let status = provider?.status ?? Self.status(in: said)
         let refusal = Self.refusal(status)
@@ -93,22 +95,21 @@ struct AskAnswerFailure: View {
     @Environment(DesktopStore.self) private var store
     @Environment(AgentCoordinator.self) private var engine
     @Environment(DesktopChat.self) private var chat: DesktopChat?
-    let failure: AgentTurnFailure
+    let failure: DesktopAnswerFailure
     let answerId: String
     @State private var showsDetails = false
     private static let log = Logger(subsystem: "dev.omnesis.desktop", category: "ask")
 
     var body: some View {
-        let shown = DesktopAnswerFailure(failure)
-        let question = shown.remedy == .model ? nil : DesktopAnswerFailure.question(before: answerId, in: engine.turns)
+        let question = failure.remedy == .model ? nil : DesktopAnswerFailure.question(before: answerId, in: engine.turns)
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(DesktopTheme.danger).accessibilityHidden(true)
-                Text(shown.message)
+                Text(failure.message)
                     .font(DesktopDesignTokens.Typography.secondary).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("chat-failure-message")
                 Spacer(minLength: 0)
-                if let remedy = shown.remedy {
+                if let remedy = failure.remedy {
                     Button(remedy == .model ? "Choose a Model" : "Open AI Settings") { store.openSettings("ai") }
                         .buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("chat-failure-remedy")
@@ -120,9 +121,9 @@ struct AskAnswerFailure: View {
                         .accessibilityIdentifier("chat-ask-again")
                 }
             }
-            if !shown.details.isEmpty {
+            if !failure.details.isEmpty {
                 DisclosureGroup("Details", isExpanded: $showsDetails) {
-                    Text(shown.details).font(DesktopDesignTokens.Typography.metadata.monospaced())
+                    Text(failure.details).font(DesktopDesignTokens.Typography.metadata.monospaced())
                         .foregroundStyle(DesktopTheme.secondary).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +136,7 @@ struct AskAnswerFailure: View {
         .background(DesktopTheme.dangerSurface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .accessibilityElement(children: .contain)
         .onAppear {
-            Self.log.error("Answer failed: \(failure.detailLine ?? "no code", privacy: .public): \(failure.message, privacy: .private)")
+            Self.log.error("Answer failed: \(failure.code.isEmpty ? "no code" : failure.code, privacy: .public): \(failure.details, privacy: .private)")
         }
     }
 }

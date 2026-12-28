@@ -169,6 +169,29 @@ final class DesktopAskStateTests: XCTestCase {
         XCTAssertEqual(past.message, shown(402).message)
     }
 
+    func testAFailedAnswerShowsWhatHappenedAndWhatPutsItRight() async throws {
+        let chat = DesktopChat()
+        let failures = [
+            DesktopAnswerFailure(code: "model_unavailable", message: "Fictional detail", provider: nil),
+            DesktopAnswerFailure(
+                code: "http_api_error", message: "The service refused.", provider: AgentProviderFailureDetail(status: 401)
+            ),
+            DesktopAnswerFailure(code: "http_request_timeout", message: "Fictional detail", provider: nil),
+        ]
+        try await DesktopSnapshotRenderer.render(
+            VStack(spacing: 24) {
+                ForEach(Array(failures.enumerated()), id: \.offset) { AskAnswerFailure(failure: $0.element, answerId: "answer-\($0.offset)") }
+            }
+            .padding(24)
+            .environment(DesktopStore(startRuntime: false)).environment(chat).environment(chat.engine),
+            name: "ask-answer-failures", size: CGSize(width: 760, height: 420)
+        ) { view in
+            for expected in ["Your AI model can’t answer this conversation.", "Choose a Model", "Open AI Settings", "took too long to answer"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(expected, in: view), expected)
+            }
+        }
+    }
+
     func testTranscriptPartsKeepTheirIdentityWhenEarlierActivityLeaves() {
         let full = AskAnswerView.ids(keys: [nil, "tool:call-a", nil, "tool:call-b", nil])
         let dismissed = AskAnswerView.ids(keys: [nil, nil, "tool:call-b", nil])
