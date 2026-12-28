@@ -1,7 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "This repairs how desktop apps interpret older collector diagnostics and choose the collecting computer. The portal’s ReauthBanner and the phones’ SignInAgainGroup flows already use structured account status and do not use this desktop fallback.",
-    "phones": "This repairs how desktop apps interpret older collector diagnostics and choose the collecting computer. The portal’s ReauthBanner and the phones’ SignInAgainGroup flows already use structured account status and do not use this desktop fallback."
-  }
-}

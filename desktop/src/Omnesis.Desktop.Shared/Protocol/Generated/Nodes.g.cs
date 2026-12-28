@@ -385,6 +385,8 @@ public sealed record PageProps
     /// <summary>False when the content scrolls itself. Default true.</summary>
     public bool? Scrolls { get; init; }
     public bool? HidesTitle { get; init; }
+    /// <summary>The light of a new conversation, behind the whole page. Every other page is plain.</summary>
+    public bool? Glow { get; init; }
 }
 
 public sealed class PageEvents(NodeEvents events)
