@@ -556,15 +556,23 @@ final class DesktopSourceSetupTests: XCTestCase {
         instructions.credentialsStep = 1
         try await renderSource(instructions, name: "source-credentials-fields")
         let added = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
+        added.addedAccounts = ["fictional-account"]
         added.complete = true
-        try await renderSource(added, name: "source-added")
+        try await renderSource(added, name: "source-added") { root in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invented added", in: root))
+        }
         let loading = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
         loading.busy = true
         try await renderSource(loading, name: "source-connecting")
         let refused = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
         refused.auth = try decode(AuthSnapshot.self, #"{"state":"error","errorDetail":{"code":"denied"}}"#)
-        refused.error = "Access was declined. Choose another account or review the provider’s permissions."
-        try await renderSource(refused, name: "source-refused")
+        refused.error = "Nothing was connected."
+        try await renderSource(refused, name: "source-refused") { root in
+            let shown = Set(try DesktopAccessibilityDriver.elements(in: root).compactMap { $0.accessibilityIdentifier() })
+            XCTAssertTrue(shown.isSuperset(of: ["source-auth-cancelled", "source-recovery-sign-in"]))
+            XCTAssertTrue(shown.isDisjoint(with: ["source-auth-attention", "source-recovery-account", "source-cancel-sign-in"]))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign-in cancelled", in: root))
+        }
         let question = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
         question.auth = try decode(
             AuthSnapshot.self,
@@ -581,7 +589,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         }
         defer { fixture.close() }
         let cases: [(String, String, Bool, Bool, [String])] = [
-            ("account", "denied", false, false, ["source-recovery-account"]),
+            ("account", "unsupported", false, false, ["source-recovery-account"]),
             (
                 "retry",
                 "temporarily-unavailable",
@@ -589,8 +597,9 @@ final class DesktopSourceSetupTests: XCTestCase {
                 false,
                 ["source-recovery-sign-in", "source-recovery-account"]
             ),
-            ("credentials", "denied", true, false, ["source-recovery-credentials", "source-recovery-account"]),
-            ("no-supported-repair", "denied", false, true, []),
+            ("credentials", "unsupported", true, false, ["source-recovery-credentials", "source-recovery-account"]),
+            ("no-supported-repair", "unsupported", false, true, []),
+            ("refused-credentials", "credential-rejected", true, false, ["source-recovery-credentials"]),
             ("registration", "completed", false, false, ["source-recovery-registration", "source-recovery-account"]),
         ]
         let allRepairs = [
@@ -1189,6 +1198,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             XCTAssertTrue(flow.complete)
             let writes = fixture.script.operationRequests.filter { $0.httpMethod != "GET" }.compactMap { $0.url?.path }
             XCTAssertEqual(writes, expected.map { [$0] } ?? [], "enabled \(enabled), repair \(repair), signed in \(signedIn)")
+            XCTAssertEqual(flow.addedAccounts, [])
+            XCTAssertEqual(flow.renewedAccounts, expected?.hasSuffix("reauth-finalize") == true ? ["example-account"] : [])
         }
     }
 

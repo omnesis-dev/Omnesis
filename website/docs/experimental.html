@@ -707,8 +707,10 @@
                 <td>
                   Google Cloud Console → Clients → your client → Authorized redirect URIs. The
                   client must be of type <strong>Web application</strong>; a Desktop app client has
-                  no such list and always returns to <code>localhost</code>. Add each name's domain
-                  under Branding → Authorized domains too.
+                  no such list and always returns to <code>localhost</code>. If Google refuses an
+                  address because its domain is not authorized, add the domain under Branding →
+                  Authorized domains. A new client takes the place of the saved one, so Google
+                  accounts you added before have to sign in again.
                 </td>
               </tr>
               <tr>
@@ -728,11 +730,12 @@
         </div>
         <p>
           The list is saved with the credentials, and a sign-in never uses an address that is not on
-          it. An address that is gone or does not answer is passed over. If a provider refuses the
-          sign-in or its last page does not open, choose <strong>Sign in another way</strong> to try
-          the next address; one that worked is preferred the next time. Credentials you saved before
-          the guide had a list keep returning where they did. To use the other addresses, register
-          them and go through the guide again.
+          it. An address that is gone or does not answer is passed over. If a sign-in does not come
+          back, open <strong>It did not come back?</strong> to see every way it can, with the one in
+          use marked, and pick another. The <code>omnesis</code> command shows the same list when
+          you type <code>other</code>. The way that worked is preferred the next time. Credentials
+          you saved before the guide had a list keep returning where they did. To use the other
+          addresses, register them and go through the guide again.
         </p>
         <h3 id="sign-in-page">The sign-in page</h3>
         <p>
@@ -773,9 +776,12 @@
           <code>domain</code>. A setup step then carries two texts. <code>body</code> is shown while
           the feature is off and names the <code>localhost</code> address;
           <code>template</code> replaces it while the feature is on, with this install's addresses
-          written in place of <code>{returnAddresses}</code>, <code>{returnDomains}</code> or
-          <code>{returnDomain}</code>. The list is saved with the credentials. For each sign-in,
-          <code>signInEnd(session)</code> says where it ends and so which redirect to begin it with.
+          written in place of <code>{returnAddresses}</code> or <code>{returnDomains}</code>, one
+          per line and each with its own copy button, or of <code>{returnDomain}</code>. For a
+          provider that takes one <code>domain</code>, the step also sets <code>choose</code> to
+          <code>"return_addresses"</code>, and the user picks the name to register there. The list
+          is saved with the credentials. For each sign-in, <code>signInEnd(session)</code> says
+          where it ends and so which redirect to begin it with.
         </p>
 
         <h2 id="recordings">Recording conversations on Android</h2>

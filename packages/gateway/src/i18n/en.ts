@@ -3,12 +3,12 @@
 
 export const en = {
   // OAuth callback
-  "oauth.callback.headingSuccess": "Authorization received",
-  "oauth.callback.headingError": "Authorization failed",
+  "oauth.callback.headingSuccess": "Sign-in received",
+  "oauth.callback.headingCancelled": "Sign-in cancelled",
+  "oauth.callback.headingError": "The sign-in did not finish",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "Reference:",
-  "oauth.callback.closeWindow": "You can close this window and return to Omnesis.",
-  "oauth.callback.error.access_denied": "You declined to authorize Omnesis.",
+  "oauth.callback.closeWindow": "You can close this page and go back to Omnesis.",
+  "oauth.callback.error.access_denied": "Nothing was connected.",
   "oauth.callback.error.invalid_request": "The OAuth provider rejected the request as malformed.",
   "oauth.callback.error.invalid_client": "The OAuth client credentials are misconfigured.",
   "oauth.callback.error.invalid_grant": "The authorization grant was rejected.",
@@ -21,15 +21,17 @@ export const en = {
   "oauth.callback.error.temporarily_unavailable": "The OAuth provider is temporarily unavailable.",
   "oauth.callback.error.generic":
     "The OAuth provider returned an error. Please retry from the Omnesis app.",
-  "oauth.callback.missingState": "Missing state/flowId in callback",
-  "oauth.callback.missingCode": "Missing code",
-  "oauth.callback.flowNotFound": "Flow not found or expired",
+  "oauth.callback.missingState":
+    "This page was opened without a sign-in. Start the sign-in from Omnesis.",
+  "oauth.callback.missingCode":
+    "The provider sent you back without finishing the sign-in. Start it again from Omnesis.",
+  "oauth.callback.flowNotFound": "This sign-in has ended or expired. Start it again from Omnesis.",
   "oauth.callback.answeredOnCollector":
     "This sign-in is answered on the machine running the collector, not here.",
-  "oauth.callback.alreadyUsed":
-    "This authorization was already used or the flow is no longer awaiting a code.",
-  "oauth.callback.success": "Authorization received. You can close this window.",
-  "oauth.callback.deliveryFailed": "Failed to deliver code to the collector",
+  "oauth.callback.alreadyUsed": "This sign-in was already received.",
+  "oauth.callback.success": "Omnesis is finishing the sign-in.",
+  "oauth.callback.deliveryFailed":
+    "Omnesis could not pass this sign-in to the computer that runs the source. Try again from Omnesis.",
 
   // OAuth consent pages
   "oauth.consent.eyebrow": "Omnesis access request",

@@ -1,0 +1,9 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "Only the visibility of the shared Copy button changed, so the sign-in screens can use it. No settings page looks or acts differently.",
+    "ios": "Only the visibility of the shared Copy button changed, so the sign-in screens can use it. No settings page looks or acts differently.",
+    "macos": "Only the visibility of the shared Copy button changed, so the sign-in screens can use it. No settings page looks or acts differently.",
+    "linux-windows": "Only the visibility of the shared Copy button changed, so the sign-in screens can use it. No settings page looks or acts differently."
+  }
+}

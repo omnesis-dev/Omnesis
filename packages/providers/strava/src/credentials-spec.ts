@@ -55,7 +55,7 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
         kind: "open-url",
         title: "Create your Strava API app",
         body:
-          "Open the Strava API settings page and click **Create & Manage Your App**. " +
+          "Click **Create & Manage Your App**. " +
           "Log in with the Strava account that has the subscription: the app belongs to it.",
         url: "https://www.strava.com/settings/api",
       },
@@ -64,9 +64,11 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
         title: "Fill in the form",
         choose: RETURN_ADDRESSES_FIELD,
         body:
-          "Application Name: anything (e.g. Omnesis).\n" +
-          "Category: pick anything (e.g. Other).\n" +
-          "Website: any URL (e.g. `https://omnesis.dev`).\n" +
+          "**Application Name**\n" +
+          "`Omnesis`\n\n" +
+          "**Category**: any\n\n" +
+          "**Website**\n" +
+          "`https://omnesis.dev`\n\n" +
           "**Authorization Callback Domain** — this one matters. If your gateway has a " +
           "public address (gateway.publicBaseUrl), enter its host name, e.g. " +
           "`omnesis.example.com`; otherwise enter localhost. No scheme, no port, no path. " +
@@ -74,12 +76,18 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
           "address keeps working.\n\n" +
           "Tick the agreement and click **Create**.",
         template:
-          "Application Name: anything (e.g. Omnesis).\n" +
-          "Category: pick anything (e.g. Other).\n" +
-          "Website: any URL (e.g. `https://omnesis.dev`).\n" +
-          "**Authorization Callback Domain**: `{returnDomain}`, with no scheme, port or path. " +
-          "It is where Strava may send you back to after you sign in. Strava takes only one, and " +
-          "accepts localhost besides it.\n\n" +
+          "**Application Name**\n" +
+          "`Omnesis`\n\n" +
+          "**Category**: any\n\n" +
+          "**Website**\n" +
+          "`https://omnesis.dev`\n\n" +
+          "**Authorization Callback Domain**\n" +
+          "`{returnDomain}`\n\n" +
+          "This is where Strava sends you back after you sign in, and Strava takes only one. " +
+          "Your gateway is the best choice when it is offered: nothing else is " +
+          "involved. Choose the Omnesis sign-in page if your browser can't always reach your " +
+          "gateway, and localhost if you will only ever sign in on the collector's own " +
+          "computer.\n\n" +
           "Tick the agreement and click **Create**.",
       },
       {

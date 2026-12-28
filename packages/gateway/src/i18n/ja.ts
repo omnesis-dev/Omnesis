@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const ja: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "認可を受け付けました",
-  "oauth.callback.headingError": "認可に失敗しました",
+  "oauth.callback.headingSuccess": "サインインを受け付けました",
+  "oauth.callback.headingCancelled": "サインインをキャンセルしました",
+  "oauth.callback.headingError": "サインインは完了しませんでした",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "参照:",
-  "oauth.callback.closeWindow": "このウィンドウを閉じて、Omnesisに戻ってください。",
-  "oauth.callback.error.access_denied": "Omnesisへの認可を拒否しました。",
+  "oauth.callback.closeWindow": "このページを閉じて、Omnesisに戻ってください。",
+  "oauth.callback.error.access_denied": "何も接続されていません。",
   "oauth.callback.error.invalid_request":
     "OAuthプロバイダは、リクエストの形式が不正として拒否しました。",
   "oauth.callback.error.invalid_client": "OAuthクライアントの認証情報の設定が誤っています。",
@@ -23,14 +23,18 @@ export const ja: Record<GatewayI18nKey, string> = {
   "oauth.callback.error.temporarily_unavailable": "OAuthプロバイダは一時的に利用できません。",
   "oauth.callback.error.generic":
     "OAuthプロバイダがエラーを返しました。Omnesisアプリからもう一度お試しください。",
-  "oauth.callback.missingState": "コールバックにstate/flowIdがありません",
-  "oauth.callback.missingCode": "コードがありません",
-  "oauth.callback.flowNotFound": "フローが見つからないか、有効期限が切れています",
+  "oauth.callback.missingState":
+    "サインインを始めずにこのページが開かれました。Omnesisからサインインを始めてください。",
+  "oauth.callback.missingCode":
+    "サインインが完了しないままプロバイダーから戻されました。Omnesisからやり直してください。",
+  "oauth.callback.flowNotFound":
+    "このサインインは終了したか、期限が切れています。Omnesisからやり直してください。",
   "oauth.callback.answeredOnCollector":
     "このサインインは、ここではなくcollectorを実行しているマシンで応答されます。",
-  "oauth.callback.alreadyUsed": "この認可はすでに使用されたか、フローはコードを待っていません。",
-  "oauth.callback.success": "認可を受け付けました。このウィンドウは閉じてかまいません。",
-  "oauth.callback.deliveryFailed": "collectorへのコードの受け渡しに失敗しました",
+  "oauth.callback.alreadyUsed": "このサインインはすでに受け付け済みです。",
+  "oauth.callback.success": "Omnesisがサインインを完了しています。",
+  "oauth.callback.deliveryFailed":
+    "ソースを実行しているコンピューターにサインインを渡せませんでした。Omnesisからもう一度お試しください。",
   "oauth.consent.eyebrow": "Omnesisへのアクセス要求",
   "oauth.consent.title": "{clientName}を認可",
   "oauth.consent.heading": "{clientName}が接続を求めています",

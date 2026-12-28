@@ -236,10 +236,18 @@ data class SourceCredentialsSpec(
         return if (field.defaultValue == null) step.body else step.body.replace("`${field.defaultValue}`", "`$chosen`")
     }
 
-    /** The fields to send: what was [typed], and the [choices] or defaults of the hidden ones. */
-    fun filled(typed: Map<String, String>, choices: Map<String, String>): Map<String, String> = buildMap {
+    /**
+     * The fields to send: what was [typed], and the [choices] or defaults of the hidden ones. The
+     * guide is where the person registers what a hidden field holds, so without having [sawSteps]
+     * only one sent before, which is among the [choices], is sent.
+     */
+    fun filled(typed: Map<String, String>, choices: Map<String, String>, sawSteps: Boolean = true): Map<String, String> = buildMap {
         for (field in fields) {
-            val value = if (field.hidden) valueOf(field, choices) else typed[field.name].orEmpty().trim()
+            val value = when {
+                !field.hidden -> typed[field.name].orEmpty().trim()
+                sawSteps || steps.isEmpty() || field.name in choices -> valueOf(field, choices)
+                else -> null
+            }
             if (value != null) put(field.name, value)
         }
     }

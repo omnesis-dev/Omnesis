@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const de: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "Autorisierung erhalten",
-  "oauth.callback.headingError": "Autorisierung fehlgeschlagen",
+  "oauth.callback.headingSuccess": "Anmeldung empfangen",
+  "oauth.callback.headingCancelled": "Anmeldung abgebrochen",
+  "oauth.callback.headingError": "Die Anmeldung wurde nicht abgeschlossen",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "Referenz:",
-  "oauth.callback.closeWindow": "Sie können dieses Fenster schließen und zu Omnesis zurückkehren.",
-  "oauth.callback.error.access_denied": "Sie haben die Autorisierung von Omnesis abgelehnt.",
+  "oauth.callback.closeWindow": "Sie können diese Seite schließen und zu Omnesis zurückkehren.",
+  "oauth.callback.error.access_denied": "Es wurde nichts verbunden.",
   "oauth.callback.error.invalid_request":
     "Der OAuth-Anbieter hat die Anfrage als fehlerhaft abgelehnt.",
   "oauth.callback.error.invalid_client": "Die OAuth-Client-Zugangsdaten sind falsch konfiguriert.",
@@ -25,15 +25,18 @@ export const de: Record<GatewayI18nKey, string> = {
     "Der OAuth-Anbieter ist vorübergehend nicht verfügbar.",
   "oauth.callback.error.generic":
     "Der OAuth-Anbieter hat einen Fehler gemeldet. Bitte versuchen Sie es aus der Omnesis-App erneut.",
-  "oauth.callback.missingState": "state/flowId fehlt im Callback",
-  "oauth.callback.missingCode": "Code fehlt",
-  "oauth.callback.flowNotFound": "Vorgang nicht gefunden oder abgelaufen",
+  "oauth.callback.missingState":
+    "Diese Seite wurde ohne Anmeldung geöffnet. Starten Sie die Anmeldung in Omnesis.",
+  "oauth.callback.missingCode":
+    "Der Anbieter hat Sie zurückgeschickt, ohne die Anmeldung abzuschließen. Starten Sie sie in Omnesis erneut.",
+  "oauth.callback.flowNotFound":
+    "Diese Anmeldung ist beendet oder abgelaufen. Starten Sie sie in Omnesis erneut.",
   "oauth.callback.answeredOnCollector":
     "Diese Anmeldung wird auf dem Rechner beantwortet, auf dem der Collector läuft, nicht hier.",
-  "oauth.callback.alreadyUsed":
-    "Diese Autorisierung wurde bereits verwendet oder der Vorgang erwartet keinen Code mehr.",
-  "oauth.callback.success": "Autorisierung erhalten. Sie können dieses Fenster schließen.",
-  "oauth.callback.deliveryFailed": "Der Code konnte nicht an den Collector übermittelt werden",
+  "oauth.callback.alreadyUsed": "Diese Anmeldung wurde bereits empfangen.",
+  "oauth.callback.success": "Omnesis schließt die Anmeldung ab.",
+  "oauth.callback.deliveryFailed":
+    "Omnesis konnte diese Anmeldung nicht an den Computer weitergeben, auf dem die Quelle läuft. Versuchen Sie es in Omnesis erneut.",
   "oauth.consent.eyebrow": "Omnesis-Zugriffsanfrage",
   "oauth.consent.title": "{clientName} autorisieren",
   "oauth.consent.heading": "{clientName} möchte sich verbinden",

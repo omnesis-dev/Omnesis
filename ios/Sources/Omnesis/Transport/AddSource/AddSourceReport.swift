@@ -11,7 +11,7 @@ struct AddSourceReport: Equatable {
         var isRefusal = false
 
         var id: String {
-            title
+            "\(title) \(detail ?? "")"
         }
     }
 
@@ -22,6 +22,19 @@ struct AddSourceReport: Equatable {
 
     static func single(_ title: String, _ detail: String?) -> Self {
         Self(lines: [Line(title: title, detail: detail)])
+    }
+
+    /// `account` is the one that was signed in to.
+    mutating func add(_ name: String, account: String? = nil) {
+        lines.append(Line(
+            title: AddSourceCopy.addedTitle(name),
+            detail: account.map(AddSourceCopy.connectedAs) ?? AddSourceCopy.isReading
+        ))
+    }
+
+    /// Signed in to an account that was there already.
+    mutating func renew(_ name: String, account: String?) {
+        lines.append(Line(title: AddSourceCopy.alreadyConnected(account ?? name), detail: AddSourceCopy.signInRenewed))
     }
 
     mutating func refuse(_ name: String, _ reason: String) {

@@ -6,19 +6,8 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
 /**
  * Notion OAuth credentials spec.
  *
- * `required: true`: Notion now follows the same user-provided-OAuth
- * pattern Google and Strava use. Pre-fix the provider shipped a
- * hardcoded `secret_…` literal split + base64-encoded to defeat
- * scanner regexes; that worked but left the maintainer with no way
- * to rotate the secret without re-shipping the binary, and any
- * scanner that catches up to the obfuscation lights the repo up
- * again. Aligning with Google/Strava removes the literal entirely
- * and cleans the OSS-launch blocker.
- *
- * The wizard walks the user through registering their own Notion
- * public integration and pasting the resulting OAuth client ID +
- * secret. The collector stores them at
- * `<configDir>/notion-credentials.json` (mode 0600).
+ * Required: each Omnesis user registers their own Notion connection, so no
+ * shared secret ships with the software and each owner can rotate theirs.
  */
 export const notionCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "notion",
@@ -28,57 +17,67 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
     {
       name: "client_id",
       label: "OAuth client ID",
-      placeholder: "uuid-style integration ID",
+      placeholder: "12345678-90ab-cdef-1234-567890abcdef",
+      pattern: "^[A-Za-z0-9_-]+$",
+      patternHint:
+        "This is not a client ID. In Notion, copy the field called OAuth client ID: " +
+        "letters and numbers in five groups.",
     },
     {
       name: "client_secret",
       label: "OAuth client secret",
       placeholder: "secret_...",
       secret: true,
+      // Notion lists an authorization URL next to the secret.
+      pattern: "^[A-Za-z0-9_-]+$",
+      patternHint:
+        "This is not a client secret. In Notion, copy the field called OAuth client secret, " +
+        "not the authorization URL.",
     },
   ],
   wizard: {
     intro:
-      "Notion needs OAuth credentials. Register a public integration " +
-      "with Notion and paste the resulting client ID and secret.",
+      "To read your Notion pages, Omnesis needs a client ID and a client secret from a free " +
+      "Notion connection of your own.",
     why:
-      "Notion's API requires every OAuth integration to have a real client_id " +
-      "and client_secret — the same shape Google and Strava use, where each " +
-      "install brings its own credentials.",
+      "Notion gives access only to apps it knows. A connection of your own is known to you " +
+      "alone, and reads only the pages you choose when you sign in.",
     estMinutes: 3,
     steps: [
       {
         kind: "open-url",
-        title: "Create a Notion integration",
+        title: "Create a connection",
         body:
-          "Open the Notion integrations page and click **+ New integration**. " +
-          "Pick **Public** integration type — Omnesis uses OAuth, not internal " +
-          "integration tokens.",
+          "On the **Developer tools** page, click **New connection** and fill in the form.\n\n" +
+          "**Name**\n" +
+          "`Omnesis`\n\n" +
+          "**Authentication method**: **OAuth**\n\n" +
+          "**Installable in**: leave **Any workspace**\n\n" +
+          "**Redirect URIs**\n" +
+          "`http://localhost:3002/oauth2callback`\n\n" +
+          "Click **Create connection**.",
+        template:
+          "On the **Developer tools** page, click **New connection** and fill in the form.\n\n" +
+          "**Name**\n" +
+          "`Omnesis`\n\n" +
+          "**Authentication method**: **OAuth**\n\n" +
+          "**Installable in**: leave **Any workspace**\n\n" +
+          "**Redirect URIs**: add each of these addresses\n\n" +
+          "{returnAddresses}\n\n" +
+          "They are the places Notion may send you back to after you sign in. Add them all: " +
+          "Omnesis uses the one that works from the browser you are in.\n\n" +
+          "Click **Create connection**.",
         url: "https://www.notion.so/profile/integrations",
       },
       {
         kind: "instruction",
-        title: "Configure the integration",
+        title: "Copy the client ID and secret",
         body:
-          "Add a name + workspace, then under **OAuth Domain & URIs**, add:\n" +
-          "  • Redirect URI: `http://localhost:3002/oauth2callback`\n\n" +
-          "Set the **Capabilities** scopes to read content, read user info " +
-          "(without email is fine).",
-        template:
-          "Add a name + workspace, then under **OAuth Domain & URIs**, add every " +
-          "redirect URI in this list:\n" +
-          "{returnAddresses}\n\n" +
-          "They are the places Notion may send you back to after you sign in. Omnesis picks the " +
-          "one that works from the browser you are using, so add them all.\n\n" +
-          "Set the **Capabilities** scopes to read content, read user info " +
-          "(without email is fine).",
-      },
-      {
-        kind: "instruction",
-        title: "Copy the OAuth client ID and secret",
-        body:
-          "On the integration's **Configuration** tab, find the **OAuth client ID** " +
-          "and **OAuth client secret**. Paste them on the next screen.",
+          "On the connection's page, find **OAuth client ID** and **OAuth client secret**. " +
+          "You paste both on the next screen.\n\n" +
+          "The **Authorization URL** next to them is not needed.\n\n" +
+          "If the page lists **Capabilities**, leave **Read content** on, and let it read user " +
+          "information (without email addresses is fine).",
       },
     ],
   },

@@ -143,8 +143,9 @@ in Omnesis Lab, when another computer collects the source and the provider retur
 `http://localhost`, the app listens on that address, on loopback only, passes the answer on to that computer through the
 library and comes forward. It listens from the moment the page opens until the
 sign-in ends, is cancelled or has waited 15 minutes. If another program holds the
-address, the app leaves the sign-in to it. **It didn’t come back?** takes the
-address of the browser’s last page instead.
+address, the app leaves the sign-in to it. **It did not come back?** lists
+the other ways to finish: another address the provider can return to, or pasting the
+address of the browser’s last page.
 `scripts/desktop/sign-in-live.mjs` proves this with the real browsers of a Mac:
 
 ```sh

@@ -224,11 +224,11 @@ function exchangeFailure(status: number, body: TokenResponse): AuthFailure {
   if (body.error === "invalid_client" || body.error === "unauthorized_client") {
     return new AuthFailure(
       "credential-rejected",
-      "Google refused the OAuth client this install presents.",
+      "Google says the client ID or the client secret is wrong.",
       {
         remedy:
-          "Check the client ID and client secret against the OAuth client in your " +
-          "Google Cloud project.",
+          "Copy the client ID again from your Google Cloud project, add a new client secret " +
+          "there if you no longer have the first one, then enter both here.",
       },
     );
   }
