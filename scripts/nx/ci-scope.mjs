@@ -137,10 +137,10 @@ const nodeMacOS =
 // What goes into the Debian package of the desktop application: the application,
 // its bundled runtime's desktop code, and the scripts that assemble both.
 const linuxDesktop =
-  /^(?:desktop\/(?!parity\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui)\/|scripts\/(?:desktop\/(?:linux\/|[^/]+$)|runtime\/|tailnet-helper\/)|\.github\/workflows\/linux-desktop\.yml$)/;
+  /^(?:desktop\/(?!src\/Omnesis\.Desktop\.MacOS\/|parity\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui)\/|scripts\/(?:desktop\/(?:linux\/|[^/]+$)|runtime\/|tailnet-helper\/)|\.github\/workflows\/linux-desktop\.yml$)/;
 // The same for its Windows installer, and what gives the bundled runtime its own native parts.
 const windowsDesktop =
-  /^(?:desktop\/(?!parity\/|packaging\/linux\/|src\/Omnesis\.Desktop\.Gtk\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui|platform\/src)\/|scripts\/(?:desktop\/(?:windows\/|[^/]+$)|runtime\/|tailnet-helper\/|ci\/(?:npm-ci|build-windows-|windows-native-build)[^/]*\.mjs$)|\.github\/workflows\/windows-desktop\.yml$)/;
+  /^(?:desktop\/(?!src\/Omnesis\.Desktop\.MacOS\/|parity\/|packaging\/linux\/|src\/Omnesis\.Desktop\.Gtk\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui|platform\/src)\/|scripts\/(?:desktop\/(?:windows\/|[^/]+$)|runtime\/|tailnet-helper\/|ci\/(?:npm-ci|build-windows-|windows-native-build)[^/]*\.mjs$)|\.github\/workflows\/windows-desktop\.yml$)/;
 const securitySensitive =
   /^packages\/(?:cli|gateway|collector)\/src\/.*(?:keyring|secret|encrypt|backup|restore|recovery|passphrase)/i;
 const harnessPaths =
@@ -163,7 +163,7 @@ export function pathLanes(files) {
       files.some(isDesktopNativeContract) ||
       any(
         files,
-        /^(?:macos-experimental\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|packages\/desktop-ui\/journeys\/elsewhere\.ts$|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
+        /^(?:desktop\/src\/Omnesis\.Desktop\.MacOS\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|packages\/desktop-ui\/journeys\/elsewhere\.ts$|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
       ),
     linux_desktop: any(files, linuxDesktop),
     windows_desktop: any(files, windowsDesktop),

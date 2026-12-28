@@ -20,7 +20,7 @@ packages:
   DesktopCore:
     path: .
   Omnesis:
-    path: ../ios
+    path: ../../../ios
 targets:
   OmnesisDesktop:
     type: application
@@ -28,7 +28,7 @@ targets:
     sources:
       - path: Sources/OmnesisDesktop
       - path: Resources
-      - path: ../ios/Resources/Swing.xcassets
+      - path: ../../../ios/Resources/Swing.xcassets
     dependencies:
       - package: DesktopCore
         product: DesktopCore
@@ -141,7 +141,7 @@ targets:
       - path: Sources/OmnesisSafariExtension
       # Flat on purpose: every file lands in the root of the extension bundle, where Safari reads
       # manifest.json and resolves the paths it names.
-      - path: ../ios/Sources/OmnesisSafariExtension/Resources
+      - path: ../../../ios/Sources/OmnesisSafariExtension/Resources
         buildPhase: resources
     dependencies:
       - package: DesktopCore

@@ -1,6 +1,6 @@
 # The controls and colours of the desktop applications
 
-`surfaces/` says which journeys the Mac app (SwiftUI, `macos-experimental/`) shares with the Linux and Windows
+`surfaces/` says which journeys the Mac app (SwiftUI, `desktop/src/Omnesis.Desktop.MacOS/`) shares with the Linux and Windows
 apps, whose pages are written once in `packages/desktop-ui`, and checks that a change to one side reaches the
 other. `npm run desktop:parity` looks closer, and every pull request runs it. It fails when:
 
