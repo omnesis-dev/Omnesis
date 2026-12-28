@@ -59,7 +59,11 @@ final class DesktopSignInReturnTests: XCTestCase {
             try await wait { !library.script.posts.isEmpty }
             XCTAssertEqual(library.script.posts.first?.path, "/admin/auth-flows/flow-1/cancel")
             XCTAssertEqual(library.script.posts.first?.body, ["reason": reason])
-            XCTAssertEqual(flow.refusedInBrowser, reason == "denied" ? DesktopSourceFlow.declined : DesktopSourceFlow.notConnected)
+            XCTAssertEqual(flow.browserRefusal, reason == "denied" ? .declined : .ended)
+            flow.auth = try JSONDecoder().decode(
+                AuthSnapshot.self, from: Data(#"{"state":"error","errorDetail":{"code":"denied"}}"#.utf8)
+            )
+            XCTAssertEqual(flow.wasCancelled, reason == "denied", "The library says denied for both")
             XCTAssertTrue(flow.canRetryAuthentication)
             await flow.cancel()
         }

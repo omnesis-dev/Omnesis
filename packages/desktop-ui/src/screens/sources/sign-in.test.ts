@@ -219,10 +219,13 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
     await connect();
     await until("the browser", () => opened().length === 1);
     expect((await browse("/callback?error=access_denied&state=s1")).status).toBe(200);
-    await until("the answer", () => ui.find("source-auth-attention") !== undefined);
-    expect(ui.get("source-auth-attention").props.message).toBe(
-      "You declined it, so nothing was connected.",
-    );
+    await until("the answer", () => ui.find("source-auth-cancelled") !== undefined);
+    expect(ui.get("source-auth-cancelled").props).toMatchObject({
+      kind: "off",
+      title: "Sign-in cancelled",
+      message: "Nothing was connected.",
+    });
+    expect(ui.get("source-recovery-sign-in").props.title).toBe("Try Again");
     expect(library.to("POST", `${FLOW}/cancel`).map(({ body }) => body)).toEqual([
       { reason: "denied" },
     ]);
@@ -297,6 +300,13 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
     await connect();
     await until("the browser", () => opened().length === 1);
     await ui.act("source-auth-help", "toggle", true);
+    expect(ui.find("source-auth-open")).toBeUndefined();
+    expect(ui.find("source-auth-answer")).toBeUndefined();
+    await ui.act("source-auth-paste");
+    expect(ui.get("source-auth-answer").props.label).toBe("Address of the last page");
+    expect(ui.find("source-auth-reopen")).toBeUndefined();
+    await ui.act("source-auth-open");
+    expect(opened()).toEqual([page(), page()]);
     const paste = async (query: string) => {
       await ui.act("source-auth-answer", "change", ` http://localhost:${port}/callback?${query} `);
       await ui.act("source-auth-submit");
@@ -316,13 +326,14 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
     await connect();
     await until("the browser", () => opened().length === 1);
     await ui.act("source-auth-help", "toggle", true);
+    await ui.act("source-auth-paste");
     await ui.act(
       "source-auth-answer",
       "change",
       `http://localhost:${port}/callback?error=access_denied&state=s1`,
     );
     await ui.act("source-auth-submit");
-    await until("the answer", () => ui.find("source-auth-attention") !== undefined);
+    await until("the answer", () => ui.find("source-auth-cancelled") !== undefined);
     expect(library.to("POST", `${FLOW}/code`)).toEqual([]);
     expect(await isFree()).toBe(true);
   });
@@ -385,12 +396,14 @@ describe("another way for the sign-in to come back", () => {
     expect(library.to("POST", "/admin/sources/add")).toHaveLength(1);
   });
 
-  it("is one step away when the page did not open", async () => {
+  it("is one step away in a library that names only the next way", async () => {
     report = viaGateway(["gateway"]);
     await connect();
     await until("the browser", () => opened().length === 1);
     expect(ui.find("source-auth-other-way")).toBeUndefined();
     await ui.act("source-auth-help", "toggle", true);
+    expect(ui.get("source-auth-other-way").props.title).toBe("Try another way");
+    expect(ui.find("source-auth-paste")).toBeDefined();
     report = viaPage;
     await ui.act("source-auth-other-way");
     await until("the browser again", () => opened().length === 2);
@@ -404,6 +417,88 @@ describe("another way for the sign-in to come back", () => {
     expect(ui.find("source-auth-other-way")).toBeUndefined();
     await say(finished);
     expect(library.to("POST", "/admin/sources/add")).toHaveLength(1);
+  });
+
+  const GATEWAY = "https://gw.example.com/oauth/callback";
+  const WAYS = [
+    { via: "gateway", address: GATEWAY, skip: ["p", "l"], passedOver: true },
+    { via: "page", address: PAGE, skip: ["g", "l"], current: true, later: "unknown" },
+    { via: "loopback", address: "http://localhost:3000/callback", skip: ["g", "p"] },
+  ];
+  const rows = () =>
+    [1, 2, 3, 4].flatMap((row) => {
+      const props = ui.find(`source-auth-way-${row}`)?.props;
+      return props ? [[props.title, props.subtitle, props.value]] : [];
+    });
+
+  it("lists every way, and starts over on the one that is chosen", async () => {
+    report = ask({ via: "page", page: PAGE, url: authorize(PAGE), otherWay: ["p"], ways: WAYS });
+    await connect();
+    await until("the browser", () => opened().length === 1);
+    expect(rows()).toEqual([]);
+    await ui.act("source-auth-help", "toggle", true);
+    expect(ui.text()).toContain("Choose another way for the sign-in to come back.");
+    expect(rows()).toEqual([
+      ["Your gateway", GATEWAY, "Skipped last time"],
+      ["Omnesis sign-in page", PAGE, "Using this one"],
+      ["This computer", "http://localhost:3000/callback", undefined],
+    ]);
+    expect(ui.find("source-auth-other-way")).toBeUndefined();
+    await expect(ui.act("source-auth-way-2")).rejects.toThrow();
+
+    // Pasting is what is being used while its box is open.
+    await ui.act("source-auth-paste");
+    expect(rows()[1]).toEqual(["Omnesis sign-in page", PAGE, undefined]);
+    await ui.act("source-auth-paste");
+    expect(rows()[1]).toEqual(["Omnesis sign-in page", PAGE, "Using this one"]);
+
+    report = ask({ via: "gateway", url: authorize(GATEWAY) });
+    await ui.act("source-auth-way-1");
+    await until("the browser again", () => opened().length === 2);
+    expect(opened()[1]).toBe(authorize(GATEWAY));
+    expect(begun()[1]).toMatchObject({ skip: ["p", "l"] });
+    expect(library.to("POST", `${FLOW}/cancel`)).toHaveLength(1);
+  });
+
+  it("leaves out a way it cannot read, and takes no list for none", async () => {
+    const [first, second] = WAYS;
+    const broken = [
+      { ...first, via: "pigeon" },
+      { via: "gateway", skip: [] },
+      { via: "gateway", address: GATEWAY },
+      "gateway",
+      null,
+      second,
+    ];
+    report = ask({ via: "page", page: PAGE, url: authorize(PAGE), ways: broken });
+    await connect();
+    await until("the browser", () => opened().length === 1);
+    await ui.act("source-auth-help", "toggle", true);
+    expect(rows()).toEqual([["Omnesis sign-in page", PAGE, "Using this one"]]);
+
+    for (const ways of [null, "all", 3]) {
+      report = ask({ via: "page", page: PAGE, url: authorize(PAGE), ways });
+      await pass(ui, 1_000);
+      expect(rows()).toEqual([]);
+      expect(ui.find("source-auth-paste")).toBeDefined();
+    }
+  });
+
+  it("shows the ways at once when nothing here can take the sign-in", async () => {
+    await hold(port, "something else");
+    const { pendingChallenge } = redirect();
+    const ways = [WAYS[0], { ...WAYS[2], current: true }];
+    report = {
+      state: "awaiting-user",
+      pendingChallenge: {
+        ...pendingChallenge,
+        challenge: { ...pendingChallenge.challenge, ways },
+      },
+    };
+    await connect();
+    await until("the browser", () => opened().length === 1);
+    expect(ui.get("source-auth-help").props.expanded).toBe(true);
+    expect(rows().map(([title]) => title)).toEqual(["Your gateway", "This computer"]);
   });
 });
 

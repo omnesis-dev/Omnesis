@@ -19,7 +19,10 @@ export const sourceIcon = (app: App, source: Named): Icon => identity(app, sourc
 const GENERATED_ENDING = /-([0-9a-f]{16,64})$/;
 
 /** The account in the owner's words, or nothing when the name already says it all. */
-export function accountLabel(app: App, source: SourceRow): string | undefined {
+export function accountLabel(
+  app: App,
+  source: Named & Pick<SourceRow, "id" | "account">,
+): string | undefined {
   const { accountId, type } = source;
   const name = sourceName(app, source);
   const label = source.account?.label?.trim();

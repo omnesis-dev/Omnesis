@@ -381,11 +381,16 @@ export class AuthFlowRegistry {
    */
   private offered(flow: AuthFlow, event: AuthFlowEvent): AuthFlowEvent {
     if (event.challenge?.kind !== "redirect") return event;
-    const { otherWay, catchable: _catchable, ...challenge } = event.challenge;
+    const { otherWay, ways, catchable: _catchable, ...challenge } = event.challenge;
     if (!this.fromAnyDevice.has(flow)) return { ...event, challenge };
     return {
       ...event,
-      challenge: { ...challenge, ...(otherWay ? { otherWay } : {}), catchable: true },
+      challenge: {
+        ...challenge,
+        ...(otherWay ? { otherWay } : {}),
+        ...(ways ? { ways } : {}),
+        catchable: true,
+      },
     };
   }
 

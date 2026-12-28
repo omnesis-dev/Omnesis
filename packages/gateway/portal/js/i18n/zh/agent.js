@@ -301,6 +301,7 @@ export const agent = {
   "agent.tasks.save": "保存",
   "agent.tasks.loadingHistory": "正在加载历史…",
   "agent.tasks.noHistory": "暂无历史。",
+  "agent.tasks.changeDetails": "{title} 的更改详情",
   "agent.tasks.automaticToday": "Omnesis 今天的更改（{count} 项）",
   "agent.tasks.latestChanges": "共 {total} 项更改，显示最近 {shown} 项。",
   "agent.tasks.automaticDone": "Omnesis 已标记为完成",

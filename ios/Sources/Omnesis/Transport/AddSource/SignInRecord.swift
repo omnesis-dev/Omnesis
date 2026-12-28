@@ -21,6 +21,8 @@ struct SignInChallenge: Decodable, Equatable {
     /// What to leave out to have the sign-in end another way, when it can.
     /// Only the gateway knows what the entries mean.
     var otherWay: [String]?
+    /// Every way the sign-in could come back, when there are several.
+    var ways: [ReturnWay] = []
     /// The gateway lets this sign-in come back to the device that opens it.
     /// Without it the page opens in the phone's browser and nothing listens.
     var catchable = false
@@ -38,8 +40,8 @@ struct SignInChallenge: Decodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, instructions, url, via, page, otherWay, catchable, data, pattern, patternHint, fields, prefill
-        case renderer, payload
+        case kind, title, instructions, url, via, page, otherWay, ways, catchable, data, pattern, patternHint, fields
+        case prefill, renderer, payload
     }
 
     init(from decoder: Decoder) throws {
@@ -51,6 +53,7 @@ struct SignInChallenge: Decodable, Equatable {
         via = values.readable(String.self, .via)
         page = values.readable(String.self, .page)
         otherWay = values.readable([String].self, .otherWay).flatMap { $0.isEmpty ? nil : $0 }
+        ways = values.readableList(ReturnWay.self, .ways)
         catchable = values.readable(Bool.self, .catchable) ?? false
         data = values.readable(String.self, .data)
         pattern = values.readable(String.self, .pattern)
@@ -172,6 +175,8 @@ enum SignInStep: Equatable {
         var route: SignInRoute?
         /// What to start over without, to have the sign-in end another way.
         var otherWay: [String]?
+        /// Every way the sign-in could come back; empty when nobody listed them.
+        var ways: [ReturnWay] = []
     }
 
     struct Code: Equatable {
@@ -249,7 +254,8 @@ enum SignInStep: Equatable {
                 acceptsPaste: pending.expectsAnswer,
                 finishesOnCollector: challenge.via == "loopback",
                 route: SignInRoute(pending, url: url, hasStartedOver: hasStartedOver),
-                otherWay: challenge.otherWay
+                otherWay: challenge.otherWay,
+                ways: challenge.ways
             ))
         case ("qr", _, let data?):
             self = .scan(Code(data: data, title: title, instructions: challenge.instructions))

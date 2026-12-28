@@ -320,7 +320,7 @@ final class CollectionAccessFlowTests: XCTestCase {
             "url": api.connection.url.absoluteString, "token": api.connection.token,
             "deviceId": "fixture-app", "collectorDeviceId": "local",
         ]))
-        XCTAssertTrue(api.completeRegistration(connection))
+        XCTAssertTrue(api.refresh(connection))
         store.state = DesktopState(
             phase: .ready, mode: "home", connection: connection, encrypted: true, installationId: "desktop-0000000000000001"
         )

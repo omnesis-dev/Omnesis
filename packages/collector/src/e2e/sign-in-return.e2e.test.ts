@@ -303,14 +303,25 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
 
   /** Signs in where the browser cannot follow the redirect, and pastes the address it stopped at. */
   async function pasteFromHere(portal: Page): Promise<string> {
-    await portal.getByText("Continue here anyway").click();
-    const tab = await tabOf(portal, () => portal.getByText("Open the sign-in page here").click());
+    const tab = await tabOf(portal, () =>
+      portal.getByRole("link", { name: "Open the sign-in page" }).click(),
+    );
     const failed = tab.waitForEvent("requestfailed");
     await tab.locator("#approve").click();
     const address = (await failed).url();
-    await portal.locator(".add-source-auth-code-form input").fill(address);
-    await portal.getByRole("button", { name: "Submit code" }).click();
+    await paste(portal, address);
     return address;
+  }
+
+  async function paste(portal: Page, address: string): Promise<void> {
+    await portal.locator(".add-source-auth-code-form input").fill(address);
+    await portal.locator(".add-source-auth-code-form button").click();
+  }
+
+  /** Leaves the sign-in on screen for the way called `name` in the list of ways. */
+  async function pickWay(portal: Page, name: string | RegExp): Promise<void> {
+    await portal.getByText("It did not come back?").click();
+    await portal.locator(".add-source-way", { hasText: name }).click();
   }
 
   const expectAdded = (id: string) =>
@@ -491,8 +502,35 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     const tab = await signIn(portal);
     await tab.locator("#decline").click();
     await tab.waitForURL(`${originOf(portal)}/oauth/callback?**`);
-    await portal.locator(".sources-banner-v2.error").waitFor();
+    await portal.getByText("Sign-in cancelled").waitFor();
+    expect(await portal.locator(".sources-banner-v2.error").count()).toBe(0);
     expect(await sourceIds()).toEqual(before);
+  });
+
+  test("a client secret the provider refuses is entered again, and the sign-in goes on", async () => {
+    const right = CREDENTIALS.google;
+    await saveCredentials("google");
+    const saved = (await readProviderCredentials("google", configDir()))!;
+    await call("/admin/credentials/google", {
+      method: "POST",
+      body: JSON.stringify({ fields: { ...saved, client_secret: "GOCSPX-mistyped" } }),
+    });
+    const portal = await openPortal(await profile(away));
+    await startAdding(portal, "google-calendar");
+    await (await signIn(portal)).locator("#approve").click();
+    await portal.getByText("client ID or the client secret is wrong").waitFor();
+    await portal.getByRole("button", { name: "Enter them again" }).click();
+    const inputs = portal.getByRole("dialog").locator("form input");
+    await inputs.nth(0).fill(right.client_id);
+    await inputs.nth(1).fill(right.client_secret);
+    await portal.getByRole("button", { name: "Save credentials" }).click();
+    const tab = await signIn(portal);
+    await tab.locator("#approve").click();
+    await tab.waitForURL(`${originOf(portal)}/oauth/callback?**`);
+    await expect.poll(() => readProviderCredentials("google", configDir())).toEqual(saved);
+    await expect
+      .poll(() => providers["accounts.google.com"].exchanges.at(-1))
+      .toMatchObject({ status: 200 });
   });
 
   test("finished in another browser, the page gives an address to paste", async () => {
@@ -508,9 +546,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await other.locator("#approve").click();
     await other.locator("#lost").waitFor();
     const address = await other.locator("#address").inputValue();
-    await portal.getByText("It did not come back?").click();
-    await portal.getByPlaceholder(/./).last().fill(address);
-    await portal.getByRole("button", { name: "Submit code" }).click();
+    await pickWay(portal, "Paste it yourself");
+    await paste(portal, address);
     await expectAdded(`google-drive:${GOOGLE_ACCOUNT}`);
   });
 
@@ -540,8 +577,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await tab.locator("#lost").waitFor();
     expect(await tab.locator("#address").inputValue()).toMatch(/[?&]code=/);
 
-    await portal.getByText("It did not come back?").click();
-    await portal.getByRole("button", { name: "Sign in another way" }).click();
+    await pickWay(portal, "http://localhost:");
     expect(await pasteFromHere(portal)).toContain("http://localhost:3000/oauth2callback?");
     await waitForCondition(
       () => Promise.resolve(exchanges.length > before),
@@ -559,8 +595,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await startAdding(portal, "strava-activities");
     const dead = await signIn(portal);
     expect(dead.url()).not.toContain("strava.com");
-    await portal.getByText("It did not come back?").click();
-    await portal.getByRole("button", { name: "Sign in another way" }).click();
+    await pickWay(portal, "http://localhost:");
     expect(await pasteFromHere(portal)).toContain("http://localhost:3003/oauth2callback?");
     await waitForCondition(
       () => Promise.resolve(exchanges.length > before),
@@ -571,6 +606,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   test("credentials saved before there was a list keep ending on localhost", async () => {
+    // Entered again over saved ones, credentials keep the list those had.
+    await call("/admin/credentials/notion", { method: "DELETE" });
     await saveCredentials("notion", { list: false });
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "notion-databases");
@@ -597,7 +634,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       const portal = await openPortal(await profile(away));
       await startAdding(portal, "google-contacts");
       expect(await portal.getByText("It did not come back?").count()).toBe(0);
-      expect(await portal.getByRole("button", { name: "Sign in another way" }).count()).toBe(0);
+      expect(await portal.locator(".add-source-way").count()).toBe(0);
       expect(await pasteFromHere(portal)).toContain("http://localhost:3000/oauth2callback?");
       await waitForCondition(
         () => Promise.resolve(exchanges.length > before),
@@ -749,8 +786,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       // Never added in the provider's console, although it was on the list.
       const refused = await signIn(portal);
       await refused.getByText("redirect_uri_mismatch").waitFor();
-      await portal.getByText("It did not come back?").click();
-      await portal.getByRole("button", { name: "Sign in another way" }).click();
+      await pickWay(portal, "Omnesis sign-in page");
       const tab = await signIn(portal);
       await tab.locator("#approve").click();
       await tab.waitForURL(`${awayReturn()}?**`);

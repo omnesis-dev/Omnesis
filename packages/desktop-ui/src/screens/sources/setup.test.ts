@@ -51,6 +51,40 @@ const added = () => library.to("POST", ADD).map(({ body }) => body);
 const opened = () =>
   ui.calls.filter(({ method }) => method === "openUrl").map(({ params }) => params.url);
 
+const GUIDE = {
+  intro: "Example needs a key of your own",
+  why: "It keeps your access yours.",
+  estMinutes: 3,
+  steps: [{ kind: "text", title: "Register", body: "Create a key." }],
+};
+const KEY_REFUSED = {
+  state: "error",
+  errorMessage: "Example doesn’t know this Client ID",
+  errorDetail: { code: "credential-rejected", remedy: "Copy it from the console again." },
+};
+
+/** Goes from a refused key straight to its field, and signs in with the one entered. */
+async function entersKeyAgain(flow: ReturnType<typeof signIn>): Promise<void> {
+  expect(ui.get("source-auth-attention").props.message).toBe(
+    "Example doesn’t know this Client ID. Copy it from the console again.",
+  );
+  expect(ui.get("source-recovery-credentials").props).toMatchObject({
+    title: "Enter Them Again",
+    style: "suggested",
+  });
+  expect(ui.find("source-recovery-sign-in")).toBeUndefined();
+  await ui.act("source-recovery-credentials");
+  expect(ui.find("source-credentials-step")).toBeUndefined();
+  expect(ui.find("source-credentials-steps")).toBeDefined();
+  await ui.act("source-credentials-id", "change", "id-2");
+  await flow.say(redirect());
+  await ui.act("source-credentials-connect");
+  expect(library.to("POST", "/admin/credentials/example")[0]!.body).toMatchObject({
+    fields: { id: "id-2" },
+  });
+  expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+}
+
 /** A sign-in whose reports the test changes as it goes. */
 function signIn(first: Record<string, unknown>) {
   const flow = { report: first };
@@ -207,7 +241,12 @@ describe("a source on a computer", () => {
         params: { folder: "/home/maya/Notes" },
       },
     ]);
-    expect(ui.page.props.title).toBe("Notes is connected");
+    expect(ui.page.props.title).toBe("Notes added");
+    expect(ui.get("source-setup-added").props).toMatchObject({
+      kind: "ready",
+      title: "Connected as vault",
+      message: "Omnesis is reading it now.",
+    });
     await ui.act("source-setup-done");
     expect(ui.page.name).toBe("sources");
   });
@@ -347,7 +386,9 @@ describe("a source on a computer", () => {
     expect(ui.find("source-setup-continue")).toBeUndefined();
     answer({});
     await ui.settle();
-    expect(ui.page.props.title).toBe("Notes is connected");
+    expect(ui.page.props.title).toBe("Notes added");
+    // The only account there is has no name worth showing.
+    expect(ui.get("source-setup-added").props.title).toBe("Omnesis is reading it now");
   });
 
   it("says why the library refused, and tries again", async () => {
@@ -360,7 +401,7 @@ describe("a source on a computer", () => {
     expect(ui.get("source-auth-attention").props.title).toBe("Couldn’t connect Notes");
     library.on("POST", ADD, {});
     await ui.act("source-recovery-sign-in");
-    expect(ui.page.props.title).toBe("Notes is connected");
+    expect(ui.page.props.title).toBe("Notes added");
   });
 
   it("waits for permission and moves on by itself once it is given", async () => {
@@ -380,7 +421,7 @@ describe("a source on a computer", () => {
     expect(ui.get("collection-access-waiting").props.label).toBe("Waiting for access…");
     status = "readable";
     await pass(ui, 10_000);
-    expect(ui.page.props.title).toBe("Notes is connected");
+    expect(ui.page.props.title).toBe("Notes added");
   });
 
   it("names a source on this computer that cannot be checked, and checks again when asked", async () => {
@@ -401,7 +442,7 @@ describe("a source on a computer", () => {
     });
     answers = true;
     await ui.act("collection-access-retry");
-    expect(ui.page.props.title).toBe("Notes is connected");
+    expect(ui.page.props.title).toBe("Notes added");
   });
 
   it("sends the owner to the other computer to give access there", async () => {
@@ -493,13 +534,13 @@ describe("a source with accounts", () => {
     expect(opened()).toEqual([]);
     expect(ui.get("source-auth-elsewhere").props).toMatchObject({
       kind: "attention",
-      title: "Finish this sign-in on Studio",
+      title: "Sign in on Studio",
     });
     await ui.act("source-auth-copy-link");
     expect(ui.calls).toContainEqual({ method: "copyText", params: { text: SIGN_IN } });
-    expect(ui.find("source-auth-answer")).toBeUndefined();
-    await ui.act("source-auth-open");
-    expect(opened()).toEqual([SIGN_IN]);
+    // Nobody takes an address here, so there is nothing to paste.
+    expect(ui.find("source-auth-paste")).toBeUndefined();
+    expect(opened()).toEqual([]);
     await flow.say({ state: "completed", resolvedAccountIds: ["maya@example.com"] });
     expect(added()).toMatchObject([{ accountIds: ["maya@example.com"] }]);
   });
@@ -521,7 +562,11 @@ describe("a source with accounts", () => {
     library.on("POST", `${FLOW}/code`, {});
     await open("mail");
     await ui.act("source-setup-continue");
-    expect(ui.text()).toContain("Continue here anyway");
+    expect(ui.get("source-auth-paste").props.title).toBe("Paste it yourself");
+    expect(ui.find("source-auth-answer")).toBeUndefined();
+    await ui.act("source-auth-paste");
+    await ui.act("source-auth-open");
+    expect(opened()).toEqual([SIGN_IN]);
     expect(ui.get("source-auth-submit").props.disabled).toBe(true);
     await ui.act("source-auth-answer", "change", " http://127.0.0.1:3000/?code=abc ");
     await ui.act("source-auth-submit");
@@ -696,7 +741,7 @@ describe("a source with accounts", () => {
     expect(library.to("POST", "/admin/auth-flows")).toHaveLength(1);
     expect(added()).toHaveLength(2);
     expect(added()[1]).toMatchObject({ accountIds: ["maya@example.com"] });
-    expect(ui.page.props.title).toBe("Mail is connected");
+    expect(ui.page.props.title).toBe("Mail added");
   });
 
   it("signs in anew after the owner changed what they entered", async () => {
@@ -746,9 +791,59 @@ describe("a source with accounts", () => {
     expect(ui.find("source-setup-continue")).toBeDefined();
   });
 
+  it("lists the ways beside the computer that collects", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [mail({ devices: [{ id: THERE, name: "Studio" }] })];
+    const ways = [
+      { via: "gateway", address: "https://gw.example.com/oauth/callback", skip: ["localhost"] },
+      { via: "loopback", address: "http://localhost:3000/", skip: ["gw"], current: true },
+    ];
+    signIn(redirect({ via: "loopback", ways }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-way-2").props).toMatchObject({
+      title: "Studio",
+      value: "Using this one",
+    });
+    await ui.act("source-auth-way-1");
+    expect(library.to("POST", "/admin/auth-flows")[1]!.body).toMatchObject({
+      returns: { skip: ["localhost"] },
+    });
+  });
+
+  it("says that a sign-in was cancelled without blaming anyone, and tries again", async () => {
+    library.kinds = [mail()];
+    const flow = signIn({
+      state: "error",
+      errorMessage: "The token was refused",
+      errorDetail: { code: "denied", remedy: "Create a new one." },
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-cancelled").props).toMatchObject({
+      kind: "off",
+      title: "Nothing was connected",
+      message: "The token was refused. Create a new one.",
+    });
+    await flow.say({ state: "error", errorDetail: { code: "denied" } });
+    await ui.act("source-recovery-sign-in");
+    expect(ui.get("source-auth-cancelled").props).toMatchObject({
+      kind: "off",
+      title: "Sign-in cancelled",
+      message: "Nothing was connected.",
+    });
+    expect(ui.find("source-recovery-account")).toBeUndefined();
+    await flow.say(redirect());
+    await ui.act("source-recovery-sign-in");
+    expect(opened()).toEqual([SIGN_IN]);
+  });
+
   it("offers no second try the provider would end in the same way", async () => {
     library.kinds = [mail()];
-    signIn({ state: "error", errorDetail: { code: "denied", remedy: "Your provider said no." } });
+    signIn({
+      state: "error",
+      errorDetail: { code: "unsupported", remedy: "Your provider said no." },
+    });
     await open("mail");
     await ui.act("source-setup-continue");
     expect(ui.find("source-recovery-sign-in")).toBeUndefined();
@@ -761,21 +856,20 @@ describe("a source with accounts", () => {
         credentials: {
           fileKey: "example",
           fields: [{ name: "id", label: "Client ID" }],
+          wizard: GUIDE,
         },
       }),
     ];
     library.on("GET", "/admin/credentials", {
       items: [{ fileKey: "example", configured: true }],
     });
-    signIn({ state: "error", errorDetail: { code: "denied", remedy: "The key was refused." } });
+    library.on("POST", "/admin/credentials/example", {});
+    const flow = signIn(KEY_REFUSED);
     await open("mail");
     await ui.act("source-setup-continue");
-    expect(ui.get("source-recovery-credentials").props).toMatchObject({
-      title: "Check Your Access Key",
-      style: "suggested",
-    });
-    await ui.act("source-recovery-credentials");
-    expect(ui.find("source-credentials-id")).toBeDefined();
+    await entersKeyAgain(flow);
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(added()).toHaveLength(1);
   });
 
   it("withdraws the sign-in when its page is left, and adds nothing", async () => {
@@ -920,6 +1014,71 @@ describe("a source with accounts", () => {
       fields: { id: "id-1", domain: "signin.example.com" },
     });
   });
+
+  it("sends no address nobody was asked to register when only the key is entered again", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [
+            { name: "id", label: "Client ID" },
+            {
+              name: "addresses",
+              label: "Addresses",
+              hidden: true,
+              default: "http://localhost:1/cb",
+            },
+          ],
+          wizard: GUIDE,
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", { items: [{ fileKey: "example", configured: true }] });
+    library.on("POST", "/admin/credentials/example", {});
+    signIn({ state: "error", errorDetail: { code: "credential-rejected" } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-recovery-credentials");
+    await ui.act("source-credentials-id", "change", "id-1");
+    await ui.act("source-credentials-connect");
+    expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({
+      deviceId: HERE,
+      fields: { id: "id-1" },
+    });
+  });
+});
+
+it("gives each value of a step its own line to copy it from", async () => {
+  const address = "https://signin.example.com/return";
+  library.kinds = [
+    mail({
+      credentials: {
+        fileKey: "example",
+        fields: [{ name: "id", label: "Client ID" }],
+        required: true,
+        wizard: {
+          ...GUIDE,
+          steps: [
+            {
+              kind: "text",
+              title: "Register",
+              body: `Enter these:\n  • \`${address}\`\n  • Home page: \`https://example.com\`\n\nThen save.`,
+            },
+          ],
+        },
+      },
+    }),
+  ];
+  library.on("GET", "/admin/credentials", { items: [{ fileKey: "example", configured: false }] });
+  await open("mail");
+  await ui.act("source-setup-continue");
+  const step = ui.get("source-credentials-step").slots.get("children")!;
+  const values = step.filter((node) => node.kind === "code").map(({ props }) => props);
+  expect(values).toEqual([
+    { text: address, copyable: true, wrap: true },
+    { text: "https://example.com", copyable: true, wrap: true },
+  ]);
 });
 
 describe("an account that is already in the library", () => {
@@ -1052,7 +1211,11 @@ describe("an account that is added again with a new sign-in", () => {
       sourceType: "mail",
     });
     expect(added()).toEqual([]);
-    expect(ui.find("source-setup-added")).toBeDefined();
+    expect(ui.page.props.title).toBe("Mail is connected");
+    expect(ui.get("source-setup-added").props).toMatchObject({
+      title: "maya@example.com was already connected",
+      message: "Its sign-in was renewed.",
+    });
   });
 
   it("only resumes when it was paused", async () => {
@@ -1069,9 +1232,14 @@ describe("signing in again", () => {
   const again = async (
     health: object = { state: "needs-auth" },
     beforeClick?: () => void,
+    more: object = {},
   ): Promise<void> => {
     library.kinds = [
-      kind("mail", "Mail", { hasAuthFlow: true, provider: { id: "example", name: "Example" } }),
+      kind("mail", "Mail", {
+        hasAuthFlow: true,
+        provider: { id: "example", name: "Example" },
+        ...more,
+      }),
     ];
     library.sources = [source("mail", { accountId: "maya@example.com" })];
     library.health = [{ sourceId: "mail:maya@example.com", ...health }];
@@ -1116,7 +1284,7 @@ describe("signing in again", () => {
   it("keeps terminal instructions out of a refused sign-in", async () => {
     signIn({ state: "error", errorDetail: { code: "denied", remedy: command } });
     await again();
-    expect(ui.get("source-auth-attention").props.message).toBe(
+    expect(ui.get("source-auth-cancelled").props.message).toBe(
       "Sign in again to resume collection.",
     );
   });
@@ -1135,8 +1303,26 @@ describe("signing in again", () => {
     });
   });
 
+  it("leads back to a key the provider refused, and signs in with the new one", async () => {
+    library.on("POST", "/admin/credentials/example", {});
+    const flow = signIn(KEY_REFUSED);
+    await again(undefined, undefined, {
+      credentials: {
+        fileKey: "example",
+        fields: [{ name: "id", label: "Client ID" }],
+        wizard: GUIDE,
+      },
+    });
+    await entersKeyAgain(flow);
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toHaveLength(1);
+  });
+
   it("offers nothing that could not help once the provider refused for good", async () => {
-    signIn({ state: "error", errorDetail: { code: "denied", remedy: "Your provider said no." } });
+    signIn({
+      state: "error",
+      errorDetail: { code: "unsupported", remedy: "Your provider said no." },
+    });
     await again();
     expect(ui.get("source-auth-attention").props.message).toBe("Your provider said no.");
     for (const way of ["sign-in", "account", "credentials", "registration"]) {

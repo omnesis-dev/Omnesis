@@ -21,6 +21,7 @@ import {
 import { hasCaptureAccess } from "./content-registration.js";
 import {
   commitBrowserPairing,
+  GatewayUnansweredError,
   grantCaptureAccess,
   loadInitialOptionsState,
   revokeUnpairedCaptureAccess,
@@ -71,6 +72,8 @@ export function initOptions(
 ): void {
   applyDocumentTranslations(document);
   let pairingInFlight = false;
+  /** Whether the pending gateway did not answer the last attempt. */
+  let gatewayUnanswered = false;
   let accountController: AbortController | null = null;
   let accountClient: Pick<BrowserAccountSignIn, "signIn" | "connect"> | undefined;
   let captureInFlight = false;
@@ -158,7 +161,10 @@ export function initOptions(
         ? et("chrome.options.setupGateway", { url: pendingConnection.gatewayUrl })
         : "";
     $("tailscale-guidance").hidden =
-      !setup || !pendingConnection || !isLikelyTailscaleAddress(pendingConnection.gatewayUrl);
+      !setup ||
+      !gatewayUnanswered ||
+      !pendingConnection ||
+      !isLikelyTailscaleAddress(pendingConnection.gatewayUrl);
     form.style.display = config || setup ? "none" : "block";
     pairedBlock.style.display = config ? "block" : "none";
     if (config) {
@@ -179,6 +185,7 @@ export function initOptions(
     accountConnecting = false;
     approvedAccount = null;
     pendingConnection = null;
+    gatewayUnanswered = false;
     pairingInFlight = false;
     ($("capture-consent") as HTMLInputElement).checked = false;
     ($("account-sign-in") as HTMLButtonElement).disabled = false;
@@ -373,6 +380,7 @@ export function initOptions(
     } catch (error) {
       // Keep the approved code so an unknown redemption outcome retries with
       // the worker’s existing idempotency key rather than losing credentials.
+      gatewayUnanswered = error instanceof GatewayUnansweredError;
       setStatus(
         et("chrome.options.couldNotStartCapture", {
           error: error instanceof Error ? error.message : String(error),

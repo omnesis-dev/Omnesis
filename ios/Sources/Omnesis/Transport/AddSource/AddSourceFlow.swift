@@ -374,15 +374,16 @@ extension AddSourceFlow {
 
     func changeCredentials() {
         guard let fileKey = offer.credentials?.fileKey else { return }
-        askForCredentials(fileKey)
+        askForCredentials(fileKey, again: true)
     }
 
-    private func askForCredentials(_ fileKey: String) {
+    private func askForCredentials(_ fileKey: String, again: Bool = false) {
         guard let device else { return }
         perform(.working(AddSourceCopy.checking)) { [self] in
-            guard let ask = try await gateway.credentialsAsk(fileKey: fileKey, on: device) else {
+            guard var ask = try await gateway.credentialsAsk(fileKey: fileKey, on: device) else {
                 return .failed(AddSourceCopy.errorFallback)
             }
+            ask.opensOnFields = again
             return .credentials(ask)
         }
     }
@@ -434,8 +435,13 @@ extension AddSourceFlow {
 
     /// The source's name, with its account when it has one of its own.
     private func named(_ sourceId: String) -> String {
+        ownAccount(sourceId).map { "\(offer.name) (\($0))" } ?? offer.name
+    }
+
+    /// The account a source reads, unless it is simply what is on its computer.
+    private func ownAccount(_ sourceId: String) -> String? {
         let account = sourceAccountOf(sourceId)
-        return account.isEmpty || account == "local" ? offer.name : "\(offer.name) (\(account))"
+        return account.isEmpty || account == "local" ? nil : account
     }
 
     private func signInReport() -> AddSourceReport {
@@ -480,7 +486,7 @@ extension AddSourceFlow {
                 try await gateway.finishSigningInAgain(
                     deviceId: device.id, providerType: offer.provider.id, accountId: source.accountId
                 )
-                report.lines.append(.init(title: AddSourceCopy.renewedTitle(named(source.id)), detail: AddSourceCopy.renewedTail))
+                report.renew(offer.name, account: ownAccount(source.id))
             case .join:
                 try await gateway.joinSource(sourceId: source.id, deviceId: device.id, params: memberParams)
                 report.join(named(source.id), by: device, mode: source.multiDeviceMode)
@@ -499,7 +505,14 @@ extension AddSourceFlow {
                 params: params.isEmpty ? nil : params,
                 settings: settings.isEmpty ? nil : settings
             ))
-            report.lines += added.map { .init(title: AddSourceCopy.addedTitle(named($0)), detail: AddSourceCopy.addedTail) }
+            for id in added {
+                // An account found on the computer was never signed in to, so the source's name carries it.
+                if signedIn == nil {
+                    report.add(named(id))
+                } else {
+                    report.add(offer.name, account: ownAccount(id))
+                }
+            }
         } catch {
             let reason = AddSourceFailure.message(for: error)
             for account in accounts {

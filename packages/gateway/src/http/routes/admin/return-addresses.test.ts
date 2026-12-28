@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { hostname, tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { serializeCredentialsSpec } from "@omnesis/core";
+import { serializeCredentialsSpec, type ReturnWay } from "@omnesis/core";
 import { SCOPE_ADMIN, SCOPE_READ, SourceType } from "@omnesis/types";
 import { AuthFlowRegistry } from "../../../auth-flows.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
@@ -188,13 +188,8 @@ describe("a sign-in", () => {
     expect((await begun({ returns })).returns).toMatchObject({ localhost: "here" });
   });
 
-  test("from a client that says nothing never relies on the sign-in page", async () => {
-    expect((await begun()).returns).toEqual({
-      localhost: "paste",
-      page: false,
-      gateways: [GATEWAY],
-      skip: [],
-    });
+  test("from a client that says nothing about its browser carries nothing new", async () => {
+    expect(await begun()).not.toHaveProperty("returns");
   });
 
   test("on a collector that names no return addresses carries nothing new", async () => {
@@ -204,6 +199,17 @@ describe("a sign-in", () => {
     );
   });
 });
+
+/** The ways a collector says its sign-in could come back. */
+const WAYS: ReturnWay[] = [
+  {
+    via: "loopback",
+    address: "http://localhost:3000/oauth2callback",
+    skip: ["https://signin.example.com/return"],
+    current: true,
+  },
+  { via: "page", address: "https://signin.example.com/return", skip: ["localhost"] },
+];
 
 /** The page of the sign-in begun last, as a client reads it back from the gateway. */
 async function askedToSignIn(): Promise<Record<string, unknown>> {
@@ -220,6 +226,7 @@ async function askedToSignIn(): Promise<Record<string, unknown>> {
       url: "https://accounts.example.com/authorize",
       via: "loopback",
       otherWay: ["localhost"],
+      ways: WAYS,
     },
   });
   const record = (await (await request(`/admin/auth-flows/${flowId}`)).json()) as {
@@ -251,7 +258,11 @@ describe("sign-in from any device", () => {
 
   test("lets the client bring the sign-in back, another way included", async () => {
     await begun({ returns });
-    expect(await askedToSignIn()).toMatchObject({ catchable: true, otherWay: ["localhost"] });
+    expect(await askedToSignIn()).toMatchObject({
+      catchable: true,
+      otherWay: ["localhost"],
+      ways: WAYS,
+    });
   });
 
   test("is off until the owner turns it on", () => {
@@ -271,5 +282,6 @@ describe("sign-in from any device", () => {
     expect(challenge).toMatchObject({ kind: "redirect", via: "loopback" });
     expect(challenge).not.toHaveProperty("catchable");
     expect(challenge).not.toHaveProperty("otherWay");
+    expect(challenge).not.toHaveProperty("ways");
   });
 });

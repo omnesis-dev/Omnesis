@@ -32,7 +32,7 @@ import {
 } from "@omnesis/core";
 import { serializeDescriptor } from "@omnesis/source-sdk";
 import { authSubprocessEnvironment } from "./auth-subprocess-env.js";
-import { chooseSignInReturn, rememberPassedOver } from "./sign-in-choice.js";
+import { chooseSignInReturn, keepReturnAddresses, rememberPassedOver } from "./sign-in-choice.js";
 import { spawnAuthProcess, type AuthProcess } from "./auth-process.js";
 import { CollectorSourcePermissions } from "./source-permissions.js";
 import {
@@ -432,6 +432,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       descriptor.credentials,
       body.returns,
       sourceManager.getConfigDir(),
+      body.publicBaseUrl || undefined,
     );
     // While the credentials were read, the same id may have begun, or a shutdown.
     work.assertAdmitting();
@@ -472,6 +473,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       publicBaseUrl: body.publicBaseUrl || undefined,
       returnTo: returnChoice?.returnTo,
       otherWay: returnChoice?.otherWay,
+      ways: returnChoice?.ways,
       renders: body.renders,
     });
 
@@ -522,16 +524,18 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     void work
       .run(owner, async () => {
         try {
-          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () =>
-            returnChoice && fileKey
-              ? rememberPassedOver(
-                  fileKey,
-                  returnChoice,
-                  body.returns?.skip ?? [],
-                  sourceManager.getConfigDir(),
-                )
-              : Promise.resolve(),
-          );
+          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () => {
+            if (!returnChoice || !fileKey) return Promise.resolve();
+            log.info(
+              `Sign-in to ${body.sourceType} came back through ${returnChoice.returnTo.via}`,
+            );
+            return rememberPassedOver(
+              fileKey,
+              returnChoice,
+              body.returns?.skip ?? [],
+              sourceManager.getConfigDir(),
+            );
+          });
         } catch (error) {
           if (work.observe(error)) throw error;
           await owner.stop();
@@ -1019,7 +1023,9 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     }
     const result = validateCredentialFields(body.fields, entry.spec);
     if (!result.ok) throw new Error(result.error);
-    await writeProviderCredentials(body.fileKey, result.cleaned, sourceManager.getConfigDir());
+    const configDir = sourceManager.getConfigDir();
+    const fields = await keepReturnAddresses(entry.spec, result.cleaned, configDir);
+    await writeProviderCredentials(body.fileKey, fields, configDir);
     log.info(`Credentials written for ${body.fileKey}`);
     return { ok: true, fileKey: body.fileKey };
   }

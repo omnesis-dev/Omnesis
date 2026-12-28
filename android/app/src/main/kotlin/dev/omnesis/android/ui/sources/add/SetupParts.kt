@@ -48,6 +48,7 @@ import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.sourcesetup.SourceFormField
+import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedMenu
 import dev.omnesis.android.ui.common.GroupedOutcome
@@ -98,7 +99,26 @@ internal fun SetupLead(text: String) {
     Text(text, style = SetupBody, color = OmTheme.colors.textSecondary, modifier = Modifier.fillMaxWidth())
 }
 
-/** The source's own title and instructions above a step. */
+/** The icon of [offer] beside what the page is about, over the page's own text. */
+@Composable
+internal fun SourceHeading(offer: SourceOffer?, title: String, instructions: String? = null) {
+    val c = OmTheme.colors
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+            offer?.let { OfferIcon(it, size = 36.dp) }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        if (!instructions.isNullOrEmpty()) MarkdownText(instructions, color = c.textPrimary, style = SetupBody)
+    }
+}
+
+/** The title and instructions of one step of a page. */
 @Composable
 internal fun SetupHeading(title: String?, instructions: String? = null) {
     val c = OmTheme.colors
@@ -136,8 +156,7 @@ internal fun SetupFold(title: String, expanded: Boolean, onToggle: () -> Unit, c
                 .fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onToggle)
                 .semantics { if (expanded) collapse { onToggle(); true } else expand { onToggle(); true } }
-                .heightIn(min = 48.dp)
-                .padding(horizontal = OmSpacing.xs),
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
         ) {

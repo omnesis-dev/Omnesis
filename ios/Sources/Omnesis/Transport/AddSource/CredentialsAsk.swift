@@ -9,6 +9,9 @@ struct CredentialsAsk: Equatable {
     /// With the gateway's own address written in.
     var spec: SourceCredentialsSpec
     var deviceName: String
+    /// The provider turned down what it was given: the form opens on its
+    /// fields, and the guide to getting them stays one step back.
+    var opensOnFields = false
 
     /// The credentials are the account itself: they go with the sign-in and
     /// are stored by the source once it knows whose they are.
