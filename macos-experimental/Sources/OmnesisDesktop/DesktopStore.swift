@@ -41,6 +41,7 @@ final class DesktopStore {
             if state.canOpenLibrary { setupMemory.markCompleted() }
             let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
             let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
+            if showCollecting, !state.keepsCollectingPage(from: oldValue) { showCollecting = false }
             if roleChanged, state.mode != nil { resetUpdateObservation() }
             if let identity = state.installationId {
                 if let previous = updateInstallationId, previous != identity { resetUpdateObservation() }
@@ -71,8 +72,20 @@ final class DesktopStore {
     /// Whether this Mac finished setup before, so a later launch opens on a short starting screen.
     let setupMemory: DesktopSetupMemory
     let homeServices = DesktopHomeServiceReadiness()
-    var destination: Destination? = .ask
-    var settingsTab = "general"
+    var destination: Destination? = .ask {
+        didSet {
+            if destination != .settings { showCollecting = false }
+        }
+    }
+    var settingsTab = "general" {
+        didSet {
+            if settingsTab != oldValue { showCollecting = false }
+        }
+    }
+
+    /// A refreshed API rebuilds the library window. Keep only the route, never the
+    /// impact review or the owner's deletion choice, which belong to the old page.
+    var showCollecting = false
     /// Settings shown over setup, before the library opens and the sidebar exists.
     var presentSettings = false
     private(set) var nativeOwnerReady = false
@@ -1434,5 +1447,20 @@ final class DesktopStore {
         )
         store.state = DesktopState(phase: phase, message: phase == .waiting ? "Start Omnesis on your library server, then try again." : nil)
         return store
+    }
+}
+
+extension DesktopState {
+    fileprivate func keepsCollectingPage(from previous: DesktopState) -> Bool {
+        guard canOpenLibrary, previous.canOpenLibrary, mode == "joined", previous.mode == mode,
+              stopped != true, installationId == previous.installationId, usesLibraryOnly == previous.usesLibraryOnly,
+              let connection, let old = previous.connection else { return false }
+        // The local transport and direct addresses can change without changing the
+        // paired library. Registration may also fill previously missing device IDs.
+        return connection.token == old.token &&
+            (connection.capture?.url ?? connection.url) == (old.capture?.url ?? old.url) &&
+            connection.capture?.fingerprint == old.capture?.fingerprint &&
+            (old.deviceId == nil || connection.deviceId == old.deviceId) &&
+            (old.collectorDeviceId == nil || connection.collectorDeviceId == old.collectorDeviceId)
     }
 }
