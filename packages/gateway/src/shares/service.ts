@@ -158,11 +158,12 @@ export class ShareService {
       }
       const capturedAt = new Date(meta.capturedAt).toISOString();
       const annotation = meta.text?.trim();
+      const receivedAt = new Date();
       const entry: NoteEntry = {
         id: meta.id,
         capturedAt,
         updatedAt: capturedAt,
-        receivedAt: new Date().toISOString(),
+        receivedAt: receivedAt.toISOString(),
         day: dayKeyFor(capturedAt, meta.capturedUtcOffsetSeconds),
         capturedTimeZoneId: meta.capturedTimeZoneId ?? null,
         capturedUtcOffsetSeconds: meta.capturedUtcOffsetSeconds ?? null,
@@ -192,7 +193,7 @@ export class ShareService {
       const id = meta.appendTo ?? entry.id;
       // When the device captured the share against when it arrived here tells a slow
       // client apart from a slow gateway (#2355).
-      const lag = Date.parse(entry.receivedAt) - Date.parse(capturedAt);
+      const lag = receivedAt.getTime() - Date.parse(capturedAt);
       log.info(
         `Share ${id} ${committed ? "accepted" : "already held"}: ${items.length} item(s) from ${meta.surface}, received ${lag}ms after capture`,
       );
