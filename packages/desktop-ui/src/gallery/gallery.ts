@@ -114,6 +114,7 @@ export class Gallery {
             width: this.#page === "data" ? "wide" : "reading",
             scrolls: this.#page !== "conversation",
             hidesTitle: this.#page === "conversation",
+            glow: this.#page === "status",
             onReachEnd: this.#log("page reachEnd"),
             actions: [
               ui.button({

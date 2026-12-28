@@ -233,9 +233,21 @@ SENDER=(-project Omnesis.xcodeproj -scheme ShareSender -destination "$DEST"
 xcodebuild build-for-testing "${SENDER[@]}"
 curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
   -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
-xcodebuild test-without-building "${SENDER[@]}" \
+share_status=0
+# The wrapper starts the run again once when the UI test runner never loaded.
+node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-share.log" -- \
+  test-without-building "${SENDER[@]}" \
   -resultBundlePath "$RESULT_DIR/share.xcresult" \
-  -only-testing:ShareJourneyTests/ShareJourneyTests
+  -only-testing:ShareJourneyTests/ShareJourneyTests || share_status=$?
+# The share extension logs each save step to the simulator's log, which
+# xcodebuild does not show. Print them, and keep them with the failure logs, so
+# a slow save says whether preparing, sending or closing took the time (#2355).
+SIMULATOR=booted
+if [[ "$DEST" =~ id=([0-9A-Fa-f-]+) ]]; then SIMULATOR="${BASH_REMATCH[1]}"; fi
+xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
+  --predicate 'subsystem == "dev.omnesis.ios" AND category == "share"' 2>&1 |
+  tee "$OMNESIS_CONFIG_DIR/logs/share-extension.log" || true
+if [[ "$share_status" -ne 0 ]]; then exit "$share_status"; fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
   >"$RESULT_DIR/share.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift

@@ -14,7 +14,7 @@
     },
     "macos": {
       "title": "Mac app",
-      "root": "macos-experimental/Sources/",
+      "root": "desktop/src/Omnesis.Desktop.MacOS/Sources/",
       "files": ["*.swift"]
     },
     "linux-windows": {

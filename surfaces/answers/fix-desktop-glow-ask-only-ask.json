@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "A repair of the Linux and Windows apps only: they drew the light of a new conversation behind setup and behind the page that asks for a model. The Mac app draws it only on a new conversation that a model can answer, which is now the rule here too; the portal and the phones have backgrounds of their own and do not change.",
+    "phones": "A repair of the Linux and Windows apps only: they drew the light of a new conversation behind setup and behind the page that asks for a model. The Mac app draws it only on a new conversation that a model can answer, which is now the rule here too; the portal and the phones have backgrounds of their own and do not change.",
+    "macos": "A repair of the Linux and Windows apps only: they drew the light of a new conversation behind setup and behind the page that asks for a model. The Mac app draws it only on a new conversation that a model can answer, which is now the rule here too; the portal and the phones have backgrounds of their own and do not change."
+  }
+}

@@ -47,7 +47,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
         start = new EdgeWatcher(() => events.HasReachStart && !opening, events.ReachStart, atStart: true);
         start.Watch(adjustment);
 
-        jump.SetIconName("go-bottom-symbolic");
+        jump.ShowIcon("go-bottom-symbolic");
         jump.SetTooltipText("Jump to the Latest Message");
         jump.AddCssClass("circular");
         jump.AddCssClass("omn-standard");
@@ -224,7 +224,7 @@ internal sealed class AttachmentChip : IDisposable
         Widget.AddCssClass("omn-attachment");
         Widget.Append(main);
         if (remove is null) return;
-        RemoveButton = Gtk.Button.NewFromIconName("window-close-symbolic");
+        RemoveButton = ThemeIcons.Button("window-close-symbolic");
         RemoveButton.OnClicked += (_, _) => remove(id);
         Widget.AddCssClass("removable");
         Widget.Append(RemoveButton);
@@ -434,7 +434,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     private readonly Gtk.Box current = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Stack currentText = Gtk.Stack.New();
     private string? currentShown;
-    private readonly Gtk.Image failed = Gtk.Image.NewFromIconName("dialog-error-symbolic");
+    private readonly Gtk.Image failed = ThemeIcons.Image("dialog-error-symbolic");
     private readonly Gtk.Image arrow = Gtk.Image.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
     private readonly ListSlot children = new(6);
@@ -537,7 +537,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     {
         expanded = open;
         revealer.SetRevealChild(open);
-        arrow.SetFromIconName(open ? "pan-down-symbolic" : "pan-end-symbolic");
+        arrow.ShowIcon(open ? "pan-down-symbolic" : "pan-end-symbolic");
         button.SetAccessibleExpanded(open);
     }
 
@@ -558,11 +558,11 @@ internal sealed class ComposerView : GtkView<ComposerProps>
     private readonly Gtk.LevelBar level = Gtk.LevelBar.New();
     private readonly Gtk.Label recordingLabel = Gtk.Label.New(null);
     private readonly BusyMark transcribing = new();
-    private readonly Gtk.Button attach = Gtk.Button.NewFromIconName("mail-attachment-symbolic");
+    private readonly Gtk.Button attach = ThemeIcons.Button("mail-attachment-symbolic");
     private readonly BoxSlot options = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 4));
-    private readonly Gtk.Button record = Gtk.Button.NewFromIconName("audio-input-microphone-symbolic");
-    private readonly Gtk.Button send = Gtk.Button.NewFromIconName("omnesis-send-symbolic");
-    private readonly Gtk.Button stop = Gtk.Button.NewFromIconName("media-playback-stop-symbolic");
+    private readonly Gtk.Button record = ThemeIcons.Button("audio-input-microphone-symbolic");
+    private readonly Gtk.Button send = ThemeIcons.Button("omnesis-send-symbolic");
+    private readonly Gtk.Button stop = ThemeIcons.Button("media-playback-stop-symbolic");
     private ComposerProps? shown;
     private bool updating;
 
@@ -650,7 +650,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         if (!recording) level.SetValue(0);
         record.SetVisible(props.CanRecord == true || recording);
         record.SetSensitive(!hearing);
-        record.SetIconName(recording ? "media-playback-stop-symbolic" : "audio-input-microphone-symbolic");
+        record.ShowIcon(recording ? "media-playback-stop-symbolic" : "audio-input-microphone-symbolic");
         record.SetTooltipText(recording ? "Finish Recording" : "Record a Question");
         record.SetClass("omn-recording", recording);
 
