@@ -53,6 +53,34 @@ const enriched: Extract<ToolResult, { kind: "search.results" }> = {
 };
 
 describe("model tool-result presentation", () => {
+  it("bounds unopened hits again after local-time labels, without relabelling them as reads", () => {
+    const stamp = "2026-06-05T17:28:00Z";
+    const result: ToolResult = {
+      kind: "document.batch",
+      items: [
+        {
+          kind: "document",
+          ref: { documentId: "open", sourceType: "sample", sourceId: "sample" },
+          document: { id: "open", content: "Read." },
+        },
+      ],
+      unopened: Array.from({ length: 8 }, (_, i) => ({
+        documentId: "lead-" + i,
+        sourceType: "sample",
+        sourceId: "sample",
+        snippet: (stamp + " ").repeat(9),
+      })),
+    };
+    const raw = JSON.stringify(result);
+    expect(serializeToolResultForModel(result)).toBe(raw);
+    const shown = JSON.parse(serializeToolResultForModel(result, { timeZone: "Europe/London" }));
+    expect(shown.items).toEqual(result.items);
+    expect(shown.unopened.length).toBeLessThan(8);
+    expect(shown.unopened[0].snippet).toContain("Europe/London");
+    expect(JSON.stringify(shown.unopened).length).toBeLessThanOrEqual(4000);
+    expect(JSON.stringify(result)).toBe(raw);
+  });
+
   it("provides one prose representation with actionable references and preserves canonical results", () => {
     const original = JSON.stringify(enriched);
     const output = JSON.parse(serializeToolResultForModel(enriched));

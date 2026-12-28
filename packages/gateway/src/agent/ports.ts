@@ -649,7 +649,7 @@ export function createGatewayDocumentPort(
             throw new Error("Document exceeds the configured read-size limit");
           if (size && opts?.originalsOnly && size.stored_bytes > MAX_AUTO_READ_BYTES)
             throw new Error(
-              `Large document. Use fetch_many with documentId ${JSON.stringify(documentId)} and maxContentChars.`,
+              "Large document. Use fetch_many with retryDocumentId as documentId and set maxContentChars.",
             );
         }
         const rows = listDocumentsByIds(db, [documentId]);

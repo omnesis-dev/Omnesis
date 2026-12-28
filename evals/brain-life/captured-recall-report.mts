@@ -30,7 +30,7 @@ const delta = (a: string[], b: string[]) => ({ gained: difference(b, a), lost: d
 function measure({ key, evaluation }: Opening, selection: Selection): Observation {
   const { hits, reads } = selection;
   const read = reads.map((r) => r.id);
-  const ranked = [...hits, ...read];
+  const ranked = [...read, ...hits];
   const required = unique(key.gold.map((g) => g.id));
   const seen = (proof: Proof[number]) =>
     reads.some((r) => r.id === proof.id && r.body.includes(proof.anchor));
@@ -127,7 +127,7 @@ export function report(
     return {
       id,
       kind: o.key.kind,
-      mode: args.survey ? "survey" : "direct",
+      mode: args.survey ? "survey" : args.includeLeads ? "leads" : "direct",
       limit: args.limit ?? null,
       subjects: args.subjects?.length ?? 0,
       callHash: digest(args),

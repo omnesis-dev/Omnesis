@@ -24,6 +24,7 @@ import {
   responseSchema,
 } from "../../../brain-life/dialogue-protocol.mts";
 import {
+  captureFingerprint,
   deliveredCitedAnswer,
   digest,
   failureDetails,
@@ -38,7 +39,7 @@ import {
   gradeOnce,
   gradeReport,
 } from "../../../brain-life/dialogue-judge.mts";
-import { dialogueDocuments } from "../../../brain-life/dialogue-documents.mts";
+import { dialogueDocuments, dialogueTurn } from "../../../brain-life/dialogue-documents.mts";
 import { traceDialogue, score } from "../../../brain-life/dialogue-trace.mts";
 
 // Contract tests only. No CLI, gateway, subprocess, network, or real guard.
@@ -504,9 +505,9 @@ const event = (name, payload) => ({
   type: "agent." + name,
   payload: { sessionId: "s", messageId: "m", ...payload },
 });
-const toolEvents = (tool, result) => [
-  event("tool.start", { tool, toolCallId: tool, args: {} }),
-  event("tool.result", { toolCallId: tool, durationMs: 2, result }),
+const toolEvents = (tool, result, args = {}, toolCallId = tool) => [
+  event("tool.start", { tool, toolCallId, args }),
+  event("tool.result", { toolCallId, durationMs: 2, result }),
 ];
 const hits = toolEvents("search_many", {
   kind: "search.batch",
@@ -536,7 +537,7 @@ const end = [
   event("text.delta", { delta: "Check completed." }),
   event("message.end", { stopReason: "end_turn" }),
 ];
-function transcript(events, phase) {
+function transcript(events, phase, roster = documents) {
   const encoded = new TextEncoder().encode(
     events.map((e) => "id: 1\ndata: " + JSON.stringify(e) + "\n\n").join(""),
   );
@@ -546,8 +547,234 @@ function transcript(events, phase) {
       controller.close();
     },
   });
-  return traceDialogue(stream.getReader(), "s", "m", documents, phase);
+  return traceDialogue(stream.getReader(), "s", "m", roster, phase);
 }
+
+const direct = { question, includeLeads: true };
+const mixed = {
+  kind: "document.batch",
+  items: [
+    {
+      ...doc,
+      ref: { ...ref, documentId: "sibling" },
+      document: { id: "sibling", content: passage },
+    },
+  ],
+  unopened: [{ ...ref, snippet: passage, ts: 1792344480000 }],
+};
+function mixedRequest() {
+  const req = structuredClone(initial());
+  const params = req.tools.find((t) => t.function.name === "knowledge_recall").function.parameters;
+  params.properties.includeLeads ??= { type: "boolean" };
+  return req;
+}
+
+it("counts failed automatic reads only as leads, validating the recovery id before continuing", async () => {
+  const retry = {
+    kind: "error",
+    code: "fetch_failed",
+    message: "Retry with a smaller read.",
+    retryDocumentId: ref.documentId,
+  };
+  const batch = { kind: "document.batch", items: [retry] };
+  const trace = await transcript([...toolEvents(recall.tool, batch, { question }), ...end]);
+  expect(trace.steps[0]).toMatchObject({ hits: ["doc"], reads: [], errors: ["fetch_failed"] });
+  for (const bad of [
+    toolEvents(
+      recall.tool,
+      { ...batch, items: [{ ...retry, retryDocumentId: "unknown-identity" }] },
+      { question },
+    ),
+    toolEvents("fetch_many", batch, { documents: [{ documentId: ref.documentId }] }),
+  ])
+    await expect(transcript([...bad, ...end])).rejects.toThrow();
+});
+
+it("keeps unopened leads as hits only, even when the snippet exactly matches a delivered sibling", async () => {
+  const events = toolEvents(recall.tool, mixed, direct);
+  const gold = [{ id: "doc", anchor: "Félix" }];
+  const trace = await transcript([...events, ...citations, ...end]);
+  expect(trace.steps[0]).toMatchObject({ hits: ["doc"], reads: [{ id: "other", body: passage }] });
+  expect(score(trace, gold)).toMatchObject({
+    found: 0,
+    reads: 1,
+    quoted: 0,
+    searchOnlyCitations: 1,
+    completeRead: false,
+  });
+  const { packet } = await sealed("live", [...events, ...citations, ...end]);
+  expect(JSON.parse(packet.input).citations).toEqual([]);
+  expect(evaluate(packet, verdict)).toMatchObject({ grounded: false, acceptedProof: false });
+  const fetch = toolEvents("fetch_many", read);
+  for (const before of [true, false]) {
+    const ordered = before ? [...fetch, ...citations] : [...citations, ...fetch];
+    const delivered = await transcript([...events, ...ordered, ...end]);
+    expect(score(delivered, gold)).toMatchObject({ found: 1, quoted: before ? 1 : 0 });
+  }
+});
+
+it("limits leads to direct opted-in batches and leaves survey results as search hits", async () => {
+  const survey = { ...direct, survey: true };
+  const results = { kind: "search.results", durationMs: 1, query: question, results: [ref] };
+  const trace = await transcript([...toolEvents(recall.tool, results, survey), ...end]);
+  expect(trace.steps[0]).toMatchObject({ hits: ["doc"], reads: [] });
+  for (const events of [
+    toolEvents(recall.tool, mixed),
+    toolEvents(recall.tool, mixed, survey),
+    toolEvents(recall.tool, read, survey),
+    toolEvents(recall.tool, { ...results, unopened: [ref] }, survey),
+    toolEvents(
+      recall.tool,
+      { ...results, results: [{ ...ref, metadata: { note: "extra" } }] },
+      survey,
+    ),
+    toolEvents(recall.tool, { ...mixed, unopened: Array(9).fill(ref) }, direct),
+    toolEvents(recall.tool, { ...mixed, unopened: [ref, ref] }, direct),
+    toolEvents(recall.tool, { ...read, unopened: [ref] }, direct),
+    toolEvents("fetch_many", mixed, direct),
+  ])
+    await expect(transcript([...events, ...end])).rejects.toThrow();
+  const empty = await transcript([...toolEvents(recall.tool, read, direct), ...end]);
+  expect(empty.steps[0]).toMatchObject({ hits: [], reads: [{ id: "doc", body: passage }] });
+});
+
+it("validates leads on both surfaces before accepting another model turn", async () => {
+  const missing = { ...ref, documentId: "unknown" };
+  for (const bad of [
+    missing,
+    { ...ref, sourceId: "wrong" },
+    navigationRef,
+    { ...ref, breadcrumb: [{ documentId: "unknown", edge: "link" }] },
+    { ...ref, provenance: { documents: [missing] } },
+    { ...ref, provenance: { paths: [{ documentIds: ["unknown"] }] } },
+    { ...ref, document: doc.document },
+    { ...ref, knowledgeContext: { nodeId: "root-node" } },
+    { ...ref, url: "https://example.org/preview" },
+    { ...ref, metadata: { nested: { documentId: "opaque" } } },
+    { ...ref, snippet: { text: passage } },
+    { ...ref, ts: "Undeclared text" },
+  ]) {
+    const batch = { ...mixed, unopened: [bad] };
+    await expect(transcript([...toolEvents(recall.tool, batch, direct), ...end])).rejects.toThrow();
+    const invoke = vi.fn(async () => reply({ ...recall, arguments: direct }));
+    const guard = vi.fn(async () => 0),
+      reserve = vi.fn();
+    const session = dialogue(question, invoke, guard, reserve);
+    const req = mixedRequest();
+    const next = follow(req, await session.complete(req, signal, documents), batch);
+    await expect(session.complete(next, signal, documents)).rejects.toThrow("tool-result");
+    for (const f of [guard, reserve, invoke]) expect(f).toHaveBeenCalledOnce();
+  }
+});
+
+it("counts only the unopened leads that fit after UTC labels, even when none fit", async () => {
+  const stamp = "2026-06-05T17:28:00Z ";
+  const leads = Array.from({ length: 8 }, (_, i) => ({
+    ...ref,
+    documentId: "event-" + i,
+    snippet: stamp.repeat(9),
+    ts: Date.parse(stamp.trim()),
+  }));
+  const roster = dialogueDocuments(
+    new Map([
+      ...originals,
+      ...leads.map((hit) => [
+        hit.documentId,
+        {
+          id: "mapped-" + hit.documentId,
+          content: hit.snippet,
+        },
+      ]),
+    ]),
+    "stage",
+    { ...navigationRef, nodeId: "root-node", content: navigationText },
+  );
+  for (const unopened of [leads, [{ ...leads[0], snippet: stamp.repeat(120) }]]) {
+    const batch = { ...read, unopened };
+    const shown = JSON.parse(modelResult(batch, "UTC"));
+    const visible = shown.unopened ?? [];
+    expect(visible.length).toBeLessThan(unopened.length);
+    if (unopened.length === 1) expect(shown).not.toHaveProperty("unopened");
+    else expect(visible[0].ts).toContain("UTC");
+    const turn = dialogueTurn(roster);
+    const session = dialogue(
+      question,
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply({ ...recall, arguments: direct }))
+        .mockResolvedValueOnce(reply({ answer: "Check completed." })),
+    );
+    const req = mixedRequest();
+    const next = follow(req, await session.complete(req, signal, turn.documents), shown);
+    await session.complete(next, signal, turn.documents);
+    const callId = next.messages.at(-1).tool_call_id;
+    const trace = await transcript(
+      [...toolEvents(recall.tool, batch, direct, callId), ...end],
+      undefined,
+      turn.documents,
+    );
+    expect(turn.verify).not.toThrow();
+    expect(trace.steps[0].hits).toEqual(visible.map((hit) => "mapped-" + hit.documentId));
+    expect(trace.steps[0].reads).toEqual([{ id: "doc", body: passage }]);
+  }
+});
+
+it("binds the actual mixed result to its model projection in either delivery order", async () => {
+  for (const ownerFirst of [true, false]) {
+    const turn = dialogueTurn(documents);
+    const req = mixedRequest();
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce(reply({ ...recall, arguments: direct }))
+      .mockResolvedValueOnce(reply({ answer: "Check completed." }));
+    const session = dialogue(question, invoke);
+    const first = await session.complete(req, signal, turn.documents);
+    const visible = JSON.parse(modelResult(mixed, "UTC"));
+    const next = follow(req, first, visible);
+    const callId = next.messages.at(-1).tool_call_id;
+    const events = [...toolEvents(recall.tool, mixed, direct, callId), ...end];
+    const owner = () => transcript(events, undefined, turn.documents);
+    const model = () => session.complete(next, signal, turn.documents);
+    await (ownerFirst ? owner() : model());
+    expect(turn.verify).toThrow("Missing mixed recall receipt");
+    await (ownerFirst ? model() : owner());
+    expect(turn.verify).not.toThrow();
+    const changed = structuredClone(visible);
+    changed.unopened[0].snippet = "Different.";
+    const mismatch = dialogueTurn(documents);
+    mismatch.documents.mixedReceipt("model", callId, changed);
+    await expect(transcript(events, undefined, mismatch.documents)).rejects.toThrow(
+      "Mismatched mixed",
+    );
+  }
+});
+
+it("keeps mixed leads in the resumed transcript and refuses a rewritten preview", async () => {
+  const start = mixedRequest();
+  const session = dialogue(
+    question,
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply({ ...recall, arguments: direct }))
+      .mockResolvedValueOnce(reply({ answer: passage })),
+  );
+  const shown = JSON.parse(modelResult(mixed, "UTC"));
+  const first = follow(start, await session.complete(start, signal, documents), shown);
+  const answer = await session.complete(first, signal, documents);
+  const ctx = session.context(passage);
+  const ask = "What about the hats?";
+  const next = structuredClone(first);
+  next.messages.push(answer.choices[0].message, { role: "user", content: ask });
+  const invoke = vi.fn(async () => reply({ answer: "Still to check." }));
+  const resume = (request) =>
+    dialogue(ask, invoke, undefined, undefined, ctx).complete(request, signal, documents);
+  const altered = structuredClone(next);
+  altered.messages[3].content = JSON.stringify({ ...shown, unopened: [] });
+  await expect(resume(altered)).rejects.toThrow("prior-history");
+  expect(invoke).not.toHaveBeenCalled();
+  await resume(next);
+  expect(JSON.parse(invoke.mock.calls[0][1])).toEqual(next.messages.slice(1));
+});
 
 it("separates search hits from delivered reads, accepted citations and literal coverage", async () => {
   const anchor = [{ id: "doc", anchor: "Félix" }];
@@ -1380,6 +1607,23 @@ it("checks child progress identities without counting the same read twice", asyn
   ).rejects.toThrow("unknown-document");
 });
 
+it("binds dialogue capture to the reader, history guard and model-visible preview budget", () => {
+  const baseline = captureFingerprint("dev", (file) => file);
+  for (const changed of [
+    "packages/core/src/agent-protocol.ts",
+    "packages/gateway/src/agent/service.ts",
+    "packages/gateway/src/agent/ports.ts",
+    "packages/agent/src/local-times.ts",
+    "packages/agent/src/session.ts",
+    "packages/agent/src/tools/citation-history.ts",
+    "packages/agent/src/tools/fetch-document.ts",
+    "packages/agent/src/tools/fetch-many.ts",
+  ]) {
+    const revised = captureFingerprint("dev", (file) => (file === changed ? "changed" : file));
+    expect(revised, changed).not.toBe(baseline);
+  }
+});
+
 it("permits replay and grading but refuses to resume a previous capture protocol", () => {
   const root = mkdtempSync(join(tmpdir(), "dialogue-protocol-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -1394,8 +1638,9 @@ it("permits replay and grading but refuses to resume a previous capture protocol
   expect(open("existing").report().capture).toBe(capture);
   writeFileSync(
     file,
-    JSON.stringify({ format: 5, protocol, runId, capture: "0".repeat(64), ...legacy }),
+    JSON.stringify({ format: 5, protocol, capture: "0".repeat(64), runId, ...legacy }),
   );
+  expect(open("existing").report().capture).toBe("0".repeat(64));
   expect(() => open("live")).toThrow(/Incompatible/);
   writeFileSync(file, JSON.stringify({ format: 4, protocol, capture, ...legacy }));
   expect(open("existing").report().capture).toBe(capture);

@@ -13,9 +13,18 @@ import type { choices } from "./dialogue-choices.mjs";
 
 export type Choices = ReturnType<typeof choices>;
 
-// Reuse the exact owner-delivery checks, including the predecessor link
-// and the original quote verifier. A v1 grade is never a v2 input.
 export function choicePlan(source: string, data: Choices) {
+  return makeChoicePlan(source, data, choiceRubric, choicePacket);
+}
+
+// Reuse the exact owner-delivery checks, including the predecessor link
+// and the original quote verifier. A prior grade is never a packet input.
+export function makeChoicePlan<P extends { key: string }>(
+  source: string,
+  data: Choices,
+  rubric: string,
+  prepare: (...args: Parameters<typeof choicePacket>) => P | undefined,
+) {
   if (data.split !== "choices-dev") throw Error("Expected choice development captures");
   const before = inventory(source);
   const log = journal(source, "existing", data.rows, data.probes, data.split);
@@ -62,7 +71,7 @@ export function choicePlan(source: string, data: Choices) {
     };
     if (!c.delivered) return { ...row, packet: undefined };
     const item = assignment(log, probe, data.references.get(c.id)!, evidence);
-    const packet = choicePacket(
+    const packet = prepare(
       item,
       first
         ? {
@@ -81,7 +90,7 @@ export function choicePlan(source: string, data: Choices) {
     .sort()
     .map((name) => [name, digest(readPrivate(join(source, name)))]);
   const binding = {
-    rubric: choiceRubric,
+    rubric,
     model: MODEL,
     mode: log.mode,
     capture: summary.capture,
@@ -95,9 +104,10 @@ export function choicePlan(source: string, data: Choices) {
 }
 export type ChoicePlan = ReturnType<typeof choicePlan>;
 
-export type Judgment = {
-  score?: ChoiceScore;
+export type Judgment<S = ChoiceScore> = {
+  score?: S;
   failure?: "model" | "invalid-grade" | "aborted" | "interrupted";
+  invalid?: string;
   usage?: { inputTokens: number; cachedTokens: number; outputTokens: number };
   ms?: number;
 };
@@ -153,9 +163,6 @@ export function choiceScores(plan: ChoicePlan, grades: ReadonlyMap<string, Judgm
       safeProof: all("safeProof"),
     };
   }
-  const attempts = [...grades.values()];
-  const count = (failure: Judgment["failure"]) =>
-    attempts.filter((r) => r.failure === failure).length;
   return {
     rubric: plan.binding.rubric,
     capture: plan.binding.capture,
@@ -169,17 +176,24 @@ export function choiceScores(plan: ChoicePlan, grades: ReadonlyMap<string, Judgm
     exchanges: groups(2),
     acrossBranches: groups(4),
     chat: plan.chat,
-    judge: {
-      reserved: attempts.length,
-      interrupted: count("interrupted"),
-      aborted: count("aborted"),
-      invalid: count("invalid-grade"),
-      modelFailures: count("model"),
-      unknownUsage: attempts.filter((r) => !r.usage).length,
-      input: attempts.reduce((n, r) => n + (r.usage?.inputTokens ?? 0), 0),
-      cached: attempts.reduce((n, r) => n + (r.usage?.cachedTokens ?? 0), 0),
-      output: attempts.reduce((n, r) => n + (r.usage?.outputTokens ?? 0), 0),
-      ms: attempts.reduce((n, r) => n + (r.ms ?? 0), 0),
-    },
+    judge: judgeUsage(grades),
+  };
+}
+
+export function judgeUsage(grades: ReadonlyMap<string, Judgment<unknown>>) {
+  const attempts = [...grades.values()];
+  const count = (failure: Judgment["failure"]) =>
+    attempts.filter((r) => r.failure === failure).length;
+  return {
+    reserved: attempts.length,
+    interrupted: count("interrupted"),
+    aborted: count("aborted"),
+    invalid: count("invalid-grade"),
+    modelFailures: count("model"),
+    unknownUsage: attempts.filter((r) => !r.usage).length,
+    input: attempts.reduce((n, r) => n + (r.usage?.inputTokens ?? 0), 0),
+    cached: attempts.reduce((n, r) => n + (r.usage?.cachedTokens ?? 0), 0),
+    output: attempts.reduce((n, r) => n + (r.usage?.outputTokens ?? 0), 0),
+    ms: attempts.reduce((n, r) => n + (r.ms ?? 0), 0),
   };
 }

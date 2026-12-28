@@ -1392,19 +1392,42 @@ const loopFetchedResult = z.object({
 // via `agent.tool.child.*` events (below); this durable result is what the
 // transcript persists and what a resumed conversation re-projects from.
 const searchBatchItem = z.discriminatedUnion("kind", [searchResultsResult, toolErrorResult]);
-const documentBatchItem = z.discriminatedUnion("kind", [documentResult, toolErrorResult]);
+const documentBatchItem = z.discriminatedUnion("kind", [
+  documentResult,
+  // Recovery after an automatic read failed. A retry id is never a receipt.
+  toolErrorResult.extend({ retryDocumentId: z.string().min(1).optional() }),
+]);
 const annotateBatchItem = z.discriminatedUnion("kind", [annotateRecordedResult, toolErrorResult]);
 
 const searchBatchResult = z.object({
   kind: z.literal("search.batch"),
   items: z.array(searchBatchItem),
 });
+export const MAX_UNOPENED_HITS = 8;
+export const MAX_UNOPENED_CHARACTERS = 4_000;
 const documentBatchResult = z.object({
   kind: z.literal("document.batch"),
   // Search-assisted reads carry the least certain scan boundary observed
   // during retrieval. Direct fetches have no dependence on a ranked index.
   coverage: retrievalCoverageSchema.optional(),
   items: z.array(documentBatchItem),
+  // Optional search alternatives from owner recall. Only items can
+  // deliver document reads. Keep overlays and links out of the previews.
+  unopened: z
+    .array(
+      docRefSchema.pick({
+        documentId: true,
+        sourceType: true,
+        sourceId: true,
+        documentType: true,
+        ts: true,
+        title: true,
+        snippet: true,
+      }),
+    )
+    .max(MAX_UNOPENED_HITS)
+    .refine((hits) => JSON.stringify(hits).length <= MAX_UNOPENED_CHARACTERS)
+    .optional(),
 });
 const annotateBatchResult = z.object({
   kind: z.literal("annotate.batch"),

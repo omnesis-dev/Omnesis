@@ -144,6 +144,25 @@ export class CitationReads {
       return false;
     const key = this.key(ctx, snapshot.documentId);
     const turn = this.turn(ctx);
+    // A recall child can finish before its siblings. Neither reserve a
+    // slot nor authorize it until the parent accepts the complete batch.
+    // Bind the later delivery callback to that exact reservation so a
+    // delayed transport cannot grant a read after the turn was forgotten.
+    if (ctx.recallSnippets && ctx.deliverRecallRead) {
+      if (focused) return false;
+      const deliver = ctx.deliverDocumentRead;
+      let accepted = false;
+      ctx.deliverRecallRead(() => {
+        if (accepted) return;
+        accepted = true;
+        const reserved = this.required.get(turn);
+        if (!reserved?.has(snapshot.documentId)) return;
+        const commit = this.delivery(turn, reserved, key, snapshot, full, span);
+        if (deliver) deliver(snapshot.documentId, commit);
+        else commit();
+      });
+      return true;
+    }
     let ids = this.required.get(turn);
     if (guarded) {
       // Reserve the check before exposing anything. At capacity, refuse the
@@ -170,9 +189,8 @@ export class CitationReads {
     }
     const commit = this.delivery(turn, ids, key, snapshot, full, span);
     const deliver = ctx.deliverDocumentRead;
-    const publish = deliver ? () => deliver(snapshot.documentId, commit) : commit;
-    if (ctx.deliverRecallRead) ctx.deliverRecallRead(publish);
-    else publish();
+    if (deliver) deliver(snapshot.documentId, commit);
+    else commit();
     return true;
   }
 

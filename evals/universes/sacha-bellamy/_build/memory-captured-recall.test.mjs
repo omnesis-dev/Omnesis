@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { modelResult } from "@omnesis/agent/src/cited-reply.js";
 import { LexicalIndex } from "@omnesis/gateway/src/search/lexical-index.js";
 import { digest, readOpenings } from "../../../brain-life/captured-recall-input.mts";
 import { report } from "../../../brain-life/captured-recall-report.mts";
@@ -127,6 +128,117 @@ it("keeps literal subject searches, returned direct excerpts and survey-only rea
   const survey = await run({ id: key.id, at, args: { ...args, limit: 1, survey: true } });
   expect(survey.reads).toEqual([]);
   expect(survey.hits.sort()).toEqual(["left", "right"]);
+  const leads = await run({ id: key.id, at, args: { ...args, limit: 1, includeLeads: true } });
+  expect(leads.reads).toEqual(direct.reads);
+  expect(leads.hits).toHaveLength(1);
+  expect([...leads.hits, leads.reads[0].id].sort()).toEqual(["left", "right"]);
+});
+
+it("preserves the fixture ID tie-break and the search order through aliasing", async () => {
+  // The third hit earns two overlap points for its body, tying the first.
+  const tied = ["zulu", "middle", "alpha"].map((id, index) => ({
+    ...rows[0],
+    id,
+    content: index === 2 ? "Cobalt" : "Ink",
+  }));
+  const results = tied.map(({ id, title, content }) => ({
+    documentId: id,
+    sourceId: "synthetic:brain-life",
+    sourceType: "synthetic",
+    title,
+    snippet: content,
+  }));
+  const run = reader(tied, { search: async ({ query }) => ({ query, durationMs: 1, results }) });
+  for (const includeLeads of [false, true]) {
+    const replayed = await run({
+      id: key.id,
+      at,
+      args: { question: "Cobalt", limit: 1, includeLeads },
+    });
+    expect(replayed.lookups).toEqual([["zulu", "middle", "alpha"]]);
+    expect(replayed.reads).toEqual([{ id: "alpha", body: "Cobalt" }]);
+    expect(replayed.hits).toEqual(includeLeads ? ["zulu", "middle"] : []);
+  }
+  expect(results.map((r) => r.documentId)).toEqual(["zulu", "middle", "alpha"]);
+});
+
+it.each([
+  ["UTC-labelled snippets", "2026-06-05T17:28:00Z ".repeat(9), 6],
+  ["the eighth UUID-width alternative", '"'.repeat(110), 8],
+])("counts only model-visible replay leads and bytes for %s", async (_, content, shortCount) => {
+  const slots = Array.from({ length: 9 }, (_, i) => ({
+    ...rows[0],
+    id: "slot-" + i,
+    title: ("Rota window " + i).padEnd(96, "."),
+    created: at,
+    content,
+  }));
+  const results = slots.map(({ id, title, content, created }) => ({
+    documentId: id,
+    sourceId: "synthetic:brain-life",
+    sourceType: "synthetic",
+    title,
+    snippet: content,
+    ts: Date.parse(created),
+  }));
+  const run = reader(slots, { search: async ({ query }) => ({ query, durationMs: 1, results }) });
+  const replayed = await run({
+    id: key.id,
+    at,
+    args: {
+      question: "Which rota window?",
+      limit: 1,
+      includeLeads: true,
+    },
+  });
+  expect(replayed.reads).toHaveLength(1);
+  const unopened = results.filter((hit) => hit.documentId !== replayed.reads[0].id);
+  expect(unopened).toHaveLength(8);
+  const project = (hits) =>
+    JSON.parse(modelResult({ kind: "document.batch", items: [], unopened: hits }, "UTC")).unopened;
+  const shown = project(
+    unopened.map((hit) => ({ ...hit, documentId: hit.documentId.padStart(36, "0") })),
+  );
+  expect(project(unopened)).toHaveLength(shortCount);
+  expect(shown).toHaveLength(shortCount - 1);
+  expect(shown[0].ts).toContain("UTC");
+  expect(replayed.hits).toEqual(shown.map((hit) => hit.documentId.replace(/^0+/, "")));
+  expect(replayed.previewBytes).toBe(
+    shown.reduce((sum, hit) => sum + Buffer.byteLength(hit.snippet), 0),
+  );
+});
+
+it("charges UUID-width IDs to the survey budget before converting hits back to fixture IDs", async () => {
+  const cards = Array.from({ length: 24 }, (_, i) => ({
+    ...rows[0],
+    id: "card-" + i,
+    title: ("Index card " + i).padEnd(96, "."),
+    content: '"'.repeat(125),
+  }));
+  const hits = cards.map(({ id, title, content, created }) => ({
+    documentId: id,
+    sourceId: "synthetic:brain-life",
+    sourceType: "synthetic",
+    title,
+    snippet: content,
+    ts: Date.parse(created),
+  }));
+  expect(JSON.stringify(hits).length).toBeLessThan(12_000);
+  const run = reader(cards, {
+    search: async ({ query }) => ({
+      query,
+      durationMs: 1,
+      results: query === "index" ? hits.slice(0, 12) : hits.slice(12),
+    }),
+  });
+  const survey = await run({
+    id: key.id,
+    at,
+    args: { question: "index", subjects: ["cards"], survey: true },
+  });
+  expect(survey.reads).toEqual([]);
+  expect(new Set(survey.hits).size).toBe(23);
+  expect(survey.hits.every((id) => cards.some((card) => card.id === id))).toBe(true);
 });
 
 it("separates ranking misses, clipped spans, competing options and receipt-level gains", () => {

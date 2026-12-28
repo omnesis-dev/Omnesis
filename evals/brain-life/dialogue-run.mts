@@ -137,7 +137,7 @@ type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev" | "open-trans
 // Keep changes to the chat instructions, bridge, survey and citation tools
 // from being silently pooled across batches. This is a compatibility check,
 // not a reproducible build identifier. Run each arm from a frozen checkout.
-function captureFingerprint(repo: string, split: DialogueSplit) {
+export function captureFingerprint(split: DialogueSplit, source: (file: string) => string) {
   const files = [
     ...(split === "open-transfer"
       ? [
@@ -149,8 +149,7 @@ function captureFingerprint(repo: string, split: DialogueSplit) {
           "packages/collector/src/e2e/synth-harness.ts",
         ]
       : []),
-    // Preserve the static lane's historical fingerprint. The dated lane
-    // additionally depends on its cutoff, ingestion and selection policy.
+    // The choices and dated lanes also depend on how they select their inputs.
     ...(split === "choices-dev"
       ? [
           "evals/brain-life/dialogue-choices.mts",
@@ -177,6 +176,11 @@ function captureFingerprint(repo: string, split: DialogueSplit) {
     "evals/brain-life/dialogue-bridge.mts",
     "evals/brain-life/dialogue-gateway.mts",
     "evals/brain-life/dialogue-trace.mts",
+    // The gateway and session bind the tools to the caller and prior reads.
+    // The protocol and time labels determine which alternatives actually fit.
+    "packages/core/src/agent-protocol.ts",
+    "packages/gateway/src/agent/service.ts",
+    "packages/gateway/src/agent/ports.ts",
     "packages/gateway/src/agent/system-prompt.ts",
     "packages/gateway/src/agent/knowledge-recall.ts",
     "packages/gateway/src/search/lexical-index.ts",
@@ -185,12 +189,17 @@ function captureFingerprint(repo: string, split: DialogueSplit) {
     "packages/agent/src/cited-reply.ts",
     "packages/agent/src/instructions/read-only-retrieval.ts",
     "packages/agent/src/http-backend.ts",
+    "packages/agent/src/local-times.ts",
+    "packages/agent/src/session.ts",
     "packages/agent/src/pending-document-reads.ts",
     "packages/agent/src/tools/annotate-many.ts",
     "packages/agent/src/tools/annotate.ts",
+    "packages/agent/src/tools/citation-history.ts",
     "packages/agent/src/tools/citation-reads.ts",
+    "packages/agent/src/tools/fetch-document.ts",
+    "packages/agent/src/tools/fetch-many.ts",
   ];
-  return digest(files.map((file) => [file, digest(readFileSync(join(repo, file), "utf8"))]));
+  return digest(files.map((file) => [file, digest(source(file))]));
 }
 
 // Reserve BEFORE the first CLI turn. An interrupted paid case cannot become
@@ -258,7 +267,10 @@ export function journal(
   if (split !== "dev" && format < 4) throw Error("Missing dated dialogue fingerprint");
   const protocol =
     format === 2 ? "separate-replies-v2" : format === 3 ? "cited-replies-v1" : "owner-delivery-v1";
-  const capture = requested === "existing" ? saved?.capture : captureFingerprint(repo, split);
+  const capture =
+    requested === "existing"
+      ? saved?.capture
+      : captureFingerprint(split, (file) => readFileSync(join(repo, file), "utf8"));
   if (format >= 4 && (typeof capture !== "string" || !/^[0-9a-f]{64}$/.test(capture)))
     throw Error("Invalid dialogue fingerprint");
   if (format !== 2 && format !== 3 && format !== 4 && format !== 5)

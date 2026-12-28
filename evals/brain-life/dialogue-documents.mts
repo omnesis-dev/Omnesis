@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import {
+  docRefSchema,
+  MAX_UNOPENED_CHARACTERS,
+  MAX_UNOPENED_HITS,
+  type ToolResult,
+} from "@omnesis/core";
+import { annotateLocalTimes } from "@omnesis/agent/src/local-times.js";
+import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
 
 // Inspect only protocol identities. The model view annotates dates, compacts
 // provenance and may omit or clip text. Never mine prose, notes or arbitrary
@@ -27,23 +36,73 @@ const context = z.object({
   provenance: links,
   navigation: links,
 });
-const error = z.object({ kind: z.literal("error") });
-const search = z.object({ kind: z.literal("search.results"), results: z.array(reference) });
-const read = z.object({
+// A lead belongs to the outer direct recall batch only. Do not silently
+// strip unexpected lead arrays from survey, annotation or child results.
+const ordinary = z.object({ unopened: z.never().optional() });
+const error = ordinary.extend({
+  kind: z.literal("error"),
+  retryDocumentId: id.optional(),
+  code: z.string().optional(),
+});
+const search = ordinary.extend({ kind: z.literal("search.results"), results: z.array(reference) });
+const read = ordinary.extend({
   kind: z.literal("document"),
   ref: reference,
   document: z.object({ id, sourceId: id.optional(), knowledgeContext: context.optional() }),
   neighbors: z.array(reference).optional(),
 });
-const cite = z.object({ kind: z.literal("annotate.recorded"), ref: reference, documentId: id });
+const cite = ordinary.extend({
+  kind: z.literal("annotate.recorded"),
+  ref: reference,
+  documentId: id,
+});
+const options = z.object({ survey: z.boolean().optional(), includeLeads: z.boolean().optional() });
+// Validate the exact preview before the next model call. The original JSON
+// is sent to the model, so silently stripping an extra field is insufficient.
+const instant = z.iso.datetime({ precision: 3 });
+const projectedTime = z
+  .string()
+  .max(64)
+  .refine((value) => {
+    const iso = value.slice(0, 24);
+    return instant.safeParse(iso).success && annotateLocalTimes(iso, "UTC") === value;
+  });
+const lead = docRefSchema
+  .pick({
+    documentId: true,
+    sourceId: true,
+    sourceType: true,
+    documentType: true,
+    title: true,
+    snippet: true,
+  })
+  .extend({ ts: z.union([z.number(), projectedTime]).optional() })
+  .strict();
+const previews = z
+  .array(lead)
+  .max(MAX_UNOPENED_HITS)
+  .refine((hits) => JSON.stringify(hits).length <= MAX_UNOPENED_CHARACTERS);
+const survey = search.extend({ results: z.array(lead) });
+const projectedBatch = z.object({ unopened: previews.optional() });
+
+// UTC labels can push an entire alternative over the wire budget. Derive
+// exposure from the same serialization used by the owner chat transport.
+export function projectLeads(batch: Extract<ToolResult, { kind: "document.batch" }>) {
+  const view: unknown = JSON.parse(serializeToolResultForModel(batch, { timeZone: "UTC" }));
+  return { view, leads: projectedBatch.parse(view).unopened ?? [] };
+}
 const result = z.discriminatedUnion("kind", [
   error,
   search,
   read,
   cite,
-  z.object({ kind: z.literal("search.batch"), items: z.array(z.union([search, error])) }),
-  z.object({ kind: z.literal("document.batch"), items: z.array(z.union([read, error])) }),
-  z.object({ kind: z.literal("annotate.batch"), items: z.array(z.union([cite, error])) }),
+  ordinary.extend({ kind: z.literal("search.batch"), items: z.array(z.union([search, error])) }),
+  z.object({
+    kind: z.literal("document.batch"),
+    items: z.array(z.union([read, error])),
+    unopened: previews.optional(),
+  }),
+  ordinary.extend({ kind: z.literal("annotate.batch"), items: z.array(z.union([cite, error])) }),
 ]);
 type Fail = (code: string) => never;
 const reject: Fail = (code) => {
@@ -124,12 +183,37 @@ function buildRoster<T extends Original>(
   }
   // Run this independently before every next model call. Delivery of the
   // matching SSE frame can race the bridge, including for a denied document.
-  function checkResult(tool: string, raw: unknown, fail: Fail = reject) {
+  function checkResult(tool: string, raw: unknown, fail: Fail = reject, args?: unknown) {
     const parsed = result.safeParse(raw);
     if (!parsed.success) fail("result-shape");
     const batch = parsed.data;
+    const recall = tool === "knowledge_recall";
+    const request = recall ? options.safeParse(args ?? {}).data : undefined;
+    if (
+      recall &&
+      batch.kind !== "error" &&
+      (!request ||
+        (request.survey
+          ? batch.kind !== "search.results"
+          : batch.kind !== "document.batch" && batch.kind !== "document"))
+    )
+      fail("unexpected-result");
+    // Survey recall uses the same compact previews. Ordinary searches
+    // may still return richer references with breadcrumbs and provenance.
+    if (request?.survey && batch.kind === "search.results" && !survey.safeParse(raw).success)
+      fail("result-shape");
     for (const item of "items" in batch ? batch.items : [batch]) {
-      if (item.kind === "error") continue;
+      if (item.kind === "error") {
+        if (
+          item.retryDocumentId &&
+          (!recall ||
+            batch.kind !== "document.batch" ||
+            item.code !== "fetch_failed" ||
+            !lookup(item.retryDocumentId, fail))
+        )
+          fail("unexpected-result");
+        continue;
+      }
       const valid =
         item.kind === "search.results"
           ? tool === "search_many" || tool === "knowledge_recall"
@@ -166,6 +250,24 @@ function buildRoster<T extends Original>(
       if (item.kind === "annotate.recorded" && item.documentId !== item.ref.documentId)
         fail("annotation-reference");
     }
+    if (batch.kind !== "document.batch") return;
+    if (!request?.includeLeads) {
+      if (batch.unopened) fail("unexpected-result");
+      return;
+    }
+    // Pair receipts even if serialization omits every lead.
+    const mapped = new Map<string, string>();
+    const seen = new Set(
+      batch.items.flatMap((item) => (item.kind === "document" ? [item.ref.documentId] : [])),
+    );
+    for (const ref of batch.unopened ?? []) {
+      const row = checkRef(ref, fail);
+      if (!row) fail("recall-navigation");
+      if (seen.has(ref.documentId)) fail("duplicate-lead");
+      seen.add(ref.documentId);
+      mapped.set(ref.documentId, row.id);
+    }
+    return mapped;
   }
   function checkBody(key: string, body: string, fail: Fail) {
     const row = lookup(key, fail);
@@ -174,4 +276,27 @@ function buildRoster<T extends Original>(
   }
   return { lookup, checkRef, checkResult, checkBody };
 }
-export type DialogueDocuments = ReturnType<typeof dialogueDocuments>;
+export type DialogueDocuments = ReturnType<typeof dialogueDocuments> & {
+  mixedReceipt?: (side: "model" | "owner", callId: string, value: unknown) => void;
+};
+
+/** The SSE reader and the model bridge race. Require the same mixed batch
+ * on both surfaces before sealing the turn, without persisting extra text. */
+export function dialogueTurn(documents: DialogueDocuments) {
+  const pending = new Map<string, { side: "model" | "owner"; value: unknown }>();
+  function mixedReceipt(side: "model" | "owner", callId: string, value: unknown) {
+    const prior = pending.get(callId);
+    if (!prior) pending.set(callId, { side, value });
+    else {
+      if (prior.side === side || !isDeepStrictEqual(prior.value, value))
+        throw Error("Mismatched mixed recall receipts");
+      pending.delete(callId);
+    }
+  }
+  return {
+    documents: { ...documents, mixedReceipt },
+    verify() {
+      if (pending.size) throw Error("Missing mixed recall receipt");
+    },
+  };
+}

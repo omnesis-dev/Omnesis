@@ -448,8 +448,12 @@ describe("owner retrieval outcomes", () => {
     document: { id: "record", content: "Private result text" },
   } as const;
   const empty: ToolResult = { kind: "document.batch", items: [] };
-  function recall(result: ToolResult = empty, tool = "knowledge_recall", survey = false) {
-    const args = { question: "Private query", ...(survey ? { survey } : {}) };
+  function recall(
+    result: ToolResult = empty,
+    tool = "knowledge_recall",
+    mode?: { survey?: boolean; includeLeads?: boolean },
+  ) {
+    const args = { question: "Private query", ...mode };
     return makeRecord({
       messages: [
         { role: "user", parts: [{ kind: "text", text: "Where are the charts?" }] },
@@ -543,7 +547,7 @@ describe("owner retrieval outcomes", () => {
   });
 
   test("pairs a survey with its search hits and follows a refused read through recovery", () => {
-    const survey = (result: ToolResult) => recall(result, "knowledge_recall", true);
+    const survey = (result: ToolResult) => recall(result, "knowledge_recall", { survey: true });
     const search = { kind: "search.results", query: "Private query", durationMs: 1 } as const;
     expect(renderOwner(survey({ ...search, results: [] })).lastRetrieval).toBe("empty");
     expect(renderOwner(survey(read)).lastRetrieval).toBeUndefined();
@@ -555,6 +559,91 @@ describe("owner retrieval outcomes", () => {
     expect(JSON.stringify(refused)).not.toContain("Private");
     follow(record, "fetch_many", fetch, read);
     expect(renderOwner(record).lastRetrieval).toBe("found");
+  });
+
+  const preview = { ...document.ref, documentId: "private-lead", snippet: "Private preview" };
+  const mixed = { kind: "document.batch" as const, items: [document], unopened: [preview] };
+  const leadFetch = { documents: [{ documentId: preview.documentId }] };
+
+  test("remembers an unopened alternative as a hit through a refused read or citation and successful recovery", () => {
+    for (const [tool, args, failure] of [
+      ["fetch_many", leadFetch, unreadable],
+      [
+        "annotate_many",
+        { annotations: [{ documentId: preview.documentId, quote: preview.snippet }] },
+        badQuote,
+      ],
+    ] as const) {
+      const record = recall(mixed, "knowledge_recall", { includeLeads: true });
+      expect(renderOwner(record).lastRetrieval).toBe("found");
+      follow(record, tool, args, failure);
+      const refused = renderOwner(record);
+      expect(refused.lastRetrieval).toBe("proof_gap");
+      expect(refused.citations).toEqual([]);
+      expect(JSON.stringify(refused)).not.toMatch(/Private|private-lead/);
+      follow(record, "fetch_many", leadFetch, {
+        kind: "document.batch",
+        items: [
+          {
+            kind: "document",
+            ref: preview,
+            document: { id: preview.documentId, content: preview.snippet },
+          },
+        ],
+      });
+      expect(renderOwner(record).lastRetrieval).toBe("found");
+    }
+  });
+
+  test("accepts alternatives only on an opted-in direct recall, with bounded valid hits", () => {
+    const mode = { includeLeads: true };
+    for (const record of [
+      recall(mixed),
+      recall(mixed, "knowledge_recall", { includeLeads: false }),
+      recall(mixed, "knowledge_recall", { ...mode, survey: true }),
+      recall(mixed, "fetch_many", mode),
+      recall({ ...mixed, items: [] }, "knowledge_recall", mode),
+      recall({ ...mixed, unopened: Array(9).fill(preview) }, "knowledge_recall", mode),
+      recall(
+        { ...mixed, unopened: [{ ...preview, snippet: "x".repeat(4000) }] },
+        "knowledge_recall",
+        mode,
+      ),
+      recall({ ...mixed, unopened: [{ ...preview, sourceId: "" }] }, "knowledge_recall", mode),
+    ]) {
+      follow(record, "fetch_many", leadFetch, unreadable);
+      expect(renderOwner(record).lastRetrieval).toBeUndefined();
+    }
+  });
+
+  test("a parallel call cannot borrow another recall's alternatives or opt-in", () => {
+    const opted = {
+      kind: "tool_use",
+      toolCallId: "r",
+      tool: "knowledge_recall",
+      args: { question: "Private query", includeLeads: true },
+    } as const;
+    for (const siblingRead of [false, true]) {
+      const record = recall(mixed);
+      record.messages[1] = {
+        role: "assistant",
+        parts: [
+          opted,
+          siblingRead
+            ? { kind: "tool_use", toolCallId: "s", tool: "fetch_many", args: leadFetch }
+            : { ...opted, toolCallId: "s", args: { question: "Other query" } },
+        ],
+      };
+      record.messages[2] = {
+        role: "user",
+        parts: [
+          { kind: "tool_result", toolCallId: "r", result: siblingRead ? mixed : read },
+          { kind: "tool_result", toolCallId: "s", result: siblingRead ? unreadable : mixed },
+        ],
+      };
+      if (!siblingRead) follow(record, "fetch_many", leadFetch, unreadable);
+      expect(renderOwner(record).lastRetrieval).toBeUndefined();
+    }
   });
 
   test("distinguishes a refused proof of a real hit from an ordinary answer and a later accepted citation", () => {

@@ -129,6 +129,9 @@ export interface ToolContext {
   /** A proposed owner reply must validate each quotation against a read
    * this turn even if the Brain is switched off during this invocation. */
   requireCitationRead?: boolean;
+  /** Host-only. A previous recall result can suggest where to look, but its
+   * read receipts expired with that turn. Does not apply to direct searches. */
+  priorRecallIds?: ReadonlySet<string>;
   sessionId: string;
   messageId: string;
   abortSignal?: AbortSignal;

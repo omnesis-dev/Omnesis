@@ -14,7 +14,7 @@ import {
 import { SOURCE, isolate, pushRows, type selectPool } from "./gateway.mjs";
 import { MODEL, type dialogue, type FinalAnnotation } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
-import { dialogueDocuments, type DialogueDocuments } from "./dialogue-documents.mjs";
+import { dialogueDocuments, dialogueTurn, type DialogueDocuments } from "./dialogue-documents.mjs";
 import { traceDialogue } from "./dialogue-trace.mjs";
 import type { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
 
@@ -133,7 +133,8 @@ export async function ask(
     const sessionId = resume ?? session!.sessionId;
     const start = performance.now();
     phase("send");
-    arm(signal, documents);
+    const receipts = dialogueTurn(documents);
+    arm(signal, receipts.documents);
     const { messageId } = agentMessageSendResponse.parse(
       await h.gatewayJson("/agent/sessions/" + sessionId + "/messages", {
         method: "POST",
@@ -145,9 +146,17 @@ export async function ask(
     // Keep the accepted receipt in memory until the first follow-up
     // request only. Historical captures have no new transcript fields.
     let finalAnnotation: FinalAnnotation | undefined;
-    const trace = await traceDialogue(reader, sessionId, messageId, documents, phase, (value) => {
-      finalAnnotation = value;
-    });
+    const trace = await traceDialogue(
+      reader,
+      sessionId,
+      messageId,
+      receipts.documents,
+      phase,
+      (value) => {
+        finalAnnotation = value;
+      },
+    );
+    receipts.verify();
     return { sessionId, trace, chatMs: Math.round(performance.now() - start), finalAnnotation };
   } finally {
     turn.abort();

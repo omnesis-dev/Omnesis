@@ -158,6 +158,9 @@ it("binds recalled owner citations to delivered spans while leaving ordinary sea
   const nextTool = { ...ctx, abortSignal: new AbortController().signal };
   const args = { documents: [{ documentId: "original", maxContentChars: 27 }] };
   expect(await owner.fetch.invoke(args, recall)).toMatchObject({ items: [{ kind: "document" }] });
+  expect(f.citationReads.requiresRead(ctx, "original")).toBe(false);
+  // The parent has passed final authorization. Delivery may still be clipped.
+  expect(f.citationReads.requireSurveyReads(ctx, ["original"])).toBe(true);
   expect(f.citationReads.snapshot(ctx)).toEqual([]);
   expect(await cite(owner, "original", "Prism assembly", nextTool)).toMatchObject({
     code: "citation_read_required",

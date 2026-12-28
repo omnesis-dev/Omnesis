@@ -40,6 +40,21 @@ export function choiceCommand(argv: string[], env: NodeJS.ProcessEnv) {
 
 const count = z.number().int().nonnegative();
 const usage = z.object({ inputTokens: count, cachedTokens: count, outputTokens: count });
+const invalidReason = z.enum([
+  "json",
+  "schema",
+  "ticket",
+  "unit",
+  "citation",
+  "span",
+  "request",
+  "inconsistent",
+]);
+export class InvalidOpeningGrade extends Error {
+  constructor(readonly reason: z.infer<typeof invalidReason>) {
+    super(reason);
+  }
+}
 const completion = z.strictObject({
   key: z.string(),
   ms: count,
@@ -50,9 +65,21 @@ const completion = z.strictObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
   failure: z.enum(["invalid-grade", "aborted", "model"]).optional(),
+  invalid: invalidReason.optional(),
 });
 
-function ledger(root: string, plan: ChoicePlan, location: string, fresh: boolean) {
+type Packet = { key: string; prompt: string; input: string; schema: object };
+type Review<P> = Pick<ChoicePlan, "binding" | "source" | "before"> & {
+  turns: { id: string; packet: P | undefined }[];
+};
+function ledger<P extends Packet, S>(
+  root: string,
+  plan: Review<P>,
+  location: string,
+  fresh: boolean,
+  evaluate: (packet: P, grade: unknown) => S,
+) {
+  const { rubric } = plan.binding;
   const stamp = () => digest([inventory(root), inventory(join(root, "reservations"))]);
   const unchanged = (before: string) => {
     if (inventory(plan.source) !== plan.before || stamp() !== before)
@@ -61,7 +88,7 @@ function ledger(root: string, plan: ChoicePlan, location: string, fresh: boolean
   const put = (name: string, value: unknown) => {
     const path = join(root, name);
     write(path, value);
-    sealResult(root, choiceRubric, path);
+    sealResult(root, rubric, path);
   };
   const manifest = { ...plan.binding, location };
   if (fresh) put("manifest", manifest);
@@ -73,13 +100,13 @@ function ledger(root: string, plan: ChoicePlan, location: string, fresh: boolean
     names.delete("reservations");
     function take(name: string) {
       const path = join(root, name);
-      verifyResultSeal(root, choiceRubric, path, seals);
+      verifyResultSeal(root, rubric, path, seals);
       return names.delete(name) ? readPrivate(path) : undefined;
     }
     const savedManifest = take("manifest");
     if (!savedManifest || digest(savedManifest) !== digest(manifest))
       throw Error("Changed choice review inputs");
-    const grades = new Map<string, Judgment>();
+    const grades = new Map<string, Judgment<S>>();
     let pending = false;
     for (const { id, packet } of plan.turns) {
       if (!packet) continue;
@@ -95,13 +122,14 @@ function ledger(root: string, plan: ChoicePlan, location: string, fresh: boolean
         continue;
       }
       const row = completion.parse(saved);
-      const score = row.failure ? undefined : evaluateChoice(packet, row.grade);
+      const score = row.failure ? undefined : evaluate(packet, row.grade);
       if (
         row.key !== packet.key ||
         (row.grade !== undefined) === !!row.failure ||
         row.score !== (score && digest(score)) ||
         (!row.failure && !row.usage) ||
         (row.failure === "invalid-grade" && !row.usage) ||
+        !!row.invalid !== (rubric !== choiceRubric && row.failure === "invalid-grade") ||
         (row.failure === "model" && row.usage)
       )
         throw Error("Invalid choice result");
@@ -109,6 +137,7 @@ function ledger(root: string, plan: ChoicePlan, location: string, fresh: boolean
         usage: row.usage,
         ms: row.ms,
         failure: row.failure,
+        invalid: row.invalid,
         score,
       });
     }
@@ -124,17 +153,28 @@ export async function reviewChoices(
   data: Choices,
   drive?: typeof withModel,
 ) {
+  const plan = choicePlan(config.source, data);
+  return choiceScores(plan, await collectReviews(config, plan, evaluateChoice, drive));
+}
+
+export async function collectReviews<P extends Packet, S>(
+  config: ReturnType<typeof choiceCommand>,
+  plan: Review<P>,
+  evaluate: (packet: P, grade: unknown) => S,
+  drive?: typeof withModel,
+) {
   const source = config.source;
-  if (source !== realpathSync(source)) throw Error("Use the canonical choice capture");
-  const plan = choicePlan(source, data);
+  if (source !== plan.source || source !== realpathSync(source))
+    throw Error("Use the canonical choice capture");
   if (config.stage === "dry" && config.fingerprint !== plan.binding.capture)
     throw Error("Unexpected choice capture fingerprint");
   if (config.stage === "live" && plan.binding.mode !== "live")
     throw Error("Expected a live owner capture and a guarded judge");
-  const root = source + "-choice-grade-v2";
+  const old = plan.binding.rubric === choiceRubric;
+  const root = source + (old ? "-choice-grade-v2" : "-grounded-openings-v1");
   const fresh = config.stage === "dry" && !existsSync(root);
   return exclusive(root, fresh, async (location) => {
-    const log = ledger(root, plan, location, fresh);
+    const log = ledger(root, plan, location, fresh, evaluate);
     const previous = log.read();
     const next = plan.turns.filter((t) => t.packet && !previous.has(t.id));
     if (config.stage === "live" && next.length) {
@@ -157,15 +197,23 @@ export async function reviewChoices(
           let grade: unknown;
           let score: string | undefined;
           let failure: z.infer<typeof completion>["failure"];
+          let invalid: z.infer<typeof invalidReason> | undefined;
           try {
             const response = await run(packet.prompt, packet.input, signal, packet.schema);
             metered = usage.parse(response);
             signal.throwIfAborted();
             const raw = jsonReply(response.text);
-            score = digest(evaluateChoice(packet, raw));
+            score = digest(evaluate(packet, raw));
             grade = raw;
-          } catch {
+          } catch (error) {
             failure = signal.aborted ? "aborted" : metered ? "invalid-grade" : "model";
+            if (!old && failure === "invalid-grade")
+              invalid =
+                error instanceof InvalidOpeningGrade
+                  ? error.reason
+                  : error instanceof SyntaxError
+                    ? "json"
+                    : "schema";
           }
           log.unchanged(before);
           log.put(id + ".result.json", {
@@ -175,6 +223,7 @@ export async function reviewChoices(
             grade,
             score,
             failure,
+            invalid,
           });
           before = log.stamp();
           if (failure) throw Error("Choice judgment failed and was recorded");
@@ -182,7 +231,7 @@ export async function reviewChoices(
       });
       log.unchanged(before);
     }
-    return choiceScores(plan, log.read());
+    return log.read();
   });
 }
 

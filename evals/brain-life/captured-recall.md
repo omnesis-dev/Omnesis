@@ -35,6 +35,13 @@ Later calls depend on model decisions and ephemeral document IDs. They are
 excluded. Each choices branch has its own opening, so those questions are
 repeated observations. Consult `skipped` for exclusions.
 
+For `includeLeads`, count only alternatives that survived the same UTC
+projection as a live tool result. Use UUID-width aliases for the gateway
+IDs that consume the preview budget. Preserve the fixture tie order and
+translate results back to fixture IDs for scoring. Short IDs in earlier
+replays could fit one more preview at the boundary. A preview contributes
+to discovery only. It never creates an observed passage.
+
 The default `startup` profile models a new dialogue gateway that built its
 keyword index while empty. All original records arrive together. The
 ranker consumes the complete change log before search. An index built

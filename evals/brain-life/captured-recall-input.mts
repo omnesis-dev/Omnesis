@@ -50,6 +50,7 @@ const request = z.strictObject({
   question: z.string().min(1).max(640),
   subjects: z.array(z.string().min(1).max(160)).max(2).optional(),
   survey: z.boolean().optional(),
+  includeLeads: z.boolean().optional(),
   limit: z.number().int().min(1).max(8).optional(),
   alreadyRead: z.array(z.string()).max(0).optional(),
 });
@@ -185,8 +186,8 @@ export function readOpenings(root: string, data: Pool) {
     const { hits, reads } = first;
     const ids = [...hits, ...reads.map((r) => r.id)];
     if (
-      (args.survey ? reads.length : hits.length) ||
-      hits.length > 24 ||
+      (args.survey && reads.length > 0) ||
+      hits.length > (args.survey ? 24 : args.includeLeads ? 8 : 0) ||
       reads.length > (args.limit ?? 6) ||
       new Set(ids).size !== ids.length ||
       ids.some((id) => !rows.has(id)) ||

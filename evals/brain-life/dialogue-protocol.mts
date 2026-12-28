@@ -249,9 +249,14 @@ function exchangeEnd(messages: Message[], prior: Prior, docs?: DialogueDocuments
       !resumedCall(original, call, history[n + 1], reply, prior)
     )
       throw Error("Mismatched tool history");
-    docs.checkResult(call.function.name, JSON.parse(reply.content), () => {
-      throw Error("Unknown historical result");
-    });
+    docs.checkResult(
+      call.function.name,
+      JSON.parse(reply.content),
+      () => {
+        throw Error("Unknown historical result");
+      },
+      JSON.parse(call.function.arguments),
+    );
   }
   const end = messages[n];
   if (
@@ -322,10 +327,17 @@ export function dialogue(
       if (pending) {
         stage = "tool-result";
         if (!documents) throw Error(stage);
-        documents.checkResult(pending.function.name, JSON.parse(last.content!), (code) => {
-          stage = "tool-result-" + code;
-          throw Error(stage);
-        });
+        const result = JSON.parse(last.content!);
+        const leads = documents.checkResult(
+          pending.function.name,
+          result,
+          (code) => {
+            stage = "tool-result-" + code;
+            throw Error(stage);
+          },
+          JSON.parse(pending.function.arguments),
+        );
+        if (leads) documents.mixedReceipt?.("model", pending.id, result);
       }
       const instructions = [
         system.content,

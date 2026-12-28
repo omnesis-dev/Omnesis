@@ -129,6 +129,7 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
         const needsRead =
           ctx.requireCitationRead ||
           deps.port.requiresCitationRead ||
+          ctx.priorRecallIds?.has(fetched.ref.documentId) ||
           deps.citationReads?.requiresRead(ctx, fetched.ref.documentId) ||
           // A turn that ended during the fetch lost its receipt, not its
           // requirement to recheck the proof that started this citation.

@@ -424,11 +424,12 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // the background Brain (and its open loops) only exist then, and stay
   // behind the experimental gate on every client.
   const recallBullet = canRecall
-    ? "- **`knowledge_recall({ question, subjects?, limit?, alreadyRead?, survey? })`** — read likely originals in one call. Pass the user's question without extra instructions or assumptions and one or two short search phrases. " +
+    ? "- **`knowledge_recall({ question, subjects?, limit?, alreadyRead?, survey?, includeLeads? })`** — read likely originals in one call. Pass the user's question without extra instructions or assumptions and one or two short search phrases. " +
       planRecall +
       " " +
       reconcileRecall +
-      " If identity or competing conditions need disambiguation, use survey=true and fetch_many the decisive originals together, including evidence that could reverse the result." +
+      " For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true to see the best alternatives alongside the reads. Open any relevant `unopened` hits with fetch_many before relying on them. If the reads are decisive, answer without another lookup." +
+      " Use survey=true for broad exploration when you need a list before choosing what to read. Then fetch_many the decisive originals together." +
       " On follow-up, pass ids read this turn in `alreadyRead`. Target a missing premise. Stop repeating a lookup when it adds no evidence.\n"
     : "";
   const loopToolsBullets =

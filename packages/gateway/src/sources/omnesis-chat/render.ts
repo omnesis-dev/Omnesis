@@ -27,10 +27,15 @@
  * and dated by the latest instant the record does keep at or before it.
  */
 
+import {
+  MAX_UNOPENED_CHARACTERS,
+  MAX_UNOPENED_HITS,
+  type DocRef,
+  type ToolResult,
+} from "@omnesis/core";
 import { ItemizedText } from "@omnesis/types";
 import { completedOwnerTurnAt } from "../../agent/conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
-import type { DocRef, ToolResult } from "@omnesis/core";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
 
 import type { ConversationRecord } from "../../agent/conversation-store.js";
@@ -143,6 +148,7 @@ interface RetrievalCall {
   tool: string;
   issued: number;
   attempts: boolean[] | undefined;
+  includeLeads: boolean;
 }
 
 function rememberHit(hits: Set<string>, ref: DocRef) {
@@ -187,6 +193,20 @@ function proofBatch(call: RetrievalCall, result: ToolResult, hits: Set<string>) 
     result.items.length > MAX_BATCH_ITEMS
   )
     return;
+  // Only a paired direct recall can offer alternatives. Remember their IDs
+  // for subsequent attempts without treating a preview as a successful read.
+  if (result.kind === "document.batch" && result.unopened !== undefined) {
+    const leads = result.unopened;
+    if (
+      !call.includeLeads ||
+      !result.items.length ||
+      !Array.isArray(leads) ||
+      leads.length > MAX_UNOPENED_HITS ||
+      JSON.stringify(leads).length > MAX_UNOPENED_CHARACTERS
+    )
+      return;
+    for (const lead of leads) if (!rememberHit(hits, lead)) return;
+  }
   if (!result.items.length) return tool === "knowledge_recall" ? "empty" : undefined;
   let accepted = false;
   for (const [index, item] of result.items.entries()) {
@@ -265,18 +285,22 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
         )
           return;
         if (completed.size + pending.size >= MAX_RETRIEVAL_CALLS) return;
-        // A recall survey is a single search, with no document reads. Resolve
-        // that choice at call time so a mismatched result cannot supply hits.
-        const survey =
-          part.tool === "knowledge_recall" &&
-          typeof part.args === "object" &&
-          part.args !== null &&
-          "survey" in part.args &&
-          part.args.survey === true;
+        // Bind the requested mode to this call ID. A survey stays a search
+        // even when the caller also requested alternatives.
+        const recall =
+          part.tool === "knowledge_recall" && typeof part.args === "object" && part.args !== null
+            ? part.args
+            : undefined;
+        const survey = recall && "survey" in recall && recall.survey === true;
         pending.set(part.toolCallId, {
           tool: survey ? "search_documents" : part.tool,
           issued: i,
           attempts: attemptedHits(part.tool, part.args, hits),
+          includeLeads:
+            !!recall &&
+            "includeLeads" in recall &&
+            recall.includeLeads === true &&
+            (!("survey" in recall) || recall.survey === false),
         });
       }
       continue;

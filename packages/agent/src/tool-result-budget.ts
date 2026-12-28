@@ -69,6 +69,21 @@ export function fitToolResultForModel(
   const text = serializeToolResultForModel(result, options);
   if (text.length <= budgetCharacters) return { text, result };
 
+  // Optional search previews must never cost a delivered document.
+  if (result.kind === "document.batch" && result.unopened?.length) {
+    const { unopened: _unopened, ...direct } = result;
+    const fitted = fitToolResultForModel(direct, budgetCharacters, options);
+    return {
+      ...fitted,
+      shrink: {
+        originalCharacters: text.length,
+        deliveredCharacters: fitted.text.length,
+        omittedItems: fitted.shrink?.omittedItems ?? 0,
+        cut: fitted.shrink?.cut ?? false,
+      },
+    };
+  }
+
   // Recall chooses its own documents. The caller has no list of omitted
   // document ids from which it could repeat a positional fetch_many.
   const recall = options.toolName === "knowledge_recall" && result.kind === "document.batch";

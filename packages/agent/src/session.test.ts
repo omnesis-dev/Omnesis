@@ -13,6 +13,7 @@ import {
 } from "@omnesis/core";
 import { AgentSession } from "./session.js";
 import { ReplayBackend, type ReplayFixture } from "./replay-backend.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
 import type { ChatBackend, TurnInput } from "./backend.js";
 
 function fx(events: AgentEvent[]): ReplayFixture {
@@ -1080,6 +1081,68 @@ describe("AgentSession", () => {
     expect(byId.d1!.entries[0]!.toolCallId).toBe("tc#0");
     expect(byId.d2!.entries[0]!.toolCallId).toBe("tc#1");
   });
+
+  it.each(["first", "last"])(
+    "keeps colliding recall results on resume when recall finishes %s, then releases the provider id",
+    async (order) => {
+      const identity = { sessionId: "$SESSION", messageId: "$MSG" };
+      const shared = { ...identity, toolCallId: "shared" };
+      const ref = (documentId: string) => ({ documentId, sourceType: "sample", sourceId: "files" });
+      const start = (tool: string): AgentEvent => ({
+        type: "agent.tool.start",
+        payload: { ...shared, tool, args: {} },
+      });
+      const finish = (id: string, lead?: string): AgentEvent => ({
+        type: "agent.tool.result",
+        payload: {
+          ...shared,
+          durationMs: 1,
+          result: {
+            kind: "document.batch",
+            items: [{ kind: "document", ref: ref(id), document: { id } }],
+            ...(lead ? { unopened: [ref(lead)] } : {}),
+          },
+        },
+      });
+      const results = [finish("opened", "lead"), finish("sibling")];
+      const { session } = newSession([
+        { type: "agent.message.start", payload: { ...identity, role: "assistant" } },
+        start("knowledge_recall"),
+        start("fetch_many"),
+        ...(order === "first" ? results : results.reverse()),
+        finish("orphan"),
+        start("fetch_many"),
+        finish("later"),
+        { type: "agent.message.end", payload: { ...identity, stopReason: "end_turn" } },
+      ]);
+      await session.send("Find the records").completion;
+      const history = session.historySnapshot();
+      expect(JSON.stringify(history)).not.toContain("orphan");
+      // After a restart with recall disabled, only history can impose a fresh read.
+      const resumed = new AgentSession({
+        sessionId: "S",
+        backend: new ReplayBackend({ fixtures: [fx([])] }),
+        systemPrompt: "test",
+        initialHistory: history,
+        tools: [
+          createAnnotateManyTool({
+            port: { fetch: async (id) => ({ ref: ref(id), document: { id } }) },
+          }),
+        ],
+      });
+      const annotations = ["opened", "lead", "sibling", "later"].map((documentId) => ({
+        documentId,
+      }));
+      const result = await resumed
+        .modelContextSnapshot()
+        .tools[0]!.invoke({ annotations }, { sessionId: "S", messageId: "next" });
+      const blocked = { kind: "error", code: "citation_read_required" };
+      expect(result).toMatchObject({
+        kind: "annotate.batch",
+        items: [blocked, blocked, blocked, { kind: "annotate.recorded", documentId: "later" }],
+      });
+    },
+  );
 
   it("drops an orphan agent.tool.result that has no preceding tool.start", async () => {
     const { session, captured } = newSession([

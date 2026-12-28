@@ -219,7 +219,18 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
     name: "knowledge_edit",
     args: { ...base, node: { id: pageId, expectedRevision: 1, edits, ...extra } },
   });
-  if (refused.length === 0) return edit([{ op: "replace_text", old: OLD_LABEL, new: NEW_LABEL }]);
+  // The HTTP offer grows after a page read. A normal read exposes the edit
+  // tool but confers no editing receipt. Reach the real writer refusal.
+  if (refused.length === 0) {
+    if (
+      !steps.some(
+        (step) =>
+          step.name === "knowledge_fetch" && step.args?.id === pageId && !step.args?.editing,
+      )
+    )
+      return { kind: "tool" as const, name: "knowledge_fetch", args: { id: pageId } };
+    return edit([{ op: "replace_text", old: OLD_LABEL, new: NEW_LABEL }]);
+  }
   const since = steps.slice(steps.findLastIndex((step) => step.name === "knowledge_next_frontier"));
   if (!since.some((step) => step.name === "knowledge_list"))
     return { kind: "tool" as const, name: "knowledge_list", args: { kind: "wiki" } };

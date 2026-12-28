@@ -120,7 +120,19 @@ primary part and omits known drafts, ambiguous identifiers and threads above
 truncated identifiers and unmarked drafts limit what this can establish.
 These hints carry no citation authority.
 
-For uncertain identities or chains of conditions, `survey: true` returns
+For a comparison or a change of plan, `includeLeads: true` can put up
+to eight other records beside the direct reads. These unopened hits share
+4,000 serialized characters including any local time labels. They come
+from the same searches. They are dropped first when a host has to shorten
+a result. A failed automatic read can also return a `retryDocumentId`.
+Neither exposure authorizes a citation. A reply that reuses an earlier
+turn's recall result, preview or retry ID must open the original again.
+The check follows retained conversation history across restarts. A failed
+batch reserves no new records. Concurrent results with a duplicated call
+ID retain the stricter read requirement until the group has closed.
+
+For uncertain identities or chains of conditions, `survey: true` takes
+precedence over `includeLeads` and returns
 up to 24 short search hits within 12,000 serialized characters. The order
 starts with the default picks and fills from the separate rankings. This
 mode grants no citation receipts. The gateway renews the metadata and

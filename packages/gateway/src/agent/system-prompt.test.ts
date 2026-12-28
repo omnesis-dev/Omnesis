@@ -55,6 +55,9 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).not.toContain("primary retrieval.");
     expect(text).toContain("including the decisive condition");
     expect(text).toContain("survey=true");
+    expect(text).toContain("limit=8 and includeLeads=true");
+    expect(text).toContain("`unopened` hits with fetch_many before relying on them");
+    expect(text).toContain("answer without another lookup");
     expect(text).toContain(planRecall);
     expect(text).toContain(reconcileRecall);
     for (const partial of [
@@ -69,6 +72,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
       expect(prompt).not.toContain("knowledge_recall");
       expect(prompt).toContain("primary corpus lookup");
       expect(prompt).not.toContain("survey=true");
+      expect(prompt).not.toContain("includeLeads");
       expect(prompt).not.toContain(planRecall);
       expect(prompt).not.toContain(reconcileRecall);
     }

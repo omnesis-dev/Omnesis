@@ -35,6 +35,7 @@ import {
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
+import { PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
 import type {
   AssistantPart,
   ChatBackend,
@@ -373,14 +374,38 @@ export class AgentSession {
       .join("\n\n");
   }
 
+  /** Bind the guard to the same history snapshot that the backend sees.
+   * Rebuild after a conversation resume, without restoring any read grants. */
+  private toolsForHistory(history: readonly ChatMessage[]): readonly ToolHandle[] {
+    if (
+      !history.length ||
+      !this.tools.some((t) => t.name === "annotate_many" || t.name === "annotate")
+    )
+      return this.tools;
+    const ids = priorRecallIds(history);
+    if (!ids.size) return this.tools;
+    return this.tools.map((tool) => {
+      if (tool.name !== "annotate_many" && tool.name !== "annotate") return tool;
+      return Object.assign(
+        Object.create(Object.getPrototypeOf(tool) as object) as ToolHandle,
+        tool,
+        {
+          invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
+            tool.invoke(args, { ...ctx, priorRecallIds: ids }),
+        },
+      );
+    });
+  }
+
   /** The same model-facing context and wrapped tools used by ordinary turns. */
   modelContextSnapshot(
     section?: string,
   ): Pick<TurnInput, "systemPrompt" | "history" | "tools" | "timeZone" | "caller"> {
+    const history = this.historyView ? this.historyView(this.history) : [...this.history];
     return {
       systemPrompt: this.turnPrompt("", section),
-      history: this.historyView ? this.historyView(this.history) : [...this.history],
-      tools: this.tools,
+      history,
+      tools: this.toolsForHistory(history),
       timeZone: this.zone,
       caller: this.speaksFor,
     };
@@ -522,7 +547,7 @@ export class AgentSession {
       segments: [],
       pendingAssistantParts: [],
       pendingUserParts: [],
-      pendingToolUses: new Map(),
+      pendingToolUses: new PendingToolUses(),
       addedCitationsThisTurn: new Map(),
     };
     this.currentTurn = turn;
@@ -596,7 +621,7 @@ export class AgentSession {
             history: priorHistory,
             userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
             ...(modelNote ? { modelNote } : {}),
-            tools: this.tools,
+            tools: this.toolsForHistory(priorHistory),
             ...(opts.httpToolSelection ? { httpToolSelection: opts.httpToolSelection } : {}),
             timeZone: this.zone,
             caller: this.speaksFor,
@@ -710,7 +735,7 @@ export class AgentSession {
       // history in a shape Anthropic rejects on the next turn. Synthesise
       // an error tool_result for every still-open call before emitting the
       // terminal end event so the assistant turn lands paired.
-      for (const toolCallId of [...turn.pendingToolUses.keys()]) {
+      for (const toolCallId of turn.pendingToolUses.unfinished()) {
         const stubResult: ToolResult = {
           kind: "error",
           code: "turn_aborted",
@@ -986,7 +1011,7 @@ export class AgentSession {
             : {}),
         };
         turn.pendingAssistantParts.push(part);
-        turn.pendingToolUses.set(event.payload.toolCallId, true);
+        turn.pendingToolUses.start(event.payload);
         const argsSummary =
           event.payload.argsSummary ?? truncate(JSON.stringify(event.payload.args), 200);
         log.info(
@@ -998,7 +1023,7 @@ export class AgentSession {
         // Drop orphan tool_result events — a tool_result that doesn't
         // match a preceding tool_use would corrupt the history into a
         // shape Anthropic rejects on the next turn.
-        if (!turn.pendingToolUses.has(event.payload.toolCallId)) {
+        if (!turn.pendingToolUses.take(event.payload.toolCallId)) {
           log.warn(
             `session ${this.sessionId} dropped orphan tool_result for ${event.payload.toolCallId}`,
           );
@@ -1014,7 +1039,6 @@ export class AgentSession {
           toolCallId: event.payload.toolCallId,
           result: event.payload.result,
         });
-        turn.pendingToolUses.delete(event.payload.toolCallId);
 
         // Citation update: only annotate results contribute to the Citations
         // panel. Search / fetch / SQL never do — the agent cites explicitly.
@@ -1221,7 +1245,7 @@ interface TurnState {
   segments: ChatMessage[];
   pendingAssistantParts: AssistantPart[];
   pendingUserParts: UserPart[];
-  pendingToolUses: Map<string, true>;
+  pendingToolUses: PendingToolUses;
   /** New cited-doc refs added during this turn — keyed by refKey. */
   addedCitationsThisTurn: Map<string, DocRef>;
   /**

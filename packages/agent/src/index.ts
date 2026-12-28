@@ -30,8 +30,10 @@ export {
   type AgentTurnOutcome,
 } from "./turn-outcome.js";
 
+export { fitToolResultForModel } from "./tool-result-budget.js";
 export {
   serializeToolResultForModel,
+  visibleUnopenedHits,
   type ToolResultSerializationOptions,
 } from "./tool-result-text.js";
 export { annotateLocalTimes, instantSafeEnd, withoutCutInstantAtEnd } from "./local-times.js";

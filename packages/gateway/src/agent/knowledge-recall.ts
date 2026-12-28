@@ -3,7 +3,9 @@
 
 import { z } from "zod";
 import {
+  fitToolResultForModel,
   instantSafeEnd,
+  visibleUnopenedHits,
   withoutCutInstantAtEnd,
   type CitationReads,
   type SearchPort,
@@ -11,6 +13,7 @@ import {
   type ToolContext,
   type ToolHandle,
 } from "@omnesis/agent";
+import { MAX_UNOPENED_HITS, MAX_UNOPENED_CHARACTERS, type DocRef } from "@omnesis/core";
 import {
   MAX_ORIGINAL_SEEDS,
   MAX_RELATED,
@@ -25,7 +28,6 @@ import {
   isRoutingReference,
 } from "../brain/knowledge/cue-index.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
-import type { DocRef } from "@omnesis/core";
 
 export const MAX_SURVEY_HITS = 24;
 export const MAX_PREVIEW_BODY_BYTES = 16 * 1024;
@@ -55,11 +57,17 @@ const args = z.strictObject({
       "For a targeted follow-up, skip up to eight originals opened this turn. Search hits alone are insufficient. Skipped ids can still lead to other records.",
     ),
   limit: z.number().int().min(1).max(8).optional(),
+  includeLeads: z
+    .boolean()
+    .optional()
+    .describe(
+      `With direct reads, include up to ${MAX_UNOPENED_HITS} other search hits as unopened. Fetch a lead before relying on it. Ignored with survey=true.`,
+    ),
   survey: z
     .boolean()
     .optional()
     .describe(
-      `For ambiguous identities or a chain of conditions, set true to inspect up to ${MAX_SURVEY_HITS} brief search hits instead of reading documents. Then fetch_many the decisive originals together, including any counterexample. A hit is not a read. limit controls direct reads only.`,
+      `For a broad overview without direct reads, set true to inspect up to ${MAX_SURVEY_HITS} brief search hits instead of reading documents. Then fetch_many the decisive originals together, including any counterexample. A hit is not a read. limit controls direct reads only.`,
     ),
 });
 
@@ -374,14 +382,15 @@ function survey(
   skip: string[] = [],
   focused: string[] = [],
   terms?: ReadonlySet<string>,
+  alternativesOnly = false,
 ) {
   const proposed = new Set([...initial, ...focused]);
   const votes = surveyRanks(groups, seen, proposed, terms);
   for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
   for (const hit of pool) proposed.add(hit.ref.documentId);
   const shortlist = [...proposed]
-    .filter((id) => !skip.includes(id))
-    .slice(0, MAX_SURVEY_HITS)
+    .filter((id) => !skip.includes(id) && !(alternativesOnly && initial.includes(id)))
+    .slice(0, alternativesOnly ? MAX_UNOPENED_HITS : MAX_SURVEY_HITS)
     .map((id) => seen.get(id)!.ref);
   if (!shortlist.length) return [];
   // The index and graph reader can lag an edit even before we capture
@@ -397,8 +406,22 @@ function survey(
     )
   )
     return null;
+  // An old link can name a former source. Trust a correction only when
+  // the live binding and revision agree, never just a different source id.
+  const changed = rows.filter((row, i) => row.sourceId !== shortlist[i]!.sourceId);
+  if (
+    changed.length &&
+    !port.originalsCurrent?.(
+      changed.map(({ documentId, sourceId }) => ({
+        documentId,
+        sourceId,
+        revision: port.originalRevision?.(documentId) ?? undefined,
+      })),
+    )
+  )
+    return null;
   const previews: DocRef[] = [];
-  let remaining = 11_999;
+  let remaining = (alternativesOnly ? MAX_UNOPENED_CHARACTERS : 12_000) - 1;
   for (const { documentId, sourceId, sourceType, documentType, ts, title, snippet } of rows) {
     const hit = {
       documentId,
@@ -430,13 +453,14 @@ export async function recallDocuments(
   wasDelivered: (id: string) => boolean = () => false,
 ) {
   const { question, subjects = [] } = request;
+  const showHits = request.survey || request.includeLeads;
   const limit = request.survey ? 6 : (request.limit ?? 6);
   // A search can finish while another search or the graph lookup is
   // blocked. Before exposing snippets, recheck the versions observed at
   // each boundary. A direct recall fetches fresh text instead.
   const captured: Array<{ ids: string[]; revision: string | null }> = [];
   function remember(hits: DocRef[]) {
-    if (!request.survey || !port.originalSnapshot || !hits.length) return;
+    if (!showHits || !port.originalSnapshot || !hits.length) return;
     const ids = [...new Set(hits.map((r) => r.documentId))];
     captured.push({ ids, revision: port.originalSnapshot(ids) });
   }
@@ -628,9 +652,9 @@ export async function recallDocuments(
     prior,
   );
   ctx.abortSignal?.throwIfAborted();
-  const previews = request.survey
+  const previews = showHits
     ? enabled()
-      ? survey(port, selected, pool, seen, groups, prior, focused, queryTerms)
+      ? survey(port, selected, pool, seen, groups, prior, focused, queryTerms, !request.survey)
       : null
     : undefined;
   const snippets = new Map<string, string>();
@@ -681,7 +705,7 @@ export function recallTool(
     // Session progress can reach the structured logs before validation.
     summarize: () => "Find original records",
     description:
-      "Find and read a small set of original documents in one step. Use for a focused factual question, change of plan or comparison when you do not have a document id. Returns a document.batch by default. For ambiguous or conditional questions survey=true returns search.results only. Neither guarantees completeness. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
+      "Find and read original documents in one step for a focused factual question, change of plan or comparison. Returns a document.batch. For changing plans or competing matches choose limit=8 and includeLeads=true. This adds unopened alternatives alongside the reads. For broad exploration survey=true returns search.results only. Open a hit with fetch_many before using it. Neither mode guarantees completeness. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
     async invoke(raw, ctx) {
       const parsed = args.safeParse(raw);
       if (!parsed.success)
@@ -710,20 +734,20 @@ export function recallTool(
             return !!revision && port.originalRevision?.(id) === revision;
           },
         );
+        ctx.abortSignal?.throwIfAborted();
         if (!enabled() || previews === null) return disabled;
         const scan = coverage ? { coverage } : {};
-        if (previews) {
-          ctx.abortSignal?.throwIfAborted();
-          if (
-            captured.some(
-              ({ ids, revision }) => revision === null || port.originalSnapshot?.(ids) !== revision,
-            ) ||
-            !reads?.requireSurveyReads(
-              ctx,
-              previews.map((hit) => hit.documentId),
-            )
-          )
-            return disabled;
+        // Check every search boundary after the final await. Reserve the whole
+        // exposed list before publishing any of the staged document reads.
+        const visible =
+          parsed.data.survey || !previews ? previews : visibleUnopenedHits(previews, ctx.timeZone);
+        const hitIds = visible?.map((hit) => hit.documentId) ?? [];
+        const current = () =>
+          captured.every(
+            ({ ids, revision }) => revision !== null && port.originalSnapshot?.(ids) === revision,
+          );
+        if (parsed.data.survey && previews) {
+          if (!current() || !reads?.requireSurveyReads(ctx, hitIds)) return disabled;
           return {
             kind: "search.results",
             results: previews,
@@ -735,8 +759,9 @@ export function recallTool(
         if (!ids.length) return { kind: "document.batch", items: [], ...scan };
         // A child can finish while another is blocked on a read. Do not
         // publish its body or a receipt until the complete batch is allowed.
-        const snapshot = port.originalSnapshot?.(ids);
-        if (snapshot === null) return disabled;
+        const exposed = hitIds.length ? [...ids, ...hitIds] : ids;
+        const snapshot = port.originalSnapshot?.(exposed);
+        if (snapshot === null || (hitIds.length && snapshot === undefined)) return disabled;
         const commits: Array<() => void> = [];
         const result = await fetchMany.invoke(
           { documents: ids.map((documentId) => ({ documentId, maxContentChars: 2048 })) },
@@ -751,9 +776,53 @@ export function recallTool(
         ctx.abortSignal?.throwIfAborted();
         if (!enabled()) return disabled;
         if (result.kind !== "document.batch") return result;
-        if (snapshot !== undefined && port.originalSnapshot?.(ids) !== snapshot) return disabled;
+        if (hitIds.length && !current()) return disabled;
+        // One final synchronous snapshot covers both the opened documents
+        // and all alternatives, even when the searches completed separately.
+        if (snapshot !== undefined && port.originalSnapshot?.(exposed) !== snapshot)
+          return disabled;
+        // Keep a failed automatic lookup actionable without embedding
+        // untracked document ids or exception detail in free-form text.
+        const items = result.items.map((item, i) => {
+          if (item.kind !== "error") return item;
+          const retry = ids[i];
+          if (item.code === "fetch_failed" && retry && snapshot !== undefined && reads)
+            return {
+              ...item,
+              retryDocumentId: retry,
+              message:
+                "Could not automatically read this record. Try fetch_many with retryDocumentId as documentId and a small maxContentChars.",
+            };
+          return { ...item, message: "Automatic read unavailable." };
+        });
+        const batch = {
+          kind: result.kind,
+          items,
+          ...scan,
+          ...(visible?.length ? { unopened: visible } : {}),
+        };
+        // Reserve only ids that survive the transport budget. A text cut
+        // can expose a prefix, so keep all its guards and grant no reads.
+        const budget = ctx.structuredReadDelivery?.maxCharacters;
+        const delivered =
+          budget === undefined
+            ? batch
+            : fitToolResultForModel(batch, budget, {
+                timeZone: ctx.timeZone,
+                toolName: "knowledge_recall",
+              }).result;
+        if (delivered.kind !== "document.batch") return disabled;
+        const required = delivered.items.flatMap((item) =>
+          item.kind === "document"
+            ? [item.ref.documentId]
+            : item.retryDocumentId
+              ? [item.retryDocumentId]
+              : [],
+        );
+        for (const hit of delivered.unopened ?? []) required.push(hit.documentId);
+        if ((reads || hitIds.length) && !reads?.requireSurveyReads(ctx, required)) return disabled;
         for (const commit of commits) commit();
-        return { ...result, ...scan };
+        return batch;
       } catch {
         ctx.abortSignal?.throwIfAborted();
         return {

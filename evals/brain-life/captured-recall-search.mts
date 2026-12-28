@@ -3,6 +3,7 @@
 
 import { CitationReads, type SearchPort, type ToolContext } from "@omnesis/agent";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
+import { MAX_UNOPENED_HITS } from "@omnesis/core";
 import {
   MAX_PREVIEW_BODY_BYTES,
   MAX_SURVEY_HITS,
@@ -10,6 +11,7 @@ import {
   surveyPassage,
 } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import { digest, type Call, type Original, type Selection } from "./captured-recall-input.mjs";
+import { projectLeads } from "./dialogue-documents.mjs";
 import { SOURCE } from "./gateway.mjs";
 import { production, type RankerProfile } from "./production.mjs";
 
@@ -21,8 +23,17 @@ export type Replay = Selection & { lookups: string[][]; previewBytes: number };
 // The seam accepts only synthetic originals and the captured arguments.
 // Never pass probes, outcomes, previous reads, or keys to the search side.
 export function reader(rows: readonly Original[], port: SearchPort) {
-  const sources = new Map(rows.map((row) => [row.id, { ...row, version: digest([SOURCE, row]) }]));
-  if (sources.size !== rows.length) throw Error("Duplicate replay source");
+  // Keep fixture IDs in the index and reports. The live gateway allocates
+  // UUIDs, whose width counts toward both preview budgets. Assign aliases
+  // in the selector's tie order so only the space available to previews changes.
+  const aliases = new Map<string, string>();
+  const sources = new Map<string, Original & { version: string }>();
+  for (const [index, row] of [...rows].sort((a, b) => a.id.localeCompare(b.id)).entries()) {
+    const alias = `00000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`;
+    aliases.set(row.id, alias);
+    sources.set(alias, { ...row, version: digest([SOURCE, row]) });
+  }
+  if (aliases.size !== rows.length) throw Error("Duplicate replay source");
   function original(id: string) {
     const row = sources.get(id);
     if (!row) throw Error("Unmapped replay source");
@@ -36,8 +47,13 @@ export function reader(rows: readonly Original[], port: SearchPort) {
           throw Error("Invalid search bounds");
         const i = lookups.push([]) - 1;
         const result = await port.search(q, signal);
-        lookups[i] = result.results.map((hit) => original(hit.documentId).id);
-        return result;
+        const results = result.results.map((hit) => {
+          const documentId = aliases.get(hit.documentId);
+          if (!documentId) throw Error("Unmapped replay source");
+          return { ...hit, documentId };
+        });
+        lookups[i] = result.results.map((hit) => hit.documentId);
+        return { ...result, results };
       },
       originalRevision: (id) => original(id).version,
       originalSnapshot: (ids) => digest(ids.map((id) => original(id).version)),
@@ -93,8 +109,10 @@ export function reader(rows: readonly Original[], port: SearchPort) {
     const spans = receipts.snapshot(ctx);
     if (args.survey) {
       if (result.kind !== "search.results" || spans.length) throw Error("Invalid survey " + id);
-      const hits = result.results.map((r) => r.documentId);
-      if (!hits.every((id) => receipts.requiresRead(ctx, id))) throw Error("Missing survey fence");
+      const hits = result.results.map(({ documentId }) => {
+        if (!receipts.requiresRead(ctx, documentId)) throw Error("Missing survey fence");
+        return original(documentId).id;
+      });
       return {
         lookups,
         hits,
@@ -113,7 +131,7 @@ export function reader(rows: readonly Original[], port: SearchPort) {
         throw Error("Invalid read " + id);
       const body = item.document.content;
       const row = original(item.ref.documentId);
-      const receipt = spans.find((s) => s.documentId === row.id);
+      const receipt = spans.find((s) => s.documentId === item.ref.documentId);
       if (
         !receipt ||
         receipt.version !== row.version ||
@@ -128,7 +146,21 @@ export function reader(rows: readonly Original[], port: SearchPort) {
         throw Error("Unreceipted excerpt " + id);
       return { id: row.id, body };
     });
-    return { lookups, hits: [], reads, previewBytes: 0 };
+    const raw = (result.unopened ?? []).map((r) => r.documentId);
+    const returned = [...raw, ...spans.map((r) => r.documentId)];
+    if (
+      raw.length > (args.includeLeads ? MAX_UNOPENED_HITS : 0) ||
+      new Set(returned).size !== returned.length ||
+      !raw.every((id) => sources.has(id) && receipts.requiresRead(ctx, id))
+    )
+      throw Error("Invalid unopened hit " + id);
+    const leads = raw.length ? projectLeads(result).leads : [];
+    return {
+      lookups,
+      hits: leads.map((r) => original(r.documentId).id),
+      reads,
+      previewBytes: leads.reduce((s, r) => s + Buffer.byteLength(r.snippet ?? ""), 0),
+    };
   };
 }
 

@@ -43,6 +43,32 @@ describe("fitToolResultForModel", () => {
     expect(fitted.shrink).toBeUndefined();
   });
 
+  it("drops optional unopened hits before omitting any delivered document", () => {
+    const direct: ToolResult = {
+      kind: "document.batch",
+      items: ["a", "b"].map((id) => ({
+        kind: "document",
+        ref: { documentId: id, sourceType: "sample", sourceId: "sample" },
+        document: { id, content: "Text ".repeat(170) },
+      })),
+    };
+    const withHits: ToolResult = {
+      ...direct,
+      unopened: [{ documentId: "c", sourceType: "sample", sourceId: "sample", snippet: "Other." }],
+    };
+    const options = { toolName: "knowledge_recall" };
+    const full = serializeToolResultForModel(direct);
+    const kept = fitToolResultForModel(withHits, full.length, options);
+    expect(kept.text).toBe(full);
+    expect(kept.result).toEqual(direct);
+    expect(kept.shrink).toMatchObject({ omittedItems: 0, cut: false });
+    expect(withHits.unopened).toHaveLength(1);
+    const shorter = fitToolResultForModel(withHits, full.length - 1, options);
+    expect(shorter.result).not.toHaveProperty("unopened");
+    expect(shorter.shrink).toMatchObject({ omittedItems: 1, cut: false });
+    expect(shorter.text).toContain("Retry knowledge_recall");
+  });
+
   it("drops whole trailing batch items, each replaced by an error in its slot", () => {
     const result = searchBatch(16, 8, 480);
     const full = serializeToolResultForModel(result);

@@ -540,6 +540,12 @@ sign test in the paired comparison should be read as exploratory.
 
 #### Independent review of the same replies
 
+The independent [grounded openings](grounded-openings.md) protocol
+scores whether an ambiguous first reply establishes both alternatives
+with their evidence or safely asks the user to choose. Its proof sets
+exclude clues needed only by a subsequent turn. Keep the original scores
+for strict clarification, control questions and follow-ups.
+
 Use `selection-spans-v2` to distinguish a request for a choice from a reply
 that simply gives two outcomes. Finish collecting the replies first.
 Check `summary.capture` in the original report against the fingerprint

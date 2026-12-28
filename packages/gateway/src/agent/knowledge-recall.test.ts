@@ -2,7 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it, vi } from "vitest";
-import { CitationReads, summarizeToolArgs } from "@omnesis/agent";
+import {
+  serializeToolResultForModel,
+  CitationReads,
+  createAnnotateTool,
+  summarizeToolArgs,
+} from "@omnesis/agent";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
+import { toolResultSchema } from "@omnesis/core";
 import { recallDocuments, recallTool, surveyPassage } from "./knowledge-recall.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
@@ -654,6 +661,254 @@ it("offers a bounded shortlist of distinct originals without giving search hits 
   });
   expect(onRead).not.toHaveBeenCalled();
   expect(fetch.invoke).not.toHaveBeenCalled();
+});
+
+const mixedRequest = { question: "Pattern sheets", limit: 2, includeLeads: true };
+function mixedRecall(duringRead?: () => void) {
+  const records = Array.from({ length: 13 }, (_, i) => ({
+    ...ref("sheet-" + i, "Pattern sheets"),
+    snippet: "Stencil " + i + " uses a wide margin.",
+  }));
+  const port = fixture(() => [
+    ref("generated", "Pattern sheets", "brain-knowledge"),
+    ...records,
+    records[0]!,
+  ]);
+  port.originalSnapshot = (ids) => JSON.stringify(ids);
+  port.originalRevision = () => "current";
+  const reads = new CitationReads();
+  const documents = {
+    async fetch(documentId: string) {
+      const item = records.find((r) => r.documentId === documentId);
+      if (!item) return null;
+      await Promise.resolve();
+      duringRead?.();
+      return {
+        ref: item,
+        document: { id: documentId, content: item.snippet },
+        readSnapshot: { documentId, version: "v", sourceRevision: "current" },
+      };
+    },
+  };
+  const fetch = createFetchManyTool({ port: documents, citationReads: reads });
+  const annotate = createAnnotateTool({
+    port: documents,
+    citationReads: reads,
+    checkOwnerQuotes: () => true,
+  });
+  const tool = recallTool(port, fetch, () => true, undefined, Date.now, reads);
+  return { port, reads, fetch, annotate, tool };
+}
+
+it("adds at most eight distinct live alternatives without changing the reads or searching again", async () => {
+  const { port, tool, reads } = mixedRecall();
+  const direct = await tool.invoke(
+    { ...mixedRequest, includeLeads: false },
+    { ...ctx, messageId: "direct" },
+  );
+  const hydrate = vi.fn<NonNullable<SearchPort["originalPreviews"]>>((hits) =>
+    hits.map((r) => ({ ...r, title: "Current sheet", url: "https://example.org/hidden" })),
+  );
+  port.originalPreviews = hydrate;
+  const result = await tool.invoke(mixedRequest, ctx);
+  if (result.kind !== "document.batch" || !result.unopened) throw Error("missing alternatives");
+  const { unopened, ...opened } = result;
+  expect(opened).toEqual(direct);
+  expect(port.search).toHaveBeenCalledTimes(2);
+  expect(hydrate).toHaveBeenCalledTimes(1);
+  expect(hydrate.mock.calls[0]![0]).toHaveLength(8);
+  expect(unopened.map((hit) => hit.documentId)).toEqual(
+    Array.from({ length: 8 }, (_, i) => "sheet-" + (i + 2)),
+  );
+  expect(unopened.every((hit) => hit.title === "Current sheet" && !("url" in hit))).toBe(true);
+  expect(
+    reads
+      .snapshot(ctx)
+      .map((r) => r.documentId)
+      .sort(),
+  ).toEqual(["sheet-0", "sheet-1"]);
+  expect(toolResultSchema.parse(result)).toMatchObject({ unopened });
+  expect(
+    toolResultSchema.safeParse({ ...result, unopened: [...unopened, unopened[0]] }).success,
+  ).toBe(false);
+  const next = await tool.invoke(
+    { ...mixedRequest, alreadyRead: ["sheet-0", "sheet-1", "sheet-2"] },
+    ctx,
+  );
+  expect(next).toMatchObject({
+    kind: "document.batch",
+    items: [{ ref: { documentId: "sheet-2" } }, { ref: { documentId: "sheet-3" } }],
+  });
+  if (next.kind !== "document.batch") throw Error("missing reads");
+  expect(next.unopened?.map((hit) => hit.documentId)).toEqual(
+    Array.from({ length: 8 }, (_, i) => "sheet-" + (i + 4)),
+  );
+});
+
+it("withholds citations for an unopened hit until delivery, even for an exact copy of the preview", async () => {
+  const { tool, fetch, annotate } = mixedRecall();
+  const result = await tool.invoke(mixedRequest, ctx);
+  if (result.kind !== "document.batch" || !result.unopened?.[0]) throw Error("missing hit");
+  const { documentId, snippet: quote } = result.unopened[0];
+  const refusal = { kind: "error", code: "citation_read_required" };
+  expect(await annotate.invoke({ documentId, quote }, ctx)).toMatchObject(refusal);
+  expect(await annotate.invoke({ documentId, note: "A margin." }, ctx)).toMatchObject(refusal);
+  let publish: (() => void) | undefined;
+  await fetch.invoke(
+    { documents: [{ documentId }] },
+    {
+      ...ctx,
+      deliverDocumentRead: (_id, commit) => {
+        publish = commit;
+      },
+    },
+  );
+  expect(await annotate.invoke({ documentId, quote }, ctx)).toMatchObject(refusal);
+  publish!();
+  expect(await annotate.invoke({ documentId, quote }, ctx)).toMatchObject({
+    kind: "annotate.recorded",
+    documentId,
+    quote,
+  });
+});
+
+it("keeps survey mode preview-only even if direct alternatives were requested", async () => {
+  const { tool, reads } = mixedRecall();
+  const result = await tool.invoke({ ...mixedRequest, survey: true }, ctx);
+  if (result.kind !== "search.results") throw Error("missing survey");
+  expect(result.results).toHaveLength(13);
+  expect(result).not.toHaveProperty("unopened");
+  expect(reads.snapshot(ctx)).toEqual([]);
+  expect(result.results.every((hit) => reads.requiresRead(ctx, hit.documentId))).toBe(true);
+});
+
+it("applies the serialized preview budget after live hydration and fences exactly the hits shown", async () => {
+  const { port, tool, reads } = mixedRecall();
+  port.originalPreviews = (hits) =>
+    hits.map((ref) => ({ ...ref, title: '"'.repeat(96), snippet: '"'.repeat(192) }));
+  const result = await tool.invoke(mixedRequest, ctx);
+  if (result.kind !== "document.batch" || !result.unopened) throw Error("missing alternatives");
+  expect(JSON.stringify(result.unopened).length).toBeLessThanOrEqual(4000);
+  expect(result.unopened.length).toBeLessThan(8);
+  expect(toolResultSchema.safeParse(result).success).toBe(true);
+  expect(
+    toolResultSchema.safeParse({
+      ...result,
+      unopened: [{ ...result.unopened[0], title: "x".repeat(4000) }],
+    }).success,
+  ).toBe(false);
+  const exposed = new Set(result.unopened.map((r) => r.documentId));
+  for (let i = 2; i < 10; i++)
+    expect(reads.requiresRead(ctx, "sheet-" + i)).toBe(exposed.has("sheet-" + i));
+});
+
+it("stores and fences only the mixed hits that fit after time annotations", async () => {
+  const { port, tool, reads } = mixedRecall();
+  port.originalPreviews = (hits) =>
+    hits.map((ref) => ({ ...ref, snippet: "2026-06-05T17:28:00Z ".repeat(9) }));
+  const result = await tool.invoke(mixedRequest, ctx);
+  if (result.kind !== "document.batch" || !result.unopened) throw Error("missing alternatives");
+  const projected = JSON.parse(serializeToolResultForModel(result, ctx)) as {
+    unopened: { documentId: string }[];
+  };
+  const visible = projected.unopened.map((hit) => hit.documentId);
+  expect(visible.length).toBeGreaterThan(0);
+  expect(visible.length).toBeLessThan(8);
+  expect(result.unopened.map((r) => r.documentId)).toEqual(visible);
+  for (let i = 2; i < 10; i++)
+    expect(reads.requiresRead(ctx, "sheet-" + i)).toBe(visible.includes("sheet-" + i));
+});
+
+it("reserves only the reads when a host can fit the entire batch except the alternatives", async () => {
+  const before = await mixedRecall().tool.invoke(mixedRequest, ctx);
+  if (before.kind !== "document.batch" || !before.unopened?.length)
+    throw Error("missing alternatives");
+  const maxCharacters = serializeToolResultForModel(before, ctx).length - 1;
+  const { tool, reads } = mixedRecall();
+  const result = await tool.invoke(mixedRequest, {
+    ...ctx,
+    structuredReadDelivery: { maxCharacters, stage: vi.fn() },
+  });
+  expect(result.kind).toEqual("document.batch");
+  expect(
+    reads
+      .snapshot(ctx)
+      .map((r) => r.documentId)
+      .sort(),
+  ).toEqual(["sheet-0", "sheet-1"]);
+  for (const hit of before.unopened) expect(reads.requiresRead(ctx, hit.documentId)).toBe(false);
+  expect(reads.requiresRead(ctx, "sheet-0")).toBe(true);
+});
+
+it.each(["change", "delete", "capacity", "abort"])(
+  "withdraws the whole mixed response on a concurrent %s and publishes no staged reads",
+  async (reason) => {
+    const controller = new AbortController();
+    const commit = vi.fn();
+    let changed = false;
+    const { port, tool, reads } = mixedRecall(() => {
+      changed = true;
+      if (reason === "abort") controller.abort();
+    });
+    port.originalSnapshot = (ids) => {
+      if (changed && ids.includes("sheet-2")) {
+        if (reason === "delete") return null;
+        if (reason === "change") return "new";
+      }
+      return "current";
+    };
+    if (reason === "capacity")
+      expect(
+        reads.requireSurveyReads(
+          ctx,
+          Array.from({ length: 250 }, (_, i) => String(i)),
+        ),
+      ).toBe(true);
+    const result = tool.invoke(mixedRequest, {
+      ...ctx,
+      abortSignal: controller.signal,
+      deliverDocumentRead: commit,
+    });
+    if (reason === "abort") await expect(result).rejects.toThrow();
+    else
+      expect(await result).toEqual({
+        kind: "error",
+        code: "recall_unavailable",
+        message: "Owner recall unavailable.",
+      });
+    expect(changed).toBe(true);
+    expect(reads.snapshot(ctx)).toEqual([]);
+    for (const id of ["sheet-0", "sheet-1", "sheet-2"])
+      expect(reads.requiresRead(ctx, id)).toBe(false);
+    if (reason === "capacity") {
+      expect(
+        reads.requireSurveyReads(
+          ctx,
+          Array.from({ length: 6 }, (_, i) => "new-" + i),
+        ),
+      ).toBe(true);
+      expect(reads.requiresRead(ctx, "0")).toBe(true);
+      expect(reads.requireSurveyReads(ctx, ["extra"])).toBe(false);
+    }
+    expect(commit).not.toHaveBeenCalled();
+  },
+);
+
+it("never sends a mixed result from an unauthorized audience or an unavailable preview snapshot", async () => {
+  const { tool, port, reads } = mixedRecall();
+  const blocked = { kind: "error", code: "recall_unavailable" };
+  expect(
+    await tool.invoke(mixedRequest, { ...ctx, caller: { kind: "integration", slug: "test" } }),
+  ).toMatchObject(blocked);
+  expect(port.search).not.toHaveBeenCalled();
+  for (const sourceId of ["other", "brain-knowledge"]) {
+    port.originalPreviews = (hits) => hits.map((hit) => ({ ...hit, sourceId }));
+    expect(await tool.invoke(mixedRequest, ctx)).toMatchObject(blocked);
+  }
+  port.originalPreviews = (hits) => hits;
+  delete port.originalSnapshot;
+  expect(await tool.invoke(mixedRequest, ctx)).toMatchObject(blocked);
+  expect(reads.snapshot(ctx)).toEqual([]);
 });
 
 it.each([null, "r2"])(

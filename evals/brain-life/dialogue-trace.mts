@@ -12,8 +12,8 @@ import {
   agentToolStartEvent,
 } from "@omnesis/core";
 import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
+import { projectLeads, type DialogueDocuments } from "./dialogue-documents.mjs";
 import type { FinalAnnotation } from "./dialogue-protocol.mjs";
-import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 interface Read {
   id: string;
@@ -122,7 +122,15 @@ export async function traceDialogue(
         if (!step) fail("orphan-result");
         opened.delete(toolCallId);
         step.ms = durationMs;
-        documents.checkResult(step.tool, result, fail);
+        // Validate the raw identities before protocol projection can strip
+        // them. A preview is a hit only, even if it contains the exact quote.
+        const mapped = documents.checkResult(step.tool, payload.result, fail, step.args);
+        if (mapped && result.kind === "document.batch") {
+          const { view, leads } = projectLeads(result);
+          documents.mixedReceipt?.("owner", toolCallId, view);
+          for (const lead of leads)
+            step.hits.push(mapped.get(lead.documentId) ?? fail("unknown-document"));
+        }
         if (
           step.tool === "annotate_many" &&
           result.kind === "annotate.batch" &&
@@ -141,7 +149,13 @@ export async function traceDialogue(
             ? result.items
             : [result];
         for (const item of items) {
-          if (item.kind === "error") step.errors.push(item.code);
+          if (item.kind === "error") {
+            step.errors.push(item.code);
+            if ("retryDocumentId" in item && item.retryDocumentId)
+              step.hits.push(
+                documents.lookup(item.retryDocumentId, fail)?.id ?? fail("unknown-document"),
+              );
+          }
           if (item.kind === "search.results")
             for (const hit of item.results) {
               const row = documents.lookup(hit.documentId, fail);
