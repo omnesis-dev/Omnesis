@@ -121,8 +121,7 @@ struct DesktopSourceHealthView: View {
     }
 
     private func repairDevice(_ report: DesktopSourceHealth) -> String? {
-        let id = report.deviceId ?? (reports.count == 1 ? source.deviceId : "")
-        return policy.canRepair(id) ? id : nil
+        policy.signInDevice(report, reportCount: reports.count)
     }
 
     private func deviceSymbol(_ id: String?) -> String {

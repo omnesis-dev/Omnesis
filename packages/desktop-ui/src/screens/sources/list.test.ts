@@ -337,6 +337,18 @@ describe("a source that needs its owner", () => {
     library.health = report("resync");
     await open();
     expect(ui.find(`source-reauth-mail:local-${HERE}`)).toBeUndefined();
+    expect(ui.text()).not.toContain("omnesis sources");
+  });
+
+  it("never guesses the sign-in computer from an ambiguous or unrelated report", async () => {
+    library.devices.push(computer(THERE, "Desk two"));
+    library.sources = [source("mail", { members: [HERE, THERE] }), source("notes")];
+    library.health = [
+      { sourceId: "mail:local", state: "needs-auth" },
+      { sourceId: "notes:local", state: "needs-auth", deviceId: THERE },
+    ];
+    await open();
+    expect(ui.all().some(({ name }) => name?.startsWith("source-reauth-"))).toBe(false);
   });
 
   it("offers to reconnect a computer once, whatever each of its sources reports", async () => {
