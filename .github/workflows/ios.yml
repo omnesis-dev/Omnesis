@@ -255,6 +255,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload live screen failure shots
+        if: failure() || cancelled()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-live-screens-${{ github.run_attempt }}
+          # The screens SignInOnThisPhoneUITests keeps, synthetic data only.
+          path: /tmp/omnesis-snapshots/live-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
