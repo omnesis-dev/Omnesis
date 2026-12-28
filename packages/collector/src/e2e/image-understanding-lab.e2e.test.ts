@@ -86,8 +86,11 @@ afterAll(async () => {
 test("off, there is nothing about pictures, and a phone's copy is turned away", async () => {
   await expectNothingOfPictures();
   expect(await refusal(library.add(1))).toContain("PREVIEWS_NOT_ACCEPTED");
-  const [photo] = await search(sceneName(1));
-  expect(photo?.title).toBe(sceneName(1));
+  const photo = await vi.waitFor(async () => {
+    const [first] = await search(sceneName(1));
+    expect(first?.title).toBe(sceneName(1));
+    return first;
+  }, WAIT);
   expect(photo).not.toHaveProperty("preview");
 });
 
