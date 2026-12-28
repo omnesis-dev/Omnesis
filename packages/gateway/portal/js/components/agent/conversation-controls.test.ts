@@ -8,7 +8,7 @@ import { parseHTML } from "linkedom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConversationControls } from "./conversation-controls.js";
 import { Composer, MessageBubble } from "./parts.js";
-import { clearConversationDraft, conversationDraftRevision, migrateLandingDraft, writeConversationDraft } from "../../lib/conversation-draft.js";
+import { clearConversationDraft, conversationDraftRevision, migrateLandingDraft, readConversationDraft, writeConversationDraft } from "../../lib/conversation-draft.js";
 
 // Sanitization itself is covered in the portal browser suite.
 vi.mock("dompurify", () => ({ default: { sanitize: (html) => html } }));
@@ -375,7 +375,7 @@ describe("conversation controls", () => {
     const onSubmit = vi.fn(() => new Promise((resolve) => { acknowledge = resolve; }));
     await act(async () => render(h(Composer, { draftKey: "command", onSubmit }), host));
     await act(async () => host.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
-    await act(async () => host.querySelector(".agent-composer-pill-dismiss").click());
+    await act(async () => writeConversationDraft("command", "Same text", null));
     await act(async () => acknowledge(true));
     expect(host.querySelector("textarea").value).toBe("Same text");
     expect(host.querySelector(".agent-composer-pill")).toBeNull();
@@ -385,4 +385,50 @@ describe("conversation controls", () => {
     expect(host.querySelector(".agent-composer-pill")).toBeNull();
   });
 
+  it("empties the field while a follow-up is on its way and brings refused words back", async () => {
+    setup();
+    writeConversationDraft("follow-up", "Compare the two drafts", "deep-research");
+    let answer;
+    const onSubmit = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    await act(async () => render(h(Composer, { draftKey: "follow-up", onSubmit }), host));
+    expect(host.querySelector(".agent-composer-pill")).not.toBeNull();
+    await act(async () => host.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(host.querySelector("textarea").value).toBe("");
+    expect(host.querySelector(".agent-composer-pill")).toBeNull();
+    expect(readConversationDraft("follow-up").text).toBe("Compare the two drafts");
+    await act(async () => {
+      answer(false);
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    expect(host.querySelector("textarea").value).toBe("Compare the two drafts");
+    expect(host.querySelector(".agent-composer-pill")).not.toBeNull();
+  });
+
+  it("stays empty once a follow-up is accepted", async () => {
+    setup();
+    writeConversationDraft("follow-up", "Compare the two drafts");
+    let acknowledge;
+    const onSubmit = vi.fn(() => new Promise((resolve) => { acknowledge = resolve; }));
+    await act(async () => render(h(Composer, { busy: true, draftKey: "follow-up", onSubmit }), host));
+    await act(async () => host.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    expect(host.querySelector("textarea").value).toBe("");
+    await act(async () => acknowledge(true));
+    expect(host.querySelector("textarea").value).toBe("");
+    expect(readConversationDraft("follow-up").text).toBe("");
+  });
+
+  it("keeps showing another conversation's draft while a send from the first is on its way", async () => {
+    setup();
+    writeConversationDraft("first", "Compare the two drafts");
+    writeConversationDraft("second", "An unrelated question");
+    let acknowledge;
+    const onSubmit = vi.fn(() => new Promise((resolve) => { acknowledge = resolve; }));
+    await act(async () => render(h(Composer, { draftKey: "first", onSubmit }), host));
+    await act(async () => host.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    await act(async () => render(h(Composer, { draftKey: "second", onSubmit }), host));
+    expect(host.querySelector("textarea").value).toBe("An unrelated question");
+    await act(async () => acknowledge(true));
+    expect(host.querySelector("textarea").value).toBe("An unrelated question");
+  });
 });

@@ -43,6 +43,18 @@ final class ShareJourneyTests: XCTestCase {
         return field
     }
 
+    private func save(in sender: XCUIApplication) {
+        let composer = sender.navigationBars["Save to Omnesis"]
+        let save = composer.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), sender.debugDescription)
+        save.tap()
+        // A missed tap must still fail promptly. Never submit the share twice.
+        XCTAssertTrue(save.waitForNonExistence(timeout: 20), sender.debugDescription)
+        // Like the live sign-in journey, allow a busy simulator and gateway up to two minutes.
+        // The annotation also disappears on “Queued”, so require the whole composer to close.
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 120), sender.debugDescription)
+    }
+
     func testShareFromAnotherApp() async throws {
         continueAfterFailure = false
         let config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: URL(fileURLWithPath: "/tmp/omnesis-ios-e2e-config.json")))
@@ -89,8 +101,7 @@ final class ShareJourneyTests: XCTestCase {
         linkOnly.tap()
         field.tap()
         field.typeText(annotation)
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
         XCTAssertEqual(link["status"] as? String, "ready")
@@ -99,8 +110,7 @@ final class ShareJourneyTests: XCTestCase {
         let document = openComposer(in: sender, sample: "PDF")
         document.tap()
         document.typeText("Workshop notes")
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(document.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let pdf = try await receipt(for: "Workshop notes")
         XCTAssertEqual(pdf["mimeType"] as? String, "application/pdf")
         XCTAssertTrue((pdf["text"] as? String)?.contains("Ultramarinepalette") == true)
@@ -112,8 +122,7 @@ final class ShareJourneyTests: XCTestCase {
         XCTAssertFalse(sender.switches["Keep original on gateway"].exists)
         photo.tap()
         photo.typeText("Paint sample")
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(photo.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let image = try await receipt(for: "Paint sample")
         XCTAssertEqual(image["mimeType"] as? String, "image/jpeg")
         XCTAssertEqual(image["hasOriginal"] as? Bool, false)
