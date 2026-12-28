@@ -9,7 +9,9 @@ import { queryPlan, recordStatements } from "./test-utils.js";
 
 it("does not assume a graph or discovery ledger in a replay store", () => {
   const db = new Database(":memory:");
-  onTestFinished(() => db.close());
+  onTestFinished(() => {
+    db.close();
+  });
   expect(replyTicket(db, "reply")).toBeNull();
   expect(prepareReplyPromotion(db, "reply", "request")).toBeUndefined();
   createKnowledgeTables(db);
@@ -24,7 +26,9 @@ it("does not assume a graph or discovery ledger in a replay store", () => {
 
 it("fences only the indexed outgoing reply window, counting unresolved rows before filtering", () => {
   const db = new Database(":memory:");
-  onTestFinished(() => db.close());
+  onTestFinished(() => {
+    db.close();
+  });
   db.exec(`CREATE TABLE document_links(id INTEGER PRIMARY KEY,source_doc_id,target_doc_id,link_type);
     CREATE INDEX idx_document_links_source_type ON document_links(source_doc_id,link_type);
     CREATE INDEX idx_document_links_target_type ON document_links(target_doc_id,link_type);
