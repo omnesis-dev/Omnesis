@@ -720,6 +720,8 @@ describe.skipIf(!browserReady)("devices join a gateway by signing in", () => {
       signIn,
       collector: { name, deviceKeyFile: join(computer, "collector.key") },
     });
+    // A second sign-in calls the gateway again, so it waits for room again.
+    if (!app.companion) await gateway.pace(2);
     const collector = app.companion ?? (await pair("collector"));
     return { app, collector, companions, signIns, approvals: requests.length };
   }
