@@ -8,16 +8,11 @@ import {
   type PendingKnowledgeWorkOptions,
 } from "./pending-work-query.js";
 import { readKnowledgeSubjectRef } from "./subject-ref.js";
-import {
-  readKnowledgeBatch,
-  readKnowledgeBatches,
-  type KnowledgeBatchListOptions,
-} from "./batch-query.js";
+import { readKnowledgeBatches, type KnowledgeBatchListOptions } from "./batch-query.js";
 import {
   listKnowledgeDecisionAudit,
   listKnowledgeDecisionAuditPage,
   type KnowledgeDecisionAuditOptions,
-  listKnowledgeDecisionsForBatch,
   listKnowledgeDecisionsForNode,
   readKnowledgeDecisionAudit,
 } from "./decision-query.js";
@@ -34,7 +29,6 @@ import {
   listKnowledgeNodes,
 } from "./storage.js";
 import { listKnowledgeNodeRevisions } from "./storage-history.js";
-import { listKnowledgeFrontier } from "./work.js";
 import { listKnowledgeLinks } from "./links.js";
 import { readKnowledgeStaleCauses } from "./stale-causes.js";
 import { readKnowledgeStatus } from "./status-snapshot.js";
@@ -92,7 +86,8 @@ export class KnowledgeQueryService {
     return readKnowledgeStatus(this.db);
   }
 
-  statusSnapshot() {
+  statusSnapshot(view?: "maintenance") {
+    if (view === "maintenance") return this.adminReads.brainKnowledgeMaintenance();
     return this.adminReads.brainKnowledgeStatus();
   }
 
@@ -114,13 +109,9 @@ export class KnowledgeQueryService {
   batchesPage(options: KnowledgeBatchListOptions = {}) {
     return readKnowledgeBatches(this.db, options);
   }
-  batch(id: string) {
-    const row = readKnowledgeBatch(this.db, id);
+  async batch(id: string) {
+    const row = await this.adminReads.brainKnowledgeBatch(id);
     if (!row) throw new NotFoundError("Knowledge batch not found");
-    return {
-      ...row,
-      frontier: listKnowledgeFrontier(this.db, id),
-      decisions: listKnowledgeDecisionsForBatch(this.db, id),
-    };
+    return row;
   }
 }

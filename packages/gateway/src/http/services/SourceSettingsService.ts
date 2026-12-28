@@ -78,7 +78,7 @@ export interface SourceSettingsServiceDeps {
     CollectorDescriptorCache,
     "descriptorsFor" | "lastReported" | "allLastReported"
   >;
-  wsServer?: Pick<DeviceWsServer, "isConnected" | "sendCommand">;
+  wsServer?: Pick<DeviceWsServer, "isConnected" | "sendCommand" | "waitForReturn">;
 }
 
 interface Resolved {
@@ -802,7 +802,7 @@ export class SourceSettingsService {
     for (const [name, value] of checks) {
       const field = byName.get(name)!;
       const deviceId = field.scope === "member" ? target! : sharedChecker;
-      if (!ws || !ws.isConnected(deviceId)) {
+      if (!ws || !(await ws.waitForReturn(deviceId))) {
         const device = getDevice(this.deps.db, deviceId);
         throw new HttpError(
           409,

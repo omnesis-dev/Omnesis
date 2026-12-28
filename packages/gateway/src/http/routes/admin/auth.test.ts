@@ -50,7 +50,12 @@ function cleanupDb(path: string) {
 
 /** Collectors always count as online; none has said yet what sources it offers. */
 const fakeWs = () =>
-  ({ sendCommand, isConnected: () => true, connectionEpoch: () => 0 }) as unknown as DeviceWsServer;
+  ({
+    sendCommand,
+    isConnected: () => true,
+    waitForReturn: async () => true,
+    connectionEpoch: () => 0,
+  }) as unknown as DeviceWsServer;
 
 function mintToken(scopes: readonly Scope[]): string {
   const dev = createDevice(db, { name: `test-${randomUUID()}`, kind: "cli" });

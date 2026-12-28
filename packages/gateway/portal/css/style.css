@@ -15718,7 +15718,7 @@ div.source-activity-popover-link:hover {
    itself out (then the component unmounts, leaving nothing) a beat after
    the agent moves on to its answer — so reasoning blocks never pile up and
    never surface in resumed history. No leading rail: an accent shimmer
-   sweeping the word plus three bouncing dots carry the "live" feel.
+   sweeping the word and the Swing mark carry the "live" feel.
    Timing mirrors the ephemeral tool cards; mirrored on iOS + Android. */
 .agent-part-thinking {
   font-size: 12px;
@@ -15761,17 +15761,42 @@ div.source-activity-popover-link:hover {
   color: transparent;
   animation: agent-thinking-shimmer 2.1s linear infinite;
 }
-.agent-thinking-dots { display: inline-flex; align-items: flex-end; gap: 2px; }
-.agent-thinking-dots > span {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.25;
-  animation: agent-thinking-dot 1.3s ease-in-out infinite;
+/* A 10-column alpha mask, shared with the native conversation views.
+   Frame 96 is the complete mark, also used without animation support. */
+@property --swing-frame {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 96;
 }
-.agent-thinking-dots > span:nth-child(2) { animation-delay: 0.18s; }
-.agent-thinking-dots > span:nth-child(3) { animation-delay: 0.36s; }
+.agent-swing {
+  flex: none;
+  display: block;
+  font-size: 18px;
+  width: 1em;
+  height: 1em;
+  background: var(--swing-blue);
+  mask: url("../img/omnesis-swing.png") -6em -9em / 10em 13em no-repeat;
+}
+.agent-swing-standalone {
+  font-size: 24px;
+  margin-inline-start: 8px;
+}
+@supports (width: mod(3px, 2px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .agent-swing {
+      animation: agent-swing 5s steps(125, end) infinite;
+      mask-position: calc(-1em * mod(var(--swing-frame), 10))
+                     calc(-1em * round(down, var(--swing-frame) / 10, 1));
+    }
+  }
+}
+@keyframes agent-swing {
+  from { --swing-frame: 0; }
+  to { --swing-frame: 125; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-thinking-label { animation: none; }
+}
 .agent-part-thinking > div {
   margin-top: 4px;
   padding-left: 2px;
@@ -15781,10 +15806,6 @@ div.source-activity-popover-link:hover {
 @keyframes agent-thinking-shimmer {
   from { background-position: 110% 0; }
   to   { background-position: -110% 0; }
-}
-@keyframes agent-thinking-dot {
-  0%, 70%, 100% { opacity: 0.25; transform: translateY(0); }
-  35%           { opacity: 1;    transform: translateY(-2px); }
 }
 .agent-msg-error {
   display: flex;
@@ -15933,21 +15954,6 @@ div.source-activity-popover-link:hover {
   line-height: 11px;
   text-align: center;
 }
-.agent-subagent-dots { display: inline-flex; align-items: flex-end; gap: 2px; }
-.agent-subagent-dots > span {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.25;
-  animation: agent-thinking-dot 1.3s ease-in-out infinite;
-}
-.agent-subagent-dots > span:nth-child(2) { animation-delay: 0.18s; }
-.agent-subagent-dots > span:nth-child(3) { animation-delay: 0.36s; }
-@media (prefers-reduced-motion: reduce) {
-  .agent-subagent-dots > span { animation: none; opacity: 0.7; }
-}
-
 /* ─── Research working-set surface (#748) ──────────────────────────────
    The headline Deep Research surface — a bespoke horizontal workspace of
    "N researchers side by side", each panel a specialist whose found

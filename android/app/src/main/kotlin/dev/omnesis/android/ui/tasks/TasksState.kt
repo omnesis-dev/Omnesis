@@ -7,6 +7,7 @@ import dev.omnesis.android.transport.client.FieldChange
 import dev.omnesis.android.transport.client.TaskAction
 import dev.omnesis.android.transport.client.TaskDeadlineInput
 import dev.omnesis.android.transport.client.TaskView
+import dev.omnesis.android.transport.dto.AutomaticTaskChangeDto
 import dev.omnesis.android.transport.dto.TaskCountsDto
 import dev.omnesis.android.transport.dto.TaskDetailDto
 import dev.omnesis.android.transport.dto.TaskDocumentDto
@@ -167,6 +168,8 @@ data class TasksUiState(
     val day: String = "",
     val tasks: List<TaskDto> = emptyList(),
     val counts: TaskCountsDto = TaskCountsDto(),
+    val automaticChanges: List<AutomaticTaskChangeDto> = emptyList(),
+    val automaticChangeCount: Int = automaticChanges.size,
     /** True until the current segment's first answer. */
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -231,7 +234,10 @@ object TasksReducer {
         if (state.segment == segment) {
             state
         } else {
-            state.copy(segment = segment, tasks = emptyList(), loading = true, refreshing = false, loadError = null)
+            state.copy(
+                segment = segment, tasks = emptyList(), automaticChanges = emptyList(), automaticChangeCount = 0,
+                loading = true, refreshing = false, loadError = null,
+            )
         }
 
     /**
@@ -240,7 +246,10 @@ object TasksReducer {
      */
     fun viewLoaded(state: TasksUiState, segment: TaskSegment, view: TaskViewDto): TasksUiState {
         if (segment != state.segment || (view.day.isNotEmpty() && view.day != state.day)) return state
-        return state.copy(tasks = view.tasks, counts = view.counts, loading = false, refreshing = false, loadError = null)
+        return state.copy(
+            tasks = view.tasks, counts = view.counts, loading = false, refreshing = false, loadError = null,
+            automaticChanges = view.automaticChanges, automaticChangeCount = view.automaticChangeCount,
+        )
     }
 
     fun viewFailed(state: TasksUiState, segment: TaskSegment, error: Throwable): TasksUiState =

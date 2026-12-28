@@ -14,6 +14,10 @@ beforeEach(() => {
   db.exec(
     "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,title TEXT,content TEXT,content_hash TEXT,source_created_at TEXT,metadata TEXT); CREATE TABLE removed_sources(id TEXT PRIMARY KEY)",
   );
+  db.exec(
+    `CREATE INDEX idx_documents_source_created_revision ON documents(source_id,source_created_at,id,content_hash);
+     CREATE INDEX idx_documents_id_document_type ON documents(id,json_extract(metadata,'$.documentType'))`,
+  );
   createKnowledgeTables(db);
   createKnowledgeWorkTables(db);
 });

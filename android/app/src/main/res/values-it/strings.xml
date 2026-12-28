@@ -2365,4 +2365,16 @@
         <item quantity="many">%1$d modelli</item>
         <item quantity="other">%1$d modelli</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="one">Omnesis ha apportato %1$d modifica oggi</item>
+        <item quantity="other">Omnesis ha apportato %1$d modifiche oggi</item>
+    </plurals>
+    <string name="tasks_changes_view">Mostra</string>
+    <string name="tasks_changes_hide">Nascondi</string>
+    <string name="tasks_changes_latest">Ultime %1$d modifiche</string>
+    <string name="tasks_changes_open_history">Apri la cronologia dell’attività</string>
+    <string name="tasks_changes_history">Cronologia</string>
+    <string name="tasks_changes_source">Visualizza fonte %1$d</string>
+    <string name="tasks_changes_completed">Segnata come completata da Omnesis</string>
+    <string name="tasks_changes_updated">Aggiornata da Omnesis</string>
 </resources>

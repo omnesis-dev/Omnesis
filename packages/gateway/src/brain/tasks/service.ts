@@ -9,6 +9,7 @@
 
 import { labFeatureEnabled } from "../../lab/store.js";
 
+import { cognitionSpendDay } from "../storage/spend.js";
 import { getNoteEntry } from "../../sources/omnesis-notes/storage.js";
 import {
   TaskQueryService,
@@ -97,6 +98,10 @@ export class TaskService {
 
   documents(items: readonly TaskItem[]): Map<string, TaskDocument> {
     return this.queries.documents(items);
+  }
+
+  automaticChanges() {
+    return this.queries.automaticChanges(cognitionSpendDay(this.now()));
   }
 
   /** A task's change history, newest first, and the change undo would revert. */

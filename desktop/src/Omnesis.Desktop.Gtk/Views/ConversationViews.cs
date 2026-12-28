@@ -371,7 +371,7 @@ internal sealed class AnswerView : GtkView<AnswerProps>
 {
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
     private readonly BlockList blocks;
-    private readonly Gtk.Box thinking = Gtk.Box.New(Gtk.Orientation.Horizontal, 5);
+    private readonly SwingMark thinking;
     private readonly BoxSlot activity = new(Gtk.Box.New(Gtk.Orientation.Vertical, 2));
     private readonly BoxSlot sources = new(Gtk.Box.New(Gtk.Orientation.Vertical, 4));
     private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 2));
@@ -381,22 +381,12 @@ internal sealed class AnswerView : GtkView<AnswerProps>
     {
         blocks = new BlockList(kit, events.Link);
         AtEnd(blocks.Dispose);
-        thinking.AddCssClass("omn-thinking");
-        thinking.SetHalign(Gtk.Align.Start);
-        thinking.SetAccessibleLabel("Working on an answer");
-        for (int index = 1; index <= 3; index++)
-        {
-            Gtk.Box dot = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
-            dot.AddCssClass("omn-thinking-dot");
-            dot.AddCssClass($"n{index}");
-            dot.SetValign(Gtk.Align.Center);
-            thinking.Append(dot);
-        }
-
+        thinking = new SwingMark(kit.Appearance);
+        AtEnd(thinking.Dispose);
         box.Append(activity.Box);
         box.Append(blocks.Widget);
         box.Append(children.Box);
-        box.Append(thinking);
+        box.Append(thinking.Widget);
         box.Append(sources.Box);
         actions.Box.SetHalign(Gtk.Align.End);
         box.Append(actions.Box);
@@ -412,7 +402,7 @@ internal sealed class AnswerView : GtkView<AnswerProps>
         Busy = props.Streaming == true || props.Thinking == true;
         blocks.Show(props.Blocks);
         blocks.Widget.SetVisible(props.Blocks.Count > 0);
-        thinking.SetVisible(props.Thinking == true);
+        thinking.Widget.SetVisible(props.Thinking == true);
         box.SetAccessibleBusy(Busy);
     }
 

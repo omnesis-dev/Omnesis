@@ -82,7 +82,7 @@ export class StoragePanel extends Panel {
   #reads = 0;
   /** The size field, while a limit is being chosen. */
   #limit: string | undefined;
-  /** The limit is being turned off, which shows before the library saved it. */
+  /** The owner turned the limit off, which shows until the library saved it. */
   #unlimited = false;
   #draft: Draft | undefined;
   #target: Target = "backups";
@@ -316,14 +316,11 @@ export class StoragePanel extends Panel {
         value: text !== undefined,
         busy: busy && text === undefined,
         onChange: (enabled) => {
-          if (enabled) {
-            this.#limit = saved === undefined ? "50" : gigabytes(saved);
-            this.changed();
-          } else {
-            this.#limit = undefined;
-            if (saved === undefined) this.changed();
-            else void this.#saveLimit(null);
-          }
+          this.#limit = enabled ? (saved === undefined ? "50" : gigabytes(saved)) : undefined;
+          this.#unlimited = !enabled && (busy || saved !== undefined);
+          this.changed();
+          // While a limit is being saved, turning it off follows that.
+          if (this.#unlimited && !busy) void this.#saveLimit(null);
         },
       }),
       text !== undefined &&
@@ -352,7 +349,7 @@ export class StoragePanel extends Panel {
   }
 
   async #saveLimit(maxBytes: number | null): Promise<void> {
-    this.#unlimited = maxBytes === null;
+    const chosen = this.#limit;
     await this.#work.run("limit", "Omnesis couldn’t save the limit. Try again.", async () => {
       const snapshot = await this.#app.library.api.json(
         "PATCH",
@@ -361,9 +358,13 @@ export class StoragePanel extends Panel {
         { body: { maxBytes } },
       );
       if (this.disposed) return;
-      this.#limit = undefined;
+      if (this.#limit === chosen) this.#limit = undefined;
       this.#show(snapshot);
     });
+    if (this.disposed) return;
+    if (maxBytes !== null && this.#unlimited && this.#snapshot?.policy.maxBytes) {
+      return this.#saveLimit(null);
+    }
     this.#unlimited = false;
     this.changed();
   }

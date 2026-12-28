@@ -266,8 +266,17 @@ class Phone(private val gateway: JourneyGateway) {
 
     /** Pastes what was copied last into the app's one field. */
     fun paste() {
-        tap(By.pkg(APP).clazz("android.widget.EditText"))
-        device.pressKeyCode(KeyEvent.KEYCODE_PASTE)
+        val field = By.pkg(APP).clazz("android.widget.EditText")
+        tap(field)
+        // Android can drop a key while the input method switches to the new editor.
+        // The emulator is configured to show its soft keyboard even with a hardware one.
+        val deadline = SystemClock.elapsedRealtime() + STEP_MS
+        while (!isKeyboardUp) {
+            check(SystemClock.elapsedRealtime() < deadline) { "The sign-in keyboard never opened" }
+            SystemClock.sleep(100)
+        }
+        see(field.focused(true))
+        check(device.pressKeyCode(KeyEvent.KEYCODE_PASTE)) { "Android did not accept the paste key" }
     }
 
     /** Takes the phone off every network, or puts it back; its own address goes on working. */

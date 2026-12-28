@@ -324,11 +324,7 @@ struct WatchAskView: View {
     }
 }
 
-/// Three accent dots that bounce in a staggered wave — the "still working"
-/// signal beside the status phrase. Deliberately the same motion as the
-/// iPhone's `AgentThinkingDots` and the portal's `.agent-thinking-dots`, so
-/// waiting on Omnesis looks the same on every surface. It carries its own
-/// copy because the phone's lives behind UIKit, which watchOS has no part of.
+/// A compact wave beside the watch's single-line status phrase.
 private struct WatchThinkingDots: View {
     @State private var animating = false
 

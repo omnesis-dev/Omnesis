@@ -86,8 +86,13 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
     }
 
     fun finishDraftSubmission() {
-        // Legacy sends have no durable receipt: retain their draft until HTTP acknowledgement.
-        if (!_state.value.controlsAvailable) return
+        if (!_state.value.controlsAvailable) {
+            // This send has no durable receipt: the store retains its draft until HTTP
+            // acknowledgement. The composer shows none of it, or the one built when the first
+            // message replaces the landing page would open on the words just sent.
+            _state.update { it.copy(composer = it.composer.copy(text = "", commandId = null)) }
+            return
+        }
         restoreSavedDraft()
     }
 
@@ -262,7 +267,9 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
             val confirmedIds = controls.queuedMessages.mapTo(hashSetOf()) { it.id }
             val reconciled = record.copy(pending = record.pending.filterNot { it.clientMessageId in confirmedIds })
             if (reconciled != record) composerStore.write(composerAccount, sid, reconciled)
-            _state.update { it.copy(controls = controls, controlsAvailable = true, composer = reconciled) }
+            _state.update { it.copy(controls = controls, controlsAvailable = true,
+                // The store can still hold words being sent; the composer keeps what it shows.
+                composer = reconciled.copy(text = it.composer.text, commandId = it.composer.commandId)) }
         }
         return true
     }

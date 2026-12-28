@@ -26,6 +26,18 @@ final class DesktopChat {
     var deepResearchArmed = false
     /// The words the composer held before the person chose Edit and resend; nil when not editing.
     private(set) var editingRestore: String?
+    /// What the composer held when its words went out as a message. They leave the field as the message appears, and
+    /// are kept here until the library answers: refused words return, and leaving the conversation saves them.
+    private struct SentDraft {
+        let id = UUID()
+        let key: String
+        let text: String
+        let deepResearch: Bool
+        let editingRestore: String?
+    }
+
+    private var sentDraft: SentDraft?
+
     var busy = false
     var failure: String?
     private(set) var historyRevision = 0
@@ -237,6 +249,50 @@ final class DesktopChat {
         editingRestore = nil
     }
 
+    /// Empties the composer because its words now show as a message. Nil when the message did not come from the
+    /// composer, as with a choice offered by the agent's question.
+    private func takeDraft(sending question: String) -> SentDraft? {
+        guard input.trimmingCharacters(in: .whitespacesAndNewlines) == question else { return nil }
+        let sent = SentDraft(
+            key: engine.composerDraftKey, text: input, deepResearch: deepResearchArmed, editingRestore: editingRestore
+        )
+        sentDraft = sent
+        input = ""
+        deepResearchArmed = false
+        editingRestore = nil
+        return sent
+    }
+
+    /// Puts refused words back, unless the person has started writing something else.
+    private func returnDraft(_ sent: SentDraft?) {
+        guard let sent else { return }
+        if sentDraft?.id == sent.id { sentDraft = nil }
+        guard input.isEmpty, editingRestore == nil else { return }
+        input = sent.text
+        editingRestore = sent.editingRestore
+        if sent.deepResearch { deepResearchArmed = true }
+    }
+
+    /// Forgets accepted words. After an edit, the words it had set aside return to the composer.
+    private func settleDraft(_ sent: SentDraft?) {
+        guard let sent else {
+            deepResearchArmed = false
+            editingRestore = nil
+            return
+        }
+        if sentDraft?.id == sent.id { sentDraft = nil }
+        if input.isEmpty, editingRestore == nil, let restore = sent.editingRestore { input = restore }
+    }
+
+    /// Forgets words accepted after their conversation was left, where they had been saved in case of a refusal.
+    private func settleLeftDraft(_ sent: SentDraft?) {
+        guard let sent else { return }
+        if sentDraft?.id == sent.id { sentDraft = nil }
+        let restore = sent.editingRestore ?? ""
+        if engine.draft(for: sent.key) == sent.text { engine.saveDraft(restore, for: sent.key) }
+        if engine.composerDraftKey == sent.key, input == sent.text { input = restore }
+    }
+
     @discardableResult func requestCancel(in context: DesktopAPIContext?) -> Task<Void, Never>? {
         guard let snapshot = action(in: context) else { return nil }
         return launch(.conversation, binding: snapshot.binding) { [self] in await cancel(snapshot) }
@@ -419,6 +475,7 @@ final class DesktopChat {
         openGeneration = UUID()
         opening = false
         saveDraft()
+        sentDraft = nil
         sessionId = nil
         conversationId = nil
         engine.newConversation()
@@ -562,7 +619,10 @@ final class DesktopChat {
     /// Keeps the unsent words of the conversation being left, so they come back when it is reopened.
     private func saveDraft() {
         guard sessionId != nil else { return }
-        engine.saveDraft(editingRestore == nil ? input : "", for: engine.composerDraftKey)
+        let sent = sentDraft?.key == engine.composerDraftKey ? sentDraft?.text : nil
+        sentDraft = nil
+        let words = editingRestore == nil ? input : ""
+        engine.saveDraft(words.isEmpty ? sent ?? "" : words, for: engine.composerDraftKey)
     }
 
     static let transcriptPage = 25
@@ -618,7 +678,7 @@ final class DesktopChat {
               modelCheckFailure == nil else { return trace("send skipped: \(sendBlockers(question: question))") }
         if acceptsFollowUp {
             trace("send handed to follow-up")
-            await follow(up: question, deepResearch: deepResearch, interrupt: snapshot.interrupt)
+            await follow(snapshot, up: question, deepResearch: deepResearch)
             return
         }
         guard !busy else { return trace("send skipped: an answer is already being written") }
@@ -645,39 +705,46 @@ final class DesktopChat {
         busy = true
         lastAnswerStopped = false
         let placeholder = engine.presentHostedSend(text: question, deepResearch: deepResearch)
+        let sent = takeDraft(sending: question)
         do {
             let response = try await perform(binding) { [self] api in
                 guard accepts(receipt) else { throw CancellationError() }
                 return try await api.agent.sendMessage(sessionId: receipt.sessionId, text: question, deepResearch: deepResearch)
             }
-            guard accepts(receipt) else { return trace("send accepted by the library after its session was replaced") }
+            guard accepts(receipt) else {
+                settleLeftDraft(sent)
+                return trace("send accepted by the library after its session was replaced")
+            }
             trace("send accepted by the library")
             engine.confirmHostedSend(placeholderId: placeholder, userMessageId: response.userMessageId)
-            if input.trimmingCharacters(in: .whitespacesAndNewlines) == question { input = "" }
             engine.saveDraft("", for: engine.composerDraftKey)
-            deepResearchArmed = false
-            editingRestore = nil
+            settleDraft(sent)
             historyRevision += 1
         } catch {
             guard accepts(receipt) else { return trace("send failed after its session was replaced: \(error)") }
             trace("send failed: \(error)")
             engine.withdrawHostedSend(placeholderId: placeholder)
+            returnDraft(sent)
             // Never resend on the person's behalf: the library may already have the message.
             failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
             busy = false
         }
     }
 
-    private func follow(up question: String, deepResearch: Bool, interrupt: Bool) async {
-        guard await engine.submitDraft(text: question, interrupt: interrupt, deepResearch: deepResearch) else {
+    private func follow(_ snapshot: ActionSnapshot, up question: String, deepResearch: Bool) async {
+        // One follow-up goes out at a time; words typed meanwhile stay in the composer.
+        guard !engine.submitting else { return trace("follow-up skipped: another one is being sent") }
+        let sent = takeDraft(sending: question)
+        let accepted = await engine.submitDraft(text: question, interrupt: snapshot.interrupt, deepResearch: deepResearch)
+        guard accepts(snapshot) else { return trace("follow-up ended after its conversation was left") }
+        guard accepted else {
+            returnDraft(sent)
             if engine.submissionError != nil {
                 failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
             }
             return
         }
-        if input.trimmingCharacters(in: .whitespacesAndNewlines) == question { input = "" }
-        deepResearchArmed = false
-        editingRestore = nil
+        settleDraft(sent)
         failure = nil
     }
 
@@ -706,6 +773,8 @@ final class DesktopChat {
 
     func detach() {
         attached = false
+        // The task that would answer for these words is cancelled below.
+        returnDraft(sentDraft)
         openingSelection = nil
         firstSend = nil
         bindingGeneration = UUID()

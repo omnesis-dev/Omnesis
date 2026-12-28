@@ -27,7 +27,7 @@
 import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
 import { useEffect, useState, useRef } from "preact/hooks";
-import { DebugNavigation } from "./debug-navigation.js";
+import { DebugNavigation, followDebugLink } from "./debug-navigation.js";
 import {
   getBackgroundJobs,
   getMetrics,
@@ -166,7 +166,7 @@ export function DebugView({
   const activeTab = validTabs.has(tab) ? tab : DEFAULT_DEBUG_TAB;
 
   return html`
-    <div class="debug-view debug-workspace">
+    <div class="debug-view debug-workspace" onClick=${followDebugLink}>
       ${activeTab !== "brain" && html`<${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} />`}
       ${DEBUG_INTROS[activeTab] && html`<header class="debug-section-heading"><h1>${DEBUG_INTROS[activeTab][0]}</h1><p>${DEBUG_INTROS[activeTab][1]}</p></header>`}
       ${activeTab === "data" && html`<${DataView}

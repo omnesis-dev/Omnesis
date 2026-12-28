@@ -509,6 +509,7 @@ struct TaskFanPreview {
             model: .fixture(
                 tasks: PreviewMocks.tasksToday,
                 counts: PreviewMocks.tasksTodayCounts,
+                automaticChanges: PreviewMocks.automaticTaskChanges,
                 now: PreviewMocks.tasksNow
             ),
             experimental: true

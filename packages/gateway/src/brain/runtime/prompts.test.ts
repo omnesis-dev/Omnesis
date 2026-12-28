@@ -174,6 +174,8 @@ describe("Brain system prompt", () => {
 
   test("does not turn historical outcomes or missing follow-up into current obligations", () => {
     const prompt = buildCognitionSystemPrompt({ notesMaxBytes: 4096 });
+    expect(prompt).toContain("identify who owes what");
+    expect(prompt).toContain("Silence is neutral");
     expect(prompt).toContain("Creating or reopening an open loop requires evidence");
     expect(prompt).toContain("currently actionable outcome for the user");
     expect(prompt).toContain(

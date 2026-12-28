@@ -704,7 +704,7 @@ export const nodes = {
       streaming: optional(boolean),
       thinking: optional(
         boolean,
-        "Nothing shows the work under way: three quiet dots after the rest.",
+        "Show the waiting mark after the answer when no other activity is visible.",
       ),
     },
     events: { link: string },

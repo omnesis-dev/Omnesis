@@ -4,7 +4,9 @@
 import CryptoKit
 import DesktopCore
 import Foundation
+import Observation
 import Omnesis
+import os
 import Security
 
 private struct DesktopAPIRefusal: Decodable {
@@ -14,8 +16,22 @@ private struct DesktopAPIRefusal: Decodable {
 
 /// Missing desktop administration operations over the existing gateway API.
 /// Chat and its streaming protocol use the shared Apple client unchanged.
+@Observable
 final class DesktopAPI: @unchecked Sendable {
-    let connection: DesktopConnection
+    // Requests can read the connection away from the main actor. Publish both IDs together.
+    private let registration: OSAllocatedUnfairLock<DesktopConnection>
+    var connection: DesktopConnection {
+        access(keyPath: \.connection)
+        return registration.withLock { $0 }
+    }
+
+    @MainActor
+    func completeRegistration(_ next: DesktopConnection) -> Bool {
+        guard next.completesRegistration(of: connection) else { return false }
+        withMutation(keyPath: \.connection) { registration.withLock { $0 = next } }
+        return true
+    }
+
     let session: URLSession
     let sessionOverride: URLSession?
     let previews: DocumentPreviewLoader
@@ -35,7 +51,7 @@ final class DesktopAPI: @unchecked Sendable {
         guard connection.url.scheme == "https" || (connection.url.scheme == "http" && local) else {
             throw DesktopAPIError.message("Omnesis requires an encrypted connection to your library.")
         }
-        self.connection = connection
+        registration = OSAllocatedUnfairLock(initialState: connection)
         self.sessionOverride = sessionOverride
         if let sessionOverride {
             pin = nil
@@ -232,6 +248,7 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let description: String
     let hasAuthFlow: Bool
     let hasDiscover: Bool
+    let gatewayHosted: Bool?
     let hasResolveAccountId: Bool?
     let acceptsAuthCode: Bool?
     let multiDeviceMode: String?

@@ -1373,16 +1373,11 @@ describe("rhythm: source discovery and year-less extracted dates", () => {
   let controlDocId = "";
   let yearlessDocId = "";
 
-  // A date months out but clamped INSIDE the current calendar year, phrased
-  // without a year the way a person plans. The clamp is what keeps both
-  // sensible resolutions (the anchor's year, or the next occurrence) in the
-  // future whatever day of the year this runs: past early October, now+90d
-  // crosses into January, where an anchor's-year policy would resolve it
-  // months into the past and the gate's still-future condition could never
-  // open.
-  const futureAt = new Date(
-    Math.min(Date.now() + 90 * DAY, Date.UTC(new Date().getUTCFullYear(), 11, 20)),
-  );
+  // Resolve the next occurrence even across years. Both documents are
+  // anchored 98 days before the plan: the extractor deliberately discards
+  // dates on the document's own day, and the backlog requires a future date.
+  const seededAt = D0_NOON - 8 * DAY;
+  const futureAt = new Date(D0_NOON + 90 * DAY);
   const MONTH_NAME = futureAt.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const DAY_OF_MONTH = futureAt.getUTCDate();
 
@@ -1425,7 +1420,6 @@ describe("rhythm: source discovery and year-less extracted dates", () => {
 
     // Outside the waker's recency window: these are backlog documents, and
     // the backlog lane is the only door left for them.
-    const seededAt = Date.now() - 8 * DAY;
     await bench.push({
       ...CONTROL,
       documentType: "email",
@@ -1471,15 +1465,16 @@ describe("rhythm: source discovery and year-less extracted dates", () => {
   }, 60_000);
 
   test("a year-less planning document still gets its dates extracted", () => {
-    const rows = bench.sql
-      .prepare<[string], { n: number }>(
-        "SELECT COUNT(*) AS n FROM document_extracted_dates WHERE document_id = ?",
-      )
-      .get(yearlessDocId);
-    expect(
-      rows?.n ?? 0,
-      "the extraction pass stamped this document as visited, and stored nothing from it",
-    ).toBeGreaterThan(0);
+    const dates = bench.sql.prepare<[string], { day: string | null }>(
+      "SELECT resolved_start AS day FROM document_extracted_dates WHERE document_id = ?",
+    );
+    const expected = futureAt.toISOString().slice(0, 10);
+    for (const id of [controlDocId, yearlessDocId]) {
+      expect(
+        dates.all(id).map((row) => row.day),
+        `planned date in ${id}`,
+      ).toContain(expected);
+    }
   }, 60_000);
 
   test("the year-ful control receives actual source interpretation", async () => {

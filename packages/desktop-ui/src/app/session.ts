@@ -23,6 +23,8 @@ import { AccountProgress, readSetupProgress, type SetupProgress } from "./progre
 const STATUS_INTERVAL_MS = 5_000;
 /** A library that is well can miss two checks in a row on a busy computer, each of them slow to fail. */
 const OUTAGE_MS = 45_000;
+/** How long the open library may take to answer once its computer is late, before the owner reads so. */
+const CHECK_MS = 15_000;
 
 /** A library out of reach comes without word on whether this computer collects for it, so the last word holds. */
 const withCollecting = (state: LifecycleState, previous?: LifecycleState): LifecycleState =>
@@ -307,12 +309,16 @@ export class Session extends Model {
       !state.pending &&
       !state.pendingSignIn;
     if (!late || !this.#library) return false;
-    this.#outageSince ??= Date.now();
+    if (this.#outageSince === undefined) {
+      this.#outageSince = Date.now();
+      void this.#library.check(CHECK_MS);
+    }
     return Date.now() - this.#outageSince < OUTAGE_MS;
   }
 
   /** Opens the library the state names, replacing one at another address or on another installation. */
   #follow(state: LifecycleState): void {
+    const wasLate = this.#outageSince !== undefined;
     this.#outageSince = undefined;
     const owner = `${state.mode} ${state.installationId}`;
     const connection = canOpenLibrary(state) ? state.connection : undefined;
@@ -325,6 +331,7 @@ export class Session extends Model {
     if (same) {
       // A new library gives the application its own credential soon after setup, while it is in use.
       if (!isDeepStrictEqual(current, connection)) this.#library?.renew(connection);
+      else if (wasLate) void this.#library?.refresh();
       return;
     }
     this.#library?.dispose();

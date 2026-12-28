@@ -66,6 +66,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -99,6 +101,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -228,7 +231,14 @@ fun TasksScreen(
             sheetState = sheet,
             containerColor = OmTheme.colors.bgPrimary,
         ) {
-            TaskHistoryContent(history, onUndo = { vm.undoFromHistory(history) })
+            TaskHistoryContent(
+                history,
+                onUndo = { vm.undoFromHistory(history) },
+                onOpenEvidence = { id ->
+                    vm.closeHistory()
+                    onOpenDocument(id)
+                },
+            )
         }
     }
 
@@ -354,6 +364,7 @@ private fun TellOmnesisAction(onTellOmnesis: () -> Unit) {
 internal fun taskRowActions(vm: TasksViewModel, onOpenDocument: (String) -> Unit) = TaskRowActions(
     onTapBullet = vm::tapBullet,
     onOpen = vm::openDetails,
+    onHistory = vm::openHistory,
     onFanAction = vm::perform,
     onConfirm = vm::confirmProposal,
     onKeep = vm::keepAsIs,
@@ -369,6 +380,7 @@ data class TaskRowActions(
     val onConfirm: (TaskDto) -> Unit = {},
     val onKeep: (TaskDto) -> Unit = {},
     val onOpenDocument: (TaskDocumentDto) -> Unit = {},
+    val onHistory: (TaskDto) -> Unit = {},
 )
 
 /** A fan to open as soon as the rows are laid out — screenshots. */
@@ -520,6 +532,7 @@ private fun TaskList(
     iconFor: (String) -> SourceIconModel,
     onOpenSuggested: () -> Unit,
 ) {
+    var showChanges by remember(state.day, state.segment, experimental) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val entries = state.entries
     // Room under the last row for the receipt bar, so it never covers a bullet.
@@ -537,6 +550,44 @@ private fun TaskList(
         }
         TaskPageHeading.of(state.segment, state.referenceDay?.let(LocalDate::parse) ?: today, state.tasks)?.let { heading ->
             item(key = "page-heading") { PageHeading(heading) }
+        }
+        if (state.segment == TaskSegment.TODAY && experimental && state.referenceDay == null && state.automaticChanges.isNotEmpty()) {
+            item(key = "automatic-summary") {
+                val count = state.automaticChangeCount
+                TextButton(
+                    onClick = { showChanges = !showChanges },
+                    modifier = Modifier.padding(horizontal = OmSpacing.md).testTag("tasks.changes"),
+                ) {
+                    val summary = pluralStringResource(R.plurals.tasks_changes_today, count, count)
+                    val action = stringResource(if (showChanges) R.string.tasks_changes_hide else R.string.tasks_changes_view)
+                    Text(listOf(summary, action).joinToString(" · "), color = OmTheme.colors.accent)
+                }
+            }
+            if (showChanges) {
+                if (state.automaticChangeCount > state.automaticChanges.size) {
+                    item(key = "automatic-limit") {
+                        Text(
+                            stringResource(R.string.tasks_changes_latest, state.automaticChanges.size),
+                            modifier = Modifier.padding(horizontal = OmSpacing.lg),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OmTheme.colors.textSecondary,
+                        )
+                    }
+                }
+                items(state.automaticChanges, key = { "change:${it.event.seq}" }) { change ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tasks_changes_open_history)) {
+                                actions.onHistory(TaskDto(change.id, change.title))
+                            }
+                            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+                    ) {
+                        Text(change.title, style = MaterialTheme.typography.titleSmall, color = OmTheme.colors.textPrimary)
+                        Text(localizedTaskEventTitle(change.event), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
+                        Text(stringResource(R.string.tasks_changes_history), style = MaterialTheme.typography.labelMedium, color = OmTheme.colors.accent)
+                    }
+                }
+            }
         }
         if (state.segment == TaskSegment.SUGGESTED && entries.isNotEmpty()) {
             item(key = "suggested-hint") { SuggestedHint() }

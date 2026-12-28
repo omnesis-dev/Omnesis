@@ -130,7 +130,7 @@ export class DesktopCoordinator {
   private transportStartupCleanup?: () => Promise<void>;
   private transportIdentity: string | undefined;
   private homeChoice?: DesktopState;
-  /** The app's own device on this home library, once it has one and this Mac's collector paired. */
+  /** The app's own device on this home library, as soon as its credential is verified. */
   private appDeviceId: string | undefined;
   /** Whether the app's device needs no more work; see `adoptDesktopAppDevice`. */
   private appDeviceSettled = false;
@@ -185,7 +185,9 @@ export class DesktopCoordinator {
     if (this.appDeviceSettled || Date.now() < this.appDeviceRetryAt) return;
     try {
       const outcome = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
-      if (outcome.deviceId && collectorDeviceId) this.appDeviceId = outcome.deviceId;
+      // The app can already read its roster while the collector is pairing. Identify its own
+      // credential immediately, but keep declaration and bootstrap retirement gated on both.
+      if (outcome.deviceId) this.appDeviceId = outcome.deviceId;
       if (outcome.settled) {
         this.appDeviceSettled = true;
         this.appDeviceBackoffMs = 0;

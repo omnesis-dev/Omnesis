@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
  * instantly, must STAY hidden partway through the quiet window (so a token arriving before it
  * elapses re-arms the timer rather than flashing the dots), and must reveal once the window fully
  * passes. This drives the frame clock manually to assert all three, exercising the exact production
- * reveal path (`rememberWorkingDotsRevealed` gating [WorkingDots]).
+ * reveal path (`rememberWorkingDotsRevealed` gating [AgentSwing]).
  *
  * (This guards the class of bug that shipped on iOS: a reveal effect that never fired, which a
  * seeded snapshot renders around and stays green on.) The revealed frame doubles as the golden.
@@ -51,7 +51,7 @@ class AgentWorkingIndicatorRevealTest {
                 OmnesisTheme(darkTheme = true) {
                     Box(Modifier.background(OmTheme.colors.bgPrimary).padding(24.dp)) {
                         if (rememberWorkingDotsRevealed(active = true, revision = 0)) {
-                            WorkingDots(Modifier.testTag("workingDots"))
+                            AgentSwing(Modifier.testTag("workingDots"))
                         }
                     }
                 }

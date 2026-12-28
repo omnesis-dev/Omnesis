@@ -41,14 +41,26 @@ final class DesktopStore {
             if state.canOpenLibrary { setupMemory.markCompleted() }
             let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
             let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
+            if let sourceCatalog, !sourceCatalog.follows(state, from: oldValue) { self.sourceCatalog = nil }
+            if showCollecting, !state.keepsCollectingPage(from: oldValue) { showCollecting = false }
             if roleChanged, state.mode != nil { resetUpdateObservation() }
             if let identity = state.installationId {
                 if let previous = updateInstallationId, previous != identity { resetUpdateObservation() }
                 updateInstallationId = identity
             }
             if let api, identityChanged || roleChanged || api.connection != state.connection {
-                configuredConnection = nil
-                self.api = nil
+                if oldValue.canOpenLibrary, state.canOpenLibrary, installationIdentityReady,
+                   oldValue.installationId == state.installationId, !roleChanged,
+                   oldValue.connection == api.connection, let connection = state.connection,
+                   api.completeRegistration(connection) {
+                    // Registration finishes after the library can open. Keep the window,
+                    // drafts and outstanding writes in this same authenticated context.
+                    configuredConnection = connection
+                    safariCapture.follow(api)
+                } else {
+                    configuredConnection = nil
+                    self.api = nil
+                }
             }
             homeServices.receive(state)
             refreshApplicationInstallation()
@@ -61,8 +73,23 @@ final class DesktopStore {
     /// Whether this Mac finished setup before, so a later launch opens on a short starting screen.
     let setupMemory: DesktopSetupMemory
     let homeServices = DesktopHomeServiceReadiness()
-    var destination: Destination? = .ask
-    var settingsTab = "general"
+    var destination: Destination? = .ask {
+        didSet {
+            if destination != .settings { showCollecting = false }
+            if destination != .sources { sourceCatalog = nil }
+        }
+    }
+    var settingsTab = "general" {
+        didSet {
+            if settingsTab != oldValue { showCollecting = false }
+        }
+    }
+
+    /// A refreshed API rebuilds the library window. Keep only the route, never the
+    /// impact review or the owner's deletion choice, which belong to the old page.
+    var showCollecting = false
+    var sourceCatalog: DesktopSourceCatalogSelection?
+    var findingSources: Bool { descriptors.allSatisfy { $0.gatewayHosted == true } }
     /// Settings shown over setup, before the library opens and the sidebar exists.
     var presentSettings = false
     private(set) var nativeOwnerReady = false
@@ -229,6 +256,8 @@ final class DesktopStore {
                 sourceArtwork.reset()
                 collectionHealth.invalidate(clear: true)
                 sourcesLoaded = false
+                collectorPairingStarted = nil
+                collectorPairingDelayed = false
                 for draft in sourceDrafts.values {
                     draft.invalidatePresentation()
                 }
@@ -285,9 +314,30 @@ final class DesktopStore {
         state.installationId?.range(of: "^desktop-[a-f0-9]{16}$", options: .regularExpression) != nil
     }
 
+    /// The protected library opens before its local collector finishes pairing, even with no sources.
+    var awaitingCollectorIdentity: Bool {
+        !state.usesLibraryOnly && api?.connection.collectorDeviceId == nil
+    }
+
+    private var collectorPairingStarted: ContinuousClock.Instant?
+    private(set) var collectorPairingDelayed = false
+
+    /// Give first pairing the same three minutes as the shared desktop checklist. Keep checking
+    /// on every metadata refresh so the warning clears as soon as the connection is identified.
+    func observeCollectorPairing(at now: ContinuousClock.Instant = ContinuousClock.now) {
+        if awaitingCollectorIdentity {
+            let start = collectorPairingStarted ?? now
+            collectorPairingStarted = start
+            collectorPairingDelayed = now - start >= .seconds(180)
+        } else {
+            collectorPairingStarted = nil
+            collectorPairingDelayed = false
+        }
+    }
+
     var localCollectionIdentityReady: Bool {
         guard sourcesLoaded else { return false }
-        guard !sources.isEmpty, !state.usesLibraryOnly else { return true }
+        guard !state.usesLibraryOnly else { return true }
         guard api?.connection.collectorDeviceId != nil else { return false }
         guard !localCollectionSources.isEmpty else { return true }
         return devices
@@ -318,7 +368,9 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            sourceConnections == .needsAction || (sourcesLoaded && collectionHealth.loaded && !localCollectionIdentityReady) ||
+            sourceConnections == .needsAction ||
+            (sourcesLoaded && collectorPairingDelayed && awaitingCollectorIdentity) ||
+            (sourcesLoaded && collectionHealth.loaded && !awaitingCollectorIdentity && !localCollectionIdentityReady) ||
             sourceCheckFailed
     }
 
@@ -453,6 +505,7 @@ final class DesktopStore {
         self.automaticStartup.bindInstallation(nil)
         recoveryDraft = nil
         interaction = nil
+        if accountProgress?.waitsOnBrowser == true { closeAccountPage() }
         accountProgress = nil
         cancelledSignIn = nil
         setupProgress = nil
@@ -509,6 +562,8 @@ final class DesktopStore {
     func cancelPrerequisiteMetadata() {
         metadataGeneration = UUID()
         metadataTask?.cancel()
+        metadataTask = nil
+        metadataTaskID = UUID()
         sourcesLoaded = false
     }
 
@@ -1156,18 +1211,25 @@ final class DesktopStore {
         // A progress update already in the pipe must not reopen a dismissed sign-in page.
         if cancelledSignIn?.progress == prompt.id { return }
         let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
+        let changedPage = accountProgress?.waitsOnBrowser == true &&
+            (accountProgress?.id != progress.id || accountProgress?.stage.browserURL != progress.stage.browserURL)
         if accountProgress?.id != progress.id { openedAccountPages = [] }
         accountProgress = progress
-        if leftBrowser || progress.finished { closeAccountPage() }
-        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openAccountPageChecked(url) }
+        if changedPage || progress.finished { closeAccountPage() }
+        // macOS can leave its permission question up after the session ends. A person using
+        // another device should never have to answer that question just to see their code.
+        if !progress.offersOtherDevice, let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted {
+            openAccountPageChecked(url)
+        }
         if progress.finished { accountConnected = progress }
         // Back from the browser: bring Omnesis forward to show what happens next.
         if leftBrowser || progress.finished { NSApplication.shared.activate() }
     }
 
-    /// Opens the current step's page again, for a window closed too early.
-    func reopenAccountPage() {
-        if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
+    /// A button from a finished step must never open the next step's page.
+    func showAccountPage(_ progress: DesktopAccountProgress) {
+        guard accountProgress == progress, let url = progress.stage.browserURL else { return }
+        openAccountPageChecked(url)
     }
 
     func cancelAccountConnection(_ progressID: String) {
@@ -1351,6 +1413,7 @@ final class DesktopStore {
             sourceArtwork.update(descriptors: result.2, sources: result.0.items)
             if let meta { sourceArtwork.apply(meta: meta, for: api) }
             localDescriptors = selectedTypes
+            observeCollectorPairing()
             sourcesLoaded = true
             if sourceScopeDigest != scope { sourceScopeDigest = scope
                 sourceContextRevision += 1
@@ -1388,5 +1451,20 @@ final class DesktopStore {
         )
         store.state = DesktopState(phase: phase, message: phase == .waiting ? "Start Omnesis on your library server, then try again." : nil)
         return store
+    }
+}
+
+extension DesktopState {
+    fileprivate func keepsCollectingPage(from previous: DesktopState) -> Bool {
+        guard canOpenLibrary, previous.canOpenLibrary, mode == "joined", previous.mode == mode,
+              stopped != true, installationId == previous.installationId, usesLibraryOnly == previous.usesLibraryOnly,
+              let connection, let old = previous.connection else { return false }
+        // The local transport and direct addresses can change without changing the
+        // paired library. Registration may also fill previously missing device IDs.
+        return connection.token == old.token &&
+            (connection.capture?.url ?? connection.url) == (old.capture?.url ?? old.url) &&
+            connection.capture?.fingerprint == old.capture?.fingerprint &&
+            (old.deviceId == nil || connection.deviceId == old.deviceId) &&
+            (old.collectorDeviceId == nil || connection.collectorDeviceId == old.collectorDeviceId)
     }
 }

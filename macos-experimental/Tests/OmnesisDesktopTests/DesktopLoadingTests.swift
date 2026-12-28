@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import DesktopCore
 import Foundation
 @testable import OmnesisDesktop
@@ -87,6 +88,19 @@ final class DesktopLoadingTests: XCTestCase {
             }
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("No merges yet", in: root))
         }
+    }
+
+    func testAskSwingInLightAndDark() async throws {
+        let atlas = try XCTUnwrap(NSImage(named: "omnesis-swing"))
+        XCTAssertEqual(atlas.size, CGSize(width: 720, height: 936))
+        try await DesktopSnapshotRenderer.render(
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                AskActivityIndicator(label: "Opening conversation…")
+                AskActivityIndicator(size: 24)
+            }
+            .padding().background(DesktopTheme.canvas),
+            name: "ask-swing", size: CGSize(width: 320, height: 160)
+        )
     }
 
     func testLoadingShapesInLightAndDark() async throws {
