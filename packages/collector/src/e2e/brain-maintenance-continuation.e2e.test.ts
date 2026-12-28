@@ -235,7 +235,6 @@ it("continues a clean early stop after durable progress but retries a read-only 
   const b = await startWorkshop(2, true);
   bench = b;
   await b.drainUntilQuiet();
-  const before = await maintenanceSpend(b);
   const { now } = await b.clock.now();
   const sourceId = await pushWorkshop(b, 2);
   // The frozen clock keeps the retry parked. A successful handoff, in
@@ -313,7 +312,25 @@ it("continues a clean early stop after durable progress but retries a read-only 
   const stallUsage = paidUsage.parse(stall.usage);
   expect(first.usage).toMatchObject(progressUsage);
   expect(stallUsage.toolCalls).toBe(1);
-  // The first segment counts as a paid run, the failed attempt as tokens only.
+  // Independent maintenance batches can settle during intake. Account for
+  // their recorded usage separately. Our handoff must add exactly one run
+  // plus the tokens from both attempts, even while the retry is parked.
+  const other = (await b.obs.runs({ kind: "synthesis" })).items.filter((run) => {
+    const parsed = z.object({ batchId: z.string() }).safeParse(run.trigger);
+    return parsed.success && parsed.data.batchId !== retry.batchId && run.status === "completed";
+  });
+  const before = other.reduce(
+    (sum, run) => {
+      expect(run.attempts).toBe(1);
+      const usage = paidUsage.parse(run.usage);
+      return {
+        runs: sum.runs + 1,
+        promptTokens: sum.promptTokens + usage.promptTokens,
+        completionTokens: sum.completionTokens + usage.completionTokens,
+      };
+    },
+    { runs: 0, promptTokens: 0, completionTokens: 0 },
+  );
   expect(await maintenanceSpend(b)).toEqual({
     runs: before.runs + 1,
     promptTokens: before.promptTokens + progressUsage.promptTokens + stallUsage.promptTokens,
