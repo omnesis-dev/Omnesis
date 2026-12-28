@@ -49,7 +49,7 @@ function setup() {
     ),
   );
   const openBrowser = vi.fn(async () => {}),
-    wait = vi.fn(async () => {});
+    wait = vi.fn(async (_signal: AbortSignal) => {});
   return {
     controller,
     operation,
