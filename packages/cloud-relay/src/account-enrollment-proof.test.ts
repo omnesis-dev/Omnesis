@@ -63,6 +63,9 @@ test("an actual Ed25519 account proof binds account, gateway owner, gateway UUID
   await expect(verifier.verify(await other.issue(scope), scope.nonce)).rejects.toThrow();
   await expect(new RelaySessions(randomBytes(32)).verify(proof)).rejects.toThrow();
   expect(JSON.stringify(authority.jwks())).not.toContain('"d"');
+  // The issuer reads the clock again; freeze it so a second boundary between the two
+  // reads cannot turn the one-second-over expiry into an exact 300 s lifetime.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
   for (const expiresAt of [0, Math.floor(Date.now() / 1000) + 301, Number.NaN])
     await expect(authority.issue(scope, expiresAt)).rejects.toThrow("lifetime");
   expect(
