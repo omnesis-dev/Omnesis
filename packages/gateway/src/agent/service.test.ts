@@ -2804,11 +2804,16 @@ describe("AgentService — the caller's time zone", () => {
       timeZone: "Asia/Tokyo",
     });
 
-    // A session's zone is fixed for its lifetime: the transcript above was
-    // written in it. Both the rebuilt prompt and the rebuilt session's tools
-    // must agree on that one value.
-    expect(seen).toEqual(["Europe/London", "Europe/London"]);
-    expect(service.sessionTimeZoneForTest(created.sessionId)).toBe("Europe/London");
+    // Today's brief, the prompt and the tools must all follow the new
+    // civil day. A later profile change without a zone preserves it.
+    expect(seen).toEqual(["Europe/London", "Asia/Tokyo"]);
+    expect(service.sessionTimeZoneForTest(created.sessionId)).toBe("Asia/Tokyo");
+    await service.createSession(callerA, {
+      resumeFromId: created.sessionId,
+      profile: "interactive",
+    });
+    expect(seen).toEqual(["Europe/London", "Asia/Tokyo", "Asia/Tokyo"]);
+    expect(service.sessionTimeZoneForTest(created.sessionId)).toBe("Asia/Tokyo");
   });
 
   it("re-grounds a disk-resumed conversation in the zone the resuming client reports", async () => {

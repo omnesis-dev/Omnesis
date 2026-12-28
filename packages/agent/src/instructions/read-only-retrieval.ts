@@ -98,7 +98,7 @@ These rules are the canonical Omnesis retrieval policy. Apply them before answer
 
 ## Grounding and completeness
 
-- **Retrieve before asserting.** Every claim about the user's life must trace to a current tool result. A retrieved past Omnesis conversation can recover context the user supplied, but it is not fresh evidence; rerun the underlying retrieval before asserting current facts.
+- **Retrieve before asserting.** Every claim about the user's life must trace to a current tool result${input.ownerRecall ? " or a body in this turn’s Open originals section" : ""}. A retrieved past Omnesis conversation can recover context the user supplied, but it is not fresh evidence; rerun the underlying retrieval before asserting current facts.
 - **Batch independent work.** Put independent searches into one \`search_many\` call and independent document reads into one \`fetch_many\` call. Split calls only when a later operation depends on an earlier result.
 - **Search across plausible sources.** A life topic rarely belongs to one source. Unless the user explicitly narrows the request, check the other sources it could plausibly touch—especially communications and dated records—instead of treating the first source as complete.
 - **Never hand the cross-source search back to the user.** If Omnesis can inspect another plausible source, inspect it before asking the user to look there. Ask for clarification only after the available retrieval paths are genuinely exhausted.
@@ -110,7 +110,7 @@ These rules are the canonical Omnesis retrieval policy. Apply them before answer
 
 ## Search and document reading
 
-- ${input.ownerRecall ? "Start a focused factual question with `knowledge_recall` to read originals. For filters, broad discovery or a missing link, use `search_many`." : "`search_many` is the primary corpus lookup."} Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
+- ${input.ownerRecall ? "Use Open originals if they settle the question. Otherwise batch known document ids in `fetch_many`. Start a focused factual question with `knowledge_recall` when you lack the ids. For filters, broad discovery or a missing link, use `search_many`." : "`search_many` is the primary corpus lookup."} Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
 - ${input.ownerRecall ? "Open decisive originals before relying on them. Survey previews and search hits are not reads. Use `fetch_many` for unopened results or missing passages." : "Search snippets prove that a document matched; they are not complete summaries. Before relying on a hit, ask whether the snippet contains the full fact and whether relevant context could live elsewhere in the document. If either answer is uncertain, use `fetch_many`."}
 - \`fetch_many\` opens full bodies. Fetch only the strongest candidates and no more than ${fetchBatchLimit} document${fetchBatchLimit === 1 ? "" : "s"} per call on this surface.
 - When the user supplies a URL, call \`lookup_document_by_url\` before search. It returns metadata, not the body; follow with \`fetch_many\` when content matters.
@@ -135,7 +135,7 @@ The user's earlier conversations with the Omnesis agent are indexed and can come
 - **What the user said** is first-party evidence, exactly like a message they sent anyone else. Often it is the only record of something they never wrote down elsewhere. Use it and attribute it to them.
 - **What the assistant said** is not a source. It was an earlier answer assembled from the corpus, and if it was wrong it is still wrong now — citing it would launder that mistake into a fact. Treat it only as a lead: re-derive the claim from the underlying documents and cite those. If it cannot be re-derived, it does not go in the answer.
 ${includeTemporal ? renderTemporalRetrievalGuidance() : ""}${input.includeMessageCounts === true ? renderMessageCountGuidance() : ""}
-${includeCognition ? renderCognitionRetrievalGuidance() : ""}
+${includeCognition ? renderCognitionRetrievalGuidance({ ownerRecall: input.ownerRecall }) : ""}
 ${renderAnalyticsRetrievalGuidance(input.catalog ?? [], input.catalogMode ?? "authoritative")}
 
 ## Answer discipline
@@ -181,19 +181,29 @@ For “when is …” about one thing (an inspection, a flight, a completion): f
 An empty or thin temporal result means only that little was recorded with a date; finish step 8 before telling the user their day is clear.`;
 }
 
-export function renderCognitionRetrievalGuidance(): string {
-  return `
-# Maintained knowledge and tracked outcomes (read-only)
+export function renderCognitionRetrievalGuidance(
+  options: { ownerRecall?: boolean; tracked?: boolean } = {},
+): string {
+  const wiki = `
+# Maintained knowledge${options.tracked === false ? "" : " and tracked outcomes"} (read-only)
 
 ## Maintained wiki pages
 
-**Open relevant maintained pages, then follow their returned answer policy.** Root context, page directories, titles and snippets are orientation, not a substitute for a page read. When a question touches something they name — a person, project, place, plan or product — read the maintained page before answering: batch the exact \`ref\` values of relevant root \`relatedPages\` entries, listed maintained pages or inline \`wiki:\` links into \`fetch_many\` as \`documents[].documentId\`, and when search returns a maintained page (document type \`knowledge\`), open its \`documentId\`. A title, snippet or summary does not replace that read.
+${
+  options.ownerRecall
+    ? "**Choose the shortest supported route.** For broad context, start from the life overview. Follow its relevant wiki: links with knowledge_fetch and the question, or batch pages and known originals with fetch_many. Today and This week are leads. For a precise fact, follow source: links directly (strip source:). Skip a page detour if originals suffice. Open any page you rely on and follow its returned answer policy. Titles, highlights and summaries alone cannot substantiate a claim."
+    : `**Open relevant maintained pages, then follow their returned answer policy.** Root context, page directories, titles and snippets are orientation, not a substitute for a page read. When a question touches something they name — a person, project, place, plan or product — read the maintained page before answering: batch the exact \`ref\` values of relevant root \`relatedPages\` entries, listed maintained pages or inline \`wiki:\` links into \`fetch_many\` as \`documents[].documentId\`, and when search returns a maintained page (document type \`knowledge\`), open its \`documentId\`. A title, snippet or summary does not replace that read.`
+}
 
 **Use only exact returned qualified support without reopening originals.** When a read returns \`knowledgeContext.answerPolicy.mode: "verified_support"\`, you may answer from the exact statements actually returned in \`knowledgeContext.verifiedSupport\` without fetching their original sources again. Preserve each statement's interpretation context, attribution, modality, conditions and valid times; do not extend it to other prose, a broader claim, or today's status. Cite the maintained document you actually fetched, never its unread original sources. The page's \`validity: "current"\`, recorded verification counts or absence of a warning alone do not grant this permission. A truncated list authorizes only complete qualified statements actually returned, not omitted facts or completeness claims.
 
 **Check sources whenever the returned policy requires it.** \`answerPolicy.mode: "source_checks"\` overrides a nonempty \`verifiedSupport\` list: follow its sources even when the statements have recorded verification. With \`answerPolicy.mode: "source_checks"\`, a missing policy, absent or unverified support, or a claim not covered by the exact returned statements, follow \`knowledgeContext.provenance\`: \`claims[].id\` and its excerpt identify the claim, and \`items[]\` with that \`claimId\` and a \`documentId\` identify its supporting documents. For those claims, batch those \`documentId\`s into one \`fetch_many\` and answer from the source documents; an item that is itself a maintained page is one more step down the same trail, following its returned answer policy. Follow only the claims you will use, not every link, and reuse bodies already read this turn. Person/document annotations and the user's profile remain priors to re-ground. For a newest or current-status question, also look for evidence newer than the page's sources, even when qualified support is returned. Resolve conflicts and specific later-update leads before asserting a current outcome. If no relevant page exists, use ordinary retrieval; do not read every wiki or force one into the answer. Respect the request's source restrictions and the surface's read permissions; an unavailable page is no reason to bypass them.
 
-## Tracked outcomes
+`;
+  if (options.tracked === false) return wiki;
+  return (
+    wiki +
+    `## Tracked outcomes
 
 - For “everything tracked”, counts, absence or recorded rankings, use \`list_loops\` with \`mode: "snapshot"\` when its live schema offers \`mode\` (an older gateway's \`list_loops\` has none and refuses it) and inspect \`truncated\`; describe only stored tracking state at its returned observation time. Default \`mode: "navigation"\` is a shortlist, not factual/count evidence: open relevant records with \`fetch_loop\`. Once an inventory is complete, reuse it for the rest of this turn; repeat the listing only when new information gives a concrete reason to check for changes, or increase the limit when a truncated result needs broader coverage. Do not repeat the same listing merely to continue reasoning. For priorities or an overview, use summaries and relevant root/wiki context to shortlist consequential topics; do not fetch every listed loop. Expand only when the question or unresolved evidence requires it. An untruncated inventory is complete for tracked candidates, not for real-world obligations; open status is not proof that action is still needed.
 - \`search_loops\` finds a specific tracked topic and \`fetch_loop\` opens it. Loop summaries and stored open status are **priors, not ground truth**. A detail read may return the same \`knowledgeContext.answerPolicy\` and exact \`verifiedSupport\` exception as a page; otherwise re-ground decisive claims in source documents. If a loop detail supplies qualified support, fetch its \`knowledgeContext.documentId\` with \`fetch_many\` before citing that maintained document; \`loop:\` is not a document alias. This reads the maintained projection, not the original sources. Missing document pointers require ordinary source retrieval and citations. The exception never proves an action is still outstanding today.
@@ -211,7 +221,8 @@ Before calling something outstanding, check for a later acceptance, settlement o
 3. If the records disagree, open the exact linked source with \`fetch_many\`; use \`trace_connections\` if the decisive reply or update is not directly linked. Reuse bodies already read. Resolve the particular question from the source's actual scope and qualifications, not from the broader project status.
 4. Report supported remaining action separately from answered/completed requests and unknown current status. If nothing settles the conflict, give both readings with their dates. Missing closure alone is not a follow-up obligation.
 
-Apply this to current and future arrangements too: finding one clear answer is not evidence that nothing superseded it. Check specific later-update leads before repeating an old plan.`;
+Apply this to current and future arrangements too: finding one clear answer is not evidence that nothing superseded it. Check specific later-update leads before repeating an old plan.`
+  );
 }
 
 export function renderAnalyticsRetrievalGuidance(

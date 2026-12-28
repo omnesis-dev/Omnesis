@@ -104,12 +104,84 @@ const payload = z.strictObject({
   date: z.string(),
   Today: lines,
   "This week": lines,
+  Timing: z.array(z.string()).min(1).max(2).optional(),
 });
-export function visible(block: string, obs: Pick<Observation, "request">, issues: string[]) {
+
+// Independently parse every optional relation. Cross-check row identities,
+// displayed clock labels and arithmetic before giving either row credit.
+function timingRows(hint: string) {
+  const overlap = /^(Today|This week) rows ([123]) & ([123]) overlap by ([1-9]\d*) min$/.exec(hint);
+  const ahead = /^(Today|This week) row ([123]) starts ([1-9]\d*) min before row ([123])$/.exec(
+    hint,
+  );
+  const fields = overlap ?? ahead;
+  if (!fields) throw Error("Unrecognized timing relation");
+  return {
+    horizon: fields[1] === "Today" ? ("today" as const) : ("week" as const),
+    i: Number(fields[2]) - 1,
+    j: Number(fields[overlap ? 3 : 4]) - 1,
+    minutes: Number(fields[overlap ? 4 : 3]),
+    overlap: !!overlap,
+  };
+}
+export function retainTiming(hint: string, today: number, week: number) {
+  const { horizon, i, j } = timingRows(hint);
+  return Math.max(i, j) < (horizon === "today" ? today : week);
+}
+function validTiming(
+  hint: string,
+  obs: Pick<Observation, "request" | "capture">,
+  view: z.infer<typeof payload>,
+) {
+  const { horizon, i, j, minutes, overlap } = timingRows(hint);
+  const items = obs.capture.briefs[horizon],
+    lines = horizon === "today" ? view.Today : view["This week"];
+  const a = items[i],
+    b = items[j],
+    zone = obs.request.timeZone;
+  if (!a || !b || i === j || onWire(a, lines[i], zone) || onWire(b, lines[j], zone)) return false;
+  if (
+    [a, b].some(
+      (x) =>
+        x.allDay ||
+        x.kind !== "scheduled" ||
+        (x.status ?? x.kind) !== "scheduled" ||
+        x.at % 60_000 !== 0,
+    )
+  )
+    return false;
+  if (!overlap) return local(a.at, zone) === local(b.at, zone) && b.at - a.at === minutes * 60_000;
+  if (
+    i >= j ||
+    a.until === undefined ||
+    b.until === undefined ||
+    a.until % 60_000 ||
+    b.until % 60_000
+  )
+    return false;
+  const later = a.at > b.at ? a : b;
+  return (
+    a.until >= later.at + minutes * 60_000 &&
+    b.until >= later.at + minutes * 60_000 &&
+    (a.until === later.at + minutes * 60_000 || b.until === later.at + minutes * 60_000)
+  );
+}
+
+export function visible(
+  block: string,
+  obs: Pick<Observation, "request" | "capture">,
+  issues: string[],
+) {
   if (block) {
     const { timeZone, now } = obs.request;
     try {
       const parsed = payload.parse(JSON.parse(block.split("\n").at(-1)!));
+      if (
+        parsed.Timing &&
+        (new Set(parsed.Timing).size !== parsed.Timing.length ||
+          !parsed.Timing.every((hint) => validTiming(hint, obs, parsed)))
+      )
+        throw Error("Unsupported timing");
       if (parsed.zone === timeZone && parsed.date === local(now, timeZone).slice(0, 10))
         return { today: parsed.Today, week: parsed["This week"] };
     } catch {

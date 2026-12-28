@@ -165,6 +165,13 @@ export async function retrieve(
         const row = read.get(id);
         return row ? version(row) : null;
       },
+      // A stale hit may carry an earlier source id. Rebind only against
+      // the same visible row and revision that will supply its read.
+      originalsCurrent: (rows) =>
+        rows.every(({ documentId, sourceId, revision }) => {
+          const row = read.get(documentId);
+          return !!row && row.source === sourceId && version(row) === revision;
+        }),
       // The local shelf and reads share an immutable cutoff. A gateway
       // port may additionally rehydrate stale index hits before release.
       originalPreviews:

@@ -172,6 +172,62 @@ describe("OpenAIResponsesBackend.runTurn", () => {
   const newBackend = () =>
     new OpenAIResponsesBackend({ baseUrl: "http://localhost:18083", model: "o1-pro", apiKey: "k" });
 
+  it.each(["replaced", "omitted", "incomplete", "dropped", "aborted"])(
+    "binds private passages to the counted generation and its completion (%s)",
+    async (mode) => {
+      const measured = vi.fn();
+      const generated = vi.fn();
+      const controller = new AbortController();
+      const terminal =
+        mode === "incomplete"
+          ? {
+              type: "response.incomplete",
+              response: { id: "reply", incomplete_details: { reason: "content_filter" } },
+            }
+          : { type: "response.completed", response: { id: "reply" } };
+      const wire = routedFetch(
+        [jsonResponse({ input_tokens: 30 }), jsonResponse({ input_tokens: 40 })],
+        [
+          sseResponse([
+            { type: "response.output_text.delta", delta: "hello" },
+            ...(mode === "dropped" ? [] : [terminal]),
+          ]),
+        ],
+      );
+      globalThis.fetch = wire;
+      const input = baseInput({
+        caller: { kind: "operator" },
+        [dispatchContext]: {
+          read: () => ({ systemPrompt: "base", userMessage: "question" }),
+          sourcePassages: () => {
+            if (!wire.mock.calls.length) return { section: "previous", confirm: measured };
+            if (mode === "omitted") return;
+            return {
+              section: "current",
+              confirm: wire.mock.calls.length === 1 ? measured : generated,
+            };
+          },
+        },
+      });
+      for await (const event of newBackend().runTurn(input, controller.signal)) {
+        if (event.type === "agent.text.delta") {
+          expect(generated).not.toHaveBeenCalled();
+          if (mode === "aborted") controller.abort();
+        }
+      }
+      const requests = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      const current = mode === "omitted" ? "base" : "base\n\ncurrent";
+      expect(requests.map((body) => body.instructions)).toEqual([
+        "base\n\nprevious",
+        current,
+        current,
+      ]);
+      expect(JSON.stringify(requests)).not.toMatch(/sourcePassages|confirm|dispatchContext/);
+      expect(measured).not.toHaveBeenCalled();
+      expect(generated).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
   it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked"])(
     "grants a read only after a delivered tool result (%s)",
     async (outcome) => {
@@ -258,6 +314,79 @@ describe("OpenAIResponsesBackend.runTurn", () => {
         payload: { result: { kind: outcome === "tool_error" ? "error" : "document" } },
       });
       expect(delivered).toHaveBeenCalledTimes(outcome === "complete" ? 1 : 0);
+      if (outcome === "dropped")
+        expect(events.at(-1)?.payload).toMatchObject({
+          stopReason: "error",
+          failure: { code: "http_response_incomplete" },
+        });
+    },
+  );
+
+  it.each(["dropped", "missing id", "wrong status"])(
+    "never invokes a function or starts an unbound continuation for an incomplete response (%s)",
+    async (ending) => {
+      const tool = fakeToolHandle("check", () => ({
+        kind: "error",
+        code: "unused",
+        message: "unused",
+      }));
+      const invoke = vi.spyOn(tool, "invoke");
+      const response = ending === "wrong status" ? { id: "r1", status: "incomplete" } : {};
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ input_tokens: 30 })],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                id: "i1",
+                call_id: "c1",
+                name: "check",
+                type: "function_call",
+                arguments: "{}",
+              },
+            },
+            ...(ending === "dropped" ? [] : [{ type: "response.completed", response }]),
+          ]),
+        ],
+      );
+      const events = await collect(newBackend().runTurn(baseInput({ tools: [tool] })));
+      expect(invoke).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      expect(events.at(-1)?.payload).toMatchObject({
+        stopReason: "error",
+        failure: { code: "http_response_incomplete" },
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "requires a response id for source receipts but permits a legacy standalone reply (receipt=%s)",
+    async (receipt) => {
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ input_tokens: 30 })],
+        [
+          sseResponse([
+            { type: "response.output_text.delta", delta: "Ready." },
+            { type: "response.completed", response: {} },
+          ]),
+        ],
+      );
+      const confirm = vi.fn();
+      const events = await collect(
+        newBackend().runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: receipt ? () => ({ section: "passage", confirm }) : undefined,
+            },
+          }),
+        ),
+      );
+      expect(confirm).not.toHaveBeenCalled();
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: receipt ? "error" : "end_turn" });
     },
   );
 
@@ -284,10 +413,16 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     globalThis.fetch = fetchSpy;
 
     const refreshAt: number[] = [];
+    const confirmed: number[] = [];
     const pending = collect(
       newBackend().runTurn(
         baseInput({
+          caller: { kind: "operator" },
           [dispatchContext]: {
+            sourcePassages: () => {
+              const attempt = fetchSpy.mock.calls.length;
+              return { section: "same passage", confirm: () => confirmed.push(attempt) };
+            },
             refresh: async () => {
               refreshAt.push(fetchSpy.mock.calls.length);
             },
@@ -309,6 +444,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       ([input]) => !String(input).endsWith("/responses/input_tokens"),
     );
     expect(generationCalls).toHaveLength(3);
+    expect(confirmed).toEqual([3]);
     expect(refreshAt).toContain(2);
     expect(refreshAt).toContain(3);
     expect(textOf(events)).toBe("done");

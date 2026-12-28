@@ -4,6 +4,8 @@
 import { createLogger, hostTimeZone, normalizeTimeZone } from "@omnesis/core";
 import { renderCallerZoneBlock } from "./system-prompt.js";
 import type { OwnerOrientationRequest } from "../brain/knowledge/orientation-types.js";
+import type { ReturningTurn } from "./returning-evidence.js";
+import type { OriginalFence } from "./returning-store.js";
 import type { LabEnabled } from "./lab-tools.js";
 import type { SendOptions, ToolCaller } from "@omnesis/agent";
 
@@ -11,6 +13,7 @@ const log = createLogger("gateway").child("agent:turn-context");
 const TURN_CONTEXT_MS = 200;
 
 interface OwnerOrientation {
+  originalFence?: OriginalFence;
   /** Calendar candidates are hints. The actual originals are validated
    * inside the versioned store snapshot. */
   schedule?: (
@@ -146,6 +149,7 @@ export function prepareTurnContext(
   text: string,
   enabled: LabEnabled = () => false,
   timeZone?: string,
+  returning?: ReturningTurn,
 ): SendOptions["prepareContext"] {
   const owner = caller?.kind === "operator";
   const profile = owner ? reads.profileSection : undefined;
@@ -153,7 +157,7 @@ export function prepareTurnContext(
   const clock = owner ? reads.ownerClock : undefined;
   const orientation = owner ? reads.ownerOrientation : undefined;
   if (!profile && !pages && !clock && !orientation) return undefined;
-  return async (signal) => {
+  return async (signal, turn) => {
     signal.throwIfAborted();
     const generation = erasureGeneration(reads);
     if (generation < 0)
@@ -183,9 +187,12 @@ export function prepareTurnContext(
       const tasks = !!(pages || orientation) && enabled("tasks");
       const suggest = !!pages && brain;
       const query = text.slice(0, 4096);
-      const [facts, modelNote, overview] = await Promise.all([
+      const [facts, modelNote, originals, overview] = await Promise.all([
         profile ? read(() => profile(query, stop)) : "",
         pages ? read(() => pages(text, suggest, stop)) : "",
+        brain && orientation && turn && returning?.prepare
+          ? read(() => returning.prepare!(turn, stop))
+          : undefined,
         orientation && (brain || orientation.retained)
           ? read(() => {
               const { rootMaxChars, excludedSources } = orientation.settings();
@@ -225,6 +232,7 @@ export function prepareTurnContext(
             enabled("brain"),
             enabled("tasks"),
             orientation?.settings(),
+            originals?.valid(),
             day.format((clock ?? Date.now)()),
           ]);
         } catch {
@@ -232,6 +240,9 @@ export function prepareTurnContext(
         }
       };
       return {
+        sourcePassages: originals
+          ? () => (current() && enabled("brain") ? originals.packet() : undefined)
+          : undefined,
         refresh: overview ? () => overview.refresh((clock ?? Date.now)()) : undefined,
         guardStart() {
           const admitted = permission();

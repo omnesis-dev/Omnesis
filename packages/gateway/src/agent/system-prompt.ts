@@ -430,8 +430,9 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
       planRecall +
       " " +
       reconcileRecall +
-      " For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true to see the best alternatives alongside the reads. Open any relevant `unopened` hits with fetch_many before relying on them. If the reads are decisive, answer without another lookup." +
+      " For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true to see the best alternatives alongside the reads. Open any relevant `unopened` hits with fetch_many before relying on them. If the reads are decisive, cite them and answer without another lookup." +
       " Use survey=true for broad exploration when you need a list before choosing what to read. Then fetch_many the decisive originals together." +
+      " Before the final answer, cite each decisive passage together in annotate_many, even for very short answers. If its schema offers finalAnswer, include the exact requested reply there to finish in one call. For ambiguity, ask about distinguishing subjects without volunteering codes or other private values." +
       " On follow-up, pass ids read this turn in `alreadyRead`. Target a missing premise. Stop repeating a lookup when it adds no evidence.\n"
     : "";
   const loopToolsBullets =
@@ -442,9 +443,12 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
       : "";
   const loopsSection =
     (input.brainEnabled ?? input.experimental) &&
-    input.tasksEnabled !== false &&
+    (canRecall || input.tasksEnabled !== false) &&
     input.knowledgeReads !== false
-      ? renderCognitionRetrievalGuidance()
+      ? renderCognitionRetrievalGuidance({
+          ownerRecall: canRecall,
+          tracked: input.tasksEnabled !== false,
+        })
       : "";
   const messageCountToolBullet = input.messageCounts
     ? `\n- **\`count_messages({ from, to?, timeZone?, sourceIds?, limit? })\`** — how many messages the user exchanged with each person over a window, counted across every messaging source and ranked. **For "who do I message / email / talk to most", call this instead of ranking search hits.** See **Who the user communicates with most** below. READ-ONLY.`

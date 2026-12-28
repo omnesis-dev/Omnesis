@@ -34,9 +34,7 @@ export function captureOwnerOrientation(
       const candidates = [
         ...taskCandidates(db, window, check),
         ...calendarCandidates(db, window, check),
-        ...wikiCandidates(db, window, check).filter((row) =>
-          row.refs.every((ref) => !ref.startsWith("wiki:") || canOpen(ref)),
-        ),
+        ...wikiCandidates(db, window, check, canOpen),
       ];
       check();
       const { text, briefs } = renderOrientationBriefs(candidates, window);

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { exclusive, freezeGuard, sealResult, verifyResultSeal } from "../qualification-custody.mjs";
 import { withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
+import { candidate } from "./arrival-candidate.mjs";
 import { snapshots } from "./arrival-story.mjs";
 import { fixture } from "./arrival-fixture.mjs";
 import {
@@ -23,16 +24,36 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v2";
+const version = "arrival-v4";
+// All six presentation orders occur twice. The same model, budget and
+// verifier apply to both selection policies and the originals-only arm.
+const orders = [
+  ["blank", "direct", "originals"],
+  ["blank", "originals", "direct"],
+  ["direct", "originals", "blank"],
+  ["direct", "blank", "originals"],
+  ["originals", "blank", "direct"],
+  ["originals", "direct", "blank"],
+] as const;
 const rawHash = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 const sources = (files: string[]) =>
   hash(files.map((f) => rawHash(readFileSync(new URL(f, import.meta.url)))));
 const contract = () =>
   sources([
-    ...["story", "fixture", "gateway", "ledger", "proof", "questions", "score", "run"].map(
-      (n) => "arrival-" + n + ".mts",
-    ),
+    ...[
+      "story",
+      "fixture",
+      "gateway",
+      "ledger",
+      "proof",
+      "questions",
+      "score",
+      "run",
+      "candidate",
+    ].map((n) => "arrival-" + n + ".mts"),
     "replay.mts",
+    "story.mts",
+    "../../../package-lock.json",
     "../dialogue-bridge.mts",
     "../dialogue-protocol.mts",
     "../dialogue-documents.mts",
@@ -44,47 +65,13 @@ const contract = () =>
     "../gateway.mts",
     "../../watch/codex.ts",
   ]);
-const candidate = () =>
-  sources([
-    ...[
-      "owner-orientation",
-      "orientation-root",
-      "orientation-calendar",
-      "orientation-clock",
-      "orientation-briefs",
-      "orientation-wiki",
-      "orientation-claims",
-      "orientation-tasks",
-      "orientation-analytics",
-      "page-directory",
-      "context-reads",
-      "qualified-support",
-      "read-lookups",
-      "reference-reader",
-      "retrieval-fence",
-      "answer-routes",
-      "source-revision",
-      "source-evidence",
-      "storage-fence",
-      "storage-source-fence",
-      "storage-validation",
-      "storage-read",
-    ].map((name) => "../../../packages/gateway/src/brain/knowledge/" + name + ".ts"),
-    ...["turn-context", "system-prompt", "agent-lifecycle", "service"].map(
-      (name) => "../../../packages/gateway/src/agent/" + name + ".ts",
-    ),
-    "../../../packages/agent/src/instructions/read-only-retrieval.ts",
-    "../../../packages/agent/src/tool-result-text.ts",
-    "../../../packages/agent/src/session.ts",
-    "../../../packages/agent/src/http-backend.ts",
-  ]);
 export function command(args: string[], env: NodeJS.ProcessEnv) {
   const [stage, root, third, fourth] = args;
   if (!root || !isAbsolute(root) || env.CI || env.VITEST || env.NODE_ENV === "test")
     throw Error("Manual arrivals only");
   if (stage === "report" && args.length === 2) return { stage, root } as const;
   const size = (n = "2") => {
-    if (!/^(?:[1-9]|1\d|2[0-4])$/.test(n)) throw Error("Expected 1 to 24 exchanges");
+    if (!/^(?:[1-9]|[12]\d|3[0-6])$/.test(n)) throw Error("Expected 1 to 36 exchanges");
     return Number(n);
   };
   if (stage === "dry" && args.length <= 3) return { stage, root, max: size(third) } as const;
@@ -95,11 +82,11 @@ export function command(args: string[], env: NodeJS.ProcessEnv) {
   throw Error("Invalid arrival command");
 }
 
+const cut = z.strictObject({ image: z.string(), inventoryHash: z.string(), blank: z.string() });
 const snapshot = z.strictObject({
   id: z.string(),
-  image: z.string(),
-  inventoryHash: z.string(),
-  blank: z.string(),
+  maintained: cut,
+  originals: cut,
   question: z.string(),
 });
 const assignment = z.strictObject({
@@ -122,7 +109,7 @@ const outcome = z.discriminatedUnion("state", [
 ]);
 export type Case = {
   id: string;
-  arm: "direct" | "blank";
+  arm: "direct" | "blank" | "originals";
   exposures: z.infer<typeof exposure>[];
   calls: { info: z.infer<typeof round>; usage?: z.infer<typeof usage> }[];
   result?: z.infer<typeof outcome>;
@@ -158,10 +145,13 @@ export async function manual(config: Config, drive = withModel, perform = exchan
     if (stage === "freeze" || stage === "dry") {
       const revision = candidate();
       const worlds = snapshots.map((id) => {
-        const { image, rows, blank } = fixture(id);
-        const packed = gzipSync(image, { level: 1 });
-        put(id + ".db.gz", packed);
-        return { id, image: rawHash(packed), inventoryHash: hash(rows), blank: hash(blank) };
+        const snap = fixture(id);
+        const pack = (name: string, { image, rows, blank }: typeof snap.originals) => {
+          const packed = gzipSync(image, { level: 1 });
+          put(id + name + ".db.gz", packed);
+          return { image: rawHash(packed), inventoryHash: hash(rows), blank: hash(blank) };
+        };
+        return { id, maintained: pack("", snap), originals: pack("-originals", snap.originals) };
       });
       // No question file or solution is opened before the last passive capture.
       const { question } = await import("./arrival-questions.mjs");
@@ -205,10 +195,11 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         if (
           w.id !== snapshots[i] ||
           w.question !== question(w.id) ||
-          take(w.id + ".db.gz", true) !== w.image
+          take(w.id + ".db.gz", true) !== w.maintained.image ||
+          take(w.id + "-originals.db.gz", true) !== w.originals.image
         )
           throw Error("Unbound snapshot");
-        const order = i % 2 ? (["direct", "blank"] as const) : (["blank", "direct"] as const);
+        const order = orders[i % orders.length]!;
         return order.map((arm) => {
           const id = w.id + "-" + arm;
           const exposures: Case["exposures"] = [];
@@ -287,9 +278,13 @@ export async function manual(config: Config, drive = withModel, perform = exchan
           const previous = exposures.length;
           const id = entry.id + "-" + entry.arm;
           const world = plan.worlds.find((w) => w.id === entry.id)!;
-          const packed = readFileSync(join(root, entry.id + ".db.gz"));
-          if (rawHash(packed) !== world.image) throw Error("Changed launch image");
-          const prior = rows.find((r) => r.id === entry.id && r.arm !== entry.arm);
+          const raw = entry.arm === "originals";
+          const chosen = raw ? world.originals : world.maintained;
+          const packed = readFileSync(join(root, entry.id + (raw ? "-originals.db.gz" : ".db.gz")));
+          if (rawHash(packed) !== chosen.image) throw Error("Changed launch image");
+          const prior = raw
+            ? undefined
+            : rows.find((r) => r.id === entry.id && r.arm !== entry.arm && r.arm !== "originals");
           let phase = "start",
             blocked = false,
             admitted = false,
@@ -302,8 +297,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 question: world.question,
                 arm: entry.arm,
                 image: gunzipSync(packed, { maxOutputLength: 128 * 1024 * 1024 }),
-                blank: world.blank,
-                inventoryHash: world.inventoryHash,
+                blank: chosen.blank,
+                inventoryHash: chosen.inventoryHash,
                 expectedShape: prior?.calls[0]?.info.shape,
               },
               {

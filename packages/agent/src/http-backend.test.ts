@@ -551,6 +551,180 @@ describe("HttpChatBackend", () => {
     return { citationReads, tools };
   }
 
+  it("delivers a current original before the first citation without adding a synthetic tool or persisting the packet", async () => {
+    const documentId = "lighthouse";
+    const quote = "The beacon is green.";
+    const { citationReads, tools } = citationTools(documentId, quote);
+    const wire = vi.fn().mockResolvedValueOnce(
+      mockFetchResponse(
+        sseBody(
+          toolUseSSE("cite", "annotate_many", {
+            annotations: [{ documentId, quote }],
+            finalAnswer: "Green.",
+          }),
+        ),
+      ),
+    );
+    globalThis.fetch = wire;
+    const session = new AgentSession({
+      sessionId: "harbor",
+      backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+      caller: { kind: "operator" },
+      systemPrompt: "fixed",
+      tools,
+    });
+    const events: AgentEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const turn = session.send("What color is the beacon?", {
+      prepareContext: async (signal, identity) => {
+        const ctx = { ...identity!, abortSignal: signal };
+        expect(citationReads.requireSurveyReads(ctx, [documentId])).toBe(true);
+        return {
+          systemPromptSection: "overview",
+          sourcePassages: () => ({
+            section: "private packet " + quote,
+            confirm: () => {
+              citationReads.record(
+                ctx,
+                {
+                  ref: { documentId, sourceType: "fixture", sourceId: "studio" },
+                  document: { id: documentId, content: quote },
+                  readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+                },
+                true,
+              );
+            },
+          }),
+        };
+      },
+    });
+    expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
+    expect(wire).toHaveBeenCalledOnce();
+    const body = JSON.parse(wire.mock.calls[0]![1].body);
+    expect(body.messages[0]).toEqual({
+      role: "system",
+      content: "fixed\n\noverview\n\nprivate packet " + quote,
+    });
+    expect(JSON.stringify(body.messages)).not.toMatch(/sourcePassages|confirm|sourceRevision/);
+    expect(events.filter((event) => event.type === "agent.tool.start")).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.text.delta",
+        payload: expect.objectContaining({ delta: "Green." }),
+      }),
+    );
+    expect(JSON.stringify([events, session.historySnapshot()])).not.toContain("private packet");
+  });
+
+  it.each(["dropped", "reason", "sentinel"])(
+    "requires a terminal signal even after an earlier accepted citation (%s)",
+    async (ending) => {
+      const documentId = "compass";
+      const quote = "Turn west.";
+      const { tools } = citationTools(documentId, quote);
+      const last = textOnlySSE(["West."]);
+      if (ending !== "sentinel") last.pop();
+      if (ending !== "reason") last.splice(1, 1);
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("read", "fetch_many", {
+                documents: [{ documentId }],
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("cite", "annotate_many", {
+                annotations: [{ documentId, quote }],
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(last)));
+      const session = new AgentSession({
+        sessionId: "directions",
+        backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+        caller: { kind: "operator" },
+        systemPrompt: "fixed",
+        tools,
+      });
+      const result = await session.send("Which way?").completion;
+      expect(session.citationsSnapshot()).toMatchObject([{ entries: [{ quote }] }]);
+      expect(result.stopReason).toBe(ending === "dropped" ? "error" : "end_turn");
+      if (ending === "dropped") expect(result.failure?.code).toBe("http_response_incomplete");
+    },
+  );
+
+  it("does not invoke an assembled tool when the HTTP stream ends without a terminal signal", async () => {
+    const tool = fakeToolHandle("check", () => ({
+      kind: "error",
+      code: "unused",
+      message: "unused",
+    }));
+    const invoke = vi.spyOn(tool, "invoke");
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody(toolUseSSE("call", tool.name, { query: "fixture" }).slice(0, -2)),
+        ),
+      );
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const events = await Array.fromAsync(backend.runTurn(baseInput({ tools: [tool] })));
+    expect(invoke).not.toHaveBeenCalled();
+    expect(events.at(-1)?.payload).toMatchObject({
+      stopReason: "error",
+      failure: { code: "http_response_incomplete" },
+    });
+  });
+
+  it.each(["replaced", "omitted", "aborted"])(
+    "confirms only the actual generation after an HTTP fallback (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const first = vi.fn();
+      const retry = vi.fn();
+      const wire = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ error: { message: "no stream options" } }, 422))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+      globalThis.fetch = wire;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      for await (const event of backend.runTurn(
+        baseInput({
+          caller: { kind: "operator" },
+          [dispatchContext]: {
+            read: () => ({ systemPrompt: "fixed", userMessage: "question" }),
+            sourcePassages: () =>
+              !wire.mock.calls.length
+                ? { section: "previous", confirm: first }
+                : mode === "omitted"
+                  ? undefined
+                  : { section: "current", confirm: retry },
+          },
+        }),
+        controller.signal,
+      )) {
+        if (event.type === "agent.text.delta") {
+          expect(retry).not.toHaveBeenCalled();
+          if (mode === "aborted") controller.abort();
+        }
+      }
+      expect(wire).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(wire.mock.calls[0]![1].body).messages[0].content).toBe("fixed\n\nprevious");
+      expect(JSON.parse(wire.mock.calls[1]![1].body).messages[0].content).toBe(
+        mode === "omitted" ? "fixed" : "fixed\n\ncurrent",
+      );
+      expect(first).not.toHaveBeenCalled();
+      expect(retry).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
   it.each(["fetch", "cite"])(
     "denies parallel survey citations until the model receives the read (%s first)",
     async (first) => {
@@ -2842,31 +3016,44 @@ describe("HttpChatBackend — a server that truncates the prompt", () => {
     },
   );
 
-  it("fails the turn when the reported prompt tokens cannot cover the request", async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce(mockFetchResponse(sseBody(answerWithUsage(2_050))));
-    const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
-    const events: AgentEvent[] = [];
-    for await (const e of backend.runTurn(baseInput({ systemPrompt: longSystemPrompt() })))
-      events.push(e);
+  it.each([false, true])(
+    "fails the turn when the reported prompt tokens cannot cover the request (source passages=%s)",
+    async (passages) => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(answerWithUsage(2_050))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      const confirm = vi.fn();
+      const input = passages
+        ? baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: () => ({ section: longSystemPrompt(), confirm }),
+            },
+          })
+        : baseInput({ systemPrompt: longSystemPrompt() });
+      for await (const e of backend.runTurn(input)) events.push(e);
+      expect(confirm).not.toHaveBeenCalled();
 
-    const error = events.find((e) => e.type === "agent.error");
-    if (error?.type !== "agent.error") throw new Error("expected agent.error");
-    expect(error.payload.code).toBe("prompt_truncated");
-    expect(error.payload.message).toContain("2050");
-    expect(error.payload.message).toContain("context length");
-    const end = events.at(-1);
-    if (end?.type !== "agent.message.end") throw new Error("expected end");
-    expect(end.payload.stopReason).toBe("error");
-    expect(end.payload.failure?.code).toBe("prompt_truncated");
-    // The server's configuration cut it, not the request: once the operator
-    // raises the context length the same request succeeds, so a background
-    // queue waits for that instead of retiring the work.
-    expect(end.payload.failure?.retryable).toBe(true);
-    expect(agentFailureScope(end.payload.failure!)).toBe("provider");
-    expect(end.payload.usage.inputTokens).toBe(2_050);
-  });
+      const error = events.find((e) => e.type === "agent.error");
+      if (error?.type !== "agent.error") throw new Error("expected agent.error");
+      expect(error.payload.code).toBe("prompt_truncated");
+      expect(error.payload.message).toContain("2050");
+      expect(error.payload.message).toContain("context length");
+      const end = events.at(-1);
+      if (end?.type !== "agent.message.end") throw new Error("expected end");
+      expect(end.payload.stopReason).toBe("error");
+      expect(end.payload.failure?.code).toBe("prompt_truncated");
+      // The server's configuration cut it, not the request: once the operator
+      // raises the context length the same request succeeds, so a background
+      // queue waits for that instead of retiring the work.
+      expect(end.payload.failure?.retryable).toBe(true);
+      expect(agentFailureScope(end.payload.failure!)).toBe("provider");
+      expect(end.payload.usage.inputTokens).toBe(2_050);
+    },
+  );
 
   it("does not act on tool calls the truncated prompt produced", async () => {
     let invoked = false;

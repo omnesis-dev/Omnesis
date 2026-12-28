@@ -70,17 +70,23 @@ Availability checks what the displayed highlights establish before asking a mode
 
 ## From the overview to an answer
 
-Six pairs of fictional situations vary one decision-relevant fact at a time. Each pair shares its question. Each situation runs twice, with the question withheld from highlight selection or available to it. Both arms ask the same question in a fresh owner session with the same long life overview and published pages. The bridge rejects mismatched prompt surroundings. The synthetic verifier establishes the starting state.
+Six pairs of fictional situations vary one decision-relevant fact at a time. Each pair shares its question. Every situation runs three times. All six orders occur twice. Each fresh owner session receives the same question and the same original records, including their IDs.
+
+- `originals` restores the database before any wiki or overview was written and withholds the automatic calendar highlights from the model. The agent can search and open the originals through ordinary owner tools.
+- `blank` adds a published wiki, a life overview and highlights selected before seeing the question.
+- `direct` uses the same maintained pages and lets the question affect which highlights fit. The bridge rejects mismatched surroundings in these two prompts.
+
+The synthetic verifier establishes the maintained state. The control tests a question from a clean start. It follows [Hatchery's comparison with direct retrieval](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory) using the product’s permission checks, search tools and deletion rules. It measures the combined effect of adding maintained views and immediate context. It cannot attribute that difference to a single view.
 
 ```sh
 entry=evals/brain-life/awareness/arrival-run.mts
-node --import tsx "$entry" dry "$DRY" 2
+node --import tsx "$entry" dry "$DRY" 3
 node --import tsx "$entry" report "$DRY"
 node --import tsx "$entry" freeze "$RUN" "$GUARD"
-node --import tsx "$entry" live "$RUN" "$GUARD" 24
+node --import tsx "$entry" live "$RUN" "$GUARD" 36
 node --import tsx "$entry" report "$RUN"
 ```
 
-Use distinct fresh private paths outside the repository for the scripted and live journals. The dry run exercises both arms of one situation. The live limit counts exchanges. Each may spend up to four individually guarded model requests. The 24 exchanges therefore allow at most 96 requests. Inspect first action, necessary clarification or abstention, joint accuracy, visible readings, accepted quotes and retrieval count separately. Annotation calls count as tools. A citation to a page can satisfy a requirement only through an authorized delivered claim. The benchmark uses a structured reply format and a small fictional library. It cannot evaluate the quality of free-form conversation or the writer that would produce such a library.
+Use distinct fresh private paths outside the repository for the scripted and live journals. The dry run exercises all three arms of one situation. The live limit counts exchanges. Each may spend up to four individually guarded model requests. The 36 exchanges therefore allow at most 144 requests. Inspect first action, necessary clarification or abstention, joint accuracy, visible readings, accepted quotes and retrieval count separately. Annotation calls count as tools. A citation to a page can satisfy a requirement only through an authorized delivered claim. The benchmark uses a structured reply format and a small fictional library. It cannot evaluate the quality of free-form conversation or the writer that would produce such a library.
 
-The journal records the first gateway prompt **before** swapping the highlights. Compare `firstDispatchReady` with `observed`. Each arm’s `firstDispatch` separates missing overviews, missing or changed highlights, other mismatches and openings still unobserved. If the bridge refuses an opening before model admission, rerun the same live command with the same journal. An earlier miss stays recorded. The `proven` count includes answers obtained after an unbilled restart. Use `firstPassProven` for the stricter measure over all assignments and `firstPassProvenWithinOneRead` for the same measure with at most one retrieval call. A guard refusal before the first opening records no observation. A started model request is never repeated.
+The journal records the first gateway prompt **before** swapping the highlights. Compare `firstDispatchReady` with `observed`. For the control, an intact opening has no maintained overview. The bridge checks the unique calendar block before removing it. Each arm’s `firstDispatch` separates missing overviews, missing or changed highlights, other mismatches and openings still unobserved. If the bridge refuses an opening before model admission, rerun the same live command with the same journal. An earlier miss stays recorded. The `proven` count includes answers obtained after an unbilled restart. Use `firstPassProven` for the stricter measure over all assignments and `firstPassProvenWithinOneRead` for the same measure with at most one retrieval call. A guard refusal before the first opening records no observation. A started model request is never repeated.

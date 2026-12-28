@@ -46,6 +46,7 @@ import {
 
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import { PendingDocumentReads } from "./pending-document-reads.js";
+import { SourcePassageDelivery } from "./source-passage-delivery.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import {
   serializeToolResultForModel,
@@ -163,6 +164,7 @@ export interface OpenAIResponsesBackendOptions {
  * bound means giving it a form both can carry.
  */
 export class OpenAIResponsesBackend implements ChatBackend {
+  readonly supportsSourcePassages = true;
   readonly name = "http";
   readonly model: string;
 
@@ -207,6 +209,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
     const reply = citedReply(input, signal);
     const reads = new PendingDocumentReads();
+    const passages = new SourcePassageDelivery(input);
     const tools = convertToolsToResponses(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
     const { instructions, input: initialInput } = convertHistoryToResponsesInput(
@@ -308,11 +311,11 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
       // Only the first input contains this turn's user message. A continuation
       // references the preceding provider response and supplies new instructions.
-      const bind = () => {
+      const bind = (purpose: "count" | "generate") => {
         if (!context) return;
         if (previousResponseId === undefined) allowed = context.guardStart?.();
         const prompt = context.read();
-        body.instructions = prompt.systemPrompt;
+        body.instructions = passages.bind(prompt.systemPrompt, purpose);
         if (nextInput === initialInput)
           initialInput[initialInput.length - 1] = { role: "user", content: prompt.userMessage };
         return guardedTransport(allowed);
@@ -320,7 +323,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
       // Recount once if a refresh restored text missing from the count,
       // or an over-limit count would close the chat on an obsolete prompt.
       for (let attempt = 0; attempt < 2; attempt++) {
-        const countedInput = await this.countInputTokens(body, signal, bind);
+        const countedInput = await this.countInputTokens(body, signal, () => bind("count"));
         if (attempt === 0 && refresh && !signal?.aborted) await refresh();
         if (signal?.aborted || revoked()) {
           yield wrapEvent("agent.message.end", {
@@ -339,11 +342,11 @@ export class OpenAIResponsesBackend implements ChatBackend {
           this.contextSafetyMarginTokens,
           this.modelLimits,
         );
-        if (context && (exceeds || (attempt === 0 && refresh))) {
+        if (context && (exceeds || (attempt === 0 && (refresh || passages.enabled)))) {
           const current = context.read();
           const user = nextInput === initialInput ? initialInput.at(-1) : undefined;
           if (
-            body.instructions !== current.systemPrompt ||
+            body.instructions !== passages.bind(current.systemPrompt, "compare") ||
             (user && "content" in user && user.content !== current.userMessage)
           )
             continue;
@@ -397,7 +400,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
               }
               deadline = AbortSignal.timeout(generationTimeoutMs);
             }
-            return this.post(body, deadline, signal, bind());
+            return this.post(body, deadline, signal, bind("generate"));
           },
           {
             ...input.rateLimitPatience,
@@ -553,6 +556,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
       const thinkFilter = createThinkTagFilter();
       const callsByItem = new Map<string, ResponsesFunctionCall>();
       let responseId: string | undefined;
+      let completed = false;
       let streamFailure:
         { code: string; message: string; contextWindowExceeded: boolean } | undefined;
       let incompleteReason: string | undefined;
@@ -620,9 +624,12 @@ export class OpenAIResponsesBackend implements ChatBackend {
             case "response.completed":
             case "response.incomplete": {
               if (ev.type === "response.incomplete") {
-                incompleteReason = ev.response?.incomplete_details?.reason ?? "unknown";
-              }
-              responseId = ev.response?.id;
+                incompleteReason = ev.response?.incomplete_details?.reason || "unknown";
+              } else if (ev.response?.status && ev.response.status !== "completed") {
+                incompleteReason = "unknown";
+              } else completed = true;
+              const id = ev.response?.id;
+              responseId = typeof id === "string" && id.trim() ? id : undefined;
               {
                 // `input_tokens` is the total input (cached + fresh); split the
                 // cached portion out so it can be priced at the cache-hit rate,
@@ -716,6 +723,17 @@ export class OpenAIResponsesBackend implements ChatBackend {
         });
         return;
       }
+      // A closed stream alone proves neither delivery nor a successful turn.
+      // An id-less completion can only finish an ordinary, standalone reply.
+      // Tool outputs must never be sent without their previous_response_id.
+      const needsId = callsByItem.size > 0 || !!previousResponseId || passages.enabled || !!reply;
+      if (!incompleteReason && (!completed || (needsId && !responseId))) {
+        streamFailure ??= {
+          code: "http_response_incomplete",
+          message: RESPONSE_INCOMPLETE_MESSAGE,
+          contextWindowExceeded: false,
+        };
+      }
       if (streamFailure) {
         yield wrapEvent("agent.error", {
           sessionId,
@@ -793,6 +811,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         return;
       }
 
+      passages.confirm(!!responseId, signal);
       reads.confirm(!!responseId, signal);
       if (calls.length === 0) {
         yield wrapEvent("agent.message.end", {

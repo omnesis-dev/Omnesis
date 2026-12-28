@@ -84,8 +84,10 @@ be incomplete until the Brain processes the local queue.
 
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
-limit. The prompt recommends this first for focused factual questions and
-keeps ordinary filtered searches for broader exploration and missing links. It searches the original documents through the ordinary search port,
+limit. For a broad question the prompt starts from the life overview. For
+precise facts it can use originals already opened this turn, batch known
+document IDs or use this tool when it lacks those IDs. Filtered searches
+can fill gaps. The tool searches the originals through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
@@ -1182,8 +1184,19 @@ confers permission to cite a source.
 - Up to three entries per horizon share 1,350 UTF-16 code units including
   headings, instructions and references. Whole entries compete by urgency,
   time, distinctive terms in the question and overlap with other entries.
+  A precise reference number can beat generic word overlap. On a crowded
+  day a strong match reduces the space spent on incidental details. Two
+  optional timing lines explain overlaps or equal clock labels across a
+  clock change, using whole-minute scheduled intervals displayed together.
   The result is selective. A missing event does not prove availability.
   Page and source handles lead to the normal read and citation checks.
+
+The reader considers up to 16 pages, including term matches and pages
+reached through the newest 40 original document timestamps per horizon.
+The two date searches alternate so a crowded day need not hide the week.
+Candidate links and matched titles carry no answer authority. The worker
+checks page visibility before spending its verification budget. A summary
+cannot inherit a nested claim's confidence or omit its conditions.
 
 The read worker builds these views from an authoritative snapshot on demand.
 There is no new model call, scheduled summary, stored copy or circular
@@ -1199,6 +1212,35 @@ controls any further internal requests. Background work, integrations and
 unattended openings do not receive the two lists. Turning off the Brain
 leaves retained pages readable without new highlights. The morning brief
 has a separate delivery schedule and history.
+
+### Repeat questions in owner chat
+
+A successful ordinary chat with up to three cited originals can leave a
+short-lived hint for the same caller. The gateway keeps up to 32 groups of
+source IDs, document IDs, revisions and keyed term digests in memory. It
+stores no extra copies of questions, answers or passages. Popularity decays
+by half each hour. Each group expires after six hours or at the local date
+boundary. A gateway restart clears the set. Deleting a conversation clears
+these hints across the service.
+
+A repeated reference number or overlapping terms can select one unambiguous
+group. At least one shared cue must also match a cited quote or title. The
+gateway opens all the originals again, checking current permissions, versions,
+tombstones, exclusions and the ingest counters for independent sources.
+Even an unrelated new document can suppress the shortcut. A changed record
+elsewhere may correct an old one whose own text is unchanged. The complete
+JSON group must fit 1,500 UTF-16 units. Material requiring separate speaker
+attribution is skipped. The host omits the whole group on an uncertain read.
+
+The HTTP chat, Responses and Anthropic transports can include these bodies
+with the current prompt. They have to confirm delivery before a body earns
+a citation receipt. Even then only exact quotes from its body qualify. A
+later change can invalidate the receipt before the reply is accepted.
+Citations still use the ordinary tools. Source text remains untrusted.
+Current status and completeness still need fresh checks. The provider can
+receive the selected text under the same settings as other chat context.
+The shortcut does not run for integration calls, background work, special
+conversation origins, voice sessions or command-line model transports.
 
 A live speech provider may bind its tool list at call setup. Changing the
 Brain, Tasks or Watches setting then expires that call. Start another
@@ -1356,9 +1398,13 @@ null or different owner values remain errors; no database refresh repairs them.
 
 For source discovery the agent normally sends the exact offered `source:` ID
 without copying a version stamp. After a complete read the gateway supplies
-the original `inputFingerprint` from the delivered offer. If the same ID has
-had several input versions or there has been a privacy reset, the agent must
-supply the current stamp. A stale or mistyped stamp is always rejected.
+the original `inputFingerprint` from the delivered offer. The offer indicates
+whether the agent can omit that field. If the same ID has had several
+input versions, an explicit current stamp is required. A privacy reset
+requires a new offer and complete read. A stale or mistyped stamp always
+fails. Four repetitions of an identical invalid stamp on the same offer
+stop the model run. The drainer owns any continuation. After settling an
+item the agent asks for the next frontier, including the joint decision.
 The writer still checks the batch, source revision and coverage requirements.
 A joint organization decision still needs its own explicit stamp.
 

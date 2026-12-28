@@ -218,7 +218,14 @@ it("distinguishes routing from a recorded action and refuses relabelling a settl
       review: "unchanged",
       targets: ["wiki"],
     }),
-  ).toEqual({ ...routed, data: { ...routed.data, recordedAction: false } });
+  ).toEqual({
+    ...routed,
+    data: {
+      ...routed.data,
+      recordedAction: false,
+      nextAction: expect.stringContaining("knowledge_next_frontier({})"),
+    },
+  });
   for (const args of [{ id: completion.id }, completion]) {
     expect(await invoke("knowledge_discovery_complete", { ...args, review: "use" })).toMatchObject({
       kind: "error",
@@ -244,7 +251,12 @@ it("reports an accepted action only for its source and keeps a joint decision se
   await invoke("knowledge_propose_page");
   expect(await invoke("knowledge_discovery_complete", { ...completion, review: "use" })).toEqual({
     ...terminal,
-    data: { ...terminal.data, recordedAction: true, jointDecisionPending: true },
+    data: {
+      ...terminal.data,
+      recordedAction: true,
+      jointDecisionPending: true,
+      nextAction: expect.stringMatching(/knowledge_next_frontier.*joint decision.*done=true/),
+    },
   });
 });
 
@@ -537,7 +549,7 @@ it("fills an omitted stamp from one delivered offer only after a complete read",
   expect(await complete()).toMatchObject({ kind: "structured" });
   expect(f.settled).toHaveBeenCalledWith({ ...input, inputFingerprint: "fp" }, expect.anything());
   expect(input).not.toHaveProperty("inputFingerprint");
-  for (const inputFingerprint of ["", "mistyped"]) {
+  for (const inputFingerprint of ["", "mistyped", null, 42]) {
     expect(
       await f.invoke("knowledge_discovery_complete", { ...input, inputFingerprint }),
     ).toMatchObject({ code: "revision_conflict" });
@@ -553,9 +565,11 @@ it("requires an explicit stamp after differing offers, even when the first comes
   let stamp = "first";
   const f = fixture({ truncated: false, stamp: () => stamp });
   const complete = () => f.invoke("knowledge_discovery_complete", { id: "source:doc" });
-  for (const value of ["first", "first", "second", "second", "first"]) {
+  for (const [index, value] of ["first", "first", "second", "second", "first"].entries()) {
     stamp = value;
-    await f.invoke("knowledge_next_frontier");
+    expect(await f.invoke("knowledge_next_frontier")).toMatchObject({
+      data: { items: [{ sourceRead: { omitFingerprint: index < 2 } }] },
+    });
     await complete();
   }
   expect(f.settled).toHaveBeenCalledTimes(2);
@@ -564,7 +578,7 @@ it("requires an explicit stamp after differing offers, even when the first comes
     await f.invoke("knowledge_discovery_complete", { id: "source:doc", inputFingerprint: "first" }),
   ).toMatchObject({ kind: "structured" });
 });
-it("does not infer a stamp across an erasure even with another complete same-version read", async () => {
+it("requires a fresh offer across an erasure even with another complete same-version read", async () => {
   db.exec(
     "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
   );
@@ -576,6 +590,102 @@ it("does not infer a stamp across an erasure even with another complete same-ver
     code: "revision_conflict",
   });
   expect(f.settled).not.toHaveBeenCalled();
+});
+it("allows omission for unchanged inputs only after renewed delivery and discards prior actions", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const { invoke, settled } = fixture({
+    truncated: false,
+    proposal: { kind: "structured", resultType: "knowledge_propose_page", data: {} },
+  });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  const commits: Array<() => void> = [];
+  const renewed = await invoke(
+    "knowledge_next_frontier",
+    {},
+    {
+      structuredReadDelivery: {
+        maxCharacters: 45_000,
+        stage: (_data, commit) => commits.push(commit),
+      },
+    },
+  );
+  expect(renewed).toMatchObject({
+    data: { items: [{ sourceRead: { status: "complete", omitFingerprint: true } }] },
+  });
+  const input = { id: completion.id, review: "unchanged" };
+  const complete = (extra = {}) => invoke("knowledge_discovery_complete", { ...input, ...extra });
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  for (const commit of commits) commit();
+  expect(await complete({ review: "use" })).toMatchObject({ code: "source_use_required" });
+  expect(await complete({ inputFingerprint: "mistyped" })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(await complete()).toMatchObject({ data: { settled: true, recordedAction: false } });
+  expect(settled).toHaveBeenCalledOnce();
+  expect(settled).toHaveBeenCalledWith({ ...input, inputFingerprint: "fp" }, expect.anything());
+});
+it("still needs a complete current read when a renewed unchanged offer is truncated", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const f = fixture();
+  await f.invoke("knowledge_next_frontier");
+  await f.invoke("knowledge_reference");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  expect(await f.invoke("knowledge_next_frontier")).toMatchObject({
+    data: { items: [{ sourceRead: { status: "required", omitFingerprint: true } }] },
+  });
+  const complete = () => f.invoke("knowledge_discovery_complete", { id: completion.id });
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+  await f.invoke("knowledge_reference");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledOnce();
+});
+it("bounds repeated identical stamp mistakes even when the same offer is refreshed", async () => {
+  const f = fixture({ truncated: false, stamp: () => "a".repeat(64) });
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await f.invoke("knowledge_next_frontier");
+    const result = await f.invoke("knowledge_discovery_complete", {
+      id: completion.id,
+      inputFingerprint: "b".repeat(66),
+    });
+    expect(result).toMatchObject({
+      code: attempt === 4 ? "tool_iteration_cap" : "revision_conflict",
+    });
+  }
+  expect(f.settled).not.toHaveBeenCalled();
+});
+it("does not accumulate stamp mistakes across changes of value, offer or privacy generation", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  let stamp = "first";
+  const f = fixture({ truncated: false, stamp: () => stamp });
+  const refuse = async (inputFingerprint: string) => {
+    await f.invoke("knowledge_next_frontier");
+    for (let attempt = 0; attempt < 3; attempt++)
+      expect(
+        await f.invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint }),
+      ).toMatchObject({ code: "revision_conflict" });
+  };
+  await refuse("wrong");
+  await refuse("different");
+  stamp = "second";
+  await refuse("different");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await refuse("different");
+  expect(await f.invoke("knowledge_discovery_complete", { id: completion.id })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint: stamp }),
+  ).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledOnce();
 });
 it("requires its own offered snapshot and does not inherit predecessor read receipts", async () => {
   const predecessor = fixture({ truncated: false });
@@ -1103,7 +1213,9 @@ it("does not advertise whole read progress across privacy erasure", async () => 
 it("keeps read-progress overhead within the engine frontier reservation", () => {
   for (const status of ["required", "partial", "complete", "unavailable"])
     expect(
-      JSON.stringify({ sourceRead: { status, nextOffset: Number.MAX_SAFE_INTEGER } }).length,
+      JSON.stringify({
+        sourceRead: { status, nextOffset: Number.MAX_SAFE_INTEGER, omitFingerprint: false },
+      }).length,
     ).toBeLessThanOrEqual(SOURCE_READ_PROGRESS_CHARS);
 });
 

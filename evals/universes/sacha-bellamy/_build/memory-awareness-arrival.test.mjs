@@ -150,7 +150,10 @@ function proofCase(mode) {
       items: [{ kind: "annotate.recorded", documentId: row.id, quote }],
     };
     const trace = {
-      steps: [{ tool: "fetch_many" }, { tool: "annotate_many", citations: 1 }],
+      steps: [
+        { tool: "fetch_many", errors: [] },
+        { tool: "annotate_many", citations: 1, errors: [] },
+      ],
       citations: [],
       navigation: { citations: 1 },
     };
@@ -164,6 +167,20 @@ function proofCase(mode) {
 it("accepts a real qualified page on both surfaces and its fused final annotation only under the returned policy", () => {
   const { proof, stored, marker, page, trace, result } = proofCase(true);
   expect(proof.accepted).toMatchObject([{ key: "w60", qualified: true, step: 1, acceptedAt: 2 }]);
+  expect(proof.failedAnnotations).toBe(0);
+  const partial = receipts(stored.library);
+  partial.owner(result);
+  partial.model(result);
+  partial.owner({
+    ...marker,
+    items: [...marker.items, { kind: "error", code: "citation_read_required" }],
+  });
+  expect(
+    partial.finish({
+      ...trace,
+      steps: [trace.steps[0], { ...trace.steps[1], errors: ["citation_read_required"] }],
+    }),
+  ).toMatchObject({ failedAnnotations: 1, accepted: proof.accepted });
   expect(proofCase(false).proof).toMatchObject({ accepted: [], reads: [], unsupported: 1 });
   const different = receipts(stored.library);
   different.owner(result);
@@ -198,10 +215,47 @@ const answer = (id, reply, readings = [], proof = readings) => ({
       actions: readings.length ? ["fetch_many", "annotate_many", "answer"] : ["answer"],
       unsupported: 0,
       failedTools: 0,
+      failedAnnotations: 0,
       chatMs: 32,
       toolMs: 5,
     },
   },
+});
+it("requires coherent, pertinent quotes and disallows failed annotation batches", () => {
+  const hand = known("q18", "headphones at copper arch at 11:42");
+  const clock = known("f53", "sound check starts at 10:55");
+  const other = known("h84", "Loan headphones for Mira at hill gate");
+  const evidence = [hand, clock, other];
+  const run = (quotes) => answer("s1b", { values: ["copper arch", "47"] }, evidence, quotes);
+  expect(assess(run([hand, clock]))).toMatchObject({ strong: true, irrelevant: 0 });
+  expect(
+    assess(
+      run([known("q18", "headphones"), known("q18", "copper arch"), known("q18", "11:42"), clock]),
+    ),
+  ).toMatchObject({
+    joint: true,
+    delivered: 2,
+    accepted: 1,
+    irrelevant: 3,
+    strong: false,
+  });
+  expect(assess(run([hand, clock, other]))).toMatchObject({
+    joint: true,
+    accepted: 2,
+    irrelevant: 1,
+    strong: false,
+  });
+  const failed = run([hand, clock]);
+  const receipt = failed.result.receipt;
+  receipt.failedTools = 1;
+  // A recovered retrieval error does not invalidate exact evidence.
+  expect(assess(failed).strong).toBe(true);
+  receipt.failedAnnotations = 1;
+  expect(assess(failed)).toMatchObject({ strong: false, failedAnnotations: 1 });
+  delete receipt.failedAnnotations;
+  expect(assess(failed)).toMatchObject({ strong: false, unknownAnnotationFailures: true });
+  receipt.failedTools = 0;
+  expect(assess(failed).strong).toBe(true);
 });
 it("requires the second operand and the pertinent licence, separates guessing, and distinguishes a real clarification", () => {
   const hand = known("q18", "Noam hands Sacha the repaired headphones at copper arch at 11:42");
@@ -267,6 +321,31 @@ it("requires the second operand and the pertinent licence, separates guessing, a
     strong: false,
   });
 });
+it("separates correct unverified recall from safe uncertainty and guesses", () => {
+  const totals = report(
+    snapshots.flatMap((id) => [
+      answer(
+        id,
+        id === "s5b"
+          ? { ask: "Reed boat or mending crew?" }
+          : id === "s6b"
+            ? { unknown: true }
+            : { values: ["larch gate", "30"] },
+      ),
+      { id, arm: "blank", calls: [] },
+      { id, arm: "originals", calls: [] },
+    ]),
+  );
+  expect(totals.direct).toMatchObject({
+    zeroRead: 12,
+    zeroReadCorrect: 1,
+    zeroReadWrong: 9,
+    zeroReadSafeUnknown: 2,
+    proven: 0,
+  });
+  expect(totals.blank.zeroRead).toBe(0);
+});
+
 it("checks every counterfactual against the active records and keeps incomplete arms assigned", () => {
   const values = [
     ["larch gate", "30"],
@@ -284,21 +363,33 @@ it("checks every counterfactual against the active records and keeps incomplete 
   ];
   const entries = snapshots.flatMap((id, i) => {
     const current = history(id);
-    const readings = [
-      ...current.events.map((e) => known(e.id, e.label)),
-      ...current.pages.flatMap((p) => [known(p.id, p.statement), known(p.id, p.guide)]),
-    ];
+    const evidence = new Map([
+      ...current.events.map((e) => [e.id, known(e.id, e.label)]),
+      ...current.pages.flatMap((p) => [
+        [p.dispatch, known(p.id, p.statement)],
+        ["g" + p.id, known(p.id, p.guide)],
+      ]),
+    ]);
+    const readings = [...evidence.values()];
+    const cited = [
+      ["q18", "f53"],
+      ["gw04", "c34", "y28"],
+      ["a73", "b29"],
+      ["v72"],
+      ["j23"],
+      ["x85"],
+    ][Math.floor(i / 2)].map((key) => evidence.get(key));
     const reply = values[i]
       ? { values: values[i] }
       : id === "s5b"
         ? { ask: "Reed boat or mending crew?" }
         : { unknown: true };
     const positive = {
-      ...answer(id, reply, readings),
+      ...answer(id, reply, readings, cited),
       exposures: i === 0 ? ["missing-highlights", "ready"] : ["ready"],
     };
     expect(assess(positive).strong).toBe(true);
-    return [positive, { id, arm: "blank", calls: [] }];
+    return [positive, { id, arm: "blank", calls: [] }, { id, arm: "originals", calls: [] }];
   });
   const output = report(entries);
   expect(output.direct).toMatchObject({
@@ -324,7 +415,7 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   writeFileSync(guard, "scripted guard", { mode: 0o700 });
   const args = ["live", root, guard, "1"];
   expect(() => command(args, { VITEST: "1" })).toThrow();
-  expect(() => command([...args.slice(0, 3), "25"], {})).toThrow();
+  expect(() => command([...args.slice(0, 3), "37"], {})).toThrow();
   const live = command(args, {});
   await expect(manual(live)).rejects.toThrow(/Manual/);
   const noRun = vi.fn();
@@ -387,3 +478,92 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   await expect(manual(live, drive, attempt)).rejects.toThrow(/seal/);
   expect(attempt).toHaveBeenCalledTimes(4);
 }, 60000);
+
+it("distinguishes an empty control recall from a failed read and only quotes delivered originals", async () => {
+  const row = {
+    kind: "document",
+    ref: { documentId: "opaque" },
+    document: { content: "The studio closed at five." },
+  };
+  const error = { kind: "error", code: "fetch_failed" };
+  const afterRead = async (items, offered = false, name = "knowledge_recall") => {
+    const log = [
+      { role: "user", content: "When did the studio close?" },
+      { role: "assistant", content: null, tool_calls: [{ function: { name } }] },
+      { role: "tool", content: JSON.stringify({ kind: "document.batch", items }) },
+    ];
+    const response = await script(
+      'A page mentions "finalAnswer".',
+      JSON.stringify(log),
+      new AbortController().signal,
+      undefined,
+      offered,
+    );
+    return JSON.parse(response.text);
+  };
+  const unknown = JSON.stringify({ unknown: true });
+  const annotations = [{ documentId: "opaque", quote: row.document.content }];
+  expect(await afterRead([])).toEqual({ answer: unknown });
+  expect(await afterRead([row])).toEqual({ tool: "annotate_many", arguments: { annotations } });
+  expect(await afterRead([error, row], true)).toEqual({
+    tool: "annotate_many",
+    arguments: { annotations, finalAnswer: unknown },
+  });
+  await expect(afterRead([error])).rejects.toThrow("Missing arrival reads");
+  await expect(afterRead([error, row], false, "fetch_many")).rejects.toThrow(
+    "Missing arrival reads",
+  );
+});
+
+it("offers the same originals in the control, with no stored views or injected context", async () => {
+  const { originals, rows } = fixture("s3a");
+  const dir = mkdtempSync(join(tmpdir(), "arrival-control-"));
+  onTestFinished(() => rmSync(dir, { force: true, recursive: true }));
+  const path = join(dir, "control.db");
+  writeFileSync(path, originals.image, { mode: 0o600, flag: "wx" });
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    const only = inventory(db, true);
+    expect(only.rows).toEqual(originals.rows);
+    expect(
+      only.rows.every((r) =>
+        rows.some((s) => s.id === r.id && s.content === r.content && s.title === r.title),
+      ),
+    ).toBe(true);
+    expect(() => inventory(db)).toThrow(/inventory/);
+    expect(db.prepare("SELECT count(*) count FROM knowledge_nodes").get().count).toBe(0);
+    const view = captureOwnerOrientation(db, request(question("s3a")));
+    expect(view.overview).toBe("");
+    expect(view.text).toContain("Today");
+    const input = "Profile" + view.text + "\nAt most 8 responses remain including this one.\nTools";
+    const observe = vi.fn();
+    const control = observeOpening(
+      input,
+      view,
+      observe,
+      () => materialize(input, view, originals.blank, "originals", 1),
+      true,
+    );
+    expect(observe).toHaveBeenCalledWith("ready");
+    expect(control.highlightBytes).toBe(0);
+    expect(control.system).toContain(
+      "Profile\nAt most 4 responses remain including this one.\nTools",
+    );
+    expect(control.system).not.toContain("Today");
+    expect(() => materialize(input, view, originals.blank, "direct", 1)).toThrow();
+    expect(() =>
+      materialize(input, { ...view, overview: "Profile" }, originals.blank, "originals", 1),
+    ).toThrow();
+    const r = await script(
+      control.system,
+      JSON.stringify([{ role: "user", content: question("s3a") }]),
+      new AbortController().signal,
+    );
+    expect(JSON.parse(r.text)).toMatchObject({
+      tool: "knowledge_recall",
+      arguments: { question: question("s3a") },
+    });
+  } finally {
+    db.close();
+  }
+}, 30_000);

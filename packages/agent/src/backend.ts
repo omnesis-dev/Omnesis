@@ -384,6 +384,9 @@ export function startLlmRequest(
  * but serializing, logging JSON or compacting a transcript cannot copy it. */
 export const dispatchContext = Symbol("dispatchContext");
 
+/** Host-only. Reading a candidate for a token count never grants a citation. */
+export type SourcePassages = () => { section: string; confirm: () => void } | undefined;
+
 export interface TurnInput {
   sessionId: string;
   /** ID the session pre-allocates for the assistant message we're about to emit. */
@@ -420,6 +423,8 @@ export interface TurnInput {
    * tool execution or a retry delay. Never pass these callbacks to a provider. */
   [dispatchContext]?: {
     read(): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
+    /** Only transports with a generation delivery check can use these passages. */
+    sourcePassages?: SourcePassages;
     /** Bounded host revalidation of the original snapshot after a wait.
      * Never call on a continuation that inherits model input. */
     refresh?: () => Promise<void>;
@@ -512,6 +517,8 @@ export interface ReasoningBound {
 }
 
 export interface ChatBackend {
+  /** Confirms generation-time original passage delivery before executing tools. */
+  readonly supportsSourcePassages?: boolean;
   readonly name: string;
   readonly model: string;
 

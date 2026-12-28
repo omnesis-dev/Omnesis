@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { runSchemaSetup } from "../../data/schema.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { orientationSourceBudget } from "./orientation-claims.js";
@@ -71,6 +72,28 @@ function page(id: string, refs: string[], state: Omit<KnowledgeClaimState, "id">
 
 const read = (excludedSources: string[] = []) =>
   db.transaction(() => wikiCandidates(db, { ...window, excludedSources }, () => {}))();
+
+it("reserves the proof budget for pages the agent can actually open", () => {
+  for (let n = 0; n < 6; n++) {
+    const id = "notice" + n;
+    original(id, recent, statement + ".".repeat(n === 5 ? 20_000 : 102_400));
+    const evidence = registerKnowledgeEvidence(
+      db,
+      { documentId: id, contentHash: "body", quote: statement },
+      now,
+    );
+    page(id, ["source:" + id + "#evidence:" + evidence.id]);
+  }
+  const rows = db.transaction(() =>
+    wikiCandidates(
+      db,
+      window,
+      () => {},
+      (ref) => ref === "wiki:notice5",
+    ),
+  )();
+  expect(rows).toMatchObject([{ refs: ["wiki:notice5", "source:notice5"] }]);
+});
 
 it("dates and links only the supporting originals while checking visibility of the entire claim", () => {
   original("announcement", earlier);
@@ -168,4 +191,154 @@ it("counts titles and metadata and limits the number of tiny reads independently
   for (let i = 0; i < 64; i++) expect(admit("tiny")).toBe(true);
   expect(admit("tiny")).toBe(false);
   expect(orientationSourceBudget(db, () => {})("tiny")).toBe(true);
+});
+
+function buryPage() {
+  original("old", "2026-05-08T09:00:00Z", statement);
+  for (let n = 0; n < 18; n++) page("earlier_" + n, ["source:old"]);
+}
+
+it("can follow a fresh supporting record beyond both the page and claim windows without scanning", () => {
+  original("bulletin", recent);
+  original("obsolete", "2026-01-02T00:00:00Z", "The east wing was repainted.");
+  const id = "west_notice";
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      id,
+      kind: "wiki",
+      title: "Relocation news",
+      expectedRevision: 0,
+      markdown: [
+        ...Array.from(
+          { length: 20 },
+          (_, n) =>
+            `<claim id="a_${n}" refs="source:obsolete">The east wing was repainted.</claim>`,
+        ),
+        `<claim id="west" refs="source:bulletin">${statement}</claim>`,
+      ].join("\n"),
+      inputVersions: { "source:obsolete": "body", "source:bulletin": "body" },
+    },
+    now - 1,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  buryPage();
+  const recording = recordStatements(db);
+  try {
+    expect(read()).toMatchObject([
+      { text: statement, refs: ["wiki:west_notice", "source:bulletin"] },
+    ]);
+  } finally {
+    recording.stop();
+  }
+  expect(
+    ledgerScans(db, recording.statements, [
+      "documents",
+      "knowledge_dependencies",
+      "knowledge_claims",
+    ]),
+  ).toEqual([]);
+  expect(read(["fixture:bulletin"])).toEqual([]);
+  db.prepare("UPDATE documents SET content_hash='v2' WHERE id='bulletin'").run();
+  expect(read()).toEqual([]);
+});
+
+it("uses a distinctive query to reach a current page missed by both chronological windows", () => {
+  const phrase = "The ceramic turntable now uses a graphite bearing.";
+  original("parts", earlier, phrase);
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      id: "workshop",
+      kind: "wiki",
+      title: "Wheel maintenance",
+      expectedRevision: 0,
+      markdown: `<claim id="drive" refs="source:parts">${phrase}</claim>`,
+      inputVersions: { "source:parts": "body" },
+    },
+    now - 1,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    node.id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  buryPage();
+  for (let i = 0; i < 200; i++) original("noise" + i, recent);
+  for (let i = 0; i < 200; i++) original("prior" + i, "2026-07-08T14:20:17Z");
+  const cue = () =>
+    db.transaction(() =>
+      wikiCandidates(
+        db,
+        { ...window, query: "Which bearing for the ceramic turntable?" },
+        () => {},
+      ),
+    )();
+  expect(read()).toEqual([]);
+  expect(cue()).toEqual([]);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(cue()).toMatchObject([{ text: phrase, refs: ["wiki:workshop", "source:parts"] }]);
+  db.prepare("UPDATE knowledge_nodes SET title='New title' WHERE id=?").run(node.id);
+  expect(cue()).toEqual([]);
+});
+
+it("does not flatten a temporarily valid observation into an enduring fact", () => {
+  original("note", recent);
+  page("temporary", ["source:note"], {
+    validFrom: now - 60000,
+    validUntil: now + 60000,
+    attribution: "Workshop steward",
+  });
+  expect(read()[0]?.status).toContain(
+    "Workshop steward · valid from 2026-07-09T15:59:00.000Z · valid before 2026-07-09T16:01:00.000Z",
+  );
+});
+
+it("keeps a standalone sibling without repeating an expired child through its verified parent", () => {
+  original(
+    "notice",
+    recent,
+    "Access to the workshop requires a pass. The studio moved to the west wing.",
+  );
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      id: "access",
+      kind: "wiki",
+      title: "Workshop updates",
+      expectedRevision: 0,
+      markdown:
+        '<claim id="access" refs="source:notice">Access to the workshop <claim id="rule" refs="source:notice">requires a pass.</claim></claim>\n\n' +
+        `<claim id="move" refs="source:notice">${statement}</claim>`,
+      claims: [{ id: "rule", validUntil: now }],
+      inputVersions: { "source:notice": "body" },
+    },
+    now,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    node.id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  expect(
+    readQualifiedKnowledgeSupport(db, node.id, { now }).verifiedSupport.map((r) => r.ref),
+  ).toContain("wiki:access#claim:access");
+  expect(read().map((row) => row.text)).toEqual([statement]);
+});
+
+it("gives early-week evidence a route even when today's active pages exhaust the ordinary window", () => {
+  original("week", earlier);
+  page("week", ["source:week"]);
+  for (let n = 0; n < 18; n++) {
+    original("now_" + n, recent);
+    page("today_" + n, ["source:now_" + n]);
+  }
+  const selected = read();
+  expect(selected.map((e) => e.refs[0])).toContain("wiki:week");
+  expect(selected.some((e) => e.refs[0]?.startsWith("wiki:today_"))).toBe(true);
+  expect(selected.length).toBeLessThanOrEqual(16);
 });

@@ -65,6 +65,7 @@ import {
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
 import { readAnalyticsSchedule } from "../brain/knowledge/orientation-analytics.js";
+import { originalFence } from "./returning-store.js";
 import {
   createExternalAnswerTools,
   resolveExternalAnswerContext,
@@ -510,6 +511,7 @@ export function createAgentService(
     ownerClock: deps.brainClock ?? Date.now,
     ownerOrientation: knowledgeReads
       ? {
+          originalFence: originalFence(db),
           dataVersion: () => dataVersion.get()?.data_version ?? -1,
           settings: () => ({
             rootMaxChars:

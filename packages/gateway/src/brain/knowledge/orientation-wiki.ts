@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isBrainExcludedSource } from "../source-exclusion.js";
+import { routingTerms } from "./cue-index.js";
+import { ownerRouteLookup } from "./page-directory.js";
+import { orientationPages } from "./orientation-pages.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { liveOriginals } from "./related-originals.js";
@@ -14,20 +17,44 @@ import type Database from "better-sqlite3";
  * rewrite of a page does not make an old activity happen again. Use only
  * simple independent observations here. The full reader can interpret
  * alternatives, dependencies through other nodes and nested conditions. */
-export function wikiCandidates(db: Database.Database, w: OrientationWindow, check: () => void) {
+export function wikiCandidates(
+  db: Database.Database,
+  w: OrientationWindow,
+  check: () => void,
+  canOpen = ownerRouteLookup(db).canOpen,
+) {
   if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return [];
-  const pages = db
-    .prepare<[], { id: string }>(
-      `SELECT id FROM knowledge_nodes INDEXED BY knowledge_wiki_recency
-    WHERE kind='wiki' ORDER BY updated_at DESC,id LIMIT 16`,
-    )
-    .all();
+  const pages = orientationPages(db, w, check);
   if (!pages.length) return [];
-  const claims = db.prepare<[string, string], { id: string; logic: string }>(`
-    SELECT id,support_logic logic FROM knowledge_claims
-      WHERE node_id=? AND parent_id IS NULL AND verification='verified' AND verifier=?
+  type Claim = { id: string; logic: string; text: string };
+  // A parent's text includes every child, whose qualifications and proof
+  // are separate. Exclude parents before the shortlist. The independent
+  // subquery collects parent IDs once per page, not once per claim.
+  const eligible = `SELECT id,support_logic logic,text FROM knowledge_claims
+      WHERE node_id=? AND parent_id IS NULL
+        AND id NOT IN (SELECT parent_id FROM knowledge_claims WHERE node_id=? AND parent_id IS NOT NULL)
+        AND verification='verified' AND verifier=?
         AND modality='observation' AND epistemic_status='asserted' AND length(text)<=180
-      ORDER BY id LIMIT 8`);
+        AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)`;
+  const claims = db.prepare<[string, string, string, number, number, number], Claim>(
+    eligible + " ORDER BY id LIMIT ?",
+  );
+  const targeted = db.prepare<[string, string, string, number, number, string], Claim>(
+    eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
+  );
+  const terms = new Set(routingTerms(w.query.slice(0, 1024)));
+  const matches = (row: Claim) => routingTerms(row.text).filter((t) => terms.has(t)).length;
+  function shortlist({ id, cued, hints }: (typeof pages)[number]) {
+    const params = [id, id, CONTEXTUAL_VERIFIER, w.now, w.now] as const;
+    const likely = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];
+    const pool = claims.all(...params, cued ? 48 : 8);
+    if (cued && pool.length > 8) {
+      const overlap = new Map(pool.map((c) => [c.id, matches(c)]));
+      pool.sort((a, b) => overlap.get(b.id)! - overlap.get(a.id)!);
+    }
+    const rows = cued ? [...pool.slice(0, 4), ...likely, ...pool] : [...likely, ...pool];
+    return [...new Map(rows.map((c) => [c.id, c])).values()].slice(0, 8);
+  }
   const dependencies = db.prepare<
     [string, string],
     { id: string; kind: string; relation: string }
@@ -36,7 +63,9 @@ export function wikiCandidates(db: Database.Database, w: OrientationWindow, chec
     ORDER BY ref LIMIT 5`);
   const groups = pages.map((page) => {
     check();
-    const candidates = claims.all(page.id, CONTEXTUAL_VERIFIER).flatMap((claim) => {
+    // Hidden pages cannot spend the shared proof budget ahead of visible ones.
+    if (!canOpen("wiki:" + page.id)) return { id: page.id, candidates: [] };
+    const candidates = shortlist(page).flatMap((claim) => {
       const deps = dependencies.all(page.id, claim.id);
       if (
         !deps.length ||
@@ -90,12 +119,25 @@ export function wikiCandidates(db: Database.Database, w: OrientationWindow, chec
       const item = active.get(entry.ref);
       const observation = orientationObservation(entry);
       if (!item || !observation) continue;
+      const { validFrom, validUntil } = observation;
+      if (
+        [validFrom, validUntil].some(
+          (at) => at !== undefined && !Number.isFinite(new Date(at).getTime()),
+        )
+      )
+        continue;
       result.push({
         kind: "update",
         at: item.at,
         text: observation.text,
         refs: ["wiki:" + page.id, ...item.docs.map((doc) => "source:" + doc)],
-        status: ["recorded", observation.topic, observation.attribution]
+        status: [
+          "recorded",
+          observation.topic,
+          observation.attribution,
+          validFrom === undefined ? null : `valid from ${new Date(validFrom).toISOString()}`,
+          validUntil === undefined ? null : `valid before ${new Date(validUntil).toISOString()}`,
+        ]
           .filter(Boolean)
           .join(" · "),
         priority: 70,

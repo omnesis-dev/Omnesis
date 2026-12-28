@@ -7,6 +7,7 @@ import {
   MAX_TIME_ZONE_SHIFT_MS,
 } from "@omnesis/core";
 import { z } from "zod";
+import { TEMPORAL_KINDS, temporalVocabularyCheck, type TemporalKind } from "@omnesis/types";
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-documents-source-external-index.js";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
@@ -33,7 +34,7 @@ type Projection = {
   selfResponseStatus: string | null;
   created: string | null;
   updated: string | null;
-  kind: string;
+  kind: TemporalKind;
   modality: "scheduled" | "asserted";
   label: string;
   startMs: number;
@@ -43,6 +44,21 @@ type Projection = {
   precision: "instant" | "day";
 };
 
+// Give each kind a presentation policy. Episodes describe observed history.
+// A newly introduced kind needs an explicit decision before it can appear.
+const display: Record<TemporalKind, { booking?: true; due?: true; label?: string } | null> = {
+  visit: {},
+  appointment: { booking: true },
+  event: { booking: true },
+  deadline: { due: true },
+  reminder: { label: "Reminder" },
+  expiry: { due: true, label: "Expiry" },
+  episode: null,
+};
+const prospectiveKinds = temporalVocabularyCheck(
+  "p.kind",
+  TEMPORAL_KINDS.filter((kind) => display[kind]),
+);
 const LABEL_LIMIT = 180;
 const NEARBY_SAMPLE = 24;
 const DAILY_SAMPLE = 8;
@@ -83,7 +99,7 @@ function sample(db: Database.Database, window: OrientationWindow, order: "ASC" |
     CROSS JOIN documents d ON d.id=p.document_id
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
     WHERE p.end_exclusive_ms>=? AND p.status='active' AND p.modality IN ('scheduled','asserted')
-      AND p.kind IN ('event','appointment','visit','reminder','deadline','expiry')
+      AND ${prospectiveKinds}
       AND octet_length(p.label)<=${4 * LABEL_LIMIT}
       AND p.source_id=d.source_id AND p.document_external_id=d.external_id
       AND p.source_updated_at=d.source_updated_at AND p.projected_at>=d.updated_at
@@ -115,11 +131,13 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
     (startMs < window.weekStart && endExclusiveMs > window.weekEnd)
   )
     return;
-  const deadline = row.kind === "deadline" || row.kind === "expiry";
+  const style = display[row.kind];
+  if (!style) return;
+  const deadline = style.due;
   // A provider can project the same booking through either store. A
   // still-active time slot alone does not establish the owner's RSVP.
   let status: string = row.modality;
-  if (row.documentType === "event" && (row.kind === "event" || row.kind === "appointment")) {
+  if (row.documentType === "event" && style.booking) {
     if (row.selfResponseStatus === "declined" || row.eventStatus === "cancelled") return;
     if (row.eventStatus === "tentative" || row.selfResponseStatus === "tentative")
       status = "tentative";
@@ -136,12 +154,7 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
     at: startMs,
     ...(endExclusiveMs > startMs ? { until: endExclusiveMs } : {}),
     allDay,
-    text:
-      row.kind === "expiry"
-        ? `Expiry — ${label}`
-        : row.kind === "reminder"
-          ? `Reminder — ${label}`
-          : label,
+    text: style.label ? `${style.label} — ${label}` : label,
     refs: [ref],
     status,
     subject: `${ref}:${row.kind}:${startMs}`,

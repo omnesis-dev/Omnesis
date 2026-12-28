@@ -44,15 +44,23 @@ const decision = z.union([
   z.strictObject({ answer: z.string().trim().min(1).max(32_000) }),
   z.strictObject({ tool: z.string(), arguments: args }),
 ]);
+const citedReplySchema = z.object({
+  properties: z.object({ finalAnswer: z.object({ type: z.literal("string") }) }),
+});
 
 type Message = z.infer<typeof message>;
 type Tool = z.infer<typeof spec>;
+function offersCitedReply(fn: Tool["function"]) {
+  return fn.name === "annotate_many" && citedReplySchema.safeParse(fn.parameters).success;
+}
 type Usage = { inputTokens: number; cachedTokens: number; outputTokens: number };
 export type RunModel = (
   system: string,
   input: string,
   signal: AbortSignal,
   schema?: object,
+  /** Dry drivers must use the actual offer, never words in the prompt. */
+  citedReplyOffered?: boolean,
 ) => Promise<Usage & { text: string }>;
 export type Guard = (signal: AbortSignal) => Promise<number | null>;
 export interface Round {
@@ -152,6 +160,8 @@ function translate(text: string, tools: Tool[], phase: (name: string) => void): 
   const fn = tools.find((t) => t.function.name === result.tool)?.function;
   phase("translation-unavailable");
   if (!fn) throw Error("Unavailable function");
+  if (Object.hasOwn(result.arguments, "finalAnswer") && !offersCitedReply(fn))
+    throw Error("Unavailable cited reply");
   if (fn.name === "knowledge_fetch" && result.arguments.editing)
     throw Error("Editing reads are unavailable");
   // Use the actual offered schema. The host then applies its complete tool
@@ -290,7 +300,7 @@ export function dialogue(
   const complete = async (raw: unknown, signal: AbortSignal, documents?: DialogueDocuments) => {
     if (busy || done || failure) throw Error("No pending model turn");
     busy = true;
-    let stage = "request";
+    let stage = "envelope";
     try {
       signal.throwIfAborted();
       if (rounds.length >= MAX_ROUNDS) {
@@ -308,26 +318,44 @@ export function dialogue(
         user = messages[current]!;
       const last = messages.at(-1)!;
       const pending = previous.at(-1)?.tool_calls?.[0];
+      stage = "capabilities";
       if (
         !names.includes("knowledge_recall") ||
         !names.includes("annotate_many") ||
-        new Set(names).size !== names.length ||
+        new Set(names).size !== names.length
+      )
+        throw Error(stage);
+      // A gateway can withdraw optional context between dispatches. Keep a
+      // precise, content-free diagnosis and reject any changed prefix.
+      stage = "system";
+      if (
         system.role !== "system" ||
         !system.content ||
-        user.role !== "user" ||
-        !(user.content === question || user.content?.startsWith(question + "\n\n")) ||
-        (pending
-          ? !isDeepStrictEqual(messages.slice(0, -1), previous) ||
-            last.role !== "tool" ||
-            last.tool_call_id !== pending.id ||
-            !last.content
-          : messages.length !== current + 1)
+        (pending && !isDeepStrictEqual(system, previous[0]))
       )
-        throw Error("Unexpected history or capabilities");
+        throw Error(stage);
+      stage = "question";
+      if (
+        user?.role !== "user" ||
+        !(user.content === question || user.content?.startsWith(question + "\n\n")) ||
+        (pending && !isDeepStrictEqual(user, previous[current]))
+      )
+        throw Error(stage);
+      stage = "history";
+      if (
+        pending
+          ? !isDeepStrictEqual(messages.slice(0, -1), previous)
+          : messages.length !== current + 1
+      )
+        throw Error(stage);
       if (pending) {
+        stage = "tool-message";
+        if (last.role !== "tool" || !last.content) throw Error(stage);
+        stage = "tool-id";
+        if (last.tool_call_id !== pending.id) throw Error(stage);
         stage = "tool-result";
         if (!documents) throw Error(stage);
-        const result = JSON.parse(last.content!);
+        const result = JSON.parse(last.content);
         const leads = documents.checkResult(
           pending.function.name,
           result,
@@ -339,6 +367,7 @@ export function dialogue(
         );
         if (leads) documents.mixedReceipt?.("model", pending.id, result);
       }
+      const citedReplyOffered = tools.some((tool) => offersCitedReply(tool.function));
       const instructions = [
         system.content,
         "Transport instructions for this synthetic conversation. Return exactly one JSON object under next. Use null to omit an optional argument.",
@@ -349,6 +378,9 @@ export function dialogue(
         "At most " +
           (MAX_ROUNDS - rounds.length) +
           " responses remain including this one. The last must be a reply.",
+        citedReplyOffered
+          ? "Finish a sourced reply in one annotate_many call with all exact quotes and arguments.finalAnswer containing your complete reply. This counts as a final reply when every citation succeeds. If a draft is rejected, follow the tool result. Use next.answer for replies requiring no citations or with citations already recorded."
+          : "Finish with next.answer. Record any required citations with annotate_many before that reply.",
         JSON.stringify(tools),
       ].join("\n");
       const input = JSON.stringify(messages.slice(1));
@@ -373,6 +405,7 @@ export function dialogue(
           input,
           signal,
           responseSchema(tools),
+          citedReplyOffered,
         );
         round.usage = { inputTokens, cachedTokens, outputTokens };
         signal.throwIfAborted();
@@ -433,7 +466,7 @@ export function dialogue(
 
 // Offline plumbing check. Select a quotation from a real model-visible read.
 // Never use authored answers, evidence keys or a database handle here.
-export const puppet: RunModel = (_system, input) => {
+export const puppet: RunModel = (_system, input, _signal, _schema, citedReplyOffered) => {
   const all = z.array(message).parse(JSON.parse(input));
   const history = all.slice(all.findLastIndex((row) => row.role === "user"));
   const firstRead = history[2]?.content;
@@ -457,9 +490,7 @@ export const puppet: RunModel = (_system, input) => {
         tool: "annotate_many",
         arguments: {
           annotations: [{ documentId: ref.documentId, quote: document.content.slice(0, 180) }],
-          ...(_system.includes('"finalAnswer"')
-            ? { finalAnswer: "Synthetic transport check." }
-            : {}),
+          ...(citedReplyOffered ? { finalAnswer: "Synthetic transport check." } : {}),
         },
       };
       break;

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { replay, type Observation } from "./replay.mjs";
 import { replayPressure, type Reading } from "./pressure-replay.mjs";
 import { pressureReport } from "./pressure.mjs";
-import { report } from "./score.mjs";
+import { report, retainTiming } from "./score.mjs";
 
 const rows = z.array(z.array(z.string()));
 const envelope = z.strictObject({
@@ -16,6 +16,7 @@ const envelope = z.strictObject({
   date: z.string(),
   Today: rows,
   "This week": rows,
+  Timing: z.array(z.string()).min(1).max(2).optional(),
 });
 
 function shorten<T extends Observation | Reading>(value: T, today: number, week: number): T {
@@ -27,6 +28,10 @@ function shorten<T extends Observation | Reading>(value: T, today: number, week:
   const block = envelope.parse(JSON.parse(text.slice(end)));
   block.Today.length = Math.min(today, block.Today.length);
   block["This week"].length = Math.min(week, block["This week"].length);
+  if (block.Timing) {
+    block.Timing = block.Timing.filter((h) => retainTiming(h, today, week));
+    if (!block.Timing.length) delete block.Timing;
+  }
   return {
     ...value,
     capture: {

@@ -4,20 +4,25 @@
 /**
  * Opt in manually only. RUN must be a new absolute path outside Git, GUARD
  * an absolute executable. Keep DRY separate. A number limits exchanges, not
- * individual model requests. Two exchanges cover one scenario in both arms.
+ * individual model requests. Three exchanges cover the same situation.
  *
- *   node --import tsx evals/brain-life/awareness/arrival-run.mts dry "$DRY" 2
+ *   node --import tsx evals/brain-life/awareness/arrival-run.mts dry "$DRY" 3
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts freeze "$RUN" "$GUARD"
- *   node --import tsx evals/brain-life/awareness/arrival-run.mts live "$RUN" "$GUARD" 2
+ *   node --import tsx evals/brain-life/awareness/arrival-run.mts live "$RUN" "$GUARD" 36
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts report "$RUN"
  *
  * Only live invokes Luna. At most four model requests per owner exchange
- * (96 across both arms), each separately guarded and reserved. Stop on a
+ * (144 across three arms), each separately guarded and reserved. Stop on a
  * failed request. Reusing the run skips all started exchanges. A malformed
  * reply is still charged. The score is an atomic-answer development measure.
  * Calls to annotate_many are counted separately from retrieval and included
- * in total tools. A partial quote, bare lead or source_checks page cannot
- * establish a fact. The six twin pairs share one history.
+ * in total tools. For proven credit each required relationship must appear
+ * in one verified quotation. An unrelated quotation or a failed annotation
+ * batch rules out that credit. The six twin pairs share one history.
+ *
+ * Both the arrival and return runs pin application source, including search,
+ * citation and delivery helpers, before admitting subsequent paid calls.
+ * Use the original checkout to verify earlier journals before rescoring.
  */
 import { command, manual } from "./arrival-ledger.mjs";
 import { LIMIT } from "./arrival-gateway.mjs";

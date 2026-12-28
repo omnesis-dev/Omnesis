@@ -84,3 +84,100 @@ describe("owner highlights", () => {
     expect(text).toBe("");
   });
 });
+
+it("keeps both parts of a lopsided question and lets unrelated time slots stay empty", () => {
+  const at = (n: number) => now + (n + 1) * 3600000;
+  const noise = Array.from({ length: 9 }, (_, i) =>
+    event({
+      text: "Reserve workshop " + i,
+      at: at(i),
+      until: at(i) + 600000,
+      refs: ["source:n" + i],
+    }),
+  );
+  const a = event({
+    text: "Return porcelain shutters to the greenhouse loading platform",
+    at: at(8),
+    until: at(8) + 900000,
+  });
+  const b = event({
+    text: "Dry fabric samples",
+    at: at(7),
+    until: at(7) + 900000,
+    refs: ["source:sample"],
+  });
+  const input = [...noise.slice(0, 7), a, b];
+  const passive = renderOrientationBriefs(input, view());
+  const focused = renderOrientationBriefs(
+    input,
+    view("When do I return the greenhouse loading platform porcelain shutters and dry the fabric?"),
+  );
+  expect(focused.briefs.today.map((x) => x.text)).toEqual([a.text, b.text]);
+  expect(focused.text.length).toBeLessThan(passive.text.length);
+});
+
+it("derives only exact scheduled overlap from the displayed endpoints", () => {
+  const lower = event({ text: "Set up signs", at: now, until: now + 55 * 60000 });
+  const inside = event({
+    text: "Drop off keys",
+    at: now + 15 * 60000,
+    until: now + 40 * 60000,
+    refs: ["source:drop"],
+  });
+  const read = (a: OrientationCandidate, b: OrientationCandidate) =>
+    renderOrientationBriefs([a, b], view()).text;
+  expect(read(lower, inside)).toContain("rows 1 & 2 overlap by 25 min");
+  for (const partial of [
+    { status: "invitation" },
+    { status: "tentative" },
+    { until: inside.until! + 1 },
+    { allDay: true },
+    { refs: [] },
+    { until: undefined },
+    { at: lower.until!, until: now + 60 * 60000 },
+  ]) {
+    expect(read(lower, { ...inside, ...partial })).not.toContain("overlap by");
+  }
+});
+
+it("identifies the earlier repeated hour even when question ranking flips the row order", () => {
+  const a = event({ text: "Antenna", at: now, until: now + 300000 });
+  const b = event({
+    text: "Velvet receiver panel installation",
+    at: now + 3600000,
+    until: now + 3900000,
+    priority: 120,
+    refs: ["source:panel"],
+  });
+  const { text, briefs } = renderOrientationBriefs(
+    [a, b],
+    view("When is the receiver panel installation?"),
+  );
+  expect(briefs.today[0]!.text).toBe(b.text);
+  expect(text).toContain("Today row 2 starts 60 min before row 1");
+});
+
+it.each(["ZX-421", "zx_421", "ZX/421", "ZX421"])(
+  "prefers the exact reference %s even when another item shares the surrounding words",
+  (query) => {
+    const others = Array.from({ length: 7 }, (_, i) =>
+      event({
+        text:
+          "Glaze workshop visitor " +
+          ["ZX-421-S", "ZX-421-2", "ZX-422", "ZX-421-B", "YX-421", "ZX421S", "ZX-429"][i],
+        refs: ["source:d" + i],
+      }),
+    );
+    const exact = event({
+      text: "Pickup ZX-421",
+      at: now + 6 * 3600_000,
+      until: undefined,
+      refs: ["source:pickup"],
+    });
+    const { briefs } = renderOrientationBriefs(
+      [...others, exact],
+      view("When is the glaze workshop visitor " + query + "?"),
+    );
+    expect(briefs.today[0]?.text).toBe(exact.text);
+  },
+);

@@ -40,6 +40,8 @@ export class CitationReads {
     string,
     {
       version: string;
+      /** Optional live authority for a pre-opened body. Explicit reads stand alone. */
+      valid?: () => boolean;
       sourceRevision?: string;
       fullPageAuthorityVersion?: string;
       full: boolean;
@@ -98,7 +100,9 @@ export class CitationReads {
    * its searches finish. Citation resolution still checks the full view. */
   deliveredSourceRevision(ctx: Turn, id: string): string | undefined {
     const read = this.reads.get(this.key(ctx, id));
-    return read && (read.full || read.spans.some((span) => span.length > 0))
+    return read &&
+      (!read.valid || read.valid()) &&
+      (read.full || read.spans.some((span) => span.length > 0))
       ? read.sourceRevision
       : undefined;
   }
@@ -106,7 +110,10 @@ export class CitationReads {
   /** Called once the whole turn settles, including cancellation. */
   forgetTurn(ctx: Turn): void {
     this.required.delete(this.turn(ctx));
-    for (const { documentId } of this.snapshot(ctx)) this.reads.delete(this.key(ctx, documentId));
+    for (const key of this.reads.keys()) {
+      const [sessionId, messageId] = JSON.parse(key) as string[];
+      if (sessionId === ctx.sessionId && messageId === ctx.messageId) this.reads.delete(key);
+    }
   }
 
   /** Version/range receipts only; callers must recheck authorization and version. */
@@ -120,7 +127,11 @@ export class CitationReads {
     const result = [];
     for (const [key, value] of this.reads) {
       const [sessionId, messageId, documentId] = JSON.parse(key) as string[];
-      if (sessionId === ctx.sessionId && messageId === ctx.messageId)
+      if (
+        sessionId === ctx.sessionId &&
+        messageId === ctx.messageId &&
+        (!value.valid || value.valid())
+      )
         result.push({
           documentId: documentId!,
           version: value.version,
@@ -134,7 +145,13 @@ export class CitationReads {
     return result;
   }
 
-  record(ctx: ToolContext, result: DocumentPortResult, full: boolean, span?: Span): boolean {
+  record(
+    ctx: ToolContext,
+    result: DocumentPortResult,
+    full: boolean,
+    span?: Span,
+    valid?: () => boolean,
+  ): boolean {
     const snapshot = result.readSnapshot;
     if (!snapshot || !snapshot.version || snapshot.documentId !== result.ref.documentId)
       return false;
@@ -187,7 +204,7 @@ export class CitationReads {
       ids.set(snapshot.documentId, authorities);
       this.required.set(turn, ids);
     }
-    const commit = this.delivery(turn, ids, key, snapshot, full, span);
+    const commit = this.delivery(turn, ids, key, snapshot, full, span, valid);
     const deliver = ctx.deliverDocumentRead;
     if (deliver) deliver(snapshot.documentId, commit);
     else commit();
@@ -203,6 +220,7 @@ export class CitationReads {
     snapshot: Snapshot,
     full: boolean,
     span?: Span,
+    valid?: () => boolean,
   ) {
     let delivered = false;
     const focused = snapshot.focusedAuthorities && new Map(snapshot.focusedAuthorities);
@@ -211,7 +229,7 @@ export class CitationReads {
       delivered = true;
       const reserved = ids?.get(snapshot.documentId);
       if (focused && reserved) for (const [ref, digest] of focused) reserved.set(ref, digest);
-      this.store(key, snapshot, full, span, ids?.has(snapshot.documentId) ?? false);
+      this.store(key, snapshot, full, span, ids?.has(snapshot.documentId) ?? false, valid);
     };
   }
 
@@ -221,15 +239,19 @@ export class CitationReads {
     full: boolean,
     span: Span | undefined,
     recalled: boolean,
+    valid?: () => boolean,
   ) {
     const prior = this.reads.get(key);
-    const same = prior?.version === snapshot.version;
+    // A subsequent, explicit partial read must never revive a revoked
+    // automatic span just because the original body still has the same hash.
+    const same = prior?.version === snapshot.version && prior?.valid === valid;
     const spans = full
       ? []
       : [...(same ? (prior?.spans ?? []) : []), ...(span ? [span] : [])].slice(recalled ? -8 : -2);
     this.reads.delete(key);
     this.reads.set(key, {
       version: snapshot.version,
+      ...(valid ? { valid } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
@@ -262,7 +284,8 @@ export class CitationReads {
       return { ok: false, reason: "unread", full: false };
     const read = this.reads.get(this.key(ctx, snapshot.documentId));
     if (!read) return { ok: false, reason: "unread", full: false };
-    if (read.version !== snapshot.version) return { ok: false, reason: "changed", full: false };
+    if ((read.valid && !read.valid()) || read.version !== snapshot.version)
+      return { ok: false, reason: "changed", full: false };
     const focused = this.required.get(this.turn(ctx))?.get(snapshot.documentId);
     if (focused)
       for (const [ref, digest] of focused)

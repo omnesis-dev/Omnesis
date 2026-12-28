@@ -49,6 +49,14 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     const text = buildSystemPrompt(owner);
     expect(text).toContain("knowledge_recall");
     expect(text).toContain("alreadyRead");
+    expect(text).toContain("Skip a page detour if originals suffice");
+    expect(text).toContain("Open originals");
+    expect(text).toContain("finalAnswer");
+    const wikiOnly = buildSystemPrompt({ ...owner, tasksEnabled: false });
+    expect(wikiOnly).toContain("start from the life overview");
+    expect(wikiOnly).toContain('answerPolicy.mode: "source_checks"');
+    expect(wikiOnly).not.toContain("list_loops");
+    expect(wikiOnly).not.toContain("read the maintained page before answering");
     expect(text).toContain("Start a focused factual question with");
     expect(text).toContain("search hits are not reads");
     expect(text).not.toContain("primary corpus lookup");
@@ -105,7 +113,14 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(section(owner, "# What you do NOT do", "# Your tools")).toBe(
       section(ordinary, "# What you do NOT do", "# Your tools"),
     );
-    expect(section(owner, "# How to answer")).toBe(section(ordinary, "# How to answer"));
+    // The preferred way to reach a page changes. Everything before that
+    // paragraph and every rule about using the resulting evidence must match.
+    expect(section(owner, "# How to answer", "## Maintained wiki pages")).toBe(
+      section(ordinary, "# How to answer", "## Maintained wiki pages"),
+    );
+    expect(section(owner, "**Use only exact returned qualified support")).toBe(
+      section(ordinary, "**Use only exact returned qualified support"),
+    );
     expect(owner).toContain(context.operatorInstructions);
     expect(owner).toContain(CITATION_GROUNDING);
     for (const term of [

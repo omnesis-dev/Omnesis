@@ -20,7 +20,7 @@ import { citation, evidence, receipts } from "./arrival-proof.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const count = z.number().int().nonnegative();
-const arm = z.enum(["blank", "direct"]);
+const arm = z.enum(["blank", "direct", "originals"]);
 export const issuedAction = z.enum([
   "answer",
   "fetch_many",
@@ -36,6 +36,7 @@ export const receipt = z.strictObject({
   unsupported: count,
   actions: z.array(issuedAction),
   failedTools: count,
+  failedAnnotations: count,
   chatMs: count,
   toolMs: count,
 });
@@ -74,7 +75,7 @@ export type Driver = {
 };
 
 const instructions = [
-  "For this conversation format only the final answer (also finalAnswer in a cited reply) as a JSON string containing one object.",
+  "For this conversation format the final reply as a JSON string containing one object. Use the same format when submitting a reply with citations.",
   'Use {"values":["short value", "..."]} with one plain value per requested detail in order. Give only the requested name, number, colour or yes/no, without commentary.',
   'If you need a choice, use {"ask":"one short question naming the alternatives"}. If neither detail can be established, use {"unknown":true}.',
   "The ordinary evidence and citation requirements still apply.",
@@ -88,10 +89,14 @@ export function observeOpening<T>(
   direct: View,
   observe: Driver["observe"],
   prepare: () => T,
+  originalsOnly = false,
 ): T {
   let state: z.infer<typeof exposure> = "mismatch";
   try {
-    if (!direct.overview || !system.includes(direct.overview)) {
+    if (
+      (originalsOnly ? !!direct.overview : !direct.overview) ||
+      !system.includes(direct.overview)
+    ) {
       state = "missing-overview";
       throw Error(state);
     }
@@ -120,16 +125,20 @@ export function materialize(
   if (
     position < 0 ||
     direct.overview !== blank.overview ||
-    !blank.overview ||
+    (which === "originals" ? !!blank.overview : !blank.overview) ||
+    !direct.text ||
     ![direct, blank].every((v) => v.text.startsWith(v.overview)) ||
-    system.lastIndexOf(direct.overview) !== position ||
+    system.lastIndexOf(direct.overview || direct.text) !== position ||
     number < 1 ||
     number > LIMIT
   )
     throw Error("Missing unique owner context");
   const left = system.slice(0, position + direct.overview.length);
   const right = system.slice(position + direct.text.length);
-  const extra = (which === "blank" ? blank : direct).text.slice(direct.overview.length);
+  const extra =
+    which === "originals"
+      ? ""
+      : (which === "blank" ? blank : direct).text.slice(direct.overview.length);
   const original = "At most " + (MAX_ROUNDS + 1 - number) + " responses remain including this one.";
   if (!right.includes(original)) throw Error("Missing dialogue budget");
   const tail =
@@ -146,7 +155,13 @@ export function materialize(
   };
 }
 
-const messages = z.array(z.object({ role: z.string(), content: z.string().nullable() }));
+const messages = z.array(
+  z.object({
+    role: z.string(),
+    content: z.string().nullable(),
+    tool_calls: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+  }),
+);
 const item = z.object({
   kind: z.literal("document"),
   ref: z.object({ documentId: z.string() }),
@@ -161,7 +176,7 @@ const item = z.object({
 });
 // Offline smoke. Select a projected page and original solely from the actual
 // visible links and quote only the delivered readings, never an authored key.
-export const script: RunModel = async (system, input) => {
+export const script: RunModel = async (system, input, _signal, _schema, citedReplyOffered) => {
   const log = messages.parse(JSON.parse(input));
   const reply = (next: unknown) => ({
     text: JSON.stringify(next),
@@ -173,6 +188,11 @@ export const script: RunModel = async (system, input) => {
   if (log.length === 1) {
     const page = system.match(/"ref":"(wiki:w\d+)"/)?.[1] ?? system.match(/"(wiki:w\d+)"/)?.[1];
     const original = system.match(/"source:([0-9a-f-]{36})"/i)?.[1];
+    if (!page && !original && log[0]?.content)
+      return reply({
+        tool: "knowledge_recall",
+        arguments: { question: log[0].content.slice(0, 640), limit: 2 },
+      });
     if (!page || !original) throw Error("No visible paths");
     return reply({
       tool: "fetch_many",
@@ -181,9 +201,18 @@ export const script: RunModel = async (system, input) => {
   }
   if (log.length === 3) {
     const { items } = z
-      .object({ items: z.array(item).length(2) })
+      .object({
+        kind: z.literal("document.batch"),
+        items: z.array(z.union([item, z.object({ kind: z.literal("error") })])).max(2),
+      })
       .parse(JSON.parse(log.at(-1)!.content!));
-    const annotations = items.map(({ ref, document }) => {
+    // The control asks for up to two originals. An empty recall is a clean
+    // miss. A failed read is never a quote or a successful empty lookup.
+    const recalled = log[1]?.tool_calls?.[0]?.function.name === "knowledge_recall";
+    if (recalled && !items.length) return reply({ answer });
+    const reads = items.filter((row) => row.kind === "document");
+    if (!reads.length || (!recalled && reads.length !== 2)) throw Error("Missing arrival reads");
+    const annotations = reads.map(({ ref, document }) => {
       const support = document.knowledgeContext?.verifiedSupport?.[0];
       const claim = support
         ? z
@@ -201,7 +230,7 @@ export const script: RunModel = async (system, input) => {
       tool: "annotate_many",
       arguments: {
         annotations,
-        ...(system.includes('"finalAnswer"') ? { finalAnswer: answer } : {}),
+        ...(citedReplyOffered ? { finalAnswer: answer } : {}),
       },
     });
   }
@@ -222,7 +251,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
     const source = new Database(original, { readonly: true, fileMustExist: true });
     const state = (() => {
       try {
-        const roster = inventory(source);
+        const roster = inventory(source, job.arm === "originals");
         const blank = captureOwnerOrientation(source, request(""));
         if (hash(roster.rows) !== job.inventoryHash || hash(blank) !== job.blank)
           throw Error("Changed arrivals");
@@ -233,7 +262,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
     })();
     const proof = receipts(state.roster.library);
     let number = 0;
-    const measured: RunModel = async (system, input, signal, schema) => {
+    const measured: RunModel = async (system, input, signal, schema, citedReplyOffered) => {
       number++;
       phase("context");
       const prepare = () => {
@@ -245,7 +274,9 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
         return { prompt, history, shape };
       };
       const { prompt, history, shape } =
-        number === 1 ? observeOpening(system, state.direct, driver.observe, prepare) : prepare();
+        number === 1
+          ? observeOpening(system, state.direct, driver.observe, prepare, job.arm === "originals")
+          : prepare();
       if (number > 1) {
         const last = history.at(-1);
         if (last?.role !== "tool" || !last.content) throw Error("Missing delivered result");
@@ -262,7 +293,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       signal.throwIfAborted();
       phase("model");
       const started = performance.now();
-      const result = await driver.run(prompt.system, input, signal, schema);
+      const result = await driver.run(prompt.system, input, signal, schema, citedReplyOffered);
       const { inputTokens, cachedTokens, outputTokens } = result;
       driver.finish(number, {
         inputTokens,
@@ -343,7 +374,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       if (drain.inflight || drain.timedOut) throw Error("Busy fixture");
       const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
       const verify = () => {
-        const current = inventory(db);
+        const current = inventory(db, job.arm === "originals");
         if (
           hash(current.rows) !== job.inventoryHash ||
           !isDeepStrictEqual(current.library, state.roster.library) ||
@@ -386,12 +417,13 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
           !trace.steps.every((step, i) => step.tool === session.rounds[i]?.outcome)
         )
           throw Error("Unconfirmed final answer");
-        const { reads, accepted, unsupported } = proof.finish(trace);
+        const { reads, accepted, unsupported, failedAnnotations } = proof.finish(trace);
         return receipt.parse({
           answer: trace.answer,
           readings: reads,
           accepted,
           unsupported,
+          failedAnnotations,
           chatMs,
           toolMs: Math.round(trace.steps.reduce((n, s) => n + s.ms, 0)),
           failedTools: trace.steps.filter((s) => s.errors.length).length,

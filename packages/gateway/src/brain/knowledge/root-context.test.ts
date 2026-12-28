@@ -660,3 +660,19 @@ it("keeps attribution and the exact validity window on a current observation", (
   expect(current).toContain('"validUntil":25');
   expect(life(25).text).not.toContain("prism has six faces");
 });
+
+it("omits a verified parent from a partial overview when its text contains a qualified child", () => {
+  save({
+    markdown:
+      '<claim id="shape" refs="source:record">The prism <claim id="detail" refs="source:record">has six faces.</claim></claim>\n\n' +
+      '<claim id="colour" refs="source:other">The stand is blue.</claim>',
+    claims: [{ id: "detail", attribution: "Studio notes", validUntil: 25 }],
+    inputVersions: { "source:record": "v1", "source:other": "v1" },
+  });
+  for (const now of [20, 25]) {
+    const { text } = life(now);
+    expect(text).toContain('"partial":true');
+    expect(text).toContain("The stand is blue.");
+    expect(text).not.toContain("six faces");
+  }
+});

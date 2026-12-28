@@ -56,6 +56,11 @@ export function reader(rows: readonly Original[], port: SearchPort) {
         return { ...result, results };
       },
       originalRevision: (id) => original(id).version,
+      originalsCurrent: (rows) =>
+        rows.every(
+          ({ documentId, sourceId, revision }) =>
+            sourceId === SOURCE && original(documentId).version === revision,
+        ),
       originalSnapshot: (ids) => digest(ids.map((id) => original(id).version)),
       originalPreviews(hits, includeOpening, terms) {
         if (hits.length > MAX_SURVEY_HITS) return null;

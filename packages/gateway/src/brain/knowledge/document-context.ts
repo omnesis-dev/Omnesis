@@ -92,7 +92,10 @@ export function resolveKnowledgeDocumentAlias(db: Db, id: string): string | null
   return (
     db
       .prepare<[string, string, string], { id: string }>(
-        "SELECT d.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.id=? AND n.kind IN ('wiki','root') AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 LIMIT 1",
+        `SELECT id FROM documents WHERE rowid=(
+          SELECT d.rowid FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id
+          WHERE d.provider_id=? AND d.source_id=? AND n.id=? AND n.kind IN ('wiki','root')
+            AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 LIMIT 1)`,
       )
       .get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, id.slice(5))?.id ?? null
   );

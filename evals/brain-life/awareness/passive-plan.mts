@@ -134,7 +134,7 @@ function exposed(
   if (!input.text.startsWith(input.overview)) throw Error("Unpaired orientation");
   const extra = input.text.slice(input.overview.length);
   const issues: string[] = [];
-  const wire = visible(extra, { request }, issues);
+  const wire = visible(extra, { request, capture: input }, issues);
   if (issues.length || extra.length > 1350) throw Error("Unrecognizable orientation payload");
   const proof: Array<{ key: string; cite: string }> = [];
   let invalid = 0;

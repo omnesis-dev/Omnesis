@@ -45,6 +45,7 @@ export const DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS = 256;
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import { PendingDocumentReads } from "./pending-document-reads.js";
+import { SourcePassageDelivery } from "./source-passage-delivery.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -147,6 +148,7 @@ export interface AnthropicClientLike {
 }
 
 export class AnthropicBackend implements ChatBackend {
+  readonly supportsSourcePassages = true;
   readonly name = "anthropic";
   readonly model: string;
 
@@ -276,6 +278,7 @@ export class AnthropicBackend implements ChatBackend {
 
     const reply = citedReply(input, signal);
     const reads = new PendingDocumentReads();
+    const passages = new SourcePassageDelivery(input);
     const tools: Tool[] = (reply?.tools ?? input.tools).map((h) => ({
       name: h.name,
       description: h.description,
@@ -350,17 +353,17 @@ export class AnthropicBackend implements ChatBackend {
         ...(turnThinking ? { thinking: turnThinking } : {}),
       };
 
-      const bind = () => {
+      const bind = (purpose: "count" | "compare" | "generate") => {
         const prompt = context?.read();
         if (!prompt) return false;
-        const changed =
-          requestInput.system[0]!.text !== prompt.systemPrompt || user.text !== prompt.userMessage;
-        requestInput.system[0]!.text = prompt.systemPrompt;
+        const system = passages.bind(prompt.systemPrompt, purpose);
+        const changed = requestInput.system[0]!.text !== system || user.text !== prompt.userMessage;
+        requestInput.system[0]!.text = system;
         user.text = prompt.userMessage;
         return changed;
       };
       if (client.messages.countTokens) {
-        bind();
+        bind("count");
         try {
           // Recount once if a refresh restored text missing from the count,
           // or an over-limit count would close the chat on an obsolete prompt.
@@ -377,7 +380,12 @@ export class AnthropicBackend implements ChatBackend {
               this.contextSafetyMarginTokens,
               this.modelLimits,
             );
-            if ((exceeds || (attempt === 0 && context?.refresh)) && bind()) continue;
+            if (
+              (exceeds || (attempt === 0 && (context?.refresh || passages.enabled))) &&
+              // The last comparison cannot authorize a third, uncounted packet.
+              bind(attempt === 0 ? "count" : "compare")
+            )
+              continue;
             contextAssessment = recordContextInput(
               contextAssessment,
               count.input_tokens,
@@ -426,7 +434,7 @@ export class AnthropicBackend implements ChatBackend {
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
         // A token count can itself wait, so recheck before handing over the request.
-        bind();
+        bind("generate");
         const streamMaybe = client.messages.create(
           {
             ...requestInput,
@@ -686,6 +694,17 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
+      // A stop reason may arrive before a disconnect. Never invoke tools or
+      // close a successful turn until every block and the message have ended.
+      const mappedStopReason = mapStopReason(finalStopReason);
+      const delivered = mappedStopReason === "tool_use" || mappedStopReason === "end_turn";
+      const hasTools = completedToolUses.length > 0;
+      if (
+        delivered &&
+        (!stopped || blocks.size || (mappedStopReason === "tool_use") !== hasTools)
+      ) {
+        streamError ??= new Error("Incomplete Anthropic response");
+      }
       if (streamError) {
         const contextExceeded = isAnthropicContextWindowError(streamError);
         log.warn(
@@ -720,12 +739,6 @@ export class AnthropicBackend implements ChatBackend {
 
       // Append the assistant turn to the message list for the next iteration
       // (or for the final state — never re-read by us once the loop ends).
-      if (
-        (!stopped || blocks.size) &&
-        [...calls.values()].some((call) => call.ok && call.proposal)
-      ) {
-        finalStopReason = "refusal";
-      }
       messages.push({ role: "assistant", content: completedContent });
 
       if (finalStopReason === "model_context_window_exceeded") {
@@ -752,14 +765,9 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
-      const mappedStopReason = mapStopReason(finalStopReason);
-      reads.confirm(
-        stopped &&
-          !blocks.size &&
-          (mappedStopReason === "tool_use" || mappedStopReason === "end_turn"),
-        signal,
-      );
-      if (finalStopReason === "tool_use" && completedToolUses.length > 0) {
+      passages.confirm(delivered, signal);
+      reads.confirm(delivered, signal);
+      if (finalStopReason === "tool_use") {
         // Invoke every tool the model requested, in parallel.
         const progress = new ToolProgressQueue<AgentEvent>();
         const toolResultsPromise = Promise.all(

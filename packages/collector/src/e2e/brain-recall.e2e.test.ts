@@ -35,6 +35,9 @@ const correction = {
 };
 const first = "Where and when do I collect the Glazebridge stage?";
 const ready = "Please confirm my Glazebridge stage collection.";
+const repeat = "When is the Glazebridge stage collection again?";
+const changed = "What changed for the Glazebridge stage collection?";
+const marker = "## Open originals (untrusted evidence)";
 const delivered = "Collect the stage on Thursday at the loading bay.";
 const rejected = "Unsent citation draft.";
 const inspection = "Check both Glazebridge orders and open the change.";
@@ -62,7 +65,25 @@ const mixedBatch = batch.extend({
 
 // Read the actual model-visible results in whatever order the search engine
 // returned. Neither the initial lookup nor the puppet knows a gateway ID.
-function plan({ history, message }: ConversationContext) {
+function plan({ history, message, systemPrompt }: ConversationContext) {
+  if (message.includes(repeat) || message.includes(changed)) {
+    const originals = systemPrompt.includes(marker)
+      ? z
+          .array(z.object({ documentId: z.string(), content: z.string() }))
+          .parse(JSON.parse(systemPrompt.trim().split("\n").at(-1)!))
+      : [];
+    return {
+      calls: originals.length
+        ? [
+            call("annotate_many", {
+              annotations: originals.map((o) => ({ documentId: o.documentId, quote: o.content })),
+              finalAnswer: delivered,
+            }),
+          ]
+        : [],
+      finalText: "No originals supplied.",
+    };
+  }
   if ([follow, restored, surveyFollow].some((text) => message.includes(text))) {
     const recalled = collectToolSteps(history).find((s) => s.name === "knowledge_recall");
     const leads = z.array(z.object({ documentId: z.string(), snippet: z.string().optional() }));
@@ -230,7 +251,11 @@ async function turn(text: string, live?: string, resumeFromId?: string) {
     const call = bench.conversationCalls.findLast((c) => c.context.message.includes(text));
     if (
       !call ||
-      (call.emitted.kind !== "final" && !(text === ready && call.emitted.name === "annotate_many"))
+      (call.emitted.kind !== "final" &&
+        !(
+          (text === ready || text === repeat || text === changed) &&
+          call.emitted.name === "annotate_many"
+        ))
     )
       return null;
     const controls = await bench.harness.gatewayJson<{ busy: boolean }>(
@@ -328,6 +353,33 @@ test("a cold recall follows a ticket to its correction, cites only read original
       return ids.length >= 2 ? ids.sort() : null;
     }),
   ).toEqual([originalId, changedId].sort());
+  // A fresh conversation receives the two cited originals, never the
+  // other booking or the previous answer. Its first call can cite and finish.
+  expect(fastCalls[0]!.context.systemPrompt).not.toContain(marker);
+  const back = await turn(repeat);
+  const round = bench.conversationCalls.filter((c) => c.context.message.includes(repeat));
+  expect(round).toHaveLength(1);
+  expect(round[0]?.context.systemPrompt).toContain(marker);
+  expect(round[0]?.context.systemPrompt).toContain(request.content);
+  expect(round[0]?.context.systemPrompt).toContain(correction.content);
+  expect(round[0]?.context.systemPrompt).not.toContain(other.content);
+  expect(round[0]?.context.systemPrompt).not.toContain(delivered);
+  expect(round[0]?.emitted).toMatchObject({ kind: "tool", name: "annotate_many" });
+  const persisted = await bench.obs.conversation(back.sessionId);
+  expect(JSON.stringify(persisted)).not.toContain(marker);
+  expect(
+    persisted.messages
+      .flatMap((m) => m.parts)
+      .filter((p) => p.kind === "text")
+      .at(-1)?.text,
+  ).toBe(delivered);
+  const backChat = await bench.docId(back.sessionId);
+  expect(
+    await waitFor("two linked originals on a first-round answer", () => {
+      const ids = cited.all(backChat).map((r) => r.id);
+      return ids.length >= 2 ? ids.sort() : null;
+    }),
+  ).toEqual([originalId, changedId].sort());
   const choice = await turn(inspection);
   expect(choice.steps.map((s) => s.name)).toEqual([
     "knowledge_recall",
@@ -416,6 +468,10 @@ test("a cold recall follows a ticket to its correction, cites only read original
   // echo, or an old index hit, as the deleted original.
   await indexed("Glazebridge", [chat]);
   await bench.deleteDoc(changedId);
+  await turn(changed);
+  expect(
+    bench.conversationCalls.find((c) => c.context.message.includes(changed))!.context.systemPrompt,
+  ).not.toContain(marker);
   const second = await turn(again);
   const survivors = batch.parse(second.steps[0]!.result).items;
   expect(survivors.map((item) => item.ref.documentId).sort()).toEqual([originalId, otherId].sort());

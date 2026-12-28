@@ -996,7 +996,7 @@ describe("createCognitionRuntime prompt wiring", () => {
     });
     expect(first?.has("open_loop_search")).toBe(true);
     expect(first?.has("open_loop_create")).toBe(false);
-    expect(first?.has("knowledge_save")).toBe(true);
+    expect(first?.has("knowledge_save")).toBe(false);
     expect(first?.has("knowledge_edit")).toBe(false);
     const searched = after("open_loop_search", { loops: [] }, "open_loop.search_results");
     expect(searched?.has("open_loop_create")).toBe(true);
@@ -1009,6 +1009,12 @@ describe("createCognitionRuntime prompt wiring", () => {
       Buffer.byteLength(JSON.stringify(menu.filter((t) => !names || names.has(t.function.name))));
     expect(bytes(first)).toBeLessThan(bytes(searched));
     expect(bytes(searched)).toBeLessThan(bytes() * 0.75);
+    // A new page becomes available only after checking both inventories.
+    expect(after("knowledge_list", [])?.has("knowledge_save")).toBe(false);
+    const inventoried = after("knowledge_candidates", { items: [], nextCursor: null });
+    expect(inventoried?.has("knowledge_save")).toBe(true);
+    expect(inventoried?.has("knowledge_edit")).toBe(false);
+    expect(inventoried?.has("open_loop_create")).toBe(true);
   });
 
   test.each([true, false])(

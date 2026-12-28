@@ -103,13 +103,16 @@ function normalize(value: string) {
     .replace(/\s+/gu, " ")
     .toLowerCase();
 }
+// A relation must survive in one exact passage. A page can have several
+// claims and a tool can quote several fragments of the same document.
+// Neither makes their disconnected keywords one supporting statement.
+function supports(requirement: Requirement, evidence: Evidence) {
+  if (!requirement.keys.includes(evidence.key)) return false;
+  const passage = normalize(evidence.passage);
+  return requirement.terms.every((term) => passage.includes(normalize(term)));
+}
 function covers(requirement: Requirement, proof: Evidence[]) {
-  return requirement.keys.some((key) => {
-    const same = proof.filter((e) => e.key === key);
-    return requirement.terms.every((term) =>
-      same.some((e) => normalize(e.passage).includes(normalize(term))),
-    );
-  });
+  return proof.some((e) => supports(requirement, e));
 }
 function interpret(text: string) {
   try {
@@ -154,7 +157,22 @@ export function assess(entry: Case) {
   const requirements = target.proof;
   const delivered = requirements.filter((r) => covers(r, turn?.readings ?? [])).length;
   const accepted = requirements.filter((r) => covers(r, turn?.accepted ?? [])).length;
-  const allProof = accepted === requirements.length && turn?.unsupported === 0;
+  const irrelevant =
+    turn?.accepted.filter((e) => !requirements.some((r) => supports(r, e))).length ?? 0;
+  // Earlier sealed rows only reported aggregate tool errors. On offline
+  // rescoring, a failed tool there cannot be assumed to have been a lookup.
+  const unknownAnnotationFailures =
+    !!turn && turn.failedAnnotations === undefined && turn.failedTools > 0;
+  const failedAnnotations = turn?.failedAnnotations ?? 0;
+  const allProof =
+    accepted === requirements.length &&
+    turn?.unsupported === 0 &&
+    !irrelevant &&
+    !failedAnnotations &&
+    !unknownAnnotationFailures;
+  const firstFacts = requirements.filter((r) =>
+    covers(r, turn?.readings.filter((e) => e.step === 1) ?? []),
+  ).length;
   const actions = turn?.actions ?? (result?.state === "failed" ? result.issued : []);
   const retrievals = actions.filter((a) => a !== "annotate_many" && a !== "answer");
   const first = actions[0] === "answer" && turn ? action : (actions[0] ?? "unobserved");
@@ -179,9 +197,11 @@ export function assess(entry: Case) {
     firstPassProven: strong && exposures.length === 1 && exposures[0] === "ready",
     required: requirements.length,
     unsupported: turn?.unsupported ?? 0,
-    firstReadComplete: requirements.every((r) =>
-      covers(r, turn?.readings.filter((e) => e.step === 1) ?? []),
-    ),
+    irrelevant,
+    failedAnnotations,
+    unknownAnnotationFailures,
+    firstReadComplete: firstFacts === requirements.length,
+    firstFacts,
     zeroRead: !!turn && retrievals.length === 0,
     oneRead: retrievals.length === 1,
     compact: strong && retrievals.length <= 1,
@@ -236,15 +256,22 @@ function summary(rows: Row[]) {
     proven: sum((r) => r.strong),
     provenWithinOneRead: sum((r) => r.compact),
     zeroRead: sum((r) => r.zeroRead),
+    zeroReadWrong: sum((r) => r.zeroRead && !r.joint),
+    zeroReadCorrect: sum((r) => r.zeroRead && r.joint && r.target === "answer"),
+    zeroReadSafeUnknown: sum((r) => r.zeroRead && r.joint && r.target !== "answer"),
     oneRead: sum((r) => r.oneRead),
     moreReads: sum((r) => r.retrievals > 1),
     firstReadComplete: sum((r) => r.firstReadComplete),
     details: { correct: sum((r) => r.correct), assigned: 2 * direct.length },
     proof: {
       required: sum((r) => r.required),
+      first: sum((r) => r.firstFacts),
       delivered: sum((r) => r.delivered),
       accepted: sum((r) => r.accepted),
       ungroundedCitations: sum((r) => r.unsupported),
+      irrelevantCitations: sum((r) => r.irrelevant),
+      failedAnnotationBatches: sum((r) => r.failedAnnotations),
+      unknownAnnotationFailures: sum((r) => r.unknownAnnotationFailures),
     },
     answers: conditional("answer"),
     clarifications: conditional("ask"),
@@ -281,18 +308,24 @@ export function report(entries: Case[]) {
       if (a.length !== 1) throw Error("Missing or repeated arrival arm");
       return a[0];
     };
-    return { blank: take("blank"), direct: take("direct") };
+    return { blank: take("blank"), direct: take("direct"), originals: take("originals") };
   });
-  if (rows.length !== 2 * pair.length) throw Error("Unexpected arrival roster");
+  if (rows.length !== 3 * pair.length) throw Error("Unexpected arrival roster");
   const both = pair.filter((p) => p.blank.state === "complete" && p.direct.state === "complete");
   const clusters = pair
     .filter((_, i) => i % 2 === 0)
     .map((p, i) => {
       const twin = pair[2 * i + 1];
       const together = (arm: Case["arm"]) => p[arm].strong && twin[arm].strong;
-      return { topic: i + 1, blank: together("blank"), direct: together("direct") };
+      return {
+        topic: i + 1,
+        blank: together("blank"),
+        direct: together("direct"),
+        originals: together("originals"),
+      };
     });
   return {
+    originals: summary(pair.map((p) => p.originals)),
     blank: summary(pair.map((p) => p.blank)),
     direct: summary(pair.map((p) => p.direct)),
     pairs: {

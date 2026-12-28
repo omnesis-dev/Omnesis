@@ -20,6 +20,7 @@ import { invokeToolHandle } from "./invoke-tool.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import { PendingDocumentReads } from "./pending-document-reads.js";
+import { SourcePassageDelivery } from "./source-passage-delivery.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -248,7 +249,8 @@ type CompletionAttempt =
  * `finish_reason` values that end a response normally. Beyond OpenAI's own
  * `stop` and `tool_calls` (and the legacy `function_call`), compatible servers
  * spell the same end `eos`, or pass an Anthropic-style `end_turn` or
- * `stop_sequence` through; a missing value is also read as a normal end.
+ * `stop_sequence` through. A complete JSON reply or an SSE [DONE] sentinel
+ * also permits a missing finish_reason.
  */
 const COMPLETE_FINISH_REASONS = new Set([
   "stop",
@@ -289,6 +291,7 @@ export interface HttpChatBackendOptions {
 }
 
 export class HttpChatBackend implements ChatBackend {
+  readonly supportsSourcePassages = true;
   readonly name = "http";
   readonly model: string;
 
@@ -366,6 +369,7 @@ export class HttpChatBackend implements ChatBackend {
 
     const reply = citedReply(input, signal);
     const reads = new PendingDocumentReads();
+    const passages = new SourcePassageDelivery(input);
     const allTools = convertToolsToOpenAI(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
     const select = (previous: readonly { name: string; result: ToolResult }[]) => {
@@ -392,7 +396,7 @@ export class HttpChatBackend implements ChatBackend {
       if (!context) return;
       const transport = guardedTransport(context.guardStart?.());
       const prompt = context.read();
-      messages[0]!.content = prompt.systemPrompt;
+      messages[0]!.content = passages.bind(prompt.systemPrompt, "generate");
       user.content = prompt.userMessage;
       return transport;
     };
@@ -880,12 +884,12 @@ export class HttpChatBackend implements ChatBackend {
       // it as a complete turn would be silent corruption, so an unrecognised
       // reason fails too: that is loud and names the value, where the opposite
       // mistake is invisible.
-      if (
-        finishReason !== null &&
-        finishReason !== "length" &&
-        !COMPLETE_FINISH_REASONS.has(finishReason)
-      ) {
-        const reason = sanitizeProviderFailureField(finishReason);
+      // Clean EOF can follow a partial delta, including a syntactically valid
+      // tool call. Earlier rounds may already have confirmed document reads.
+      const delivered =
+        finishReason === null ? completeResponse : COMPLETE_FINISH_REASONS.has(finishReason);
+      if (!delivered && finishReason !== "length") {
+        const reason = sanitizeProviderFailureField(finishReason ?? undefined);
         log.warn(`model=${this.model} ended a response with finish_reason=${reason ?? "unknown"}`);
         yield wrapEvent("agent.error", {
           sessionId,
@@ -981,11 +985,8 @@ export class HttpChatBackend implements ChatBackend {
         return;
       }
 
-      // Compatible providers can omit finish_reason on a complete reply.
-      reads.confirm(
-        finishReason === null ? completeResponse : COMPLETE_FINISH_REASONS.has(finishReason),
-        signal,
-      );
+      passages.confirm(delivered, signal);
+      reads.confirm(delivered, signal);
       const parsed = completedToolCalls.map((tc) => ({
         tc,
         argsResult: parseModelCall(tc.function.name, tc.function.arguments, !!reply),

@@ -1498,7 +1498,7 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_discovery_complete",
-        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. After source_read_required, perform the named read and retry. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: exactly. Omit inputFingerprint unless the same source was offered with different inputs in this run. Include canonical owners needing prose repair as targets. Resolve unavailable targets. Refresh after conflicts. A settled receipt ends that offer, even if a joint decision or dependent reviews remain.`,
+        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. After source_read_required, perform the named read and retry. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: exactly. Omit inputFingerprint when sourceRead.omitFingerprint is true, including on a fresh unchanged offer after a complete reread. Include canonical owners needing prose repair as targets. Resolve unavailable targets. Refresh after conflicts. After settling the offered group, call knowledge_next_frontier({}) for remaining reviews or a joint decision. Only done=true ends the batch.`,
         z
           .object({
             review: z
@@ -1513,7 +1513,7 @@ export function buildKnowledgeTools(
               .min(1)
               .optional()
               .describe(
-                "Omit for a single stable offer. Required after a change. An explicit value must match exactly.",
+                "Omit when sourceRead.omitFingerprint is true. Otherwise copy the exact current stamp. Explicit values must match.",
               ),
             targets: z
               .array(id)

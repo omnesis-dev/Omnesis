@@ -189,14 +189,14 @@ it("withholds wiki aliases and mirror IDs while retaining original document read
 
 it("snapshots each knowledge mode into production session orientation and qualified read policy", async () => {
   page("overview");
-  db.prepare(
-    "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='overview'",
-  ).run(CONTEXTUAL_VERIFIER);
   page(
     "orientation",
     '<claim id="opening" refs="source:evidence">Root orientation sentinel.</claim>',
     "root",
   );
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id IN ('overview','orientation')",
+  ).run(CONTEXTUAL_VERIFIER);
   for (const useBrainKnowledgeMode of [
     undefined,
     "check_stale_claims",

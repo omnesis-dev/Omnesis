@@ -6,6 +6,7 @@ import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
 import { missingSourceAction, needsRecordedAction, trackSourceUse } from "./source-use.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { knowledgeHash } from "./storage-validation.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
@@ -13,7 +14,7 @@ import type Database from "better-sqlite3";
 
 const observationSources = z.object({ citations: z.array(z.string().min(1)).min(1).max(100) });
 const completion = z
-  .object({ id: z.string(), inputFingerprint: z.string().optional() })
+  .object({ id: z.string(), inputFingerprint: z.unknown().optional() })
   .passthrough();
 const settlement = z.object({ id: z.string(), settled: z.literal(true) }).passthrough();
 const sourceView = z
@@ -51,6 +52,7 @@ const contentRange = z.object({
 });
 const MAX_READ_SOURCES = 512;
 const MAX_READ_INTERVALS = 128;
+const MAX_REPEATED_STAMP_ERRORS = 4;
 const fetchArgs = z.object({ documents: z.array(z.object({ documentId: z.string() })) });
 
 // Give each invocation its own snapshot. A later fetch (even in the same run)
@@ -109,12 +111,14 @@ export function createKnowledgeSourceReadGuard(
     }
   };
   const partialReads = new Map<string, { revision: string; intervals: Array<[number, number]> }>();
+  let refusedStamp: { key: string; count: number } | undefined;
   let privacyGeneration = decisionPayloadErasureGeneration(db);
   const refreshPrivacy = () => {
     const current = decisionPayloadErasureGeneration(db);
     if (current !== privacyGeneration) {
       readVersions.clear();
       partialReads.clear();
+      refusedStamp = undefined;
       privacyGeneration = current;
     }
     return current;
@@ -313,15 +317,39 @@ export function createKnowledgeSourceReadGuard(
             inputFingerprint === undefined && item?.stable && item.generation === generation;
           // A read hint must name an actually offered source, not a guessed ID.
           // The engine still rechecks durable frontier authority at settlement.
-          if (!item || (!inferred && item.fingerprint !== inputFingerprint))
+          if (!item || (!inferred && item.fingerprint !== inputFingerprint)) {
+            // Re-reading the same frontier cannot fix the same transcription
+            // error. Bound that one retry loop without retaining raw arguments.
+            // The driver's normal tool cap stops inference. Only the drainer
+            // can continue durable work, and only after actual progress.
+            if (
+              item &&
+              !item.settled &&
+              item.generation === generation &&
+              typeof inputFingerprint === "string"
+            ) {
+              const key = knowledgeHash([id, item.fingerprint, item.revision, inputFingerprint]);
+              refusedStamp = { key, count: refusedStamp?.key === key ? refusedStamp.count + 1 : 1 };
+              if (refusedStamp.count >= MAX_REPEATED_STAMP_ERRORS)
+                return {
+                  kind: "error",
+                  code: "tool_iteration_cap",
+                  message:
+                    "Repeated the same invalid discovery fingerprint. No source was settled by this attempt.",
+                };
+            }
             return {
               kind: "error",
               code: "revision_conflict",
               message:
-                item?.stable && item.generation === generation
-                  ? "The explicit inputFingerprint does not match. Request knowledge_next_frontier. If the same source is still offered, retry with its exact id and omit inputFingerprint. Never guess or repair a stamp."
-                  : "This source has no unambiguous current offer. Request knowledge_next_frontier and copy its exact offered id and inputFingerprint before retrying. Never substitute a search result or reconstruct an ID.",
+                item && item.generation !== generation
+                  ? "Evidence access changed. Request knowledge_next_frontier for a current offer and follow its sourceRead instructions."
+                  : item?.stable
+                    ? "The explicit inputFingerprint does not match. Request knowledge_next_frontier. If sourceRead.omitFingerprint is true, keep the offered id and omit inputFingerprint entirely. Do not repeat the rejected value."
+                    : "This source has no unambiguous current offer. Request knowledge_next_frontier and copy its exact offered id and inputFingerprint before retrying. Never substitute a search result or reconstruct an ID.",
             };
+          }
+          refusedStamp = undefined;
           const documentId = id.slice(7);
           if (currentRead(documentId) !== item.revision)
             return {
@@ -367,6 +395,9 @@ export function createKnowledgeSourceReadGuard(
             data: {
               ...receipt.data,
               recordedAction,
+              nextAction: item.joint
+                ? "After these sources, call knowledge_next_frontier({}) for remaining reviews and the joint decision. Batch complete only on done=true."
+                : "After these sources, call knowledge_next_frontier({}). Batch complete only on done=true.",
               ...(item.joint ? { jointDecisionPending: true } : {}),
             },
           };
@@ -417,20 +448,29 @@ export function createKnowledgeSourceReadGuard(
               const { id, inputFingerprint } = item;
               const source = item.source;
               const revision = source.sourceRevision ?? source.contentHash;
+              const jointSource = joint.has(source.id);
+              // Stability describes input identity, never read authority. After
+              // erasure a new offer and a complete read must both be delivered
+              // in the new generation. Different inputs stay ambiguous even
+              // if a later delivery restores the first version.
+              const stable = () => {
+                const prior = offered.get(id);
+                return (
+                  !prior ||
+                  (prior.stable &&
+                    prior.fingerprint === inputFingerprint &&
+                    prior.revision === revision &&
+                    prior.joint === jointSource)
+                );
+              };
               deliver(() => {
                 if (privacyGeneration !== generation) return;
-                const prior = offered.get(id);
                 offered.set(id, {
                   fingerprint: inputFingerprint,
                   revision,
-                  joint: joint.has(source.id),
+                  joint: jointSource,
                   generation,
-                  stable:
-                    !prior ||
-                    (prior.stable &&
-                      prior.generation === generation &&
-                      prior.fingerprint === inputFingerprint &&
-                      prior.revision === revision),
+                  stable: stable(),
                 });
               });
               const current = snapshot(source.id);
@@ -446,6 +486,7 @@ export function createKnowledgeSourceReadGuard(
               const partial = available ? partialReads.get(source.id) : undefined;
               const prefix = partial?.revision === revision ? partial.intervals[0] : undefined;
               item.sourceRead = {
+                ...(available ? { omitFingerprint: stable() } : {}),
                 status: !available
                   ? "unavailable"
                   : complete

@@ -6,7 +6,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
-import { buildBuiltinTools, type SearchPort, type ToolHandle } from "@omnesis/agent";
+import { buildBuiltinTools, CitationReads, type SearchPort, type ToolHandle } from "@omnesis/agent";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { createGatewayDocumentPort } from "../../agent/ports.js";
 import { ownerTurnReceipt } from "../../agent/conversation-owner-turn.js";
@@ -350,11 +350,18 @@ test("a live tool refusal can nominate only a later independent record, and a re
       ],
     }),
   };
-  const tools = buildBuiltinTools({ ports: { search, document: createGatewayDocumentPort(db) } });
+  const receipts = new CitationReads();
+  const tools = buildBuiltinTools({
+    citationReads: receipts,
+    ports: { search, document: createGatewayDocumentPort(db) },
+  });
   const recall = recallTool(
     search,
     tools.find((tool) => tool.name === "fetch_many")!,
     () => true,
+    undefined,
+    Date.now,
+    receipts,
   );
   const annotate = tools.find((tool) => tool.name === "annotate_many")!;
   async function turn(age: number, retry: boolean) {

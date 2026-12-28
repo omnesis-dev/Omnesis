@@ -46,6 +46,58 @@ function newSession(events: AgentEvent[]): {
 }
 
 describe("AgentSession", () => {
+  it.each([{ kind: "operator" }, { kind: "integration", slug: "fixture" }, undefined] as const)(
+    "prepares private passages for the actual turn without materializing them for a plain backend (%j)",
+    async (caller) => {
+      const events: AgentEvent[] = [];
+      const inputs: TurnInput[] = [];
+      let accessed = false;
+      let prepared: Pick<TurnInput, "sessionId" | "messageId"> | undefined;
+      const session = new AgentSession({
+        sessionId: "fixture",
+        caller,
+        backend: {
+          name: "recording",
+          model: "fixture",
+          async *runTurn(input) {
+            inputs.push(input);
+            yield {
+              type: "agent.message.end",
+              payload: {
+                sessionId: input.sessionId,
+                messageId: input.messageId,
+                stopReason: "end_turn",
+              },
+            };
+          },
+        },
+        tools: [],
+        systemPrompt: "ordinary",
+      });
+      session.subscribe((event) => events.push(event));
+      const turn = session.send("question", {
+        prepareContext: async (_, identity) => {
+          prepared = identity;
+          return {
+            sourcePassages: () => {
+              accessed = true;
+              return { section: "private passage", confirm: () => {} };
+            },
+          };
+        },
+      });
+      await turn.completion;
+      expect(prepared).toEqual({ sessionId: "fixture", messageId: turn.messageId });
+      const context = inputs[0]![dispatchContext]!;
+      expect(!!context.sourcePassages).toBe(caller?.kind === "operator");
+      expect(context.read().systemPrompt).toBe("ordinary");
+      expect(accessed).toBe(false);
+      expect(JSON.stringify([inputs, events, session.historySnapshot()])).not.toMatch(
+        /private passage|sourcePassages|confirm/,
+      );
+    },
+  );
+
   it("refreshes the working profile for each message without persisting its lines", async () => {
     const prompts: string[] = [];
     const backend: ChatBackend = {

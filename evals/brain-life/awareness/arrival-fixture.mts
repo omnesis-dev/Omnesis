@@ -64,6 +64,7 @@ function save(db: Db, input: SaveKnowledgeNodeInput) {
 function populate(db: Db, id: string) {
   const { events, pages } = history(id);
   for (const event of events) writeSource(db, event, arrivalNow - 300_000);
+  const delayed: SaveKnowledgeNodeInput[] = [];
   const guides = new Map<string, string>();
   const versions: SaveKnowledgeNodeInput["inputVersions"] = {};
   for (const page of pages) {
@@ -89,7 +90,7 @@ function populate(db: Db, id: string) {
     };
     const guide = claim("route", "g" + page.id, "Working agreement — " + page.title, page.guide, 4);
     const detail = claim("detail", page.dispatch, "Crew desk — " + page.title, page.statement, 17);
-    save(db, {
+    delayed.push({
       id: page.id,
       title: page.title,
       kind: "wiki",
@@ -118,6 +119,15 @@ function populate(db: Db, id: string) {
     },
     Date.parse(at("10:15", 3)),
   );
+  // Cut the control before writing any derived view. This preserves every
+  // original, including its physical ID, appointment and initialized index.
+  const originals = {
+    image: db.serialize(),
+    rows: inventory(db, true).rows,
+    blank: captureOwnerOrientation(db, request("")),
+  };
+  if (originals.blank.overview || !originals.blank.text) throw Error("Unexpected raw control");
+  for (const page of delayed) save(db, page);
   const original = "source:" + biography.id;
   const version = readKnowledgeSourceRevision(db, biography.id);
   if (!version) throw Error("Missing handbook");
@@ -144,7 +154,7 @@ function populate(db: Db, id: string) {
   });
   for (let batch = 0; batch < 40; batch++) {
     const updates = prepareKnowledgeCues(db);
-    if (!updates.length) return;
+    if (!updates.length) return originals;
     publishKnowledgeCues(db, updates);
   }
   throw Error("Unsettled cue queue");
@@ -172,7 +182,7 @@ export type LibraryEntry = {
   body: string;
   qualified: Record<string, string>;
 };
-export function inventory(db: Db) {
+export function inventory(db: Db, originalsOnly = false) {
   const rows = db
     .prepare<[], DocumentRow>(
       "SELECT id, source_id sourceId, external_id external, content, title FROM documents ORDER BY id",
@@ -210,7 +220,7 @@ export function inventory(db: Db) {
   }
   const { events, pages } = history("s1a");
   if (
-    views.size !== pages.length + 1 ||
+    views.size !== (originalsOnly ? 0 : pages.length + 1) ||
     originals.size !== 1 + events.length + 2 * pages.length ||
     new Set(library.map((l) => l.key)).size !== rows.length
   )
@@ -225,7 +235,7 @@ export function fixture(id: string) {
   try {
     const db = createFreshTestDatabase(join(dir, "image.db"));
     try {
-      populate(db, id);
+      const originals = populate(db, id);
       const { rows } = inventory(db);
       const blank = captureOwnerOrientation(db, request(""));
       if (
@@ -235,7 +245,12 @@ export function fixture(id: string) {
         blank.text === blank.overview
       )
         throw Error("Incomplete arrival orientation");
-      return { image: db.serialize(), rows, blank };
+      if (
+        JSON.stringify(rows.filter((r) => r.sourceId !== KNOWLEDGE_SOURCE_ID)) !==
+        JSON.stringify(originals.rows)
+      )
+        throw Error("Derived views changed the control sources");
+      return { image: db.serialize(), rows, blank, originals };
     } finally {
       db.close();
     }

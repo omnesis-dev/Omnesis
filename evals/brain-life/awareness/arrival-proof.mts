@@ -141,7 +141,10 @@ export function receipts(library: LibraryEntry[]) {
         trace.citations.length + (trace.navigation?.citations ?? 0)
       )
         throw Error("Inconsistent owner citations");
-      return { reads, accepted, unsupported };
+      const failedAnnotations = trace.steps.filter(
+        (s) => s.tool === "annotate_many" && (s.errors.length > 0 || !s.citations),
+      ).length;
+      return { reads, accepted, unsupported, failedAnnotations };
     },
   };
 }

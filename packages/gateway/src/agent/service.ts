@@ -46,6 +46,7 @@ import {
   type ConversationTurnReceipt,
 } from "./voice-session.js";
 import { recallTool } from "./knowledge-recall.js";
+import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
 import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
@@ -917,6 +918,7 @@ export class AgentService {
   readonly useBrainKnowledgeMode: AgentKnowledgeMode;
   private readonly knowledgeReads: boolean;
   private readonly citationReads = new CitationReads();
+  private readonly returningEvidence = new ReturningEvidence();
   private readonly turnReads: TurnContextReads;
   private readonly relatedOriginals?: RelatedOriginals;
   private readonly recallSearch: ToolPorts["search"];
@@ -2300,6 +2302,7 @@ export class AgentService {
       );
     }
     this.answerDeleteLocks.add(id);
+    this.returningEvidence.clear();
     this.conversationDeletionTombstones.add(id);
     const existedLive = this.sessions.has(id);
     let deleted = false;
@@ -3628,6 +3631,31 @@ export class AgentService {
           })
         : undefined;
 
+    // Keep this shortcut out of background jobs, external readers and
+    // specialized or unattended conversations, including profile swaps.
+    const returning =
+      !opts.backend &&
+      !opts.owner &&
+      entry.session.supportsSourcePassages &&
+      entry.turnReads.ownerOrientation?.originalFence
+        ? this.returningEvidence.begin({
+            callerId,
+            text,
+            reads: entry.turnReads,
+            timeZone: entry.session.timeZone,
+            documents: this.documentPort,
+            citations: this.citationReads,
+            allowed: () =>
+              this.sessions.get(sessionId) === entry &&
+              entry.callerId === callerId &&
+              entry.promptProfile === "interactive" &&
+              !entry.unattended &&
+              !entry.meta.origin &&
+              !this.voiceMutationBatches.has(sessionId) &&
+              !this.deepResearchActive.has(sessionId) &&
+              this.offersRecall(entry.session.caller),
+          })
+        : undefined;
     const replayGeneration = this.nextActiveTurnReplayGeneration++;
     this.activeTurnReplays.set(sessionId, {
       generation: replayGeneration,
@@ -3647,6 +3675,7 @@ export class AgentService {
           text,
           this.labEnabled,
           entry.session.timeZone,
+          returning,
         ),
       });
     } catch (err) {
@@ -3656,6 +3685,25 @@ export class AgentService {
       unsubscribeSpend?.();
       throw err;
     }
+    // Tool events follow the asynchronous context preparation. An older
+    // turn may still be persisting when the next turn starts.
+    const unsubscribeEvidence = returning
+      ? entry.session.subscribe((event) => {
+          if (
+            event.type !== "agent.error" &&
+            event.type !== "agent.message.end" &&
+            event.type !== "agent.citation" &&
+            event.type !== "agent.tool.result"
+          )
+            return;
+          if (
+            event.payload.sessionId !== sessionId ||
+            (event.payload.messageId !== undefined && event.payload.messageId !== started.messageId)
+          )
+            return;
+          returning.observe(event);
+        })
+      : undefined;
     const completion = started.completion.then(
       () => this.persistAndNotify(sessionId, started.messageId),
       async (err) => {
@@ -3681,6 +3729,7 @@ export class AgentService {
     // passes the rejection through so callers still observe the failure.
     // Persistence already happened in the branches above.
     const settled = completion.finally(() => {
+      unsubscribeEvidence?.();
       this.citationReads.forgetTurn({ sessionId, messageId: started.messageId });
       // The durable transcript is authoritative once the parent turn settles.
       // Child lifecycle cards are intentionally transient and must not leak
@@ -4801,6 +4850,7 @@ export class AgentService {
    * otherwise done its work.
    */
   private async forgetReadState(conversationIds: readonly string[]): Promise<void> {
+    if (conversationIds.length) this.returningEvidence.clear();
     if (!this.readState || conversationIds.length === 0) return;
     try {
       await this.readState.forget(conversationIds);

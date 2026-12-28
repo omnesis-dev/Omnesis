@@ -501,3 +501,24 @@ it("scores distinct obligations and overlapping bookings even with the same titl
     first: 0,
   });
 });
+
+it("rejects false interval math even when both displayed rows are correct", () => {
+  const repeated = sample("fold");
+  const json = repeated.capture.text.split("\n").at(-1);
+  const block = JSON.parse(json);
+  expect(block.Timing).toContain("Today row 2 starts 60 min before row 1");
+  const original = measure(repeated);
+  expect(original.issues).toEqual([]);
+  for (const fake of [
+    "Today row 2 starts 0 min before row 1",
+    "Today rows 1 & 2 overlap by 20 min",
+    "Today row 1 starts 60 min before row 2",
+    "Today row 3 starts 60 min before row 1",
+  ]) {
+    const text =
+      repeated.capture.text.slice(0, -json.length) + JSON.stringify({ ...block, Timing: [fake] });
+    expect(measure({ ...repeated, capture: { ...repeated.capture, text } }).issues).toContain(
+      "wire-format",
+    );
+  }
+});

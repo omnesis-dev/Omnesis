@@ -178,8 +178,11 @@ it("suggests an authorized older page by the wording of a claim without echoing 
   expect(namedPagesNote(db, query, true)).toBe("");
 });
 
-it("uses the cue index beyond the recent name scan and rechecks the projection revision", () => {
+it("routes older titles and rare one-word names beyond the recent scan while rechecking projections", () => {
   page("older", "Cerulean tide study", 1);
+  page("halo", "Parhelion", 1);
+  page("fragment", "Parhelion optics", 1);
+  page("lamp", "Halogen: service dates", 1);
   publishKnowledgeCues(db, prepareKnowledgeCues(db));
   db.transaction(() => {
     for (let i = 0; i < 502; i++) page("newer" + i, "Calendar " + i, i + 2);
@@ -187,6 +190,16 @@ it("uses the cue index beyond the recent name scan and rechecks the projection r
   const query = "What happened with the Cerulean tide study?";
   expect(pagesNamedIn(db, query)).toEqual([]);
   expect(namedPagesNote(db, query, true)).toContain("wiki:older");
+  const single = "What about PARHELION?";
+  expect(namedPagesNote(db, single)).toBe("");
+  expect(namedPagesNote(db, single, true)).toContain("wiki:halo");
+  expect(namedPagesNote(db, single, true)).not.toContain("wiki:fragment");
+  expect(namedPagesNote(db, "Halogen", true)).toContain("wiki:lamp");
+  expect(namedPagesNote(db, "observatory", true)).toBe("");
+  db.prepare("UPDATE knowledge_nodes SET title='Halogen: parts' WHERE id='lamp'").run();
+  expect(namedPagesNote(db, "Halogen", true)).toBe("");
+  db.prepare("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='halo'").run();
+  expect(namedPagesNote(db, single, true)).toBe("");
   db.prepare("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='older'").run();
   expect(namedPagesNote(db, query, true)).toBe("");
 });

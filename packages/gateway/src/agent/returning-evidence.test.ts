@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { ProviderId, SourceId } from "@omnesis/types";
+import { CitationReads } from "@omnesis/agent";
+import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
+import { runSchemaSetup } from "../data/schema.js";
+import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
+import { createGatewayDocumentPort } from "./ports.js";
+import { originalFence } from "./returning-store.js";
+import { ReturningEvidence } from "./returning-evidence.js";
+import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+
+let db: Database.Database;
+const then = "2026-06-26T19:45:00.000Z";
+const when = Date.parse(then);
+const content = "Fire the speckled clay on shelf XZ482 at cone six.";
+const question = "What cone should I use with the speckled clay XZ482?";
+const again = "Checking the kiln. What's the setting for XZ-482?";
+const first = { sessionId: "first", messageId: "ask" };
+const next = { sessionId: "another", messageId: "return" };
+
+function insert(externalId: string, text = content, source = "fixture:art") {
+  upsertDocuments(db, [
+    {
+      providerId: ProviderId("fixture"),
+      sourceId: SourceId(source),
+      externalId,
+      title: "Clay samples",
+      content: text,
+      contentHash: "revision-" + externalId + "-" + text.length,
+      sourceCreatedAt: then,
+      sourceUpdatedAt: then,
+      metadata: { tags: ["metadata omitted"] },
+    },
+  ]);
+  return db
+    .prepare<[string], { id: string }>("SELECT id FROM documents WHERE external_id=?")
+    .get(externalId)!.id;
+}
+beforeEach(() => {
+  db = new Database(":memory:");
+  db.pragma("foreign_keys=ON");
+  runSchemaSetup(db);
+});
+afterEach(() => db.close());
+
+function fixture() {
+  const ids = [
+    insert("glaze"),
+    insert("guide", "The speckled clay sample for XZ482 uses slow cooling."),
+  ];
+  const access = { allowed: true, clock: when, erasure: 0, excluded: [] as string[] };
+  const reads: TurnContextReads = {
+    contextErasureGeneration: () => access.erasure,
+    ownerClock: () => access.clock,
+    ownerOrientation: {
+      originalFence: originalFence(db),
+      dataVersion: () => 1,
+      settings: () => ({ excludedSources: access.excluded, rootMaxChars: 2000 }),
+      read: async () => "overview",
+    },
+  };
+  const cache = new ReturningEvidence();
+  const documents = createGatewayDocumentPort(db);
+  const citations = new CitationReads();
+  const start = (text: string, callerId = "operator-A") =>
+    cache.begin({
+      reads,
+      documents,
+      citations,
+      allowed: () => access.allowed,
+      text,
+      callerId,
+      timeZone: "UTC",
+    });
+  const learn = async (
+    list = ids,
+    opts: { deliver?: boolean; valid?: boolean; cancel?: boolean; query?: string } = {},
+  ) => {
+    const observer = start(opts.query ?? question)!;
+    for (const id of list) {
+      const result = (await documents.fetch(id))!;
+      if (opts.deliver !== false) citations.record(first, result, true);
+      observer.observe({
+        type: "agent.citation",
+        payload: {
+          ...first,
+          toolCallId: "cite",
+          documentId: id,
+          quote: (result.document as { content: string }).content,
+          ref: result.ref,
+        },
+      });
+    }
+    if (opts.valid === false)
+      observer.observe({
+        type: "agent.tool.result",
+        payload: {
+          ...first,
+          toolCallId: "cite",
+          durationMs: 1,
+          result: {
+            kind: "annotate.batch",
+            items: [{ kind: "error", code: "citation_read_required", message: "Unread" }],
+          },
+        },
+      });
+    observer.observe({
+      type: "agent.message.end",
+      payload: { ...first, stopReason: opts.cancel ? "canceled" : "end_turn" },
+    });
+    citations.forgetTurn(first);
+  };
+  const prepare = async (
+    text = again,
+    callerId?: string,
+    signal = new AbortController().signal,
+  ) => {
+    const pending = prepareTurnContext(
+      reads,
+      { kind: "operator" },
+      text,
+      () => access.allowed,
+      "UTC",
+      start(text, callerId),
+    );
+    return pending!(signal, next);
+  };
+  return { ids, access, cache, citations, documents, start, learn, prepare };
+}
+
+it("reopens whole groups and grants exact body spans only after provider acceptance", async () => {
+  const f = fixture();
+  await f.learn();
+  insert("assistant", "Previous reply", OMNESIS_CHAT_SOURCE_ID);
+  const prepared = await f.prepare();
+  const packet = prepared.sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  expect(packet.section).toContain("slow cooling");
+  expect(packet.section).not.toContain("metadata omitted");
+  expect(packet.section).not.toContain("Previous reply");
+  expect(prepared.systemPromptSection).not.toContain(content);
+  const id = f.ids[0]!;
+  const doc = (await f.documents.fetch(id))!;
+  expect(f.citations.requiresRead(next, id)).toBe(true);
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+  expect(f.citations.snapshot(next)).toEqual([]);
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  expect(f.citations.resolve(next, doc)).toBeNull();
+  expect(f.citations.resolve(next, doc, "Use cone eight")).toBeNull();
+  expect(f.citations.resolve(first, doc, content)).toBeNull();
+  f.citations.forgetTurn(next);
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it("retains no private text, scopes receipts by caller, and withholds competing answers", async () => {
+  const f = fixture();
+  await f.learn([f.ids[0]!]);
+  for (const input of [content, question, "speckled", "operator-A", "metadata omitted"])
+    expect(JSON.stringify(f.cache)).not.toContain(input);
+  expect((await f.prepare(again, "operator-B")).sourcePassages).toBeUndefined();
+  expect((await f.prepare(question.replace("482", "483"))).sourcePassages).toBeUndefined();
+  expect((await f.prepare("How expensive is speckled clay?")).sourcePassages).toBeUndefined();
+  await f.learn([f.ids[1]!]);
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+});
+
+it("accepts paraphrases with shared substance and rejects incidental single terms", async () => {
+  const f = fixture();
+  await f.learn([f.ids[0]!], { query: "How do I fire the speckled clay?" });
+  expect((await f.prepare("Temperature for speckled clay?")).sourcePassages?.()?.section).toContain(
+    content,
+  );
+  expect((await f.prepare("Is the river clay suitable?")).sourcePassages).toBeUndefined();
+});
+
+it.each([{ cancel: true }, { valid: false }, { deliver: false }])(
+  "does not learn from incomplete turns %o",
+  async (opts) => {
+    const f = fixture();
+    await f.learn(f.ids, opts);
+    expect((await f.prepare()).sourcePassages).toBeUndefined();
+  },
+);
+
+it.each([
+  "newer source",
+  "update",
+  "remove",
+  "permission",
+  "erasure",
+  "opt-out",
+  "expired",
+  "midnight",
+  "delete chat",
+  "abort",
+] as const)("loses the whole packet and any pending grant on %s", async (change) => {
+  const f = fixture();
+  await f.learn();
+  const controller = new AbortController();
+  const prepared = await f.prepare(again, undefined, controller.signal);
+  const allowed = prepared.guardStart!();
+  const packet = prepared.sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  expect(allowed()).toBe(true);
+  switch (change) {
+    case "newer source":
+      insert("change", "Switch to cone five now.", "fixture:news");
+      break;
+    case "update":
+      insert("guide", "Do not fire sample XZ482.");
+      break;
+    case "remove":
+      db.prepare(
+        "INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at) SELECT provider_id,source_id,external_id,stream_id,10 FROM documents WHERE id=?",
+      ).run(f.ids[1]);
+      break;
+    case "permission":
+      f.access.excluded = ["fixture"];
+      break;
+    case "erasure":
+      f.access.erasure++;
+      break;
+    case "opt-out":
+      f.access.allowed = false;
+      break;
+    case "expired":
+      f.access.clock += 7 * 3600_000;
+      break;
+    case "midnight":
+      f.access.clock = Date.parse("2026-06-27T00:01:00Z");
+      break;
+    case "delete chat":
+      f.cache.clear();
+      break;
+    case "abort":
+      controller.abort();
+      break;
+  }
+  expect(allowed()).toBe(false);
+  expect(prepared.sourcePassages?.()).toBeUndefined();
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it("bounds the whole encoded group without cutting a quote or discarding the last source", async () => {
+  const f = fixture();
+  const id = insert("long", content + ".".repeat(1300));
+  await f.learn([id, f.ids[0]!]);
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+  expect(f.citations.requiresRead(next, f.ids[0]!)).toBe(false);
+});
+it("revokes automatic receipts even after confirmation and cannot revive them through a partial new read", async () => {
+  const f = fixture();
+  await f.learn();
+  const prepared = await f.prepare();
+  prepared.sourcePassages!()!.confirm();
+  const id = f.ids[0]!;
+  const doc = (await f.documents.fetch(id))!;
+  expect(f.citations.deliveredSourceRevision(next, id)).toBeTruthy();
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  // A later message may arrive between the citation result and final text.
+  insert("revision", "The glaze for that batch now calls for a different cone.", "fixture:news");
+  expect(f.citations.deliveredSourceRevision(next, id)).toBeUndefined();
+  expect(f.citations.resolveDetailed(next, doc, content)).toMatchObject({
+    ok: false,
+    reason: "changed",
+  });
+  expect(f.citations.snapshot(next)).toEqual([]);
+  f.citations.record(next, doc, false, { offset: 0, length: 4 });
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+  expect(f.citations.resolve(next, doc, "Fire")).toEqual({ quote: "Fire" });
+  f.citations.record(next, doc, true);
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+});
+
+it.each(["agent.error", "tool_use"])(
+  "seals the turn on %s even before a later successful terminal event",
+  async (reason) => {
+    const f = fixture();
+    const observer = f.start(question)!;
+    const doc = (await f.documents.fetch(f.ids[0]!))!;
+    f.citations.record(first, doc, true);
+    observer.observe({
+      type: "agent.citation",
+      payload: { ...first, toolCallId: "x", ref: doc.ref, documentId: f.ids[0]!, quote: content },
+    });
+    if (reason === "agent.error")
+      observer.observe({
+        type: "agent.error",
+        payload: { ...first, code: "failure", message: "Interrupted" },
+      });
+    else
+      observer.observe({
+        type: "agent.message.end",
+        payload: { ...first, stopReason: "tool_use" },
+      });
+    observer.observe({ type: "agent.message.end", payload: { ...first, stopReason: "end_turn" } });
+    expect((await f.prepare()).sourcePassages).toBeUndefined();
+  },
+);

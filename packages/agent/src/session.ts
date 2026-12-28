@@ -45,6 +45,7 @@ import type {
   ReportArtifactPart,
   ToolCaller,
   ReasoningBound,
+  SourcePassages,
   ToolHandle,
   TurnInput,
   UserPart,
@@ -197,9 +198,13 @@ export interface SendOptions {
    * with its cancellation signal. Keep system context separate from notes
    * appended to the user message. Neither is persisted or broadcast.
    */
-  prepareContext?: (signal: AbortSignal) => Promise<{
+  prepareContext?: (
+    signal: AbortSignal,
+    turn?: Pick<TurnInput, "sessionId" | "messageId">,
+  ) => Promise<{
     systemPromptSection?: string;
     modelNote?: string;
+    sourcePassages?: SourcePassages;
     /** Revalidate the same private context after an admission or token-count wait. */
     refresh?: () => Promise<void>;
     /** Capture permission at CLI initialization and check it again at start. */
@@ -337,6 +342,10 @@ export class AgentSession {
   /** Returns the backend name (anthropic / replay / openai-compatible). */
   get backendName(): string {
     return (this.currentTurn?.backend ?? this.backend).name;
+  }
+
+  get supportsSourcePassages(): boolean {
+    return (this.currentTurn?.backend ?? this.backend).supportsSourcePassages === true;
   }
 
   /**
@@ -611,7 +620,10 @@ export class AgentSession {
         this.history.push(userTurn);
         const { signal } = turn.abortController;
         signal.throwIfAborted();
-        const pending = opts.prepareContext?.(signal);
+        const pending = opts.prepareContext?.(signal, {
+          sessionId: this.sessionId,
+          messageId: turn.messageId,
+        });
         const [context, note] =
           pending || typeof opts.modelNote === "object"
             ? await Promise.all([pending, opts.modelNote])
@@ -636,6 +648,8 @@ export class AgentSession {
               ? {
                   [dispatchContext]: {
                     read,
+                    sourcePassages:
+                      this.speaksFor?.kind === "operator" ? context.sourcePassages : undefined,
                     refresh: context.refresh,
                     guardStart: context.guardStart,
                   },

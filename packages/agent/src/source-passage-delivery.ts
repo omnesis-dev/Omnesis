@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { dispatchContext, type SourcePassages, type TurnInput } from "./backend.js";
+
+/** One transport turn. A count may measure the text, but only the final
+ * generation attempt can stage a receipt. Later tool rounds can replay the
+ * same current text without overwriting a newer, explicit document read. */
+export class SourcePassageDelivery {
+  private readonly read?: SourcePassages;
+  private counted?: string;
+  private pending?: ReturnType<SourcePassages>;
+  private delivered?: string;
+
+  constructor(input: TurnInput) {
+    if (input.caller?.kind === "operator") this.read = input[dispatchContext]?.sourcePassages;
+  }
+
+  get enabled(): boolean {
+    return !!this.read;
+  }
+
+  bind(prompt: string, purpose: "count" | "compare" | "generate"): string {
+    if (!this.read) return prompt;
+    let packet: ReturnType<SourcePassages>;
+    try {
+      packet = this.read();
+    } catch {
+      // Losing an optional source must not expose its details in a failure.
+      packet = undefined;
+    }
+    if (
+      !packet?.section.trim() ||
+      (this.delivered !== undefined && this.delivered !== packet.section)
+    )
+      packet = undefined;
+    if (purpose === "count") this.counted = packet?.section ?? "";
+    if (purpose === "generate") {
+      // A replacement arriving after the last count cannot borrow its budget.
+      if (this.counted !== undefined && packet?.section !== this.counted) packet = undefined;
+      this.pending = packet;
+    }
+    return packet ? prompt + "\n\n" + packet.section : prompt;
+  }
+
+  confirm(complete: boolean, signal?: AbortSignal): void {
+    const packet = this.pending;
+    this.pending = undefined;
+    if (!this.read || !complete || signal?.aborted || this.delivered !== undefined) return;
+    this.delivered = packet?.section ?? "";
+    try {
+      packet?.confirm();
+    } catch {
+      throw new Error("Could not confirm source delivery.");
+    }
+  }
+}

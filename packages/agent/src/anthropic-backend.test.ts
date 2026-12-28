@@ -402,6 +402,108 @@ function redactedThinkingThenToolUseStream(
 }
 
 describe("AnthropicBackend", () => {
+  it.each(["replaced", "omitted", "uncounted", "moving", "over limit", "incomplete", "canceled"])(
+    "measures source passages but confirms only the complete generation (%s)",
+    async (mode) => {
+      const stream = textOnlyStream(["ok"]);
+      if (mode === "incomplete") stream.pop();
+      const late = mode === "uncounted" || mode === "moving";
+      const { client, countCalls, calls } = stubClient(
+        [stream],
+        [30, mode === "over limit" || mode === "moving" ? 5001 : 40],
+      );
+      const backend = new AnthropicBackend({
+        apiKey: "test",
+        model: "claude-test",
+        client,
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const controller = new AbortController();
+      const measured = vi.fn();
+      const generated = vi.fn();
+      const input = baseInput({
+        caller: { kind: "operator" },
+        [dispatchContext]: {
+          read: () => ({ systemPrompt: "base", userMessage: "question" }),
+          sourcePassages: () => {
+            if (!countCalls.length) return { section: "previous", confirm: measured };
+            if (mode === "omitted") return;
+            if (countCalls.length === 1) return { section: "replacement", confirm: measured };
+            return { section: late ? "late" : "replacement", confirm: generated };
+          },
+        },
+      });
+      for await (const event of backend.runTurn(input, controller.signal)) {
+        if (event.type === "agent.text.delta") {
+          expect(generated).not.toHaveBeenCalled();
+          if (mode === "canceled") controller.abort();
+        }
+      }
+      expect(countCalls).toHaveLength(2);
+      expect(countCalls[0]?.system).toMatchObject([{ text: "base\n\nprevious" }]);
+      expect(countCalls[1]?.system).toMatchObject([
+        { text: mode === "omitted" ? "base" : "base\n\nreplacement" },
+      ]);
+      expect(calls).toHaveLength(mode === "over limit" ? 0 : 1);
+      if (calls.length)
+        expect(calls[0]?.system).toMatchObject([
+          {
+            text: mode === "omitted" || late ? "base" : "base\n\nreplacement",
+          },
+        ]);
+      expect(JSON.stringify([calls, countCalls])).not.toMatch(
+        /confirm|sourcePassages|dispatchContext/,
+      );
+      expect(measured).not.toHaveBeenCalled();
+      expect(generated).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
+  it.each(["complete", "message", "block", "tool"])(
+    "requires a complete continuation after the first confirmed passage (%s)",
+    async (ending) => {
+      const continuation =
+        ending === "tool" ? toolUseStream("check", { query: "again" }) : textOnlyStream(["done"]);
+      if (ending === "message" || ending === "tool") continuation.pop();
+      const { client } = stubClient([
+        toolUseStream("check", { query: "fixture" }),
+        continuation.filter((e) => ending !== "block" || e.type !== "content_block_stop"),
+      ]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const order: string[] = [];
+      const tool = fakeToolHandle("check", (_, ctx) => {
+        order.push("tool");
+        ctx.deliverDocumentRead!("document", () => order.push("explicit"));
+        return {
+          kind: "document",
+          ref: { documentId: "document", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "document", content: "complete document" },
+        };
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            tools: [tool],
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: () => ({ section: "passage", confirm: () => order.push("passage") }),
+            },
+          }),
+        ),
+      );
+      expect(order).toEqual(
+        ending === "complete" ? ["passage", "tool", "explicit"] : ["passage", "tool"],
+      );
+      expect(events.at(-1)?.payload).toMatchObject(
+        ending === "complete"
+          ? { stopReason: "end_turn" }
+          : { stopReason: "error", failure: { code: "anthropic_stream_error" } },
+      );
+    },
+  );
+
   it.each([false, true])(
     "revalidates only the original overview across a count wait (restored after count=%s)",
     async (restored) => {

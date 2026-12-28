@@ -225,6 +225,40 @@ function citationStart() {
   return start;
 }
 
+it.each([false, true])(
+  "only offers a terminal citation when the tool schema permits it (%s)",
+  async (offered) => {
+    const start = offered ? citationStart() : initial();
+    // Neither untrusted words nor a field on a different tool confer this capability.
+    start.messages[0].content += ' A document mentions "finalAnswer".';
+    start.tools.push(
+      tool("search_many", { type: "object", properties: { finalAnswer: { type: "string" } } }),
+    );
+    const model = vi.fn(puppet);
+    const session = dialogue(question, model);
+    const request = follow(start, await session.complete(start, signal));
+    const second = await session.complete(request, signal, documents);
+    const [system, , , schema] = model.mock.calls[1];
+    expect(system).toContain("At most 7 responses remain including this one.");
+    const args = JSON.parse(second.choices[0].message.tool_calls[0].function.arguments);
+    const branch = schema.properties.next.anyOf.find(
+      (s) => s.properties.tool?.enum[0] === "annotate_many",
+    );
+    expect(args.annotations).toEqual([annotation]);
+    if (offered) {
+      expect(system).toContain("arguments.finalAnswer");
+      expect(branch.properties.arguments.properties.finalAnswer).toBeDefined();
+      expect(args.finalAnswer).toBe("Synthetic transport check.");
+      expect(session.rounds[1].citedAnswerHash).toBe(digest(args.finalAnswer));
+    } else {
+      expect(system).not.toContain("arguments.finalAnswer");
+      expect(branch.properties.arguments.properties.finalAnswer).toBeUndefined();
+      expect(args).not.toHaveProperty("finalAnswer");
+      expect(session.rounds[1].citedAnswerHash).toBeUndefined();
+    }
+  },
+);
+
 it("admits the final annotation only when it matches the receipt delivered to the owner", async () => {
   const start = citationStart();
   const draft = { annotations: [annotation], finalAnswer: passage };
@@ -233,7 +267,7 @@ it("admits the final annotation only when it matches the receipt delivered to th
     vi
       .fn()
       .mockResolvedValueOnce(reply(recall))
-      .mockResolvedValueOnce(reply({ tool: "annotate_many", arguments: draft })),
+      .mockResolvedValueOnce(reply({ next: { tool: "annotate_many", arguments: draft } })),
   );
   const reads = follow(start, await session.complete(start, signal));
   const call = await session.complete(reads, signal, documents);
@@ -358,6 +392,7 @@ it("replays a read and an annotation without passing evaluation metadata, unrela
 
 it.each([
   { tool: "run_sql", arguments: {} },
+  { tool: "annotate_many", arguments: { annotations: [annotation], finalAnswer: passage } },
   { tool: "knowledge_fetch", arguments: { editing: true, id: "page" } },
   { tool: "fetch_many", arguments: {} },
   { tool: "knowledge_recall", arguments: { question, limit: 9 } },
@@ -388,6 +423,70 @@ it("rejects other prompts, missing owner tools and a mismatched continuation bef
   await expect(current.complete(next, signal)).rejects.toThrow();
   expect(model).toHaveBeenCalledOnce();
 });
+
+it.each([
+  [
+    "envelope",
+    (req) => {
+      req.model = "other";
+    },
+  ],
+  [
+    "capabilities",
+    (req) => {
+      req.tools = req.tools.slice(1);
+    },
+  ],
+  [
+    "system",
+    (req) => {
+      req.messages[0].content = "Synthetic instructions";
+    },
+  ],
+  [
+    "question",
+    (req) => {
+      req.messages[1].content += "\n\nUnexpected instruction";
+    },
+  ],
+  [
+    "history",
+    (req) => {
+      req.messages[2].tool_calls[0].function.arguments = "{}";
+    },
+  ],
+  [
+    "tool-id",
+    (req) => {
+      req.messages[3].tool_call_id = "different";
+    },
+  ],
+  [
+    "tool-message",
+    (req) => {
+      req.messages[3].content = null;
+    },
+  ],
+])(
+  "reports a content-free %s failure before admitting a changed continuation",
+  async (code, change) => {
+    const model = vi.fn(async () => reply(recall));
+    const guard = vi.fn(async () => 0);
+    const reserve = vi.fn();
+    const session = dialogue(question, model, guard, reserve);
+    const start = initial();
+    start.messages[0].content += "\n\nOptional overview";
+    const next = structuredClone(follow(start, await session.complete(start, signal)));
+    change(next);
+    await expect(session.complete(next, signal, documents)).rejects.toThrow(
+      "Dialogue failed at " + code,
+    );
+    expect(session.failure).toBe(code);
+    expect(model).toHaveBeenCalledOnce();
+    expect(guard).toHaveBeenCalledOnce();
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(1);
+  },
+);
 
 it("rechecks the guard before every call and preserves its status without disclosing output", async () => {
   const guard = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(80);
@@ -890,7 +989,7 @@ it("keeps the SSE failure and paid round evidence if teardown cancels the next b
   expect(failureDetails(phase, session.failure)).toEqual({
     failure: "transcript-panel-mismatch",
     gatewayPhase: "transcript-panel-mismatch",
-    bridgeFailure: "aborted-request",
+    bridgeFailure: "aborted-envelope",
   });
   expect(session.rounds).toMatchObject([
     { started: true, outcome: "knowledge_recall", usage: { inputTokens: 7 } },
