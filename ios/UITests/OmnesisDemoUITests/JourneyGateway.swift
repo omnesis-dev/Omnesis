@@ -224,6 +224,27 @@ struct JourneyGateway {
         try request("POST", path, body: body)
     }
 
+    /// A loaded simulator can withhold TLS completions for over a minute, even
+    /// after earlier requests succeeded. Only the live fixture's reads may retry.
+    func read(_ path: String) throws -> [String: Any] {
+        try Self.readWithTimeoutRecovery(path) {
+            try request("GET", path, body: nil)
+        }
+    }
+
+    static func readWithTimeoutRecovery(_ path: String, _ read: () throws -> [String: Any]) throws -> [String: Any] {
+        for _ in 0 ..< 4 {
+            do {
+                return try read()
+            } catch JourneyGatewayError.timedOut {
+                continue
+            } catch let error as URLError where error.code == .timedOut {
+                continue
+            }
+        }
+        throw JourneyGatewayError.timedOut(path)
+    }
+
     func request(
         _ method: String,
         _ path: String,
@@ -249,7 +270,7 @@ struct JourneyGateway {
             delegate: PinnedLeafDelegate(fingerprint: fingerprint),
             delegateQueue: nil
         )
-        defer { session.finishTasksAndInvalidate() }
+        defer { session.invalidateAndCancel() }
 
         var outcome: Result<(Data, URLResponse), Error>?
         let done = DispatchSemaphore(value: 0)

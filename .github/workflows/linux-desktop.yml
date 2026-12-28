@@ -133,10 +133,18 @@ jobs:
       - name: Build the application the journeys drive
         working-directory: desktop
         run: dotnet build src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
+      - name: Keep native crash dumps
+        # An application that dies by a signal inside GTK or GLib logs at most a
+        # GLib warning; its core file names the faulting frame (#2345).
+        run: scripts/ci/native-crash-stacks.sh enable
       - name: Play the journeys of each role
         run: |
+          ulimit -c unlimited
           scripts/desktop/linux/own-network.sh scripts/desktop/linux/session.sh \
             packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/roles" --starts account
+      - name: Native crash stacks
+        if: ${{ always() }}
+        run: scripts/ci/native-crash-stacks.sh report
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

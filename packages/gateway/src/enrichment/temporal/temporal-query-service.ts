@@ -295,7 +295,7 @@ export class TemporalQueryService {
 
   async query(
     input: TemporalQueryInput,
-    execution?: { maxWindowMs?: number; signal?: AbortSignal },
+    execution?: { maxWindowMs?: number; maxPageSize?: number; signal?: AbortSignal },
   ): Promise<TemporalQueryResult> {
     const read = await this.readWindow(input, execution);
     const { effectiveInput, range, limit, ranked, mentions, hideUnworthy } = read;
@@ -373,7 +373,7 @@ export class TemporalQueryService {
    */
   private async readWindow(
     input: TemporalQueryInput,
-    execution?: { maxWindowMs?: number; signal?: AbortSignal },
+    execution?: { maxWindowMs?: number; maxPageSize?: number; signal?: AbortSignal },
     read: { anchoredOnly: boolean } = { anchoredOnly: false },
   ) {
     if (execution?.signal?.aborted) throw execution.signal.reason;
@@ -381,7 +381,7 @@ export class TemporalQueryService {
       ...input,
       statuses: input.statuses ?? [...TEMPORAL_STATUSES],
     };
-    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), execution?.maxPageSize ?? 100);
     const range = requestedRange(effectiveInput);
     if (
       execution?.maxWindowMs !== undefined &&

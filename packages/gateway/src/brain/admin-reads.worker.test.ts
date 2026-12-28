@@ -75,8 +75,17 @@ afterEach(async () => {
 
 it("returns identical exact status, discovery and pulse snapshots from the real io worker", async () => {
   const direct = brainAdminReads(db);
-  expect(Object.keys(BRAIN_ADMIN_READS)).toHaveLength(4);
+  expect(Object.keys(BRAIN_ADMIN_READS)).toHaveLength(8);
+  expect(await worker.brainKnowledgeDiscoveryState(settings, now)).toStrictEqual(
+    await direct.brainKnowledgeDiscoveryState(settings, now),
+  );
+  const live = await worker.brainPulse(now, true);
+  expect(live.counts).not.toHaveProperty("totalRuns");
+  expect(live.counts).toMatchObject({ queuedRuns: 1 });
   expect(await worker.brainKnowledgeStatus()).toStrictEqual(await direct.brainKnowledgeStatus());
+  expect(await worker.brainKnowledgeInventory(86_400_000, "2026-01-01")).toStrictEqual(
+    await direct.brainKnowledgeInventory(86_400_000, "2026-01-01"),
+  );
   expect(await worker.brainKnowledgeBootstrap(settings, now)).toStrictEqual(
     await direct.brainKnowledgeBootstrap(settings, now),
   );
@@ -91,11 +100,46 @@ it("returns identical exact status, discovery and pulse snapshots from the real 
   expect(pulse.recentSettledRuns.map((row) => row.id)).toEqual(["settled"]);
 });
 
+it("reads only active maintenance groups and resolves batch inputs and both decision associations", async () => {
+  db.exec(`
+    INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+      VALUES ('batch','active','v1','soon','running',1,1);
+    INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+      VALUES ('batch','example-page','v1','{}',0,'offered'),('batch','source:missing','v2','{}',0,'pending');
+    INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,batch_id)
+      VALUES ('assigned','example-page','node','review','1',1,'soon',1,1,1,'batched','batch'),
+             ('waiting','example-page','node','review','2',2,'soon',2,2,2,'pending',NULL),
+             ('past','example-page','node','review','0',0,'soon',0,0,0,'completed',NULL);
+    INSERT INTO knowledge_decisions(id,purpose,input_fingerprint,model_id,latency_ms,rubric_version,created_at,batch_id,work_id)
+      VALUES ('direct','review','v1','scripted',0,'r',1,'batch',NULL),
+             ('linked','review','v1','scripted',0,'r',2,NULL,'assigned'),
+             ('both','review','v1','scripted',0,'r',3,'batch','assigned'),
+             ('other','review','v1','scripted',0,'r',4,NULL,'past');
+  `);
+  const query = new KnowledgeQueryService(db, worker);
+  const full = await query.statusSnapshot();
+  expect(await query.statusSnapshot("maintenance")).toStrictEqual({
+    work: full.work.filter((item) => (item as { status: string }).status !== "completed"),
+    cascades: full.cascades,
+  });
+  const batch = await query.batch("batch");
+  expect(batch.frontier.map((item) => item.subjectRef?.title)).toEqual([
+    "Workshop notes",
+    undefined,
+  ]);
+  expect(batch.decisions.items.map((item) => item.id)).toEqual(["direct", "linked", "both"]);
+  await expect(query.batch("unknown")).rejects.toThrow("Knowledge batch not found");
+  expect(db.prepare("PRAGMA index_list(knowledge_decisions)").all()).toContainEqual(
+    expect.objectContaining({ name: "knowledge_decision_batch", partial: 1 }),
+  );
+});
+
 it("services dispatch every overview database scan to the injected read port", async () => {
   const reads = {
     brainPulse: vi.fn(worker.brainPulse),
     brainKnowledgeStatus: vi.fn(worker.brainKnowledgeStatus),
     brainKnowledgeBootstrap: vi.fn(worker.brainKnowledgeBootstrap),
+    brainKnowledgeInventory: vi.fn(worker.brainKnowledgeInventory),
     brainBootstrap: vi.fn(worker.brainBootstrap),
   };
   const prepare = vi.spyOn(db, "prepare").mockImplementation(() => {
@@ -112,10 +156,20 @@ it("services dispatch every overview database scan to the injected read port", a
   try {
     await knowledge.statusSnapshot();
     await cognition.knowledgeBootstrapStatus(settings, now);
+    const inventory = cognition.knowledgeInventory(settings, now);
+    expect(cognition.knowledgeInventory(settings, now + 5)).toBe(inventory);
+    const different = cognition.knowledgeInventory(
+      { ...settings, excludedSources: ["fixture"] },
+      now,
+    );
+    expect(different).not.toBe(inventory);
+    await Promise.all([inventory, different]);
+    await cognition.knowledgeInventory(settings, now + 10);
+    expect(reads.brainKnowledgeInventory).toHaveBeenCalledTimes(3);
     await cognition.bootstrapStatus(settings, now);
     expect(prepare).not.toHaveBeenCalled();
     expect(reads.brainKnowledgeStatus).toHaveBeenCalledOnce();
-    expect(reads.brainKnowledgeBootstrap).toHaveBeenCalledWith(settings, now, undefined);
+    expect(reads.brainKnowledgeBootstrap).toHaveBeenCalledWith(settings, now, undefined, true);
     expect(reads.brainBootstrap).toHaveBeenCalledWith(settings, { now, startedAt: now });
   } finally {
     prepare.mockRestore();

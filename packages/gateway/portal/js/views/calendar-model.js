@@ -6,6 +6,7 @@ import { CALENDAR_KINDS, MOMENT_KINDS } from "../lib/time-index-labels.js";
 const DAY_MS = 86_400_000;
 
 const DATE_FORMATTERS = new Map();
+const TIME_FORMATTERS = new Map();
 
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -133,9 +134,13 @@ export function formatTime(entry, timeZone) {
   if (entry.allDay) return null;
   const start = new Date(entry.start);
   const end = new Date(entry.endExclusive);
-  const options = { timeZone, hour: "numeric", minute: "2-digit" };
-  if (entry.precision === "instant") return start.toLocaleTimeString([], options);
-  return `${start.toLocaleTimeString([], options)}–${end.toLocaleTimeString([], options)}`;
+  let formatter = TIME_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat([], { timeZone, hour: "numeric", minute: "2-digit" });
+    TIME_FORMATTERS.set(timeZone, formatter);
+  }
+  if (entry.precision === "instant") return formatter.format(start);
+  return `${formatter.format(start)}–${formatter.format(end)}`;
 }
 
 export function calendarDateLabel(entry, timeZone) {

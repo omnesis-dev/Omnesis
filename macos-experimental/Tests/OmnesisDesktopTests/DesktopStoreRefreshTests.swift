@@ -338,7 +338,20 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertFalse(store.requiredSetupReady, "Observed source access cannot substitute for required startup")
         startupStatus = .enabled
         startup.refresh()
-        XCTAssertTrue(store.requiredSetupReady, "No chosen local sources means no local permission request")
+        XCTAssertFalse(store.requiredSetupReady, "An empty library can open before this Mac pairs")
+        XCTAssertFalse(store.requiredSetupNeedsAction)
+        XCTAssertTrue(store.state.canOpenLibrary)
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupChecklist(loadStatus: false).environment(store),
+            name: "setup-awaiting-collector",
+            size: CGSize(width: 900, height: 720)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connecting this Mac to collect…", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("You’re all set", in: view))
+        }
+        store.observeCollectorPairing(at: ContinuousClock.now + .seconds(181))
+        XCTAssertTrue(store.requiredSetupNeedsAction)
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "This Mac needs to reconnect")
         startupStatus = .disabled
         startup.refresh()
         XCTAssertFalse(store.requiredSetupReady)
@@ -406,7 +419,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
             serverPower: power,
             nativeOwnerVerified: true
         )
-        let api = try api()
+        let api = try api(collectorDeviceId: "local")
         let deadline = floor(Date().timeIntervalSince1970 * 1000) + 60000
         store.state = DesktopState(
             phase: .ready,
@@ -635,7 +648,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         let api = try api()
         store.state = DesktopState(
             phase: .ready, mode: "joined", connection: api.connection,
-            encrypted: true, installationId: "desktop-0000000000000001"
+            encrypted: true, installationId: "desktop-0000000000000001", collecting: false
         )
         store.api = api
         startup.refresh()

@@ -186,8 +186,8 @@ export class CognitionAdminQueryService {
     return readListPage(this.db, read);
   }
 
-  async pulse(now: number) {
-    const pulse = await this.adminReads.brainPulse(now);
+  async pulse(now: number, activityOnly = false) {
+    const pulse = await this.adminReads.brainPulse(now, activityOnly);
     // Only the bounded active slots need a main-handle read. Sample them after
     // the worker returns so a run starting or stopping while it queues cannot
     // disappear from both live and queued work. The actor cannot change its
@@ -316,12 +316,46 @@ export class CognitionAdminQueryService {
    * The retrospective lane's live state. `startedAt` is this process's start,
    * which is what the lane's boot hold is measured against.
    */
-  knowledgeBootstrapStatus(
+  async knowledgeDiscoveryState(
     settings: BootstrapSettingsView,
     now: number,
     budget?: CognitionBudgetSettings,
   ) {
-    return this.adminReads.brainKnowledgeBootstrap(settings, now, budget);
+    const { state, reason } = await this.adminReads.brainKnowledgeDiscoveryState(
+      settings,
+      now,
+      budget,
+    );
+    return { state, reason };
+  }
+
+  knowledgeBootstrapStatus(
+    settings: BootstrapSettingsView,
+    now: number,
+    budget?: CognitionBudgetSettings,
+    full = true,
+  ) {
+    return this.adminReads.brainKnowledgeBootstrap(settings, now, budget, full);
+  }
+
+  private inventoryScan?: {
+    key: string;
+    result: ReturnType<BrainAdminReads["brainKnowledgeInventory"]>;
+  };
+
+  /** Share concurrent reads across tabs, never retain a completed snapshot. */
+  knowledgeInventory(settings: BootstrapSettingsView, now: number) {
+    const recent = settings.knowledgeRecentWindowMs ?? 30 * 86_400_000;
+    const excluded = settings.excludedSources ?? [];
+    const key = JSON.stringify([recent, settings.horizonMs, excluded]);
+    if (this.inventoryScan?.key === key) return this.inventoryScan.result;
+    const result = this.adminReads
+      .brainKnowledgeInventory(recent, historyHorizonFloor(now, settings.horizonMs), excluded)
+      .finally(() => {
+        if (this.inventoryScan?.result === result) this.inventoryScan = undefined;
+      });
+    this.inventoryScan = { key, result };
+    return result;
   }
 
   bootstrapStatus(settings: BootstrapSettingsView, now: number) {
