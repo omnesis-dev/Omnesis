@@ -653,7 +653,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
 
     private void Outline() => frame.Wear(null,
         ("Background", landing ? "OmnesisLandingComposerBrush" : "SolidBackgroundFillColorQuarternaryBrush"),
-        ("BorderBrush", focused || dropping ? "OmnesisComposerFocusBrush" : landing ? "OmnesisLandingComposerBorderBrush" : "OmnesisComposerBorderBrush"));
+        ("BorderBrush", focused || dropping ? "OmnesisAccentEdgeBrush" : landing ? "OmnesisLandingComposerBorderBrush" : "OmnesisComposerBorderBrush"));
 
     private async void Paste(object sender, TextControlPasteEventArgs paste)
     {

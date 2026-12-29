@@ -8,6 +8,7 @@ import { Model } from "../../runtime/model.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { itemTitle } from "../library/item-title.js";
 import { accountLabel, sourceIcon, sourceName } from "./identity.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -92,7 +93,7 @@ export class RecentItems extends Model {
         const changed = item.sourceUpdatedAt ?? item.sourceCreatedAt;
         return ui.row({
           name: `source-recent-${item.id}`,
-          title: item.title?.trim() || "Untitled",
+          title: itemTitle(item.title),
           subtitle: changed ? this.#app.formats.relative(changed) : undefined,
           onActivate: () => openDocument(this.#app, item.id, item),
           trailing: this.#app.library.imageUnderstanding

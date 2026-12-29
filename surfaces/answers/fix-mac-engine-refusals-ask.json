@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "macos": "The Mac app already names why the AI service refused (AskAnswerFailure.swift), says when a conversation is gone from the library, and takes an unsent question along to a new conversation (DesktopChat.swift, AskView.swift)."
+  }
+}

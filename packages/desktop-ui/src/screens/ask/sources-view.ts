@@ -6,6 +6,7 @@ import { canOpen } from "../../app/web-links.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { itemTitle } from "../library/item-title.js";
 import type { DocumentPictures } from "../../library/document-pictures.js";
 import type { App } from "../../app/app.js";
 import type { Evidence, Quote } from "./evidence.js";
@@ -75,7 +76,7 @@ export function sourcesView(
         const source = record.sourceId ? sourceIdentity(app, record.sourceId) : undefined;
         const document = record.boundDocumentId;
         const table = record.tableDisplayName;
-        const title = record.title || table || "Record";
+        const title = itemTitle(record.title, table || "Record");
         return ui.timelineItem(
           {
             key: `record-${item.key}`,
@@ -103,7 +104,7 @@ export function sourcesView(
       const { ref, note, quotes } = item.document;
       const source = ref.sourceId ? sourceIdentity(app, ref.sourceId) : undefined;
       const original = [ref.url, ref.appUrl].find(canOpen);
-      const title = ref.title?.trim() || "Untitled";
+      const title = itemTitle(ref.title);
       const spoken = ref.documentType === "conversation";
       return ui.timelineItem(
         {

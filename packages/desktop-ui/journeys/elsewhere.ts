@@ -32,6 +32,13 @@ export interface Elsewhere {
   policyVersion(name: string): Promise<number | undefined>;
   /** Turns the library on the other computer off while this runs, and on again after it. */
   interrupt(meanwhile: () => Promise<void>): Promise<void>;
+  /**
+   * The owner removes the application's computer from the library on the other computer: only what
+   * collects there, or all of its access.
+   */
+  remove(what: "collection" | "access"): Promise<void>;
+  /** How the service that writes the library's answers behaves from now on. */
+  assistant(how: "answers" | "refuses its key" | "breaks off"): Promise<void>;
   /** The owner makes their passkey the key to changes of the library on the other computer. */
   protect(): Promise<void>;
   /** Leaves the page the application opened to ask for the passkey, without confirming there. */

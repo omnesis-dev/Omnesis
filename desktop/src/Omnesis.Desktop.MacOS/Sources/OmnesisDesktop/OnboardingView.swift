@@ -72,7 +72,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case cancelled, account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+    private enum Step { case cancelled, account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, keyMissing, error }
 
     /// A pending backup restore is finished from Backups; every other pending change from Updates.
     private var restoring: Bool {
@@ -103,7 +103,7 @@ struct DesktopOnboardingView: View {
         case .preparing: return .preparing
         case .waiting: return .waiting
         case .ready: return .verifying
-        case .error: return .error
+        case .error: return store.state.missingKeyTitle == nil ? .error : .keyMissing
         }
     }
 
@@ -120,7 +120,7 @@ struct DesktopOnboardingView: View {
             return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery:
-            if restoring { return "Omnesis is finishing a restore" }
+            if restoring { return "Your restore isn’t finished" }
             if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
@@ -138,6 +138,7 @@ struct DesktopOnboardingView: View {
             if store.state.startProblem != nil { return "Your library can’t start" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
+        case .keyMissing: return store.state.missingKeyTitle ?? ""
         case .error:
             return store.state.searchModel?.state == "needs-download" ? "Finish setting up search" : "Something needs your attention"
         }
@@ -162,9 +163,12 @@ struct DesktopOnboardingView: View {
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
-        case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
+        case .recovery: restoring ? "Your library is safe. Review the restore to open it again."
             : store.checkingHeldUpdate || store.applyingReplacement ? nil
             : store.update?.heldDetail ?? "Review the update to keep collecting."
+        case .keyMissing: store.state.libraryKeyMissing
+            ? "Your library is still on this Mac, but only its key opens it, and your Mac’s Keychain no longer has it."
+            : "The key to its saved connection is no longer in your Mac’s Keychain. Your library is safe on the computer that keeps it."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
         }
@@ -223,6 +227,7 @@ struct DesktopOnboardingView: View {
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
         case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
+        case .keyMissing: DesktopMissingKeyStep()
         case .error: DesktopOnboardingErrorStep()
         }
     }

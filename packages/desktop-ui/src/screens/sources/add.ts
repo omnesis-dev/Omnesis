@@ -3,6 +3,8 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { CollectingScreen } from "../devices/collecting.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { policyOf } from "./actions.js";
 import {
   addedOf,
@@ -120,13 +122,26 @@ class AddedSourcesScreen extends Screen {
 }
 
 /** Shown while no computer has said yet what it can collect. */
-export const findingSources = (name: string): UiNode =>
-  ui.statusCard({
-    name,
-    kind: "working",
-    title: "Finding available sources",
-    message: "They appear here as soon as a computer that collects is on.",
-  });
+export const findingSources = (app: App, name: string): UiNode =>
+  collectorRefused(app)
+    ? ui.statusCard({
+        name: `${name}-refused`,
+        kind: "attention",
+        title: `${app.words.ThisComputer} needs to reconnect`,
+        message: "Your library no longer accepts what it collects, so its sources can’t be added.",
+        actions: ui.button({
+          name: `${name}-reconnect`,
+          title: "Reconnect…",
+          style: "suggested",
+          onActivate: () => app.nav.push(new CollectingScreen(app)),
+        }),
+      })
+    : ui.statusCard({
+        name,
+        kind: "working",
+        title: "Finding available sources",
+        message: "They appear here as soon as a computer that collects is on.",
+      });
 
 /** Every kind of source that the library's devices can collect. */
 export class AddSourceScreen extends Screen {
@@ -165,7 +180,10 @@ export class AddSourceScreen extends Screen {
     const app = this.#app;
     const { items, waiting } = app.library.descriptors;
     if (items === undefined)
-      return [findingSources("add-source-loading"), ui.skeleton({ shape: "tiles", count: 12 })];
+      return [
+        findingSources(app, "add-source-loading"),
+        ui.skeleton({ shape: "tiles", count: 12 }),
+      ];
     const query = this.#query.trim();
     const visible = sourceChoices(items).filter((choice) => matchesQuery(choice, query));
     if (visible.length === 0 && !waiting) {
@@ -179,7 +197,7 @@ export class AddSourceScreen extends Screen {
       ];
     }
     return [
-      waiting && findingSources("add-source-loading"),
+      waiting && findingSources(app, "add-source-loading"),
       choiceGroups.map(([id, title]) => {
         const members = visible.filter((choice) => groupOf(choice) === id);
         return (

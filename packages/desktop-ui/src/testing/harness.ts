@@ -56,6 +56,11 @@ export class FakeLifecycle implements Lifecycle {
     return Promise.resolve(this.place);
   }
 
+  leaveMissingLibrary(): Promise<void> {
+    this.state = { phase: "welcome" };
+    return Promise.resolve();
+  }
+
   /** Reaches a library that answers in the clear on this computer, as every library of a test does. */
   reach(connection: LibraryConnection): Promise<Duplex> {
     const { hostname, port } = new URL(connection.capture?.url ?? connection.url);

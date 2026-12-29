@@ -33,6 +33,7 @@ const payloadSchema = z
       .max(1024 ** 4 + 16384 * 16384),
     sourceRootKey: z.string().min(1).max(512),
     stagingRoot: z.string().min(1).max(4096),
+    authority: z.enum(["library", "backup"]),
     protection: z
       .object({
         root: rootSchema,
@@ -167,6 +168,7 @@ export async function restoreUnderDesktopDataAuthority(
               entries: ownedEntries,
               keys: ownedKeys,
               directory,
+              authority: payload.authority,
               signal: active,
             }),
         },

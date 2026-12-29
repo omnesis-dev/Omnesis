@@ -90,7 +90,11 @@ export class RestoreScreen extends Screen {
           flow.step !== "applied" &&
           ui.progress({
             name: "restore-progress",
-            label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
+            label: flow.cancelling
+              ? "Cancelling…"
+              : flow.step === "chooseHome"
+                ? `Preparing ${this.#app.words.thisComputer}. This can take a minute…`
+                : "Working on the backup…",
           }),
       ),
     );

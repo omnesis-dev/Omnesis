@@ -3,6 +3,7 @@
 
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { needsAttention, problemKind, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
@@ -25,7 +26,16 @@ const RETURN_MS = 3_000;
 const ROUTE_MS = 30_000;
 
 /** What can keep this computer from doing its part, the one to put right first at the top. */
-const order = ["power", "storage", "route", "connection", "access", "sources", "devices"] as const;
+const order = [
+  "power",
+  "startup",
+  "storage",
+  "route",
+  "connection",
+  "access",
+  "sources",
+  "devices",
+] as const;
 export type RequirementId = (typeof order)[number];
 const fromLibrary: readonly RequirementId[] = ["access", "sources", "devices"];
 
@@ -39,7 +49,7 @@ export interface Requirement {
 
 /** Something this computer needs that is in place, because the system or the library said so. */
 export interface Assurance {
-  readonly id: RequirementId | "library" | "startup";
+  readonly id: RequirementId | "library";
   readonly title: string;
 }
 
@@ -209,6 +219,16 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#computer?.openAtLogin;
   }
 
+  /** Whether the owner turned off, in the system's settings, what starts at sign-in by itself. */
+  get backgroundStartOff(): boolean {
+    return this.#computer?.backgroundAtLogin === false;
+  }
+
+  /** Whether the system shows the application's notifications. Undefined until it says. */
+  get notifies(): boolean | undefined {
+    return this.#computer?.notifications;
+  }
+
   /** Reads what the system says about this computer again. */
   async refreshComputer(): Promise<void> {
     let read: ComputerState;
@@ -237,6 +257,22 @@ export class ChecklistReadiness extends Model implements Readiness {
               detail: `Your library is kept here, so your other devices can’t reach it while ${words.thisComputer} sleeps.`,
             }
           : READY;
+      case "startup":
+        // The application starts it too, so one of the two is enough.
+        if (usesLibraryOnly(state) || !this.backgroundStartOff || this.opensAtLogin === true) {
+          return READY;
+        }
+        return {
+          state: "attention",
+          title: home
+            ? "Your library doesn’t start by itself"
+            : "Collection doesn’t start by itself",
+          detail: `“Omnesis library” is turned off in the list of apps that start when you sign in. After a restart, ${
+            home
+              ? "your other devices can’t reach your library"
+              : `${words.thisComputer} collects nothing`
+          } until you open Omnesis.`,
+        };
       case "storage": {
         const answer = home ? admission(state.storageAdmission) : "ready";
         if (answer === "ready" || answer === "checking") return { state: answer };
@@ -254,8 +290,9 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (answer === "ready") this.#closedSince = undefined;
         // Every attempt to open it reads as a check, so that alone does not start the wait again.
         if (answer === "ready" || answer === "checking") return { state: answer };
-        this.#closedSince ??= Date.now();
-        if (answer === "unavailable" && Date.now() - this.#closedSince < ROUTE_MS) return CHECKING;
+        const now = this.#app.session.clock.now();
+        this.#closedSince ??= now;
+        if (answer === "unavailable" && now - this.#closedSince < ROUTE_MS) return CHECKING;
         return {
           state: "attention",
           title: "Check remote access",
@@ -269,7 +306,7 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (state.mode === "joined") {
           return {
             state: "attention",
-            title: `Check ${state.homeName ?? "the computer that keeps your library"}`,
+            title: `Can’t reach ${state.homeName ?? "the computer that keeps your library"}`,
             detail: "Make sure it’s on, awake and online. Omnesis keeps trying.",
           };
         }
@@ -335,7 +372,9 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
-    if (local !== undefined && this.#own(local).length === 0) {
+    const removed = collectorRefused(this.#app);
+    const idle = local !== undefined && this.#own(local).length === 0;
+    if (idle && !removed) {
       this.#offlineSince = undefined;
       return READY;
     }
@@ -348,13 +387,16 @@ export class ChecklistReadiness extends Model implements Readiness {
       this.#heardBy = library;
       return READY;
     }
-    this.#offlineSince ??= Date.now();
+    const now = this.#app.session.clock.now();
+    this.#offlineSince ??= now;
     const allowed = this.#heardBy === library ? OFFLINE_MS : START_MS;
-    if (!refused && Date.now() - this.#offlineSince < allowed) return CHECKING;
+    if (!refused && now - this.#offlineSince < allowed) return CHECKING;
     return {
       state: "attention",
       title: `${this.#app.words.ThisComputer} needs to reconnect`,
-      detail: "Its sources stay as they are until it does.",
+      detail: idle
+        ? "Your library no longer accepts what it collects."
+        : "Its sources stay as they are until it does.",
     };
   }
 
@@ -369,6 +411,8 @@ export class ChecklistReadiness extends Model implements Readiness {
     switch (id) {
       case "power":
         return "Checking sleep settings…";
+      case "startup":
+        return "Checking what starts when you sign in…";
       case "storage":
         return "Checking free space…";
       case "route":

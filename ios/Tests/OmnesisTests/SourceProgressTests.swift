@@ -115,6 +115,12 @@ final class SourceProgressTests: XCTestCase {
         XCTAssertEqual(progress(phase: "incremental", processed: 40).line(), "40 processed", "a cycle kind is not a step")
         XCTAssertEqual(progress(phase: "bootstrap", processed: 240, total: 500).line(), "240 of 500")
         XCTAssertEqual(progress(phase: "bootstrap", processed: 1, message: "Page 6 of 12").line(), "Page 6 of 12")
+        XCTAssertEqual(
+            progress(phase: "bootstrap", processed: 900, total: 10000).line(), "900 of \(10000.formatted())"
+        )
+        for code in ["edit-sweep", "detail-backfill"] {
+            XCTAssertNil(progress(phase: code, processed: nil).line(), "a desktop source's code is not a step")
+        }
         XCTAssertNil(progress(phase: nil, processed: 0).line())
     }
 

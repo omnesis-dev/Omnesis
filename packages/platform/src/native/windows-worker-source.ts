@@ -35,7 +35,7 @@ public static partial class OmnesisProcessJob {
   public static int Filesystem(int parentPid,Func<int> operation) {
     fileParent=OpenProcess(SYNCHRONIZE|QUERY,false,(uint)parentPid);
     if(fileParent==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-    if(Birth(fileParent)>Birth(GetCurrentProcess()) || WaitForSingleObject(fileParent,0)==WAIT_OBJECT) throw new InvalidOperationException();
+    if(StartedAfterThisProcess(fileParent) || WaitForSingleObject(fileParent,0)==WAIT_OBJECT) throw new InvalidOperationException();
     fileJob=CreateJobObject(IntPtr.Zero,null);
     if(fileJob==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
     Limits limits=new Limits(); limits.basic.flags=KILL_ON_CLOSE;

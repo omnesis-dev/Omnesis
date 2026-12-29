@@ -7,6 +7,7 @@ import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
+import { itemTitle } from "../library/item-title.js";
 import { FilterPicker } from "./filter-picker.js";
 import {
   entriesOf,
@@ -587,7 +588,7 @@ export class SourceFilterScreen extends Screen {
           this.#unchecked.items.map((item) =>
             ui.row({
               name: `source-filter-hidden-${item.id}`,
-              title: item.title || "Untitled",
+              title: itemTitle(item.title),
               subtitle: item.reason === "older" ? "Must be read again" : "Missing details",
               ...(this.app.library.imageUnderstanding && {
                 icon: this.#pictures.icon(item.id, sourceIdentity(this.app, this.source.id).icon),

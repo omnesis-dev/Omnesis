@@ -280,10 +280,9 @@ final class DesktopConnectionsTests: XCTestCase {
         let model = DesktopAgentAuthorization()
         let context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code"
-        try await model.requestLookup(
+        await model.requestLookup(
             context: context,
-            overview: overview,
-            expectedResource: XCTUnwrap(URL(string: "https://library.example.com/mcp"))
+            overview: overview
         )?.value
         XCTAssertNotNil(model.request)
         XCTAssertNil(model.decision)
@@ -315,7 +314,7 @@ final class DesktopConnectionsTests: XCTestCase {
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         let overview = Self.authorizationOverview
         model.code = "invented-code"
-        await model.requestLookup(context: context, overview: overview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: overview)?.value
         let id = try XCTUnwrap(model.requestID)
         model[direct: false].allowed = overview.availableSourceIds
         model.watches = .ask
@@ -359,7 +358,7 @@ final class DesktopConnectionsTests: XCTestCase {
         overview.sourceFilters = try JSONDecoder().decode(AccessOverview.SourceFilters.self, from: Data(#"{"enabled":true}"#.utf8))
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code"
-        await model.requestLookup(context: context, overview: overview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: overview)?.value
         let id = try XCTUnwrap(model.requestID)
         model.allowDirect = true
         model[direct: false].setAllowed("archive", true)
@@ -406,10 +405,9 @@ final class DesktopConnectionsTests: XCTestCase {
         let overview = AccessOverview(principals: [], sources: [], policyFamilies: [])
         let context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code"
-        try await model.requestLookup(
+        await model.requestLookup(
             context: context,
-            overview: overview,
-            expectedResource: XCTUnwrap(URL(string: "https://library.example.com/mcp"))
+            overview: overview
         )?.value
         try await model.decide(approve: false, requestID: XCTUnwrap(model.requestID), context: context, overview: overview)
         XCTAssertEqual(model.decision, .denied)
@@ -438,7 +436,7 @@ final class DesktopConnectionsTests: XCTestCase {
         defer { fixture.cleanup() }
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code-a"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let oldID = try XCTUnwrap(model.requestID)
         consent(model)
         model[direct: false].includeFuture = true
@@ -456,7 +454,7 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertTrue(model[direct: true].allowed.isEmpty)
         XCTAssertFalse(model[direct: true].includeFuture)
         XCTAssertTrue(model[direct: true].filters.policies.isEmpty)
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         XCTAssertNotNil(model.failure)
         await model.decide(approve: true, requestID: oldID, context: context, overview: Self.authorizationOverview)
         XCTAssertNil(model.request)
@@ -481,13 +479,12 @@ final class DesktopConnectionsTests: XCTestCase {
         defer { fixture.cleanup() }
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code-a"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let oldID = try XCTUnwrap(model.requestID)
         consent(model)
         let loading = Task { await model.requestLookup(
             context: context,
-            overview: Self.authorizationOverview,
-            expectedResource: Self.resource
+            overview: Self.authorizationOverview
         )?.value }
         await fulfillment(of: [entered], timeout: 2)
         assertNoConsent(model)
@@ -516,7 +513,7 @@ final class DesktopConnectionsTests: XCTestCase {
             let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
             model.code = "invented-code-a"
             let loading = Task {
-                await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+                await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
             }
             await fulfillment(of: [entered], timeout: 2)
             model.code = "invented-code-b"
@@ -543,10 +540,10 @@ final class DesktopConnectionsTests: XCTestCase {
         defer { fixture.cleanup() }
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code-a"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let oldID = try XCTUnwrap(model.requestID)
         model.code = "invented-code-b"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let currentID = try XCTUnwrap(model.requestID)
         XCTAssertNotEqual(oldID, currentID)
         consent(model)
@@ -569,7 +566,7 @@ final class DesktopConnectionsTests: XCTestCase {
         defer { fixture.cleanup() }
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code-a"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let identity = try XCTUnwrap(model.requestID)
         consent(model)
         let deciding = Task {
@@ -596,7 +593,7 @@ final class DesktopConnectionsTests: XCTestCase {
         defer { fixture.cleanup() }
         let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code-a"
-        await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
         let identity = try XCTUnwrap(model.requestID)
         consent(model)
         let deciding = Task {
@@ -625,7 +622,7 @@ final class DesktopConnectionsTests: XCTestCase {
         let second = DesktopAPIContext(api: fixture.api, id: 2)
         let model = DesktopAgentAuthorization()
         model.code = "invented-code-a"
-        await model.requestLookup(context: first, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+        await model.requestLookup(context: first, overview: Self.authorizationOverview)?.value
         let identity = try XCTUnwrap(model.requestID)
         consent(model)
         await model.decide(approve: true, requestID: identity, context: second, overview: Self.authorizationOverview)
@@ -647,14 +644,14 @@ final class DesktopConnectionsTests: XCTestCase {
             defer { fixture.cleanup() }
             let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
             model.code = "invented-code-a"
-            let queued = model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)
+            let queued = model.requestLookup(context: context, overview: Self.authorizationOverview)
             model.code = "invented-code-b"
             if returnToA { model.code = "invented-code-a" }
             await queued?.value
             XCTAssertTrue(script.requests.isEmpty, "A queued Find must not look up whichever code was entered later")
             XCTAssertNil(model.requestID)
             XCTAssertFalse(model.busy)
-            await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
+            await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
             XCTAssertEqual(script.requests.count, 1, "An explicit Find for the current code must still dispatch")
             XCTAssertNotNil(model.requestID)
         }
@@ -803,14 +800,15 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertEqual(script.requests.filter { $0.httpMethod == "DELETE" }.count, 1)
     }
 
-    private static let resource = URL(string: "https://library.example.com/mcp")!
     private static let authorizationOverview = AccessOverview(
         principals: [], sources: [AccessSourceInstance(id: "fixture-source", name: "Invented source")], policyFamilies: []
     )
 
-    private nonisolated static func authorizationJSON() -> String {
-        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
-        return #"{"request":{"id":"request-1","approvalId":"approval-1","status":"pending","clientId":"client-1","clientName":"Invented assistant","redirectOrigin":"https://assistant.example.com","resource":"https://library.example.com/mcp","scope":"mcp:access","expiresAt":\#(expiry),"requiresAnswer":false}}"#
+    private nonisolated static func authorizationJSON(
+        resource: String = "https://library.example.com/mcp", status: String = "pending", expiresIn: TimeInterval = 600
+    ) -> String {
+        let expiry = Int64(Date().addingTimeInterval(expiresIn).timeIntervalSince1970 * 1000)
+        return #"{"request":{"id":"request-1","approvalId":"approval-1","status":"\#(status)","clientId":"client-1","clientName":"Invented assistant","redirectOrigin":"https://assistant.example.com","resource":"\#(resource)","scope":"mcp:access","expiresAt":\#(expiry),"requiresAnswer":false}}"#
     }
 
     private func consent(_ model: DesktopAgentAuthorization) {
@@ -970,6 +968,84 @@ extension DesktopConnectionsTests {
             XCTAssertEqual(script.requests.filter { $0.url?.path == "/admin/inference/codex/agent" }.count, 1)
             XCTAssertFalse(script.requests.contains { $0.httpMethod == "PATCH" })
         }
+    }
+}
+
+// MARK: An assistant that signs in at another address of the same library
+
+extension DesktopConnectionsTests {
+    private nonisolated static let localAddress = "http://127.0.0.1:7601/mcp"
+
+    func testARequestMadeAtAnotherAddressOfTheLibraryCanBeAllowedAndDenied() async throws {
+        for (approve, byCode) in [(true, true), (true, false), (false, true), (false, false)] {
+            let script = ScriptedDesktopHTTP { request in
+                switch request.url?.path {
+                case "/admin/access/authorizations/lookup", "/admin/access/authorizations/request-1":
+                    return Self.authorizationJSON(resource: Self.localAddress)
+                case "/admin/access/authorizations/approval-1/decision":
+                    XCTAssertEqual(try Self.body(request)["decision"] as? String, approve ? "approve" : "deny")
+                    return #"{"request":{"status":"\#(approve ? "approved" : "denied")"}}"#
+                default: throw URLError(.unsupportedURL)
+                }
+            }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
+            let overview = Self.authorizationOverview
+            if byCode {
+                model.code = "invented-code"
+                await model.requestLookup(context: context, overview: overview)?.value
+            } else {
+                await model.requestLookup(id: "request-1", context: context, overview: overview)?.value
+            }
+            XCTAssertNil(model.failure)
+            let id = try XCTUnwrap(model.requestID)
+            if approve { consent(model) }
+            await model.decide(approve: approve, requestID: id, context: context, overview: overview)
+            XCTAssertNil(model.failure)
+            XCTAssertEqual(model.decision, approve ? .approved : .denied)
+        }
+    }
+
+    func testARequestThatRanOutOrWasAnsweredIsNotOpened() async throws {
+        for (status, expiresIn) in [("pending", -1.0), ("approved", 600)] {
+            let script = ScriptedDesktopHTTP { _ in Self.authorizationJSON(status: status, expiresIn: expiresIn) }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let model = DesktopAgentAuthorization()
+            model.code = "invented-code"
+            await model.requestLookup(context: DesktopAPIContext(api: fixture.api, id: 1), overview: Self.authorizationOverview)?.value
+            XCTAssertNil(model.request)
+            XCTAssertEqual(model.failure, "This request has expired. Start connecting again in your assistant.")
+        }
+    }
+
+    func testAWaitingRequestOpensInALibraryWithoutAnAddressOfItsOwn() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            switch request.url?.path {
+            case "/admin/access": return #"{"principals":[],"sources":[],"policyFamilies":[]}"#
+            case "/admin/access/authorizations/request-1": return Self.authorizationJSON(resource: Self.localAddress)
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let waiting = AccessPendingRequest(id: "request-1", clientName: "Invented assistant", createdAt: now, expiresAt: now + 600_000)
+        try await DesktopSnapshotRenderer.renderVisibleWindow(
+            DesktopConnectAssistantView(kind: .other, context: DesktopAPIContext(api: fixture.api, id: 1), waiting: waiting)
+                .environment(DesktopStore.preview()),
+            name: "assistant-request-without-library-address",
+            size: CGSize(width: 720, height: 620)
+        ) { host in
+            let deadline = Date().addingTimeInterval(10)
+            while try !DesktopAccessibilityDriver.contains("wants to use your library", in: host), Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invented assistant wants to use your library", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Try again", in: host))
+        }
+        XCTAssertFalse(script.requests.contains { $0.url?.path == "/admin/cloud-relay" })
     }
 }
 

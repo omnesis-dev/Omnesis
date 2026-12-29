@@ -2190,6 +2190,12 @@ a:hover { text-decoration: underline; }
   font-weight: 500;
   margin-bottom: 2px;
   color: var(--text-primary);
+  /* A subject can run to pages; the item's own page shows it whole. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .result-meta {

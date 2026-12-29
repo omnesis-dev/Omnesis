@@ -474,7 +474,7 @@ struct DesktopNotesView: View {
                 }
             }.padding(DesktopDesignTokens.Space.medium)
         } else {
-            DesktopNoteRow(note: note, deleting: model.changing[note.id] == .deleting, canEdit: model.editing == nil) {
+            DesktopNoteRow(note: note, context: context, deleting: model.changing[note.id] == .deleting, canEdit: model.editing == nil) {
                 model.editText = note.text
                 model.editing = note.id
             } delete: { deleting = note }
@@ -492,6 +492,7 @@ struct DesktopNotesView: View {
 
 struct DesktopNoteRow: View {
     let note: NoteEntry
+    var context: DesktopAPIContext?
     var deleting = false
     let canEdit: Bool
     let edit: () -> Void
@@ -517,8 +518,11 @@ struct DesktopNoteRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(note.text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
-                    .lineLimit(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                if let text = note.annotation {
+                    Text(text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
+                        .lineLimit(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                if note.cameFromShareSheet { DesktopSharedItems(noteID: note.id, context: context) }
                 if let receipt = note.agent?.receipt, !receipt.text.isEmpty {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "sparkles").foregroundStyle(DesktopTheme.accent).font(.system(size: 11)).padding(.top, 2)

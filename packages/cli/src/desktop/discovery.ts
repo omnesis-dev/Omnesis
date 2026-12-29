@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  DeviceSignInEnded,
   listAccountGateways,
   signInAccountDevice,
   type PreparedAccountSignIn,
@@ -63,13 +64,13 @@ export async function discoverDesktopHomes(
   options.signal.throwIfAborted();
   const { authorization } = signIn;
   const expiresAt = authorization.expiresAt * 1000 - authorization.clockOffsetMs;
-  if (expiresAt <= Date.now()) throw new Error("Account sign-in expired");
+  if (expiresAt <= Date.now()) throw new DeviceSignInEnded("expired", "Account sign-in expired");
   const homes = await (dependencies.list ?? listAccountGateways)({
     relay,
     token: authorization.discoveryToken,
     signal: options.signal,
   });
   options.signal.throwIfAborted();
-  if (expiresAt <= Date.now()) throw new Error("Account sign-in expired");
+  if (expiresAt <= Date.now()) throw new DeviceSignInEnded("expired", "Account sign-in expired");
   return homes.length === 0 ? { kind: "no-home" } : { kind: "homes", homes, signIn };
 }

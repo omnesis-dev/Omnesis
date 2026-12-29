@@ -9,6 +9,7 @@ import { authenticateSqlCipherPages } from "./sqlcipher-page-auth.js";
 import {
   reconcileRestoredMainDatabase,
   inspectRestoredMainDatabase,
+  type RestoreAuthority,
   type RestoredMainDatabase,
   type RestoredMainSource,
   type RestoredMainInspection,
@@ -22,6 +23,7 @@ export interface RestoredMainEntryOptions {
   sourceCipherPath: string;
   destinationPath: string;
   destinationKey: Buffer;
+  authority?: RestoreAuthority;
 }
 
 export type RestoredEntryInspectionOptions = Pick<
@@ -44,6 +46,7 @@ export async function reconcileRestoredMainEntry(
       targetKey: options.targetKey,
       destinationPath: options.destinationPath,
       destinationKey: options.destinationKey,
+      authority: options.authority,
     }),
   );
 }

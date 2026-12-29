@@ -25,6 +25,20 @@ extension DesktopState {
         waitingForLocalLibrary ? startFailure.flatMap(DesktopStartProblem.init(rawValue:)) : nil
     }
 
+    /// The key of the library kept on this Mac is gone: only a saved recovery key opens it again.
+    public var libraryKeyMissing: Bool {
+        phase == .error && mode == "home" && keyMissing == true && retired != true
+    }
+
+    /// The key to this Mac's saved connection is gone. The library elsewhere is untouched.
+    public var connectionKeyMissing: Bool {
+        phase == .error && mode == "joined" && keyMissing == true && retired != true
+    }
+
+    public var missingKeyTitle: String? {
+        libraryKeyMissing ? "Your library’s key is missing" : connectionKeyMissing ? "Connect this Mac again" : nil
+    }
+
     /// A missing mode is the sidecar's observed no-install choice, not an installed joined library.
     public var canChangeUnpreparedChoice: Bool {
         phase == .waiting && mode == nil && retired != true && pending == nil
@@ -33,7 +47,7 @@ extension DesktopState {
 
 /// What keeps a library on this Mac from starting. It starts by itself once that is gone.
 public enum DesktopStartProblem: String, Sendable {
-    case settings, damaged, forbidden, full
+    case settings, damaged, forbidden, full, newer
 
     public var title: String {
         switch self {
@@ -41,6 +55,7 @@ public enum DesktopStartProblem: String, Sendable {
         case .settings: "Your library’s settings are damaged"
         case .forbidden: "Omnesis can’t save in your library’s folder"
         case .full: "There isn’t enough free space on this Mac"
+        case .newer: "Your library needs a newer version of Omnesis"
         }
     }
 
@@ -54,6 +69,9 @@ public enum DesktopStartProblem: String, Sendable {
         case .forbidden:
             "Check that you may change the folder and that its disk isn’t read-only. Your library then starts by itself."
         case .full: "Free up some space. Your library then starts by itself."
+        case .newer:
+            "A newer version of Omnesis has already used this library. Install the latest version on this Mac. "
+                + "Your library stays as it is."
         }
     }
 

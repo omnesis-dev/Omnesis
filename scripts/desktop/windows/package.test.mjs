@@ -103,7 +103,8 @@ describe("the installer", () => {
   async function inputs(architecture) {
     const runtime = join(folder, "runtime");
     write(runtime, "node.exe", binary("x64"));
-    write(runtime, "omnesis.exe", binary("x86", { clr: 0x1 }));
+    for (const name of ["omnesis.exe", "omnesis-background.exe"])
+      write(runtime, name, binary("x86", { clr: 0x1 }));
     write(
       runtime,
       "desktop-update.json",

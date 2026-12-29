@@ -5,6 +5,7 @@ import { close, closeSync, constants, fstat, open } from "node:fs";
 import { opendir } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  isCollectionBlocked,
   listReadAccessDirectory,
   probeFileReadAccess,
   probeDirectoryReadAccess,
@@ -18,6 +19,20 @@ vi.mock("node:fs", async (original) => ({
   close: vi.fn(),
 }));
 vi.mock("node:fs/promises", () => ({ opendir: vi.fn() }));
+
+describe("isCollectionBlocked", () => {
+  const refusal = (code: string) => Object.assign(new Error("refused"), { code });
+
+  it("is the macOS privacy refusal, not one item's permissions", () => {
+    expect(isCollectionBlocked(refusal("EPERM"), "darwin")).toBe(true);
+    expect(isCollectionBlocked(refusal("EACCES"), "darwin")).toBe(false);
+    for (const platform of ["linux", "win32"] as const)
+      for (const code of ["EPERM", "EACCES"])
+        expect(isCollectionBlocked(refusal(code), platform)).toBe(false);
+    expect(isCollectionBlocked(refusal("ENOENT"), "darwin")).toBe(false);
+    expect(isCollectionBlocked(undefined, "darwin")).toBe(false);
+  });
+});
 
 describe("fresh read access", () => {
   const path = "/private/example/source.db";

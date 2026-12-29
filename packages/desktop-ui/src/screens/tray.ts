@@ -23,6 +23,7 @@ export class Tray extends Model {
   readonly #app: App;
   readonly #pause: CollectionPause;
   readonly #note: (line: string) => void;
+  #problem: { readonly library: Library; readonly text: string } | undefined;
   #counted: { readonly library: Library; readonly items: number } | undefined;
 
   /** `note` hears what each choice from the menu did, free of the owner's content. */
@@ -64,6 +65,7 @@ export class Tray extends Model {
       open: library !== undefined,
       home: state?.mode !== "joined",
       changingPause: this.#pause.working,
+      problem: this.#problem?.library === library ? this.#problem?.text : undefined,
     };
     if (!library) {
       const none = { needsYou: [], syncing: [], unknown: false, synced: false, items: undefined };
@@ -145,9 +147,15 @@ export class Tray extends Model {
     const { library } = this.#app.session;
     const ids = library?.sources?.filter(({ enabled }) => enabled).map(({ id }) => id) ?? [];
     if (!library) return;
-    for (let at = 0; at < ids.length; at += SYNC_BATCH) {
-      const body = { sourceIds: ids.slice(at, at + SYNC_BATCH) };
-      await library.api.send("POST", "/admin/sync-now", { body });
+    this.#report(library, undefined);
+    try {
+      for (let at = 0; at < ids.length; at += SYNC_BATCH) {
+        const body = { sourceIds: ids.slice(at, at + SYNC_BATCH) };
+        await library.api.send("POST", "/admin/sync-now", { body });
+      }
+    } catch (error) {
+      this.#report(library, "Your sources couldn’t sync");
+      throw error;
     }
     await library.health.refresh();
   }
@@ -159,14 +167,25 @@ export class Tray extends Model {
       this.#note(`tray: pause toggle ignored, no ${library ? "installation" : "library"}`);
       return;
     }
+    this.#report(library, undefined);
     const sources = library.sources;
-    if (this.#pause.isPaused(installation, sources ?? [])) {
-      this.#note("tray: pause toggle resumes");
-      await this.#pause.resume(installation, library);
-    } else {
-      this.#note(`tray: pause toggle pauses${sources ? "" : ", sources not read yet"}`);
-      await this.#pause.pause(installation, library);
-    }
+    const paused = this.#pause.isPaused(installation, sources ?? []);
+    this.#note(
+      paused
+        ? "tray: pause toggle resumes"
+        : `tray: pause toggle pauses${sources ? "" : ", sources not read yet"}`,
+    );
+    const refused = await (paused
+      ? this.#pause.resume(installation, library)
+      : this.#pause.pause(installation, library));
+    if (refused > 0)
+      this.#report(library, `Some sources couldn’t be ${paused ? "resumed" : "paused"}`);
+  }
+
+  /** Says in the menu what the last choice could not do, until the next one. */
+  #report(library: Library, text: string | undefined): void {
+    this.#problem = text === undefined ? undefined : { library, text };
+    this.changed();
   }
 
   async #count(): Promise<void> {

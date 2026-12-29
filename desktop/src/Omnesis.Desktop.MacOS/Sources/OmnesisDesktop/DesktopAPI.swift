@@ -69,7 +69,7 @@ final class DesktopAPI: @unchecked Sendable {
             session = pinned.session
         } else {
             pin = nil
-            session = URLSession(configuration: .ephemeral)
+            session = URLSession(configuration: .ephemeral.withoutResponseCache())
         }
         // A joined library can reuse the same local proxy address after a switch.
         previews = DocumentPreviewLoader(
@@ -187,8 +187,13 @@ func pathPart(_ value: String) throws -> String {
 enum DesktopAPIError: LocalizedError {
     case message(String)
     case refusal(status: Int, code: String?, message: String)
+    /// What the library's answer 507 means. Its own words there are figures and folders.
+    static let libraryFull =
+        "The computer that keeps your library doesn’t have enough free space. Free some space, then try again."
+
     var errorDescription: String? {
         switch self {
+        case .refusal(507, _, let text) where !DesktopFailureNotice.isPlain(text): Self.libraryFull
         case .message(let text), .refusal(_, _, let text): text
         }
     }

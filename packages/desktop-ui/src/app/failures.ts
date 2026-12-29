@@ -39,11 +39,17 @@ export function isPlain(text: string): boolean {
   );
 }
 
+/** What the library's answer 507 means. Its own words there are figures and folders. */
+const LIBRARY_FULL =
+  "The computer that keeps your library doesn’t have enough free space. Free some space, then try again.";
+
 /** The failure in its own words when they suit the owner, and in the page's words otherwise. */
 export function failureText(
   error: unknown,
   otherwise = "Something didn’t work. Please try again.",
 ): string {
   const text = error instanceof Error ? error.message : String(error);
-  return isPlain(text) ? text.trim() : otherwise;
+  if (isPlain(text)) return text.trim();
+  const full = error instanceof Error && "status" in error && error.status === 507;
+  return full ? LIBRARY_FULL : otherwise;
 }

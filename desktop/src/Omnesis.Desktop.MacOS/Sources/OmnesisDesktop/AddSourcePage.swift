@@ -8,9 +8,26 @@ import SwiftUI
 
 /// Only the search in the catalog may resume when the library comes back. No client, setup
 /// form, credential, selected account or pending action survives a connection replacement.
+/// The one exception is a new library giving this application its own credential, which leaves the
+/// person and the library the same: the source being set up stays open then.
 @Observable
 final class DesktopSourceCatalogSelection: Identifiable {
+    /// What a tile opens, by how many sources of its type there are.
+    struct Choice: Identifiable {
+        let descriptor: DesktopDescriptor
+        let added: [DesktopSource]
+        var id: String {
+            descriptor.id
+        }
+    }
+
+    /// Names the page that `chosen` opens, however often the catalog is drawn anew under it.
+    var setupPage: AnyHashable {
+        ObjectIdentifier(self)
+    }
+
     var query: String
+    var chosen: Choice?
     private var interrupted: SuspendingClock.Instant?
     private var scope: Scope?
 
@@ -66,6 +83,7 @@ final class DesktopSourceCatalogSelection: Identifiable {
         guard previous.canOpenLibrary, previous.installationId == next.installationId, previous.mode == next.mode,
               let old = previous.connection, let current = next.connection else { return false }
         if old == current || current.refreshesInPlace(of: old) { return true }
+        if next.mode == "home", current.replacesFirstCredential(of: old) { return true }
         guard let original = Scope(previous) else { return false }
         return Scope(next) == original
     }
@@ -207,18 +225,8 @@ extension DesktopDescriptor {
 
 /// A searchable grid of every source type with its icon; each tile includes its setup status.
 struct DesktopAddSourcePage: View {
-    /// What a tile opens, by how many sources of its type there are.
-    private struct Choice: Identifiable {
-        let descriptor: DesktopDescriptor
-        let added: [DesktopSource]
-        var id: String {
-            descriptor.id
-        }
-    }
-
     @Environment(DesktopStore.self) private var store
     @State private var selection: DesktopSourceCatalogSelection
-    @State private var chosen: Choice?
     @FocusState private var searchFocused: Bool
     private let health: DesktopSourceHealthMonitor?
     private let live: DesktopSourcesLive?
@@ -238,6 +246,7 @@ struct DesktopAddSourcePage: View {
     }
 
     var body: some View {
+        @Bindable var selection = selection
         DesktopPage(title: "Add a source", subtitle: "Choose what Omnesis should collect. Your originals stay where they are.") {
             searchField
             if store.findingSources {
@@ -259,13 +268,13 @@ struct DesktopAddSourcePage: View {
             }
         }
         .onAppear { searchFocused = true }
-        .desktopPage(item: $chosen) { choice in
+        .desktopPage(item: $selection.chosen, key: selection.setupPage) { choice in
             if choice.added.count > 1 {
                 DesktopAddedSourcesPage(descriptor: choice.descriptor, health: health, live: live).environment(store)
             } else if let source = choice.added.first {
                 DesktopSourceDetailDestination(source: source, health: health, live: live).environment(store)
             } else if let api = store.api {
-                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), fromCatalog: true)
+                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), catalogPage: selection.setupPage)
                     .environment(store).id(ObjectIdentifier(api))
             }
         }
@@ -292,7 +301,9 @@ struct DesktopAddSourcePage: View {
 
     private func tile(_ descriptor: DesktopDescriptor) -> some View {
         let added = descriptor.added(among: store.sources)
-        return DesktopSourceTile(descriptor: descriptor, added: added) { chosen = Choice(descriptor: descriptor, added: added) }
+        return DesktopSourceTile(descriptor: descriptor, added: added) {
+            selection.chosen = DesktopSourceCatalogSelection.Choice(descriptor: descriptor, added: added)
+        }
     }
 }
 

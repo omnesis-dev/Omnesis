@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "Only how the Mac app keeps its own pages open while the library is asked again changed. The portal and the phones keep their pages in another way, and nothing in the menus or notices is different.",
+    "ios": "Only how the Mac app keeps its own pages open while the library is asked again changed. The portal and the phones keep their pages in another way, and nothing in the menus or notices is different.",
+    "android": "Only how the Mac app keeps its own pages open while the library is asked again changed. The portal and the phones keep their pages in another way, and nothing in the menus or notices is different."
+  }
+}

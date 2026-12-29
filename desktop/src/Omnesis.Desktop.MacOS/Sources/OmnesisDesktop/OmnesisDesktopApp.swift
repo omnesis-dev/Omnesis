@@ -106,6 +106,8 @@ struct DesktopRootView: View {
                 NavigationStack {
                     // Before the library opens, the setup screen shows its own state and failures.
                     DesktopOnboardingView()
+                        // A page opened over setup names the window; this names it again afterwards.
+                        .navigationTitle("Omnesis")
                         .modifier(DesktopRootPages())
                         .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
                         .desktopPage(isPresented: $store.presentRestore) { DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(of: store)) }

@@ -109,6 +109,21 @@ final class DesktopConnections {
         }
     }
 
+    /// What a waiting request is decided with. The library already checked the address the assistant
+    /// used, and it may have none of its own to hand out.
+    func loadOverview(context: DesktopAPIContext) async {
+        failure = nil
+        do {
+            let access: DesktopAccessEnvelope = try await context.request("GET", "admin/access")
+            guard context.isCurrent, !Task.isCancelled else { return }
+            overview = access.overview
+        } catch {
+            guard context.isCurrent, !Task.isCancelled else { return }
+            overview = nil
+            failure = connectionFailureMessage(error, fallback: "This request could not be opened. Try again.")
+        }
+    }
+
     /// Only repeat the read-only address lookup. A permission request or pairing code must
     /// never be reissued by the timer. Stop when the person leaves or the library changes.
     func loadReadyAddress(context: DesktopAPIContext, interval: Duration = .seconds(5)) async {
@@ -429,6 +444,7 @@ final class DesktopAgentAuthorization {
     private(set) var decision: Decision?
     private var requestContext: DesktopAPIContext?
     private var generation = UUID()
+    private static let expired = "This request has expired. Start connecting again in your assistant."
 
     private func clearRequest() {
         generation = UUID()
@@ -453,7 +469,7 @@ final class DesktopAgentAuthorization {
     }
 
     @discardableResult
-    func requestLookup(context: DesktopAPIContext, overview: AccessOverview, expectedResource: URL) -> Task<Void, Never>? {
+    func requestLookup(context: DesktopAPIContext, overview: AccessOverview) -> Task<Void, Never>? {
         guard !busy, context.isCurrent else { return nil }
         let expectedGeneration = generation
         let enteredCode = code
@@ -463,15 +479,14 @@ final class DesktopAgentAuthorization {
                 expectedGeneration: expectedGeneration,
                 enteredCode: enteredCode,
                 context: scope,
-                overview: overview,
-                expectedResource: expectedResource
+                overview: overview
             ) { try await $0.lookup(code: typed) }
         }
     }
 
     /// Opens a request the overview already lists as waiting, without its code.
     @discardableResult
-    func requestLookup(id: String, context: DesktopAPIContext, overview: AccessOverview, expectedResource: URL) -> Task<Void, Never>? {
+    func requestLookup(id: String, context: DesktopAPIContext, overview: AccessOverview) -> Task<Void, Never>? {
         guard !busy, context.isCurrent else { return nil }
         let expectedGeneration = generation
         let enteredCode = code
@@ -480,8 +495,7 @@ final class DesktopAgentAuthorization {
                 expectedGeneration: expectedGeneration,
                 enteredCode: enteredCode,
                 context: scope,
-                overview: overview,
-                expectedResource: expectedResource
+                overview: overview
             ) { try await $0.lookup(id: id) }
         }
     }
@@ -491,7 +505,6 @@ final class DesktopAgentAuthorization {
         enteredCode: String,
         context: DesktopAPIContext,
         overview: AccessOverview,
-        expectedResource: URL,
         find: @escaping @Sendable (AccessClient) async throws -> AccessAuthorizationLookupEnvelope
     ) async {
         // A queued Find action cannot clear consent belonging to a later code or lookup.
@@ -508,12 +521,9 @@ final class DesktopAgentAuthorization {
             }
             try context.check()
             guard isCurrent(identity, code: enteredCode, context: context) else { return }
-            guard found.request.resource == expectedResource.absoluteString, found.request.status == "pending",
+            guard found.request.status == "pending",
                   found.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
-                throw DesktopAPIError
-                    .message(
-                        "This request has expired or was meant for another address. Start connecting again in your assistant."
-                    )
+                throw DesktopAPIError.message(Self.expired)
             }
             request = found
             requestID = identity
@@ -556,7 +566,7 @@ final class DesktopAgentAuthorization {
             if approve {
                 guard request.request.status == "pending",
                       request.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
-                    throw DesktopAPIError.message("This request has expired. Start connecting again in your assistant.")
+                    throw DesktopAPIError.message(Self.expired)
                 }
                 guard allowAnswers || allowDirect, !request.request.requiresAnswer || allowAnswers else {
                     throw DesktopAPIError.message("This assistant needs permission to ask Omnesis questions.")

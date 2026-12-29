@@ -123,7 +123,12 @@ export class DesktopInteractionBroker {
       return Promise.reject(new ProtocolFailure("BUSY", "Too many pending interactions."));
     const id = randomUUID();
     return new Promise<T>((resolve, reject) => {
-      const abort = () => this.cancel(id);
+      const abort = () => {
+        this.cancel(id);
+        // Nobody can answer it any more, so the app takes it down.
+        if (!this.closed)
+          this.emit({ event: "interaction", interaction: { id, kind: "ended" } }).catch(() => {});
+      };
       const cleanup = () => signal?.removeEventListener("abort", abort);
       this.pending.set(id, { parse, resolve: (value) => resolve(value as T), reject, cleanup });
       signal?.addEventListener("abort", abort, { once: true });

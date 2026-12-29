@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, opendir } from "node:fs/promises";
 import { join, dirname } from "node:path";
-import { omnesisConfigSchema } from "@omnesis/config";
+import { omnesisConfigSchema, type OmnesisConfig } from "@omnesis/config";
 import {
   atomicWriteFile,
   backupScopeEntryFor,
@@ -22,9 +22,11 @@ import {
   decodeSecretTextFileValue,
   type StorageKeyName,
 } from "@omnesis/core";
-import { inspectDesktopRestoredDatabase } from "@omnesis/gateway/restore";
+import { inspectDesktopRestoredDatabase, type RestoreAuthority } from "@omnesis/gateway/restore";
 import { pauseDesktopRestoreProcessing, DESKTOP_RESTORE_REVIEW_FILE } from "./restore-review.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
+import { readableDesktopConfig } from "./config-protection.js";
+import { DesktopRestoreFailure } from "./restore-errors.js";
 import { DesktopRestoreProtection } from "./restore-protection.js";
 import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
@@ -40,9 +42,12 @@ export async function buildDesktopRestorePublication(options: {
   entries: DesktopRestoreEntries;
   keys: DesktopRestoreStoreKeys;
   directory: string;
+  authority: RestoreAuthority;
   signal: AbortSignal;
 }): Promise<DesktopRestorePublication> {
-  const { profile, archive, entries, keys, directory, signal } = options;
+  const { profile, archive, entries, keys, directory, authority, signal } = options;
+  if (authority === "backup" && !entries.fromThisLibrary)
+    throw new Error("Another library's backup cannot supply this library's permissions");
   const stage = join(directory, "publication");
   await mkdir(stage, { mode: 0o700 });
   const place: Array<{ rel: string; from: string }> = [],
@@ -72,6 +77,7 @@ export async function buildDesktopRestorePublication(options: {
     targetKey: keys.target("main-db")!,
     destinationPath: mainPath,
     destinationKey: mainKey,
+    authority,
   });
   place.push({ rel: GATEWAY_STORE_FILE, from: mainPath });
   let watchesPaused = 0;
@@ -101,11 +107,9 @@ export async function buildDesktopRestorePublication(options: {
     join(profile.configDir, "omnesis.json"),
     1024 * 1024,
   );
-  let config;
+  let config: OmnesisConfig | undefined;
   try {
-    config = omnesisConfigSchema.parse(
-      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(current)),
-    );
+    config = readableDesktopConfig(current);
   } finally {
     current.fill(0);
   }
@@ -116,11 +120,14 @@ export async function buildDesktopRestorePublication(options: {
       const incoming = omnesisConfigSchema.parse(
         JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
       );
-      config = { ...config, sources: incoming.sources ?? {} };
+      // Damaged settings come back as they were in this library's own backup.
+      if (!config && entries.fromThisLibrary) config = incoming;
+      if (config) config = { ...config, sources: incoming.sources ?? {} };
     } finally {
       raw.fill(0);
     }
-  } else config = { ...config, sources: {} };
+  } else if (config) config = { ...config, sources: {} };
+  if (!config) throw new DesktopRestoreFailure("RESTORE_LIBRARY_DAMAGED_ELSEWHERE");
   const paused = pauseDesktopRestoreProcessing(config, result.recordings);
   config = paused.config;
   const reviewPath = join(stage, DESKTOP_RESTORE_REVIEW_FILE);

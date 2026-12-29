@@ -12,7 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { chromium, type Browser, type BrowserContext } from "playwright";
-import { acquireGatewayLock, SCOPE_ADMIN, SCOPE_READ } from "@omnesis/core";
+import {
+  acquireGatewayLock,
+  SCOPE_ADMIN,
+  SCOPE_READ,
+  startFailureFromExitCode,
+} from "@omnesis/core";
 import { createDatabase } from "@omnesis/gateway/src/db.js";
 import { createDevice } from "@omnesis/gateway/src/data/repositories/DeviceRepository.js";
 import { createToken } from "@omnesis/gateway/src/data/repositories/TokenRepository.js";
@@ -492,7 +497,7 @@ describe("gateway startup through its production entrypoint", () => {
     async () => {
       const world = await fixture({ invalidConfig: true });
       const gateway = await launch(world.dir);
-      expect(await gateway.exited).toBe(1);
+      expect(startFailureFromExitCode(await gateway.exited)).toBe("settings");
       expect(gateway.output()).toContain("Cannot start:");
       expect(gateway.output()).toContain("Startup page listening");
       await expect(exchange(gateway, PROGRESS_PATH)).rejects.toThrow();

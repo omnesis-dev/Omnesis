@@ -3,6 +3,7 @@
 
 import { connect, type Socket } from "node:net";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 const bounds = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
@@ -56,14 +57,21 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type SeenEvent = z.infer<typeof event>;
 
 const ANSWER_MS = 15_000;
+const LOOK_MS = 250;
 
 /** Reads what an automation build of an application shows. It cannot act on it. */
 export class Automation {
-  readonly #socket: Socket;
+  readonly #address: string;
+  #socket!: Socket;
   readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();
   #next = 0;
 
-  private constructor(socket: Socket) {
+  private constructor(address: string, socket: Socket) {
+    this.#address = address;
+    this.#attend(socket);
+  }
+
+  #attend(socket: Socket): void {
     this.#socket = socket;
     const lines = createInterface({ input: socket });
     // A line reader raises its stream's errors again as its own; a closed stream fails each request.
@@ -76,7 +84,11 @@ export class Automation {
   }
 
   /** `address` is a socket's path, or `host:port`. */
-  static connect(address: string): Promise<Automation> {
+  static async connect(address: string): Promise<Automation> {
+    return new Automation(address, await Automation.#open(address));
+  }
+
+  static #open(address: string): Promise<Socket> {
     const tcp = /^([\w.-]+):(\d+)$/u.exec(address);
     const socket = tcp ? connect(Number(tcp[2]), tcp[1]) : connect(address);
     return new Promise((resolve, reject) => {
@@ -84,9 +96,30 @@ export class Automation {
       socket.once("connect", () => {
         socket.off("error", reject);
         socket.on("error", () => socket.destroy());
-        resolve(new Automation(socket));
+        resolve(socket);
       });
     });
+  }
+
+  /** Waits until the application closed by itself and a new one answers in its place. */
+  async startedAgain(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!this.#socket.destroyed) {
+      if (Date.now() > deadline) throw new Error("The application did not close.");
+      await delay(LOOK_MS);
+    }
+    for (;;) {
+      try {
+        this.#attend(await Automation.#open(this.#address));
+        await this.snapshot();
+        return;
+      } catch (error) {
+        this.close();
+        if (Date.now() > deadline)
+          throw new Error("The application did not start again.", { cause: error });
+        await delay(LOOK_MS);
+      }
+    }
   }
 
   close(): void {

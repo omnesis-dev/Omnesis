@@ -19,11 +19,13 @@ final class DesktopRestoreFlowTests: XCTestCase {
         try await runtime.bridge.start()
         let store = runtime.store
         store.state = DesktopState(phase: .waiting, mode: "home")
-        let refusals: [(String, String, String?)] = [
-            ("restorePreview", "RESTORE_PREVIEW_REFUSED", nil),
-            ("restoreImport", "RESTORE_SELECTION_REFUSED", "Check your library connection."),
+        // The number says which request of that command this one is.
+        let refusals: [(String, Int, String, String?)] = [
+            ("restorePreview", 0, "RESTORE_PREVIEW_REFUSED", nil),
+            ("restorePreview", 1, "RESTORE_BACKUP_DAMAGED", nil),
+            ("restoreImport", 0, "RESTORE_SELECTION_REFUSED", "Check your library connection."),
         ]
-        for (command, code, existing) in refusals {
+        for (command, index, code, existing) in refusals {
             store.failure = existing
             let fixture = Fixture()
             let flow = DesktopRestoreBackupFlow(store: store) { name, params in
@@ -33,7 +35,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
             flow.begin()
             await idle(flow)
             try flow.select(selection(fixture))
-            let rejected = try await runtime.request(command)
+            let rejected = try await runtime.request(command, index: index)
             let message = "This backup could not be verified."
             try runtime.publish([
                 "id": XCTUnwrap(rejected["id"] as? String), "ok": false,
@@ -49,7 +51,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         }
         // A command without a waiting restore page still needs its error shown.
         store.command("restorePreview")
-        let unclaimed = try await runtime.request("restorePreview", index: 1)
+        let unclaimed = try await runtime.request("restorePreview", index: 2)
         let message = "Check the backup and try again."
         try runtime.publish([
             "id": XCTUnwrap(unclaimed["id"] as? String), "ok": false,
@@ -169,6 +171,29 @@ final class DesktopRestoreFlowTests: XCTestCase {
         XCTAssertTrue(flow.needsRecoveryAttention)
         XCTAssertFalse(fixture.calls.contains("restoreImportCancel"))
         XCTAssertFalse(flow.startupVerified)
+    }
+
+    func testPreparingThisMacDoesNotSpeakOfABackup() async throws {
+        var said: [String] = []
+        var flow: DesktopRestoreBackupFlow!
+        flow = DesktopRestoreBackupFlow { name, _ in
+            said.append("\(name): \(flow.progress ?? "nothing")")
+            throw CancellationError()
+        }
+        XCTAssertNil(flow.progress)
+        flow.prepareHome(name: "Maya’s Mac")
+        XCTAssertNotNil(flow.progress)
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said.first, "prepare: Preparing this Mac. This can take a minute…")
+        XCTAssertNil(flow.progress)
+        said = []
+        flow.begin()
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said, ["restoreStatus: Working on the backup…"])
     }
 
     func testFreshHomeRequiresExplicitChoiceBeforeAnyRuntimeMutation() async throws {

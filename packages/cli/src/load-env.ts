@@ -12,10 +12,11 @@ import {
   loadBootstrapDotEnv,
   repairBootstrapDotEnvAccess,
 } from "@omnesis/config/dotenv-bootstrap";
+import { desktopSettingsRead } from "./desktop/start-environment.js";
 import { bootstrapCliGatewayTransport } from "./trust-preflight.js";
 
 try {
-  loadBootstrapDotEnv();
+  if (!desktopSettingsRead()) loadBootstrapDotEnv();
 } catch (error) {
   const args = process.argv.slice(2);
   if (

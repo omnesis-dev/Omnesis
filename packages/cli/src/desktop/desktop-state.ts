@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import type { StartFailure } from "@omnesis/core";
 import type { DesktopCollectorRestartResult } from "./collector-restart.js";
 import type { DesktopRetentionCommand } from "./coordinator-retention.js";
 import type { DesktopRecoveryCleanupResult } from "./coordinator-retention-cleanup.js";
@@ -95,6 +96,12 @@ export interface DesktopState {
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";
   message?: string;
+  /** The folder the message is about. */
+  folder?: string;
+  /** The library was put in a folder that is not there now, as when its disk is unplugged. */
+  libraryMissing?: boolean;
+  /** Why the library on this Mac does not start, while that keeps it from starting. */
+  startFailure?: StartFailure;
   connection?: DesktopConnection & {
     deviceId?: string;
     collectorDeviceId?: string;
@@ -114,6 +121,8 @@ export interface DesktopState {
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
   /** The library waits for the owner to unlock the keyring that holds its key; see `unlock`. */
   locked?: true;
+  /** The secret store answers and no longer holds the key; only a recovery file brings it back. */
+  keyMissing?: true;
   /** The owner stopped the library on this Mac; it stays stopped until they start it. */
   stopped?: true;
   /**

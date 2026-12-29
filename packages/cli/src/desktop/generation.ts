@@ -52,6 +52,42 @@ export function desktopProfileForGeneration(
     secretService: `dev.omnesis.desktop.${identity}`,
   };
 }
+export interface DesktopFolderProblem {
+  readonly message: string;
+  /** The folder the message is about. */
+  readonly folder?: string;
+  /** The library was put in a folder that is not there now. */
+  readonly libraryMissing?: boolean;
+}
+
+/** The library's folder is not the one Omnesis made: it is away, or no longer the owner's alone. */
+export class DesktopLibraryFolderError extends Error {
+  constructor(
+    readonly reason: "away" | "shared",
+    readonly folder: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "DesktopLibraryFolderError";
+  }
+
+  /** What the application's state says about it. */
+  get state(): DesktopFolderProblem {
+    return {
+      message: this.advice,
+      folder: this.folder,
+      ...(this.reason === "away" ? { libraryMissing: true } : {}),
+    };
+  }
+
+  /** What the owner can do about it. The folder itself goes beside it, on a line of its own. */
+  get advice(): string {
+    return this.reason === "away"
+      ? "Omnesis can't find your library. If it is on an external disk, connect that disk, then try again."
+      : "Your library's folder must belong to you, and nobody else may be able to open it. Change its permissions, then try again.";
+  }
+}
+
 function readPrivateMetadata(path: string): unknown {
   const parent = dirname(path);
   let file: number | undefined;
@@ -64,7 +100,11 @@ function readPrivateMetadata(path: string): unknown {
       (process.getuid && directory.uid !== process.getuid()) ||
       realpathSync(parent) !== resolve(parent)
     )
-      throw new Error("The desktop generation folder must remain private and owned");
+      throw new DesktopLibraryFolderError(
+        "shared",
+        parent,
+        "The desktop generation folder must remain private and owned",
+      );
     file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(file, { bigint: true });
     if (
@@ -108,7 +148,11 @@ export function selectedDesktopDirectory(anchor: string): string {
   if (!lstatSync(pointer, { throwIfNoEntry: false })) return anchor;
   const value = readPrivateMetadata(pointer);
   const invalid = () =>
-    new Error("Reconnect the original library disk and check its folder permissions");
+    new DesktopLibraryFolderError(
+      "away",
+      object(value) && typeof value.path === "string" ? value.path : anchor,
+      "Reconnect the original library disk and check its folder permissions",
+    );
   if (
     !object(value) ||
     Object.keys(value).sort().join() !== "id,path,version" ||

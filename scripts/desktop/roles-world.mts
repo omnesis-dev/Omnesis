@@ -65,13 +65,24 @@ import type { RolesSettings } from "./roles-interface.mjs";
 const MODEL = "scripted-assistant";
 const APPEARS_MS = 60_000;
 
+type Behaviour = Parameters<Elsewhere["assistant"]>[0];
+
 /** An assistant that gives the same answer to everything, over the API every local model serves. */
-async function scriptedModel(): Promise<{ url: string; close(): Promise<void> }> {
+async function scriptedModel(
+  behaviour: () => Behaviour,
+): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer((request, response) => {
     void (async () => {
       const parts: Buffer[] = [];
       for await (const part of request) parts.push(part as Buffer);
       const chat = request.url === "/v1/chat/completions";
+      if (chat && behaviour() === "refuses its key") {
+        response.writeHead(401, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({ error: { message: "Incorrect API key", code: "invalid_api_key" } }),
+        );
+        return;
+      }
       const { stream } = (chat ? JSON.parse(Buffer.concat(parts).toString()) : {}) as {
         stream?: boolean;
       };
@@ -84,6 +95,13 @@ async function scriptedModel(): Promise<{ url: string; close(): Promise<void> }>
         })}\n\n`;
       if (stream) {
         response.writeHead(200, { "content-type": "text/event-stream" });
+        if (behaviour() === "breaks off") {
+          const start = answer.slice(0, answer.length / 2);
+          response.write(chunk({ role: "assistant", content: start }, null), () =>
+            response.destroy(),
+          );
+          return;
+        }
         response.end(
           `${chunk({ role: "assistant", content: answer }, null)}${chunk({}, "stop")}data: [DONE]\n\n`,
         );
@@ -255,6 +273,7 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       return url;
     };
 
+    let behaviour: Behaviour = "answers";
     let library: EnrollmentGateway | undefined;
     const kept = (): EnrollmentGateway => {
       if (!library) throw new Error("No other computer keeps a library.");
@@ -265,7 +284,7 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
     return {
       environment: { JOURNEYS_WORLD: settingsFile, JOURNEYS_PAGES: pagesFile },
       async keepLibrary() {
-        const model = await scriptedModel();
+        const model = await scriptedModel(() => behaviour);
         closing.push(() => model.close());
         library = await EnrollmentGateway.start(world, "library", encryptedLibrary(model.url));
         // As the collector on that computer does when it starts, so the source is in the list.
@@ -319,6 +338,31 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
           "the other computer's library to come back",
           APPEARS_MS,
         );
+      },
+      async remove(what) {
+        let seen = "none";
+        const mine = await waitFor(async () => {
+          const { items } = await kept().json<{
+            items: { id: string; kind: string; name: string; revokedAt: number | null }[];
+          }>("/admin/devices");
+          seen = items.map(({ kind, name }) => `${kind} ${name}`).join(", ");
+          const found = items.filter(
+            ({ kind, name, revokedAt }) =>
+              !revokedAt &&
+              // The library's own programs.
+              name !== "bootstrap" &&
+              !name.startsWith("Synthetic") &&
+              (kind === "collector" || (what === "access" && kind === "cli")),
+          );
+          return found.length > 0 && found;
+        }, `the library to list the ${what} of this computer`).catch((error: unknown) => {
+          throw new Error(`Its devices are: ${seen}.`, { cause: error });
+        });
+        for (const { id } of mine) await kept().json(`/admin/devices/${id}`, { method: "DELETE" });
+      },
+      assistant(how) {
+        behaviour = how;
+        return Promise.resolve();
       },
       async protect() {
         await confirmPasskeyHere(kept(), owner);

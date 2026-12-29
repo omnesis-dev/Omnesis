@@ -29,6 +29,8 @@ export interface TrayFacts {
   readonly collecting: boolean;
   readonly paused: boolean;
   readonly changingPause: boolean;
+  /** What Sync Now or Pause could not do the last time it was chosen. */
+  readonly problem: string | undefined;
 }
 
 export const trayCommands = [
@@ -130,6 +132,9 @@ function status(
     return { kind: "attention", label: `Needs you: ${library.attention}`, target: "setup" };
   }
   if (!facts.open) return plain(library.kind, library.label);
+  if (facts.problem !== undefined) {
+    return { kind: "attention", label: facts.problem, target: "sources" };
+  }
   if (needsYou.length > 0) {
     const what = needsYou.length === 1 ? needsYou[0] : `${needsYou.length} sources`;
     return { kind: "attention", label: `Needs you: ${what}`, target: "sources" };

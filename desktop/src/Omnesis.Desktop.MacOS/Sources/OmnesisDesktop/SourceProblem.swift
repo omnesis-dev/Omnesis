@@ -24,7 +24,7 @@ struct DesktopSourceProblem: Equatable {
         let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : nil)
         if let remediation = report.remediation {
             let title = DesktopSourceHealth.safeText(remediation.summary)
-            var steps = remediation.steps.map(DesktopSourceHealth.safeText)
+            var steps = DesktopSourceHealth.ownerSteps(remediation.steps)
             if remediation.restartRequired == true { steps.append("Then restart Omnesis on that computer.") }
             // A composed notice repeats the remedy's summary; one that says something else is its detail.
             var detail: String?
@@ -42,6 +42,11 @@ struct DesktopSourceProblem: Equatable {
         let notice = report.displayNotices.first { $0.severity == "error" } ?? report.displayNotices.first
         guard let notice else {
             return Self(deviceId: device, title: report.title, detail: report.displayError, steps: [], executable: nil)
+        }
+        // These titles say only that something failed. The reason says more, when it is fit to read.
+        if ["The last sync failed", "Collection needs attention"].contains(notice.title), let reason = notice.detail,
+           reason != report.rawReason || DesktopFailureNotice.isPlain(reason) {
+            return Self(deviceId: device, title: reason, detail: nil, steps: notice.steps ?? [], executable: nil)
         }
         return Self(deviceId: device, title: notice.title, detail: notice.detail, steps: notice.steps ?? [], executable: nil)
     }

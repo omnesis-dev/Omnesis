@@ -11,7 +11,8 @@
 import { appendFile, lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Writable } from "node:stream";
-import { initializeDesktopEnvironment } from "../../packages/cli/src/desktop/environment.js";
+import { desktopProfile } from "../../packages/cli/src/desktop/environment.js";
+import { prepareDesktopEnvironment } from "../../packages/cli/src/desktop/start-environment.js";
 
 export interface RolesSettings {
   readonly relayUrl: string;
@@ -26,7 +27,7 @@ const file = process.env.JOURNEYS_WORLD;
 if (!file) throw new Error("JOURNEYS_WORLD names no file.");
 const settings = JSON.parse(await readFile(file, "utf8")) as RolesSettings;
 // Configuration modules read the environment as they load.
-const profile = initializeDesktopEnvironment();
+await prepareDesktopEnvironment(process.argv.slice(2));
 await import("../../packages/cli/src/load-env.js");
 if (process.argv[3] === "bridge") await bridge();
 else await import("../../packages/cli/src/main.js");
@@ -52,6 +53,7 @@ function told(): Writable {
 }
 
 async function bridge(): Promise<void> {
+  const profile = desktopProfile();
   const { atomicWriteFile } = await import("@omnesis/core");
   const { withDesktopInstallLease } = await import("../../packages/cli/src/desktop/bootstrap.js");
   const { DesktopCoordinator } = await import("../../packages/cli/src/desktop/coordinator.js");

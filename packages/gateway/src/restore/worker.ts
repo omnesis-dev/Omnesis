@@ -17,6 +17,7 @@ const base = z.object({
   destinationPath: path,
   targetKey: key,
   destinationKey: key,
+  authority: z.enum(["library", "backup"]).optional(),
 });
 const entry = z
   .object({
@@ -130,6 +131,7 @@ try {
       destinationPath: input.destinationPath,
       targetKey,
       destinationKey,
+      authority: input.authority,
     });
   }
   parentPort.postMessage({ ok: true, result });

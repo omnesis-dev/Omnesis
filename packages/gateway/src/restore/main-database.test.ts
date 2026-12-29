@@ -2,7 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, realpathSync, chmodSync, rmSync, existsSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  realpathSync,
+  chmodSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -51,6 +59,7 @@ import {
   inspectRestoredMainDatabase,
   type RestoredMainDatabaseOptions,
 } from "./main-database.js";
+import { classifyRestoreFailure } from "./failure.js";
 import type { Db } from "../data/types.js";
 import type { ConversationRecord } from "../agent/conversation-store.js";
 
@@ -388,6 +397,54 @@ test("does not overwrite an existing destination and refuses damaged/wrong-key i
     "could not be reconciled",
   );
   expect(readFileSync(join(dir, "destination.db"))).toEqual(before);
+});
+
+test("a damaged library is told apart from a damaged backup, and its own backup can supply its devices", () => {
+  const input = closeFixtureInputs();
+  const damaged = readFileSync(input.targetPath);
+  damaged.fill(0x5a, 0, 8192);
+  writeFileSync(input.targetPath, damaged);
+  const refused = (options: RestoredMainDatabaseOptions) => {
+    try {
+      reconcileRestoredMainDatabase(options);
+    } catch (error) {
+      return classifyRestoreFailure(error);
+    }
+    return undefined;
+  };
+  expect(refused(input)).toBe("library-damaged");
+  expect(existsSync(input.destinationPath)).toBe(false);
+  expect(reconcileRestoredMainDatabase({ ...input, authority: "backup" })).toMatchObject({
+    targetDevicesPreserved: 1,
+    foreignDevicesRetained: 0,
+    sourcesPaused: 1,
+  });
+  expect(readFileSync(input.targetPath)).toEqual(damaged);
+  const restored = result();
+  try {
+    expect(restored.prepare("SELECT name, revoked_at FROM devices").all()).toEqual([
+      { name: "Fictional imported collector", revoked_at: null },
+    ]);
+    expect(restored.prepare("SELECT count(*) FROM tokens").pluck().get()).toBe(1);
+  } finally {
+    restored.close();
+  }
+  // The backup is what is damaged here, whatever may supply the devices.
+  writeFileSync(input.sourcePath, damaged);
+  rmSync(input.destinationPath);
+  expect(refused({ ...input, authority: "backup" })).not.toBe("library-damaged");
+});
+
+test("a library that can be read keeps its own devices even when its backup may supply them", () => {
+  const input = closeFixtureInputs();
+  reconcileRestoredMainDatabase({ ...input, authority: "backup" });
+  const restored = result();
+  try {
+    const live = restored.prepare("SELECT id FROM devices WHERE revoked_at IS NULL").pluck().all();
+    expect(live).toEqual([ownerId]);
+  } finally {
+    restored.close();
+  }
 });
 
 test("foreign generated columns are refused before any destination is created", () => {

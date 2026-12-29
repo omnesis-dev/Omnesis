@@ -51,6 +51,8 @@ final class DesktopClosedLibraryTests: XCTestCase {
             (#"{"phase":"preparing","mode":"home"}"#, "Preparing your library"),
             (#"{"phase":"waiting","mode":"home"}"#, "Starting your library"),
             (#"{"phase":"error","mode":"joined","pairingRepairRequired":true}"#, "Reconnect this Mac"),
+            (#"{"phase":"error","mode":"home","keyMissing":true}"#, "Your library’s key is missing"),
+            (#"{"phase":"error","mode":"joined","keyMissing":true}"#, "Connect this Mac again"),
         ] {
             XCTAssertEqual(DesktopClosedLibraryCard.status(of: try store(json)).title, title)
         }

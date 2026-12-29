@@ -7,10 +7,17 @@ import {
   SecretStoreUnavailableError,
   assertNever,
   createLogger,
+  type StartFailure,
 } from "@omnesis/core";
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
+import {
+  desktopFailureReason,
+  desktopFolderProblem,
+  desktopLibraryFailureReason,
+  desktopObstacle,
+} from "./failure-reason.js";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import { DesktopFreshInstallService } from "./fresh-install.js";
 import {
@@ -70,7 +77,11 @@ import {
   type DesktopSessionTransport,
 } from "./coordinator-runtime.js";
 import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
-import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
+import {
+  ProtocolFailure,
+  type DesktopProtocolContext,
+  type DesktopProtocolRequest,
+} from "./protocol.js";
 import type { PreparedAccountSignIn } from "@omnesis/cloud-relay";
 import type { DesktopProfile } from "./environment.js";
 import type {
@@ -102,7 +113,18 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 /** The first and longest waits after an adoption pass the gateway refused or could not take. */
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
-/** A home library the owner stopped from Settings. */
+/** Whether a command answered with the state of Omnesis here, not with an outcome of its own. */
+const isDesktopState = (result: DesktopCoordinatorResult): result is DesktopState =>
+  result !== null && "phase" in result && !("kind" in result);
+/** What an app that does not know `startFailure` shows. */
+const startFailureMessages: Readonly<Record<StartFailure, string>> = {
+  damaged: "Your library's database is damaged. Restore a backup to use your library again.",
+  settings: "Your library's settings file is damaged. Repair omnesis.json, or restore a backup.",
+  forbidden: "Omnesis is not allowed to save in your library's folder. Check its permissions.",
+  full: "There is not enough free space to start your library. Free up some space.",
+  newer: "A newer version of Omnesis has used your library. Install the latest version of Omnesis.",
+};
+/** A library the owner stopped from Settings. */
 const desktopStoppedState = (install: DesktopInstall): DesktopState => ({
   phase: "waiting",
   mode: install.mode,
@@ -144,6 +166,8 @@ export class DesktopCoordinator {
   private wasReady = false;
   /** Whether this app session already started a background service it found not running. */
   private startTried = false;
+  /** The background service was stopped because the library it collects for is not encrypted. */
+  private stoppedUnprotected = false;
   /**
    * Opening the app starts a background service that is not running: once per app session, so one
    * the owner stopped is started again by opening Omnesis, never by a later status check.
@@ -258,6 +282,17 @@ export class DesktopCoordinator {
     context: DesktopProtocolContext,
   ): Promise<DesktopCoordinatorResult>;
   async handle(
+    request: DesktopProtocolRequest,
+    context: DesktopProtocolContext,
+  ): Promise<DesktopCoordinatorResult> {
+    const result = await this.perform(request, context);
+    // Whatever keeps an installed library from opening, the app still knows which one it is.
+    return isDesktopState(result) && result.mode !== undefined
+      ? { ...result, installationId: this.profile.instance }
+      : result;
+  }
+
+  private async perform(
     request: DesktopProtocolRequest,
     context: DesktopProtocolContext,
   ): Promise<DesktopCoordinatorResult> {
@@ -397,8 +432,6 @@ export class DesktopCoordinator {
       if (
         context.signal.aborted ||
         request.command === "restartCollector" ||
-        // The app reports a failed change in Settings; the library stays usable as it was.
-        request.command === "setCollecting" ||
         request.command === "remove" ||
         request.command === "removePreview" ||
         request.command.startsWith("fresh") ||
@@ -407,6 +440,14 @@ export class DesktopCoordinator {
         request.command.startsWith("update")
       )
         throw error;
+      // Declining a question, such as whether two codes match, is the owner's answer and no failure.
+      if (error instanceof ProtocolFailure && error.code === "CANCELLED") throw error;
+      if (request.command === "setCollecting") {
+        // The app reports a failed change where it was asked for; the library stays usable as it was.
+        const reason =
+          error instanceof DesktopAccountFailure ? error.message : desktopFailureReason(error);
+        throw reason === undefined ? error : new ProtocolFailure("EXPLAINED", reason);
+      }
       const protectionFailure = desktopStorageProtectionFailure(error);
       if (protectionFailure) return protectionFailure;
       if (error instanceof SecretStoreUnavailableError && desktopPlatform.secretRecovery)
@@ -427,7 +468,10 @@ export class DesktopCoordinator {
         };
       return {
         phase: "error",
-        message: "Omnesis could not finish this step. Try again to check the current status.",
+        message:
+          desktopFailureReason(error) ??
+          "Omnesis could not finish this step. Try again to check the current status.",
+        ...desktopFolderProblem(error),
       };
     }
   }
@@ -462,7 +506,14 @@ export class DesktopCoordinator {
     if (retirement) return retirement;
     const install = await this.deps.readInstall(this.profile);
     if (!install) return this.setupChoice();
-    if (install.phase !== "configured" || !(await this.deps.protected(this.profile)))
+    if (install.phase !== "configured" || !(await this.deps.protected(this.profile))) {
+      if (install.phase === "configured" && (await this.deps.keyMissing(this.profile)))
+        return {
+          phase: "error",
+          mode: install.mode,
+          keyMissing: true,
+          message: desktopText("Your library's key is no longer in your Mac's Keychain."),
+        };
       return {
         phase: "error",
         mode: install.mode,
@@ -472,6 +523,7 @@ export class DesktopCoordinator {
           (install.phase === "configured" ? undefined : desktopPlatform.secretRecovery) ??
           desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
+    }
     signal.throwIfAborted();
     if (this.ownerStopped) return desktopStoppedState(install);
     if (install.mode === "joined") {
@@ -534,7 +586,6 @@ export class DesktopCoordinator {
       this.wasReady = true;
       return {
         phase: "ready",
-        installationId: this.profile.instance,
         mode: "home",
         encrypted: true,
         collecting: true,
@@ -552,11 +603,15 @@ export class DesktopCoordinator {
         this.wasReady = false;
         log.warn(`The open library did not answer as expected: ${(error as Error).message}`);
       }
-      await this.startOnce(signal);
+      const startFailure = await this.deps.libraryStartFailure(this.profile, signal);
+      if (startFailure !== "forbidden") await this.startOnce(signal);
       return {
         phase: "waiting",
         mode: "home",
-        message: "Your private library is starting. Try again in a moment.",
+        ...(startFailure ? { startFailure } : {}),
+        message: startFailure
+          ? startFailureMessages[startFailure]
+          : "Your private library is starting. Try again in a moment.",
       };
     }
   }
@@ -739,7 +794,7 @@ export class DesktopCoordinator {
           log.warn(
             `Finding the account's libraries failed: ${error instanceof Error ? error.message : String(error)}`,
           );
-          throw new DesktopAccountFailure(undefined);
+          throw new DesktopAccountFailure(undefined, desktopFailureReason(error));
         });
       ui.finish();
       if (homes.kind === "no-home") {
@@ -773,21 +828,37 @@ export class DesktopCoordinator {
     if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
       install = await this.deps.setCollecting(this.profile, collect, context.signal);
     if (!interactive)
-      interactive = await this.enrollInteractive(
-        relayUrl,
-        ui,
+      interactive = await this.reachingLibrary(
         context,
-        desktopInstallCollects(install) && !(await this.savedPair("collector")),
-        selectedHome,
-        signIn,
+        this.enrollInteractive(
+          relayUrl,
+          ui,
+          context,
+          desktopInstallCollects(install) && !(await this.savedPair("collector")),
+          selectedHome,
+          signIn,
+        ),
       );
     if (desktopInstallCollects(install))
-      await this.pairCollector(interactive, relayUrl, ui, context);
+      await this.reachingLibrary(context, this.pairCollector(interactive, relayUrl, ui, context));
     else await this.persist("interactive", interactive, context.signal);
     const admitted = await this.joinedState(context.signal);
     if (admitted.phase !== "ready") return admitted;
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     return this.joinedState(context.signal);
+  }
+
+  /** Names what stood in the way of a step that needs the library elsewhere, when it is known. */
+  private async reachingLibrary<T>(context: DesktopProtocolContext, step: Promise<T>): Promise<T> {
+    try {
+      return await step;
+    } catch (error) {
+      context.signal.throwIfAborted();
+      const reason = desktopLibraryFailureReason(error);
+      if (reason === undefined) throw error;
+      log.warn(`Joining the library failed: ${error instanceof Error ? error.message : "unknown"}`);
+      throw new DesktopAccountFailure(undefined, reason);
+    }
   }
 
   /**
@@ -863,7 +934,10 @@ export class DesktopCoordinator {
       if (!relayUrl) throw new Error("Account sign-in is not configured");
       const ui = desktopEnrollmentUI(context);
       try {
-        await this.pairCollector(interactive, relayUrl, ui, context, again);
+        await this.reachingLibrary(
+          context,
+          this.pairCollector(interactive, relayUrl, ui, context, again),
+        );
       } finally {
         ui.finish();
       }
@@ -970,7 +1044,15 @@ export class DesktopCoordinator {
         signal.throwIfAborted();
         if (!this.transportStartupCleanup && desktopInteractiveGrantRejected(error))
           return desktopInteractiveRepairState;
-        throw error;
+        if (desktopObstacle(error) !== "impostor") throw error;
+        log.warn(`The library's address is answered by somebody else: ${String(error)}`);
+        return {
+          phase: "error",
+          mode: "joined",
+          collecting,
+          ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
+          message: desktopFailureReason(error)!,
+        };
       }
     }
     try {
@@ -993,20 +1075,22 @@ export class DesktopCoordinator {
         `The connection to the library on the other computer was dropped: ${(error as Error).message}`,
       );
       if (desktopInteractiveGrantRejected(error)) return desktopInteractiveRepairState;
-      return {
-        phase: "waiting",
-        mode: "joined",
-        collecting,
-        ...(nearby ? { nearby } : {}),
-        ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
-        message:
-          "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
-      };
+      return this.unreached(pairing, collecting, nearby);
     }
     const protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
+    if (protection === "silent") {
+      // No answer says nothing about how the library is stored. Without proof it stays closed until
+      // the next check; its collector asks for proof of its own.
+      await this.closeTransport();
+      signal.throwIfAborted();
+      log.warn("The library on the other computer did not say how it is stored");
+      return this.unreached(pairing, collecting, nearby);
+    }
     if (protection !== "encrypted") {
       await this.closeTransport();
       await this.deps.stopDaemon(this.profile, signal);
+      this.startTried = true;
+      this.stoppedUnprotected = true;
       return {
         phase: "error",
         mode: "joined",
@@ -1020,12 +1104,16 @@ export class DesktopCoordinator {
             : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }
+    if (this.stoppedUnprotected) {
+      // Its owner encrypted that library since, so the next check may start collecting for it.
+      this.stoppedUnprotected = false;
+      this.startTried = false;
+    }
     const removed = await this.currentLifecycleBlock();
     if (removed) return { ...removed, ...(pairing.homeName ? { homeName: pairing.homeName } : {}) };
     signal.throwIfAborted();
     return {
       phase: "ready",
-      installationId: this.profile.instance,
       mode: "joined",
       ...(nearby ? { nearby } : {}),
       ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
@@ -1044,6 +1132,22 @@ export class DesktopCoordinator {
           ...(pairing.directCandidates ? { directCandidates: pairing.directCandidates } : {}),
         },
       },
+    };
+  }
+  /** The library on the other computer cannot be asked at the moment. */
+  private unreached(
+    pairing: DesktopPairing,
+    collecting: boolean,
+    nearby: DesktopState["nearby"],
+  ): DesktopState {
+    return {
+      phase: "waiting",
+      mode: "joined",
+      collecting,
+      ...(nearby ? { nearby } : {}),
+      ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
+      message:
+        "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
     };
   }
   private currentLifecycleBlock(): Promise<DesktopState | null> {

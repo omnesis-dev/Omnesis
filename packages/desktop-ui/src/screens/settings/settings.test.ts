@@ -44,6 +44,15 @@ describe("the general section", () => {
     expect(ui.get("settings-startup").props.value).toBe(false);
   });
 
+  it("says that opening Omnesis starts the library where the system would not", async () => {
+    const { ui, app } = await tests.open();
+    expect(ui.get("settings-startup").props.subtitle).toContain("either way");
+    ui.results.set("readComputer", { openAtLogin: true, backgroundAtLogin: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(ui.get("settings-startup").props.subtitle).toContain("It also starts your library");
+  });
+
   it("links to the owner’s account pages, also from a computer that joined", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const { ui } = await tests.open("general", joined);
@@ -52,6 +61,16 @@ describe("the general section", () => {
       method: "openUrl",
       params: { url: "https://relay.example.com/_relay/account" },
     });
+  });
+
+  it("says so when no browser can open a page", async () => {
+    tests.library.on("GET", "/admin/cloud-relay", relay);
+    const { ui, app } = await tests.open("general", joined);
+    ui.results.set("openUrl", new Error("No application is registered as handling this file"));
+    await ui.act("settings-manage-account");
+    expect(app.session.failure).toBe(
+      "Omnesis couldn’t open the page. Check that this computer has a web browser.",
+    );
   });
 
   it("offers no account link without an account, or with an address that isn’t secure", async () => {
@@ -271,7 +290,6 @@ describe("resetting this computer", () => {
   });
 
   it.each(["home", "joined"] as const)("works while a %s library does not open", async (mode) => {
-    // Only an open library names its installation.
     const { ui, commands } = await openReset({ phase: "waiting", mode, stopped: true });
     await ui.act("settings-reset-confirm", "choose", "confirm");
     expect(commands()).toContain("remove");
@@ -293,6 +311,19 @@ describe("resetting this computer", () => {
     expect(question.message).toContain("stays in your library’s Devices list until you remove it");
     expect(question.message).not.toContain("backup");
     expect(JSON.stringify(question.actions)).toContain("Reset This Computer");
+  });
+
+  it("changes to another library, and says what that ends here", async () => {
+    const { ui, commands } = await openReset(joined, () => plan);
+    await ui.act("settings-reset-confirm", "choose", "cancel");
+    await ui.act("settings-switch-library-start");
+    const question = ui.get("settings-reset-confirm").props;
+    expect(question.title).toBe("Use a different library?");
+    expect(question.message).toContain("where you sign in to the other library");
+    expect(question.message).toContain("Your library on the other computer");
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(commands()).toContain("remove");
+    expect(ui.get("reset-setup")).toBeDefined();
   });
 
   it("asks nothing when the plan is not to erase", async () => {

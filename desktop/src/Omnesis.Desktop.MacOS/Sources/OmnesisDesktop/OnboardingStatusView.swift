@@ -64,6 +64,8 @@ struct DesktopStartProblemStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("library-start-restore")
             }
+            // Settings › Updates looks for a new version only while the library is open.
+            if problem == .newer { DesktopGetOmnesisButton(large: true) }
             DesktopSetupSettingsLink()
         }
     }
@@ -256,9 +258,49 @@ struct DesktopPairingRepairStep: View {
     }
 }
 
+/// The Keychain no longer has this Mac's key. For a library kept here the saved recovery key brings it
+/// back; a Mac that uses a library elsewhere connects to it again.
+struct DesktopMissingKeyStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        let home = store.state.libraryKeyMissing
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if let failure = store.failure, failure != store.state.message {
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false))
+                    .accessibilityIdentifier("runtime-error")
+                    .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
+            }
+            if home {
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Did you save a recovery key?",
+                    message: "Its file and code open your library again. Without them nothing can open it, and you can reset this Mac in Settings to start over."
+                ).accessibilityIdentifier("key-missing")
+            }
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+                if home {
+                    Button("Use Your Recovery Key…") { store.presentRecovery = true }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .disabled(store.busy)
+                        .accessibilityIdentifier("key-missing-recover")
+                } else {
+                    DesktopSwitchLibraryLink(role: .joined, title: "Connect Again…", primary: true)
+                }
+                Button("Try Again") { store.checkAgain() }
+                    .buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("onboarding-error-retry")
+            }
+            DesktopSetupSettingsLink()
+        }
+    }
+}
+
 /// The runtime stopped at a step: one plain sentence and the one action that continues.
 struct DesktopOnboardingErrorStep: View {
     @Environment(DesktopStore.self) private var store
+    @State private var leaving = false
 
     var body: some View {
         let needsSearch = store.state.searchModel?.state == "needs-download"
@@ -267,17 +309,28 @@ struct DesktopOnboardingErrorStep: View {
             DesktopStatusCard(
                 kind: needsSearch ? .attention : .failed,
                 title: needsSearch ? "Search isn’t installed yet" : explanation,
-                message: needsSearch ? "Omnesis downloads it to this Mac." : nil
+                message: needsSearch ? "Omnesis downloads it to this Mac." : refusal == nil ? store.state.folder : nil
             ).accessibilityIdentifier("onboarding-error-explanation")
             if needsSearch {
                 Button("Install Search") { store.command("prepare", params: ["mode": .string("home")]) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
             } else {
-                Button("Try Again") { store.command("status") }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                Button("Try Again") { store.checkAgain() }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
             }
-            if store.state.mode != nil {
+            if store.state.libraryMissing == true {
+                Button("Set Up Without It…") { leaving = true }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("missing-library-leave")
+                    .confirmationDialog("Set up Omnesis without this library?", isPresented: $leaving, titleVisibility: .visible) {
+                        Button("Set Up Again", role: .destructive) { store.leaveMissingLibrary() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text(Self.leavingMessage(store.state.folder)) }
+                DesktopSetupSettingsLink()
+            } else if store.state.mode != nil {
                 DesktopLeaveLibraryLink()
                 DesktopSetupSettingsLink()
             }
@@ -285,7 +338,18 @@ struct DesktopOnboardingErrorStep: View {
         .onAppear { if let message = store.state.message { DesktopFailureNotice.record(message) } }
     }
 
+    static func leavingMessage(_ folder: String?) -> String {
+        "Do this only if the disk is lost or broken. You can then create a library, restore a backup or use a library on another computer. Omnesis won’t open the library on that disk on this Mac again. Nothing on the disk is changed."
+            + (folder.map { "\n\n\($0)" } ?? "")
+    }
+
+    /// Why the library could not be left behind.
+    private var refusal: String? {
+        store.state.libraryMissing == true ? store.failure : nil
+    }
+
     private var explanation: String {
+        if let refusal { return DesktopFailureNotice.message(for: refusal, libraryOpen: false) }
         guard let message = store.state.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty
         else { return "Omnesis couldn’t finish this step." }
         return DesktopFailureNotice.isPlain(message) ? message : "Omnesis couldn’t finish this step."

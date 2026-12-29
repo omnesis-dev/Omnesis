@@ -106,6 +106,12 @@ export class Stage {
     await this.#bringForward();
   }
 
+  /** Follows an application that closes to start again, as it does after an erase. */
+  async startedAgain(timeoutMs: number): Promise<void> {
+    await this.#automation.startedAgain(timeoutMs);
+    await this.open();
+  }
+
   /**
    * Keys go to the window in front. A desktop can keep a program it did not expect behind, and Windows
    * leaves no window in front once the icon's menu is gone. The owner then clicks the title bar.
@@ -357,9 +363,11 @@ export class Stage {
     await this.#input.click(x, y, options.button, options.count);
     const clicked = Date.now();
     while (Date.now() < clicked + this.#reactionMs) {
-      const took = await heard();
       const now = await this.look();
       const after = now.nodes.find(({ id }) => id === node.id);
+      // A list of choices that opens says so by offering them, and reports no event.
+      const opened = !options.part && (after?.parts.length ?? 0) > node.parts.length;
+      const took = opened || (await heard());
       const place = options.part
         ? after?.parts.find(({ id }) => id === options.part)?.bounds
         : after?.bounds;

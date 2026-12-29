@@ -1,0 +1,9 @@
+{
+  "journeys": ["watches"],
+  "notNeeded": {
+    "portal": "Lists of a watch's items already limit a title on the portal, the iPhone and the Mac. Android shows a firing's few items on a page of their own.",
+    "ios": "Lists of a watch's items already limit a title on the portal, the iPhone and the Mac. Android shows a firing's few items on a page of their own.",
+    "android": "Lists of a watch's items already limit a title on the portal, the iPhone and the Mac. Android shows a firing's few items on a page of their own.",
+    "macos": "Lists of a watch's items already limit a title on the portal, the iPhone and the Mac. Android shows a firing's few items on a page of their own."
+  }
+}

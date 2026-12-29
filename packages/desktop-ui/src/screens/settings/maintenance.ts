@@ -54,7 +54,8 @@ export class Maintenance extends Panel {
         state.stopped !== true &&
         ui.row({
           title: `Stop Omnesis on ${words.thisComputer}`,
-          subtitle: "Nothing is collected until you start it again. Your information stays.",
+          subtitle:
+            "Nothing is collected until you start it or open Omnesis again. Your information stays.",
           icon: { symbol: "stop" },
           trailing: ui.button({
             name: "settings-stop",
@@ -62,6 +63,22 @@ export class Maintenance extends Panel {
             busy: session.running === "stop",
             disabled: session.busy && session.running !== "stop",
             onActivate: () => void this.#stop(home),
+          }),
+        }),
+      installed &&
+        ui.row({
+          name: "settings-switch-library",
+          title: home ? "Use a library on another computer" : "Use a different library",
+          subtitle: home
+            ? `Erase the library on ${words.thisComputer}, then sign in to the other one.`
+            : "Disconnect from this library, then sign in to another one or create your own.",
+          icon: { symbol: "library" },
+          trailing: ui.button({
+            name: "settings-switch-library-start",
+            title: "Change…",
+            busy: this.#work.is("switch"),
+            disabled: session.busy && !this.#work.is("switch"),
+            onActivate: () => void this.#reset("switch"),
           }),
         }),
       installed &&
@@ -76,10 +93,10 @@ export class Maintenance extends Panel {
             title: "Reset…",
             busy: this.#work.is("reset"),
             disabled: session.busy && !this.#work.is("reset"),
-            onActivate: () => void this.#reset(),
+            onActivate: () => void this.#reset("reset"),
           }),
         }),
-      state?.mode !== undefined &&
+      installed &&
         ui.row({
           title: `Remove Omnesis from ${words.thisComputer}`,
           subtitle: "Choose what to keep before anything is removed.",
@@ -99,8 +116,8 @@ export class Maintenance extends Panel {
       name: "settings-stop-confirm",
       title: `Stop Omnesis on ${words.thisComputer}?`,
       message: home
-        ? `Your phone, the browser extension and your assistants can’t reach your library, and nothing is collected, until you start it again. Your information stays on ${words.thisComputer}.`
-        : `Nothing is collected on ${words.thisComputer} until you start Omnesis again. Your library and its information are not affected.`,
+        ? `Your phone, the browser extension and your assistants can’t reach your library, and nothing is collected, until you start it or open Omnesis again. Your information stays on ${words.thisComputer}.`
+        : `Nothing is collected on ${words.thisComputer} until you start it or open Omnesis again. Your library and its information are not affected.`,
       action: "Stop Omnesis",
     });
     if (!agreed) return;
@@ -108,10 +125,10 @@ export class Maintenance extends Panel {
     this.#leave();
   }
 
-  async #reset(): Promise<void> {
+  async #reset(purpose: "reset" | "switch"): Promise<void> {
     let refusal: string | undefined;
-    await this.#work.run("reset", "The reset didn’t finish. Try again.", async () => {
-      refusal = await resetOmnesis(this.#app);
+    await this.#work.run(purpose, "The reset didn’t finish. Try again.", async () => {
+      refusal = await resetOmnesis(this.#app, purpose);
     });
     if (refusal !== undefined) this.#work.fail(refusal);
     this.#leave();

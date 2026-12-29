@@ -417,6 +417,26 @@ test("a joined collector's clean stop stays suspended until its pairing changes"
   await run;
 });
 
+test("keeps why the gateway could not start until one start succeeds", async () => {
+  const f = await fixture();
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  const run = f.run();
+  await f.event("gateway", "starting");
+  const reason = () => f.deps.control.mock.calls[0]![1].startFailure!();
+  expect(reason()).toBeUndefined();
+  f.children[0]!.exit(65);
+  await f.event("gateway", "restarting");
+  expect(reason()).toBe("damaged");
+  f.deps.request.mockImplementation(async (_profile, path) =>
+    path === "/health" ? { status: "ok" } : { account: { linked: false } },
+  );
+  (await f.nextWait()).resolve();
+  await f.event("gateway", "ready");
+  expect(reason()).toBeUndefined();
+  f.controller.abort();
+  await run;
+});
+
 test("a home collector's clean stop is not treated as a crash", async () => {
   const f = await fixture();
   f.setLinked(true);

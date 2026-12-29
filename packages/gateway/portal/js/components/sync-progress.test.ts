@@ -33,6 +33,16 @@ describe("syncProgressModel", () => {
     expect(syncProgressModel({ phase: "   ", processed: 1, total: 2 }).label).toBe("1 of 2");
   });
 
+  test("a collector's code is no step, and a phone's own words win over its key", () => {
+    expect(syncProgressModel({ phase: "bootstrap", processed: 900, total: 10000 }).label).toBe(
+      "900 of 10,000",
+    );
+    expect(syncProgressModel({ phase: "edit-sweep" }).label).toBe("Starting…");
+    expect(
+      syncProgressModel({ phase: "library", message: "Checking your library", processed: 3 }).label,
+    ).toBe("Checking your library · 3 so far");
+  });
+
   test("a count past its total fills the bar and no further", () => {
     expect(syncProgressModel({ processed: 12, total: 10 }).pct).toBe(100);
   });
@@ -123,12 +133,12 @@ describe("SyncProgress", () => {
     expect(host.querySelector(".source-progress").getAttribute("class")).toContain("source-progress-slim");
   });
 
-  test("a phase is rendered as text, never as markup", async () => {
-    const phase = '<img src=x onerror="alert(1)"><b>Fetching</b>';
-    const host = await mount(syncProgressModel({ phase, processed: 3, total: 9 }));
+  test("a step is rendered as text, never as markup", async () => {
+    const message = '<img src=x onerror="alert(1)"><b>Fetching</b>';
+    const host = await mount(syncProgressModel({ message, processed: 3, total: 9 }));
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector("b")).toBeNull();
-    expect(host.querySelector(".source-progress-text").textContent).toBe(`${phase} · 3 of 9`);
+    expect(host.querySelector(".source-progress-text").textContent).toBe(`${message} · 3 of 9`);
   });
 
   test("nothing to show renders nothing", async () => {

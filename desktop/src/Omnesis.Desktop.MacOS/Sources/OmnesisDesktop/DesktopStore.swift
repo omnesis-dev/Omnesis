@@ -49,15 +49,18 @@ final class DesktopStore {
                 updateInstallationId = identity
             }
             if let api, identityChanged || roleChanged || api.connection != state.connection {
-                if oldValue.canOpenLibrary, state.canOpenLibrary, installationIdentityReady,
-                   oldValue.installationId == state.installationId, !roleChanged,
-                   oldValue.connection == api.connection, let connection = state.connection,
-                   api.refresh(connection) {
+                let connection = oldValue.canOpenLibrary && state.canOpenLibrary && installationIdentityReady &&
+                    oldValue.installationId == state.installationId && !roleChanged &&
+                    oldValue.connection == api.connection ? state.connection : nil
+                if let connection, api.refresh(connection) {
                     // Registration finishes, and a joined Mac learns its library's direct addresses,
                     // after the library can open. Keep the window, drafts and outstanding writes
                     // in this same authenticated context.
                     configuredConnection = connection
                     safariCapture.follow(api)
+                } else if let connection, state.mode == "home", connection.replacesFirstCredential(of: api.connection),
+                          takeOwnCredential(connection) {
+                    // The pages open again on the new client with the source that was being set up.
                 } else {
                     configuredConnection = nil
                     self.api = nil
@@ -77,7 +80,10 @@ final class DesktopStore {
     var destination: Destination? = .ask {
         didSet {
             if destination != .settings { showCollecting = false }
-            if destination != .sources { sourceCatalog = nil }
+            if destination != .sources {
+                sourceCatalog = nil
+                startingSource = nil
+            }
         }
     }
     var settingsTab = "general" {
@@ -148,6 +154,8 @@ final class DesktopStore {
 
     private var prerequisiteMonitor: DesktopPrerequisiteMonitor?
     private var sourceDrafts: [String: DesktopSourceFlow] = [:]
+    /// The source type whose setup is open over the Sources page.
+    var startingSource: DesktopDescriptor?
     private let allowsAutomaticStartup: Bool
     private var automaticStartupTask: Task<Void, Never>?
     private var startupInstallation: String?
@@ -231,6 +239,8 @@ final class DesktopStore {
     private var cleaningUpdateInstaller = false
     var presentRecovery = false
     var recoveryImportOutcome: DesktopRecoveryImportOutcome?
+    /// Why the last recovery file did not work. A status check must not replace it.
+    var recoveryImportFailure: String?
     var recoveryStatus: DesktopRecoveryStatus?
     var recoveryDraft: DesktopRecoveryDraft?
     var recoverySaved = false
@@ -265,6 +275,8 @@ final class DesktopStore {
     @ObservationIgnored private var outageSince: SuspendingClock.Instant?
     /// Stands still while this Mac sleeps: the library had no chance to answer then.
     @ObservationIgnored var outageClock: () -> SuspendingClock.Instant = { SuspendingClock.now }
+
+    @ObservationIgnored var makeAPI: (DesktopConnection) throws -> DesktopAPI = { try DesktopAPI(connection: $0) }
 
     var api: DesktopAPI? {
         didSet {
@@ -305,6 +317,8 @@ final class DesktopStore {
                     draft.invalidatePresentation()
                 }
                 sourceDrafts = [:]
+                startingSource = nil
+                sourceCatalog?.chosen = nil
                 sourceSettingsFocus = nil
                 accessFocus = nil
                 presentAccess = false
@@ -534,6 +548,7 @@ final class DesktopStore {
             startupStep = step
         }
         runtime.onFailure = { [weak self] message in self?.runtimeLost(message) }
+        runtime.onOrderlyEnd = { [weak self] in self?.handOverRuntime() == true }
         collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
         if monitorPrerequisites ?? startRuntime {
             prerequisiteMonitor = DesktopPrerequisiteMonitor(
@@ -569,6 +584,75 @@ final class DesktopStore {
         runtimeIsLost = true
         let recovers = scheduleRecovery()
         runtimeControlClosed(message, reportFailure: !recovers)
+    }
+
+    /// Between two services that take over in a row, when the reason does not go away.
+    @ObservationIgnored var handOverPause: Duration = .seconds(60)
+    @ObservationIgnored private var handedOverAt: ContinuousClock.Instant?
+
+    /// A service that could not start says why, and ends in good order once it could. Another one takes
+    /// over, and the reason stays on screen until that one has answered.
+    private func handOverRuntime() -> Bool {
+        guard !launchingRuntime, !cancellingStartup, !shuttingDownRuntime, runtimeCleanupFailure == nil,
+              state.phase == .error, state.connection == nil else { return false }
+        let reason = state
+        runtimeIsLost = true
+        runtimeControlClosed("Omnesis is starting again. Try again in a moment.", reportFailure: false)
+        state = reason
+        let now = ContinuousClock.now
+        let next = handedOverAt.map { max($0.advanced(by: handOverPause), now) } ?? now
+        handedOverAt = next
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+            guard let self, canReopenRuntime else { return }
+            start()
+        }
+        return true
+    }
+
+    /// Asks again whether what stopped Omnesis is gone.
+    func checkAgain() {
+        if canReopenRuntime {
+            failure = nil
+            start()
+        } else { command("status") }
+    }
+
+    // MARK: A library whose disk is gone
+
+    @ObservationIgnored var missingLibrary: () -> URL? = { DesktopLibraryLocation.missing() }
+    @ObservationIgnored var missingLibraryChecks: Duration = .seconds(5)
+    @ObservationIgnored var leaveLibrary: @MainActor () async throws -> Void = {
+        try await DesktopBackgroundObserver.quitHelper()
+        try DesktopLibraryLocation.leaveMissing()
+    }
+
+    /// The service can't start without the library's folder, so this Mac says so itself and starts it
+    /// as soon as the disk is back.
+    private func waitForMissingLibrary(_ folder: URL) {
+        runtimeIsLost = true
+        state = DesktopState(
+            phase: .error,
+            message: "Omnesis can’t find your library. If it is on an external disk, connect that disk, then try again.",
+            folder: folder.path,
+            libraryMissing: true
+        )
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            while let self, missingLibrary() != nil {
+                do { try await Task.sleep(for: missingLibraryChecks) } catch { return }
+            }
+            guard !Task.isCancelled, let self, canReopenRuntime else { return }
+            start()
+        }
+    }
+
+    /// Starts again on a Mac whose library was on a disk that is lost.
+    func leaveMissingLibrary() {
+        guard state.libraryMissing == true, !busy else { return }
+        failure = nil
+        start(leavingLibrary: true)
     }
 
     private func scheduleRecovery() -> Bool {
@@ -715,9 +799,9 @@ final class DesktopStore {
         command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
     }
 
-    func start() { start(selecting: nil, epoch: nil) }
+    func start() { start(selecting: nil) }
 
-    private func start(selecting parent: URL?, epoch: String?) {
+    private func start(selecting parent: URL? = nil, epoch: String? = nil, leavingLibrary: Bool = false) {
         if let blocked = runtimeCleanupFailure { failure = blocked
             return
         }
@@ -754,6 +838,22 @@ final class DesktopStore {
                         selectionFailed = true
                     }
                 }
+                if leavingLibrary {
+                    statusTask?.cancel()
+                    statusTask = nil
+                    // The service holds on to the library it was started for.
+                    try await runtime.disconnectAndJoin()
+                    try Task.checkCancellation()
+                    requests = BridgeCommandTracker()
+                    try await leaveLibrary()
+                    try Task.checkCancellation()
+                    setupMemory.clear()
+                    state = DesktopState(phase: .welcome)
+                }
+                if let folder = missingLibrary() {
+                    guard startupGeneration == generation else { return }
+                    return waitForMissingLibrary(folder)
+                }
                 // The connection that ended is still closing; a new one waits for it.
                 if reopening { try await runtime.disconnectAndJoin() }
                 _ = try DesktopLibraryLocation.selectedParent()
@@ -773,6 +873,11 @@ final class DesktopStore {
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
+                if leavingLibrary, state.libraryMissing == true {
+                    runtimeIsLost = true
+                    failure = error.localizedDescription
+                    return
+                }
                 if reopening, scheduleRecovery() { return }
                 failure = error.localizedDescription
             }
@@ -1000,7 +1105,8 @@ final class DesktopStore {
         // failures intact, including any apply, recovery or cleanup failure.
         let rejectedBackup = delivered && envelope.ok == false &&
             ((command == "restoreImport" && envelope.error?.code == "RESTORE_SELECTION_REFUSED") ||
-                (command == "restorePreview" && envelope.error?.code == "RESTORE_PREVIEW_REFUSED"))
+                (command == "restorePreview" &&
+                    ["RESTORE_PREVIEW_REFUSED", "RESTORE_BACKUP_DAMAGED"].contains(envelope.error?.code)))
         let scheduled = command == "updateCheck" && envelope.id == scheduledCheck?.id ? scheduledCheck : nil
         if let scheduled {
             scheduledCheck = nil
@@ -1047,6 +1153,7 @@ final class DesktopStore {
             case "recoveryImport":
                 guard let outcome = envelope.recoveryImportOutcome, outcome.verified else {
                     failure = "Omnesis could not verify recovery. Keep your recovery file and try again."
+                    recoveryImportFailure = failure
                     return
                 }
                 recoveryImportOutcome = outcome
@@ -1067,6 +1174,7 @@ final class DesktopStore {
         }
         if command == "recoveryImport", envelope.ok == false {
             failure = "Recovery was not completed. Unlock your Mac, check that the recovery file and code belong to this library, and try again. Keep your recovery file and code."
+            recoveryImportFailure = failure
         }
         if command == "remove", envelope.ok == false {
             removalPlan = nil
@@ -1162,6 +1270,8 @@ final class DesktopStore {
                 failure = nil
                 refusedStep = nil
             }
+            // The library has its key again, so the page that asked for the recovery key is done.
+            if state.libraryKeyMissing, next.phase != .error { presentRecovery = false }
             state = next.keepingCollecting(from: state)
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
@@ -1187,7 +1297,7 @@ final class DesktopStore {
             if next.canOpenLibrary, let connection = next.connection, connection != configuredConnection {
                 configuredConnection = connection
                 do {
-                    api = try DesktopAPI(connection: connection)
+                    api = try makeAPI(connection)
                     // The prerequisite monitor already starts a read when the API changes.
                     if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
                 } catch { failure = error.localizedDescription
@@ -1543,12 +1653,43 @@ final class DesktopStore {
     func sourceDraft(_ descriptor: DesktopDescriptor, api: DesktopAPI) -> DesktopSourceFlow {
         if let draft = sourceDrafts[descriptor.id], draft.api === api, !draft.complete { return draft }
         let draft = DesktopSourceFlow(descriptor: descriptor, api: api)
-        let context = apiContext
-        draft.isCurrentAPI = { [weak self, weak api, weak context] in
-            api != nil && self?.api === api && context?.isCurrent == true
-        }
+        draft.isCurrentAPI = isCurrent(draft)
         sourceDrafts[descriptor.id] = draft
         return draft
+    }
+
+    /// Whether a source's setup still belongs to the open library.
+    func isCurrent(_ draft: DesktopSourceFlow) -> () -> Bool {
+        { [weak self, weak draft, weak context = apiContext] in
+            guard let self, let draft else { return false }
+            return api === draft.api && context?.isCurrent == true
+        }
+    }
+
+    /// Whether the Sources page still means to show this setup.
+    func isChosen(_ draft: DesktopSourceFlow) -> Bool {
+        let id = draft.descriptor.id
+        return sourceDrafts[id] === draft && (startingSource?.id == id || sourceCatalog?.chosen?.id == id)
+    }
+
+    /// Goes on with the same library through the credential it gave this application, keeping the
+    /// source that is being set up.
+    private func takeOwnCredential(_ connection: DesktopConnection) -> Bool {
+        guard let next = try? makeAPI(connection) else { return false }
+        let drafts = sourceDrafts, starting = startingSource, chosen = sourceCatalog?.chosen
+        sourceDrafts = [:]
+        configuredConnection = connection
+        api = next
+        for draft in drafts.values {
+            draft.follow(next)
+            draft.isCurrentAPI = isCurrent(draft)
+        }
+        sourceDrafts = drafts
+        startingSource = starting
+        sourceCatalog?.chosen = chosen
+        // The prerequisite monitor already starts a read when the API changes.
+        if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
+        return true
     }
 
     func refreshPrerequisiteMetadata() async {

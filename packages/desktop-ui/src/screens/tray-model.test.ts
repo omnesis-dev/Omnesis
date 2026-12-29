@@ -23,6 +23,7 @@ const model = (change: Partial<TrayFacts> = {}) =>
       collecting: true,
       paused: false,
       changingPause: false,
+      problem: undefined,
       ...change,
     },
     wordsFor("linux"),
@@ -50,6 +51,14 @@ describe("the tray", () => {
     expect(model({ items: 12_400 }).status.label).toBe("Last sync complete · 12,400 items");
     expect(model({ items: 1 }).status.label).toBe("Last sync complete · 1 item");
     expect(model({ synced: false }).status.label).toBe("Library ready");
+  });
+
+  it("says what the last choice could not do", () => {
+    const problem = "Your sources couldn’t sync";
+    expect(model({ problem, needsYou: ["Mail"] })).toMatchObject({
+      status: { kind: "attention", label: problem },
+      target: "sources",
+    });
   });
 
   it("puts what needs the owner before anything else", () => {

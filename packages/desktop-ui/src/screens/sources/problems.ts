@@ -68,7 +68,7 @@ const LONGEST_REASON = 160;
 
 /** Whether a device already said that it goes on by itself. */
 const TRIES =
-  /\b(?:keeps? trying|(?:tr(?:y|ies)|retr(?:y|ies)) (?:again )?(?:by itself|automatically))\b/i;
+  /\b(?:keeps? trying|continues by itself|(?:tr(?:y|ies)|retr(?:y|ies)) (?:again )?(?:by itself|automatically))\b/i;
 
 /** The reason as the card says it, unless it is a report too long to read at a glance. */
 function spokenReason({ summary }: SourceProblem): string | undefined {
