@@ -62,6 +62,7 @@ function fixture({ failAt = 0, uncertainAt = 0, arch = "x64", patched = true } =
     npmEntry: async () => join(cwd, "npm-cli.js"),
     gypEntry: () => join(cwd, "node-gyp.js"),
     headersComplete: async () => true,
+    headerRetryDelayMs: 0,
     run: async (args, opts) => {
       calls.push({ args, ...opts, env: { ...opts.env } });
       if (args[1] === "install") {
@@ -80,7 +81,9 @@ function fixture({ failAt = 0, uncertainAt = 0, arch = "x64", patched = true } =
         ).toEqual(["new-0", "new-1"]);
       }
       if (calls.length === uncertainAt) throw failure;
-      return calls.length === failAt ? 1 : 0;
+      // Phase 1 is header preparation, which retries a failed install, so a
+      // failure there fails every attempt.
+      return calls.length === failAt || (failAt === 1 && args[1] === "install") ? 1 : 0;
     },
   };
   return {

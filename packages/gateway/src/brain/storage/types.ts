@@ -198,7 +198,7 @@ export interface TaskEvent {
     | "reopened"
     | "proposal_confirmed"
     | "proposal_kept"
-    /** A Brain change Omnesis applied on its own after verifying its evidence. */
+    /** A change Omnesis applied on its own: a verified Brain change, or striking a task whose day is over. */
     | "auto_applied"
     /** A suggestion the interest gate made the user's task at once; undo returns it to the suggestions. */
     | "auto_accepted"
@@ -221,7 +221,7 @@ export interface TaskEvent {
    */
   fields?: TaskAuthoredField[];
   /** For `auto_applied`: what Omnesis changed. */
-  change?: { kind: "complete" | "edit"; fields?: TaskAuthoredField[] };
+  change?: { kind: "complete" | "edit" | "strike"; fields?: TaskAuthoredField[] };
   /** For `auto_applied`: the documents whose quotes established the change. */
   evidence?: string[];
 }

@@ -404,6 +404,7 @@ export async function bootBriefs(deps: {
           engine: import("./knowledge/engine.js").KnowledgeEngine;
         }
       | undefined;
+    let taskChecks: TaskChecks | undefined;
     if (rq.cognition && !rq.buildTools && !rq.promptBuilder && !rq.systemPrompt) {
       const [
         { KnowledgeService },
@@ -496,7 +497,7 @@ export async function bootBriefs(deps: {
       rq.scheduler.schedule(maintenance.task);
       rq.backgroundJobs.registerAll([maintenance.job]);
       const { createCognitionRuntime } = await import("./runtime/runtime.js");
-      const taskChecks = rq.getDecision
+      taskChecks = rq.getDecision
         ? new TaskChecks({
             getDecision: () => (labFeatureEnabled(rq.db, "tasks") ? rq.getDecision!() : null),
             getThresholds: () => rq.getSettings().thresholds,
@@ -781,6 +782,12 @@ export async function bootBriefs(deps: {
     // same queue the drainer executes. Lazy-loaded like the drainer.
     {
       const { createCognitionRhythmTasks } = await import("./rhythm/rhythm-tasks.js");
+      const { createOpenLoopMirror } = await import("./runtime/mirror.js");
+      const taskMirror = createOpenLoopMirror({
+        db: rq.db,
+        writeGate: deps.writeGate,
+        log: log.child("task-mirror"),
+      });
       // The analytics plane of daily-batch discovery: a source whose day
       // produced only samples (health, financial) still gets its batch. Only
       // wired when the run-queue carries an analytics store (production; some
@@ -795,6 +802,16 @@ export async function bootBriefs(deps: {
             (deps.canGrow?.() ?? true) &&
             briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
           tasksEnabled: () => labFeatureEnabled(rq.db, "tasks"),
+          ...(taskChecks
+            ? {
+                taskLapse: {
+                  checks: taskChecks,
+                  writeGate: deps.writeGate,
+                  getAutoApply: () => rq.getSettings().tasks.autoApply,
+                  refreshMirror: (loopId: string) => taskMirror.refresh(loopId),
+                },
+              }
+            : {}),
           getDailyRunHour: () => rq.getSettings().dailyRunHour,
           getExcludedSources: () => rq.getSettings().excludedSources,
           getDecayBackoff: () => {

@@ -305,6 +305,7 @@ export const agent = {
   "agent.tasks.automaticToday": "Modifications apportées par Omnesis aujourd’hui ({count})",
   "agent.tasks.latestChanges": "Affichage des {shown} dernières modifications sur {total}.",
   "agent.tasks.automaticDone": "Tâche marquée comme terminée par Omnesis",
+  "agent.tasks.automaticStrike": "Tâche rayée par Omnesis",
   "agent.tasks.automaticEdit": "Tâche mise à jour par Omnesis",
   "agent.tasks.evidenceLink": "Source {number}",
   "agent.tasks.historyAria": "Historique de la tâche",

@@ -1977,7 +1977,8 @@ check also evaluates whether the sources establish an obligation.
 
 The policy in `brain/tasks/auto-apply.ts` protects recent user edits and
 reopenings for 24 hours. The Brain can revise older wording while preserving
-intent. Striking a task always requires confirmation. Completion can be
+intent. A run that wants to strike a task must ask; only the lapse sweep
+below strikes one on its own. Completion can be
 inferred when verbatim evidence establishes the entire outcome. Deadline
 changes, including removal, need explicit evidence. The entailment verifier
 must confirm the claim or the change stays a proposal. An automatic
@@ -2001,6 +2002,20 @@ and latest 100 automatic changes, including changes later undone. Only
 the latest eligible event on each task can be undone. The next morning brief
 names the changes applied since the last one in a single line.
 `brain.tasks.autoApply: false` makes every change a proposal.
+
+Some tasks are only for one day: carrying a banner in a parade that has
+taken place, a reserved slot that has gone by. Others are merely late: a bill is still owed.
+Once a `by` or `on_day` deadline has passed (from the next local day), the
+lapse sweep (`brain/tasks/lapse-sweep.ts`, `cognition.taskLapse`) asks the
+decision model which one an open task or offered suggestion is, and strikes it
+when the score reaches `brain.thresholds.taskLapsed`. The strike is an
+`auto_applied` event with `change: "strike"`, so it shows in the day's changes
+and can be undone. The verdict is a `task-check` row in lane `lapsed`, outside
+any run, and is reused until the task's wording, day or model changes. The
+sweep skips a task planned for today or later, one with a proposal waiting, and
+one the user reopened or declined to strike. With `brain.tasks.autoApply` off
+it proposes the strike on the user's own tasks. Without a decision model, or
+while it is unavailable, every task stays open.
 
 When a decision model is assigned, two typed checks (`brain/tasks/task-checks.ts`)
 weigh what a run already chose to write. Revised wording must describe the same task. A different

@@ -435,7 +435,11 @@ fun TaskHistoryContent(
 internal fun localizedTaskEventTitle(event: TaskEventDto): String {
     if (event.kind != "auto_applied") return taskEventTitle(event)
     val label = stringResource(
-        if (event.change == "complete") R.string.tasks_changes_completed else R.string.tasks_changes_updated,
+        when (event.change) {
+            "complete" -> R.string.tasks_changes_completed
+            "strike" -> R.string.tasks_changes_struck
+            else -> R.string.tasks_changes_updated
+        },
     )
     return event.note?.takeIf(String::isNotBlank)?.let { "$label — $it" } ?: label
 }
@@ -471,7 +475,11 @@ private fun HistoryRow(event: TaskEventDto, zone: ZoneId, onUndo: (() -> Unit)?)
  * (`withheld`). Null for a change the reader made.
  */
 internal fun omnesisOwnChangeLabel(event: TaskEventDto): String? = when (event.kind) {
-    "auto_applied" -> if (event.change == "complete") "Marked done by Omnesis" else "Updated by Omnesis"
+    "auto_applied" -> when (event.change) {
+        "complete" -> "Marked done by Omnesis"
+        "strike" -> "Struck by Omnesis"
+        else -> "Updated by Omnesis"
+    }
     "auto_accepted" -> "Added by Omnesis"
     "withheld" -> "Withheld by Omnesis"
     else -> null

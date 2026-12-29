@@ -2534,5 +2534,6 @@
     <string name="tasks_changes_history">History</string>
     <string name="tasks_changes_source">View source %1$d</string>
     <string name="tasks_changes_completed">Marked done by Omnesis</string>
+    <string name="tasks_changes_struck">Struck by Omnesis</string>
     <string name="tasks_changes_updated">Updated by Omnesis</string>
 </resources>

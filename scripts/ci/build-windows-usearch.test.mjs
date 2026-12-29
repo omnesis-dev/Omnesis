@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import * as platformBootstrap from "../lib/bootstrap-platform.mjs";
 import { buildWindowsUsearch, runNode } from "./build-windows-usearch.mjs";
+import { HEADER_INSTALL_ATTEMPTS } from "./windows-native-build.mjs";
 
 function fixture({
   headerCode = 0,
@@ -28,6 +29,7 @@ function fixture({
     version: "24.0.0",
     cwd: process.cwd(),
     env,
+    headerRetryDelayMs: 0,
     npmEntry: async () => "/fixture/npm-cli.js",
     gypEntry: () => "/fixture/node-gyp.js",
     locate: () => ({
@@ -104,8 +106,8 @@ test("builds against running Node headers and proves the exact installed Windows
 });
 
 test.each([
-  [{ headerCode: 1 }, "complete headers", 1],
-  [{ whole: false }, "complete headers", 1],
+  [{ headerCode: 1 }, "complete headers", HEADER_INSTALL_ATTEMPTS],
+  [{ whole: false }, "complete headers", HEADER_INSTALL_ATTEMPTS],
   [{ buildCode: 1 }, "compile the patched", 2],
   [{ mappingBuildCode: 1 }, "64-bit mapping proof", 3],
   [{ probeCode: 1 }, "native publication proof", 4],

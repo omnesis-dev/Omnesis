@@ -1423,10 +1423,35 @@ export class ConnectionWatchService {
     this.requireEnabled();
     const keeper = keeperOfCaller(caller);
     const watch = this.deps.definitions.get(watchId);
-    if (watch && ownedBy(watch, keeper)) return this.viewOne(keeper, watch);
+    if (watch && ownedBy(watch, keeper) && !this.stillCreating(keeper, watchId)) {
+      return this.viewOne(keeper, watch);
+    }
     const request = this.requestView(keeper, watchId);
     if (!request) throw new ConnectionWatchError("not_found", "No such watch.");
     return request;
+  }
+
+  /**
+   * Whether this keeper's create request for the watch has not settled yet.
+   *
+   * A create stores the watch before it mints the record that carries it,
+   * and minting takes writes of its own, and a policy review for a
+   * connection the policy decides for. Read in between, the watch has no
+   * record and would look held for want of one, a state its agent would act
+   * on although nothing has failed. Until the request settles, the watch
+   * reads as the request: still compiling.
+   */
+  private stillCreating(keeper: WatchKeeper, watchId: string): boolean {
+    const scope = keeperKey(keeper);
+    for (const entry of this.compiles.values()) {
+      if (
+        entry.watchId === watchId &&
+        entry.settledAt === null &&
+        keeperKey(entry.keeper) === scope
+      )
+        return true;
+    }
+    return false;
   }
 
   /**
@@ -1435,8 +1460,8 @@ export class ConnectionWatchService {
    * be remembered here. Newest first.
    */
   listAll(caller: ConnectionCaller): ConnectionWatchReport[] {
-    const watches = this.list(caller);
     const keeper = keeperOfCaller(caller);
+    const watches = this.list(caller).filter((watch) => !this.stillCreating(keeper, watch.watchId));
     const scope = keeperKey(keeper);
     const shown = new Set(watches.map((watch) => watch.watchId));
     const requests = [...this.compiles.values()]

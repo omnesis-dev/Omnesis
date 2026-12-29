@@ -2535,5 +2535,6 @@
     <string name="tasks_changes_history">Histórico</string>
     <string name="tasks_changes_source">Ver fonte %1$d</string>
     <string name="tasks_changes_completed">Marcada como concluída pelo Omnesis</string>
+    <string name="tasks_changes_struck">Riscada pelo Omnesis</string>
     <string name="tasks_changes_updated">Atualizada pelo Omnesis</string>
 </resources>

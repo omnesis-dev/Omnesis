@@ -129,8 +129,20 @@ stop_recording() {
   fi
 }
 
+# Set where the script ends on purpose. macOS's bash 3.2 reports status 0 to the
+# EXIT trap when an unset variable stops the script, so a 0 alone is no success.
+FINISHED=false
+finish() {
+  FINISHED=true
+  exit 0
+}
+
 cleanup() {
   local status=$?
+  if [[ "$status" == 0 && "$FINISHED" != true ]]; then
+    echo "The journeys stopped before they were all run." >&2
+    status=1
+  fi
   stop_recording
   if [[ -d "$PICTURES" ]]; then
     "$ROOT/scripts/picture-gateway.sh" stop "$PICTURES" || true
@@ -664,7 +676,7 @@ stage_value() {
 # A new gateway that holds only what the picture journeys look at.
 start_picture_gateway() {
   local log="$ARTIFACTS/picture-gateway-start.log"
-  echo "→ Booting the gateway of the picture journeys on $URL…"
+  echo "→ Booting the gateway of the picture journeys on ${URL}…"
   "$ROOT/scripts/picture-gateway.sh" start "$PICTURES" >>"$log" 2>&1 || {
     cat "$log" >&2
     exit 1
@@ -691,7 +703,7 @@ if [[ "$PLATFORM" == android ]]; then
   android_pictures() { run_android pictures "$1"; }
   if [[ "$only" == "$PICTURE_JOURNEYS"* ]]; then
     run_picture_journeys android_pictures
-    exit
+    finish
   fi
   # A photo missing from the phone's library is deleted after one snapshot
   # without it, not after a day of them, so a journey can see it go.
@@ -719,7 +731,7 @@ JSON
     run_android photos photos
   fi
   [[ -n "$only" ]] || run_picture_journeys android_pictures
-  exit
+  finish
 fi
 
 # Publish lists before the filter journeys.
@@ -737,7 +749,7 @@ IOS_PICTURE_CLASS=PictureJourneyUITests
 ios_pictures() { run_ios "$1" "$IOS_PICTURE_CLASS"; }
 if [[ "$only" == "$IOS_PICTURE_CLASS"* ]]; then
   run_picture_journeys ios_pictures
-  exit
+  finish
 fi
 start_gateway
 wait_for_corpus
@@ -751,3 +763,4 @@ fi
 if [[ -z "$only" ]]; then
   run_picture_journeys ios_pictures
 fi
+finish

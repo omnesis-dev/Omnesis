@@ -8,7 +8,8 @@
  * its own only when the model scores it as naming the same task; otherwise it
  * waits as a proposal. A note a run appends to an accepted task is recorded
  * only when the model scores it as adding something to the task's history.
- * Every verdict is a `task-check` row on the run that asked. The scripted
+ * Every verdict is a `task-check` row on the run that asked. A suggestion whose
+ * day has passed is struck when the model scores it as over with that day. The scripted
  * decision server answers every other question at its top level, so the worth
  * gate and record check let each run through.
  */
@@ -24,6 +25,7 @@ import {
   ref,
   sourceInterpretations,
   type TaskDto,
+  type TaskEventDto,
 } from "./brain-bench/index.js";
 import type { DecisionAnswer } from "@omnesis/core";
 import type { DecisionServerRequest } from "./brain-bench/decision-server.js";
@@ -61,16 +63,30 @@ const UPDATE = email({
 const REPEATED_NOTE = "Still waiting on the community centre.";
 const NEW_NOTE = "The main hall costs £40 for the afternoon.";
 
-/** Top level for every score question, except the two this suite scripts low. */
+const PAST = email({
+  externalId: "task-checks-past",
+  title: "Parade and invoice",
+  content:
+    "Hello,\n\nPlease carry the banner in the parade on 4 May 2026. The hall invoice was due on 5 May 2026.\n\nStudio Northstar",
+});
+const OVER_TITLE = "Carry the banner in the parade";
+const LATE_TITLE = "Pay the hall invoice";
+
+/** Top level for every score question, except the ones this suite scripts low. */
 function policy(request: DecisionServerRequest): Record<string, DecisionAnswer> {
-  const state = request.state as { after?: { title?: string }; note?: string };
+  const state = request.state as {
+    after?: { title?: string };
+    note?: string;
+    task?: { title?: string };
+  };
   const answers: Record<string, DecisionAnswer> = {};
   for (const [id, question] of Object.entries(request.questions)) {
     if (question.type !== "score") continue;
     const top = question.criteria.length - 1;
     const low =
       (id === "same_task" && state.after?.title === DRIFT_TITLE) ||
-      (id === "adds_new" && state.note === REPEATED_NOTE);
+      (id === "adds_new" && state.note === REPEATED_NOTE) ||
+      (id === "lapsed" && state.task?.title === LATE_TITLE);
     const score = low ? 0 : top;
     answers[id] = { type: "score", score, confidence: 0.9, probabilities: { [score]: 1 } };
   }
@@ -118,6 +134,28 @@ describe("brain bench: task checks", () => {
                     title: TASK_TITLE,
                     confidence: 0.9,
                     importance: 0.6,
+                    docs: [ctx.subject],
+                  }),
+                ],
+              }),
+            },
+            {
+              docTitle: PAST.title,
+              plan: (ctx) => ({
+                calls: [
+                  call("open_loop_search", { query: "parade invoice" }),
+                  call("open_loop_create", {
+                    title: OVER_TITLE,
+                    confidence: 0.9,
+                    importance: 0.6,
+                    deadline: { type: "on_day", date: "2026-05-04" },
+                    docs: [ctx.subject],
+                  }),
+                  call("open_loop_create", {
+                    title: LATE_TITLE,
+                    confidence: 0.9,
+                    importance: 0.6,
+                    deadline: { type: "by", date: "2026-05-05" },
                     docs: [ctx.subject],
                   }),
                 ],
@@ -192,5 +230,26 @@ describe("brain bench: task checks", () => {
     expect(notes).toContain(NEW_NOTE);
     expect(notes).not.toContain(REPEATED_NOTE);
     expect((await taskChecksOf(docId!)).map((d) => d.verdict).sort()).toEqual(["pass", "skip"]);
+  }, 240_000);
+
+  test("a suggestion over with its day is struck and can be undone; a late one stays", async () => {
+    await bench.pushAndSettle([PAST]);
+    const changes = async () =>
+      (
+        await bench.harness.gatewayJson<{
+          automaticChanges: { id: string; title: string; undoSeq: number; event: TaskEventDto }[];
+        }>("/tasks?view=today")
+      ).automaticChanges;
+    await expect
+      .poll(async () => (await changes()).map((c) => c.title), { timeout: 60_000 })
+      .toContain(OVER_TITLE);
+    const struck = (await changes()).find((c) => c.title === OVER_TITLE)!;
+    expect(struck.event).toMatchObject({ kind: "auto_applied", change: "strike" });
+    expect((await bench.obs.task(struck.id)).task.state).toBe("dismissed");
+    const suggested = async () => (await view("suggested")).map((t) => t.title);
+    expect(await suggested()).toContain(LATE_TITLE);
+
+    expect((await bench.obs.undoTask(struck.undoSeq)).status).toBe(200);
+    expect(await suggested()).toContain(OVER_TITLE);
   }, 240_000);
 });

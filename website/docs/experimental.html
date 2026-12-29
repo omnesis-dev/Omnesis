@@ -1617,12 +1617,18 @@
           who is responsible before suggesting it. Once you accept, Brain can clarify the wording,
           including text you wrote, while preserving the task's intent. It protects your recent
           edits and reopenings for a day. It skips uncertain wording changes and asks about changes
-          of intent or striking a task. It can infer completion when a verifier confirms that the
-          quoted sources establish the whole outcome. Changing or removing a deadline requires
-          explicit verified evidence. To set a deadline automatically, Brain must verify the
-          specific task, the exact local calendar day and whether it is due by that day or on it.
-          Approximate deadlines and unverified completions or deadline changes still need
-          <strong>Confirm</strong> or <strong>Keep</strong>.
+          of intent. It usually asks before striking a task. With a decision model assigned, Brain
+          can strike a task that was only for one day once that day has passed. For example, it can
+          strike a task to carry a banner in a parade. A late bill stays open. You can select
+          <strong>Undo</strong> to reopen a task.
+        </p>
+        <p>
+          Brain can infer completion when a verifier confirms that the quoted sources establish the
+          whole outcome. Changing or removing a deadline requires explicit verified evidence. To set
+          a deadline automatically, Brain must verify the specific task, the exact local calendar
+          day and whether it is due by that day or on it. Approximate deadlines and unverified
+          completions or deadline changes still need <strong>Confirm</strong> or
+          <strong>Keep</strong>.
         </p>
         <p>
           Expand the count on <strong>Today</strong> to see the latest 100 automatic changes today.
@@ -2001,6 +2007,12 @@
                 <td>0–1</td>
                 <td>1</td>
                 <td>A note on one of your tasks is recorded.</td>
+              </tr>
+              <tr>
+                <td><code>taskLapsed</code></td>
+                <td>0–3</td>
+                <td>2</td>
+                <td>A task whose day has passed is over with that day and is struck.</td>
               </tr>
               <tr>
                 <td><code>taskAdopt</code></td>

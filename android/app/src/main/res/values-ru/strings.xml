@@ -2606,5 +2606,6 @@
     <string name="tasks_changes_history">История</string>
     <string name="tasks_changes_source">Открыть источник %1$d</string>
     <string name="tasks_changes_completed">Omnesis отметил задачу выполненной</string>
+    <string name="tasks_changes_struck">Omnesis вычеркнул задачу</string>
     <string name="tasks_changes_updated">Omnesis обновил задачу</string>
 </resources>
