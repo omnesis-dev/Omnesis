@@ -329,6 +329,8 @@ struct DesktopConnectAssistantView: View {
                     authorization: authorization,
                     context: context
                 )
+            } else if waiting != nil {
+                if authorization.failure == nil, connections.failure == nil { DesktopLoadingRows(count: 3) }
             } else if connections.waitingForAddress {
                 DesktopStatusCard(
                     kind: .working,
@@ -336,12 +338,8 @@ struct DesktopConnectAssistantView: View {
                     message: "Setup continues here automatically."
                 )
             } else if let mcp = connections.mcpURL {
-                if waiting == nil {
-                    addStep(mcp)
-                    if !kind.pairs { confirmStep(mcp) }
-                } else if authorization.busy || authorization.failure == nil {
-                    DesktopLoadingRows(count: 3)
-                }
+                addStep(mcp)
+                if !kind.pairs { confirmStep }
             } else if connections.failure == nil {
                 DesktopLoadingRows(count: 3)
             }
@@ -354,11 +352,15 @@ struct DesktopConnectAssistantView: View {
         .task(id: AddressRequest(contextID: context?.id, retry: retry)) {
             await pairing.follow(context)
             guard let context else { return }
+            if let waiting {
+                await connections.loadOverview(context: context)
+                guard context.isCurrent, !Task.isCancelled, let overview = connections.overview else { return }
+                authorization.requestLookup(id: waiting.id, context: context, overview: overview)
+                return
+            }
             await connections.loadReadyAddress(context: context)
-            guard context.isCurrent, !Task.isCancelled, let mcp = connections.mcpURL else { return }
-            if let waiting, let overview = connections.overview {
-                authorization.requestLookup(id: waiting.id, context: context, overview: overview, expectedResource: mcp)
-            } else if kind.pairs, waiting == nil, pairing.code == nil {
+            guard context.isCurrent, !Task.isCancelled, connections.mcpURL != nil else { return }
+            if kind.pairs, pairing.code == nil {
                 await pairing.create(kind: "agent", repairDeviceId: nil, context: context)
             }
         }
@@ -430,7 +432,7 @@ struct DesktopConnectAssistantView: View {
         }
     }
 
-    private func confirmStep(_ mcp: URL) -> some View {
+    private var confirmStep: some View {
         DesktopSection(title: "2. Confirm it’s you") {
             Text("When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.")
                 .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
@@ -441,17 +443,17 @@ struct DesktopConnectAssistantView: View {
                 TextField("ABCD-1234", text: $authorization.code).textFieldStyle(.roundedBorder).frame(maxWidth: 200)
                     .font(.system(.body, design: .monospaced))
                     .accessibilityIdentifier("assistant-comparison-code")
-                    .onSubmit { find(mcp) }
-                Button("Continue") { find(mcp) }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .onSubmit { find() }
+                Button("Continue") { find() }.buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(authorization.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || authorization.busy)
                     .accessibilityIdentifier("assistant-find-request")
             }
         }
     }
 
-    private func find(_ mcp: URL) {
+    private func find() {
         if let context, let overview = connections.overview {
-            authorization.requestLookup(context: context, overview: overview, expectedResource: mcp)
+            authorization.requestLookup(context: context, overview: overview)
         }
     }
 }
