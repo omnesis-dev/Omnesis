@@ -8,16 +8,23 @@ import {
   constants,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   realpath,
   rename,
   rm,
+  rmdir,
   statfs,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { describeWindowsVolume, secureWindowsPrivatePathSync } from "@omnesis/platform";
+import {
+  describeWindowsVolume,
+  prepareWindowsPrivateStorageDirectorySync,
+  secureWindowsPrivatePathSync,
+} from "@omnesis/platform";
 import { unregisterDesktopBackgroundService } from "./background-service.js";
+import { desktopObstacle } from "./failure-reason.js";
 import {
   DesktopLibraryFolderError,
   desktopProfileForGeneration,
@@ -27,6 +34,7 @@ import { desktopPlatform } from "./platform/index.js";
 import type { LibraryLocation } from "@omnesis/desktop-ui";
 
 const WRAPPER = "Omnesis Library";
+const OCCUPIED = "That folder already has an Omnesis library. Choose another one.";
 
 /** Network and other shared or permissionless file systems, by the type number Linux reports. */
 const unsuitableLinuxFileSystems = new Set([
@@ -95,9 +103,41 @@ export async function resolveDesktopLibraryParent(chosen: string): Promise<strin
     );
   }
   if (existsSync(join(folder, WRAPPER))) {
-    throw refused("That folder already has an Omnesis library. Choose another one.");
+    throw refused(OCCUPIED);
   }
+  await tryNewFolder(folder);
   return folder;
+}
+
+/** Windows says that a folder can be written to whatever its access list forbids, so this tries it. */
+async function tryNewFolder(parent: string): Promise<void> {
+  try {
+    await rmdir(await mkdtemp(join(parent, ".omnesis-")));
+  } catch (error) {
+    const full = desktopObstacle(error) === "full";
+    throw refused(
+      full ? "That disk is full. Choose another folder." : "Choose a folder you can write to.",
+    );
+  }
+  if (process.platform !== "win32") return;
+  const probe = join(parent, `.omnesis-${randomUUID()}`);
+  try {
+    prepareWindowsPrivateStorageDirectorySync(probe);
+  } catch {
+    throw refused(
+      "Other people who use this computer could replace that folder. Choose a disk itself, or a folder that only you can use.",
+    );
+  } finally {
+    await rm(probe, { recursive: true, force: true });
+  }
+}
+
+/** Makes the folder of a new library, which only its owner may open. Fails when there is one already. */
+async function makeWrapper(path: string): Promise<void> {
+  // An existing folder of this name is another library's, and is left as it is.
+  if (process.platform !== "win32") return void (await mkdir(path, { mode: 0o700 }));
+  if (existsSync(path)) throw refused(OCCUPIED);
+  prepareWindowsPrivateStorageDirectorySync(path);
 }
 
 /**
@@ -113,10 +153,8 @@ export async function selectDesktopLibraryLocation(chosen: string): Promise<void
   const staging = join(dirname(anchor), `.library-${id}`);
   const record = JSON.stringify({ version: 1, path: wrapper, id });
   await mkdir(dirname(anchor), { recursive: true });
-  // An existing folder of this name is another library's: it fails here and is left as it is.
-  await mkdir(wrapper, { mode: 0o700 });
+  await makeWrapper(wrapper);
   try {
-    await restrictToOwner(wrapper);
     await mkdir(staging, { mode: 0o700 });
     await restrictToOwner(staging);
     await writeDurably(join(wrapper, "identity.json"), record);

@@ -16,6 +16,7 @@ import {
   type LifecycleInteraction,
 } from "@omnesis/desktop-ui";
 import { desktopLogDirectory } from "./environment.js";
+import { desktopFailureReason } from "./failure-reason.js";
 import {
   desktopLibraryLocation,
   leaveMissingDesktopLibrary,
@@ -136,7 +137,10 @@ export class BridgeLifecycle implements Lifecycle {
   /** The folder is recorded only now, when the owner creates the library in it. */
   async #moveTo(folder: string): Promise<void> {
     await this.#stop();
-    await selectDesktopLibraryLocation(folder);
+    await selectDesktopLibraryLocation(folder).catch((error: unknown) => {
+      const reason = desktopFailureReason(error);
+      throw reason === undefined ? error : new LifecycleError("LIBRARY_LOCATION", reason);
+    });
     this.#folder = undefined;
   }
 
