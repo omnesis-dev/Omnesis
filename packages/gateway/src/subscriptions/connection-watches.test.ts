@@ -127,6 +127,11 @@ interface Harness {
   now: number;
   /** Compiles wait on this when set, to stand in for a slow model. */
   compileGate: Promise<void> | null;
+  /**
+   * A stored watch's record is minted only once this settles, when set, as
+   * minting waits on its writes and, for some connections, a policy review.
+   */
+  armGate: Promise<void> | null;
   compileCalls: number;
   compilingChanged: number;
   /** How often the subscription service said the watch approvals changed; the owner's surfaces hear "watches". */
@@ -251,6 +256,7 @@ function setup(
     verdict: "allow",
     now: NOW,
     compileGate: null,
+    armGate: null,
     compileCalls: 0,
     noCompiler: false,
     compilesOpen: true,
@@ -376,7 +382,10 @@ function setup(
       };
     },
     writes: { run: (fn) => fn() } as AuthorWatchDeps["writes"],
-    setWakeAnchor: (watchId, asker) => harness.anchors.set(watchId, asker),
+    setWakeAnchor: async (watchId, asker) => {
+      if (harness.armGate) await harness.armGate;
+      return harness.anchors.set(watchId, asker);
+    },
   };
   harness.anchors = createWakeAnchors({
     db,
@@ -1542,6 +1551,35 @@ describe("a connected app's watches", () => {
       expect(h.service.read(maya, started.watchId).status).toBe("pending_approval"),
     );
     expect(h.service.read(maya, started.watchId).createdAt).toBe(requestedAt);
+    expect(h.service.listAll(maya)).toEqual([
+      expect.objectContaining({ watchId: started.watchId, status: "pending_approval" }),
+    ]);
+  });
+
+  it("reads a stored watch as compiling until its record is minted, never as held", async () => {
+    let release!: () => void;
+    h.armGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "arming" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected the create to be in flight");
+    // The compile is done and the watch stored; its record waits on its review.
+    await vi.waitFor(() => expect(h.definitions.watches.has(started.watchId)).toBe(true));
+    expect(anchorStatus(h, started.watchId)).toBeUndefined();
+    expect(h.service.read(maya, started.watchId)).toMatchObject({
+      watchId: started.watchId,
+      status: "compiling",
+    });
+    expect(h.service.listAll(maya)).toEqual([
+      expect.objectContaining({ watchId: started.watchId, status: "compiling" }),
+    ]);
+
+    release();
+    await vi.waitFor(() =>
+      expect(h.service.read(maya, started.watchId).status).toBe("pending_approval"),
+    );
     expect(h.service.listAll(maya)).toEqual([
       expect.objectContaining({ watchId: started.watchId, status: "pending_approval" }),
     ]);
