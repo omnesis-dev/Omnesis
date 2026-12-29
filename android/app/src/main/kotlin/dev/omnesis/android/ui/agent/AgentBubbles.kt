@@ -49,18 +49,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.components.OmFailureDetailLine
@@ -92,36 +85,13 @@ fun UserBubble(text: String) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(
-                text = userMessageWithLinks(text, OmTheme.colors.accent),
+                text = linkedText(text, OmTheme.colors.accent),
                 color = OmTheme.colors.textPrimary,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
 }
-
-/**
- * Linkify a user message: bare `https://…` / `www.…` URLs become tinted, underlined,
- * tappable spans; the surrounding prose inherits the `Text`'s color. Mirrors iOS
- * `userMessageWithLinks` (which uses `NSDataDetector`).
- */
-private val urlRegex = Regex("""(https?://[^\s]+|www\.[^\s]+)""")
-
-@Composable
-private fun userMessageWithLinks(text: String, accent: androidx.compose.ui.graphics.Color): AnnotatedString =
-    buildAnnotatedString {
-        var last = 0
-        for (match in urlRegex.findAll(text)) {
-            append(text.substring(last, match.range.first))
-            val raw = match.value
-            val href = if (raw.startsWith("www.")) "https://$raw" else raw
-            withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = accent, textDecoration = TextDecoration.Underline)))) {
-                append(raw)
-            }
-            last = match.range.last + 1
-        }
-        if (last < text.length) append(text.substring(last))
-    }
 
 /**
  * An aggregated assistant turn. No bubble container — content sits directly on

@@ -61,6 +61,7 @@ export const desktopCommand = defineCommand({
             input: process.stdin,
             output: process.stdout,
             onError: record,
+            onNote: (line) => log.info(line),
             preferencesPath: join(settings, "window.json"),
             // The session's own directory, where there is one, never reaches a disk.
             handoverPath: join(
