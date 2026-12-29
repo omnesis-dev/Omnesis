@@ -311,9 +311,11 @@ final class SignInOnThisPhoneTests: XCTestCase {
         let (signIn, run) = await started(record(state: "s-1"))
         await open(signIn)
         var isHeld = true
-        gateway.whileSending = { while isHeld {
-            try? await Task.sleep(for: .milliseconds(2))
-        } }
+        gateway.whileSending = {
+            while isHeld {
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
         let pasted = Task { await signIn.submitCode("pasted") }
         await wait("the pasted code") { signIn.isSending }
         _ = try await browse("code=abc&state=s-1")
