@@ -854,8 +854,14 @@ export interface SourceDefinition<
    * Image Understanding experiment: while the owner has it off the source is
    * lent no `host.pictures` and treats a picture as if it declared nothing
    * here. Defaults to false.
+   *
+   * `"opt-in"` is for a source whose items are the pictures, a photo library:
+   * it keeps none until the owner turns on "Keep small image copies" for it,
+   * because every picture of the library would then be copied. It fetches and
+   * offers them itself through `host.previews`, which it is lent only once
+   * they are on.
    */
-  pictureCopies?: boolean;
+  pictureCopies?: boolean | "opt-in";
   /**
    * Whether this source reads the text of attachments through
    * `host.extractAttachment`, honouring the attachment settings
@@ -1136,7 +1142,7 @@ export interface ProviderSourceEntry<
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
   /** See `SourceDefinition.pictureCopies`. Set per-source within a provider. */
-  pictureCopies?: boolean;
+  pictureCopies?: boolean | "opt-in";
   /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
   readsAttachments?: boolean;
   /** See `SourceDefinition.contentPasses`. Set per-source within a provider. */

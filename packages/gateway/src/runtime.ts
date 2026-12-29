@@ -14,7 +14,12 @@ import {
   publicGatewayOrigin,
   GatewayCloudRelayManagement,
 } from "@omnesis/cloud-relay";
-import { CONFIG_DEFAULTS, DEFAULT_PUSH_WAKE_RETRY_SETTINGS, scaffoldDotEnv } from "@omnesis/config";
+import {
+  CONFIG_DEFAULTS,
+  DEFAULT_PUSH_WAKE_RETRY_SETTINGS,
+  resolveSourceSettings,
+  scaffoldDotEnv,
+} from "@omnesis/config";
 import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import {
   GATEWAY_SHUTDOWN_BUDGET_MS,
@@ -2548,6 +2553,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
         describeExisting: () =>
           configStore.get().inference?.imageCaptions?.describeExisting ?? true,
+        describes: (sourceId) =>
+          resolveSourceSettings(configStore.get(), sourceId).describePictures !== false,
         assertDiskSpace: () => storagePressure.assertCanGrow(),
       })
     : undefined;

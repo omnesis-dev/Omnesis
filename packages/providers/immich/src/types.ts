@@ -73,6 +73,8 @@ export interface ImmichAsset {
   duration?: number | null;
   /** Base64 SHA-1 of the original file. */
   checksum?: string;
+  /** A digest of the rendered picture; null until Immich has made one. */
+  thumbhash?: string | null;
   exifInfo?: ImmichExif;
   people?: ImmichPerson[];
 }
@@ -159,6 +161,10 @@ export interface ImmichCursor extends SyncCursor {
   recheck?: true;
   /** What the sweep in progress could not read, reported when it completes. */
   sweepIssues?: SyncIssue[];
+  /** What the last completed sweep reported, repeated when a later sync has more to say. */
+  standingIssues?: SyncIssue[];
+  /** The last report said that no small copies can be made. */
+  copiesRefused?: true;
 }
 
 const PHASES: ReadonlySet<string> = new Set<ImmichCursor["phase"]>([
@@ -201,13 +207,13 @@ export function isImmichCursor(value: unknown): value is ImmichCursor {
   ) {
     return false;
   }
-  if (
-    c.sweepIssues !== undefined &&
-    !(Array.isArray(c.sweepIssues) && c.sweepIssues.every(isIssue))
-  ) {
-    return false;
-  }
+  if (!isIssueListOrAbsent(c.sweepIssues) || !isIssueListOrAbsent(c.standingIssues)) return false;
+  if (c.copiesRefused !== undefined && c.copiesRefused !== true) return false;
   return true;
+}
+
+function isIssueListOrAbsent(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(isIssue));
 }
 
 function isIssue(value: unknown): value is SyncIssue {

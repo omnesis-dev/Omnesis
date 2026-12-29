@@ -13,7 +13,11 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
-import { keepsPictureCopies } from "@omnesis/source-sdk";
+import {
+  keepsPictureCopies,
+  pictureCopiesAreOptIn,
+  settingsKeepPictureCopies,
+} from "@omnesis/source-sdk";
 import { safePathSegment, ProviderId, SourceId } from "@omnesis/types";
 import type { DocumentIngestionContext } from "@omnesis/types";
 import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
@@ -72,15 +76,17 @@ export function buildProviderHost(input: HostInputs): ProviderHost {
 /**
  * Whether a source saves preview images: its descriptor declares that it makes
  * them and its settings have not switched them off
- * (`sources.<id>.documentPreviews: false`). A source switched off gets no
+ * (`sources.<id>.documentPreviews: false`), or have switched them on where the
+ * source leaves that to the owner (`optIn`). A source switched off gets no
  * `host.previews`, which is how it learns to make none; the previews it saved
  * before stay where they are.
  */
 export function sourceSavesPreviews(
   declaresPreviews: boolean | undefined,
   sourceConfig: { documentPreviews?: boolean } | undefined,
+  optIn = false,
 ): boolean {
-  return declaresPreviews === true && sourceConfig?.documentPreviews !== false;
+  return declaresPreviews === true && settingsKeepPictureCopies(sourceConfig, optIn);
 }
 
 /** What a source is lent for its pictures; see {@link buildSourceHost}. */
@@ -101,7 +107,7 @@ export interface PictureLending {
  * while it was on, so the documents it gave them stay.
  */
 export function pictureLending(
-  declared: { documentPreviews?: boolean; pictureCopies?: boolean },
+  declared: { documentPreviews?: boolean; pictureCopies?: boolean | "opt-in" },
   sourceConfig: { documentPreviews?: boolean } | undefined,
   imageUnderstanding: boolean,
 ): PictureLending {
@@ -109,6 +115,7 @@ export function pictureLending(
     declaresPreviews: sourceSavesPreviews(
       keepsPictureCopies(declared, imageUnderstanding),
       sourceConfig,
+      pictureCopiesAreOptIn(declared),
     ),
     declaresPictures: keepsPictureCopies(declared, true) && (imageUnderstanding || "if-kept"),
   };

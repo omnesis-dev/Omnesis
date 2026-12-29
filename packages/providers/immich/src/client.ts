@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { SyncError } from "@omnesis/types";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
+import { SyncError, type SyncRemediation } from "@omnesis/types";
 import type {
   ImmichAlbum,
   ImmichApiKey,
@@ -16,6 +17,9 @@ export const MIN_IMMICH_MAJOR = 3;
 
 /** Longest server-supplied detail carried into an error message. */
 const MAX_DETAIL_LEN = 200;
+
+/** The largest preview read. Immich's own are a few hundred kilobytes. */
+const MAX_PREVIEW_BYTES = 20 * 1024 * 1024;
 
 /** Sent on every request so a server operator can tell this client apart in their logs. */
 const USER_AGENT = "Omnesis-Immich-Source";
@@ -167,6 +171,35 @@ export class ImmichClient {
     }
   }
 
+  /**
+   * The preview Immich keeps of an asset, edits applied: a picture about 1440
+   * pixels wide, for a video one of its frames (`asset.view`). Null when there
+   * is none to be had: Immich answers 400 for an asset that no longer exists.
+   * One Immich has yet to make is a 404, which throws like any failure that
+   * may go differently later.
+   */
+  async assetPreview(
+    assetId: string,
+    opts: RequestOptions = {},
+  ): Promise<{ data: Uint8Array; mimeType: string } | null> {
+    const path = `/assets/${encodeURIComponent(assetId)}/thumbnail`;
+    const res = await this.send(
+      "GET",
+      `${path}?size=preview&edited=true`,
+      undefined,
+      opts,
+      "image/*",
+    );
+    if (res.status === 400) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failure(res, path);
+    const data = await readBoundedResponseBytes(res, MAX_PREVIEW_BYTES);
+    if (!data) return null;
+    return { data, mimeType: res.headers.get("content-type") ?? "application/octet-stream" };
+  }
+
   private async request<T>(
     method: "GET" | "POST",
     path: string,
@@ -182,13 +215,30 @@ export class ImmichClient {
     body: unknown,
     opts: RequestOptions,
   ): Promise<{ body: T; date: string | null }> {
-    let res: Response;
+    const res = await this.send(method, path, body, opts, "application/json");
+    if (!res.ok) throw await this.failure(res, path);
     try {
-      res = await this.fetchImpl(`${this.baseUrl}/api${path}`, {
+      return { body: (await res.json()) as T, date: res.headers.get("date") };
+    } catch (err) {
+      throw new SyncError("unknown", `Immich returned a body that is not JSON for ${path}`, {
+        cause: err,
+      });
+    }
+  }
+
+  private async send(
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    opts: RequestOptions,
+    accept: string,
+  ): Promise<Response> {
+    try {
+      return await this.fetchImpl(`${this.baseUrl}/api${path}`, {
         method,
         headers: {
           "x-api-key": this.apiKey,
-          Accept: "application/json",
+          Accept: accept,
           // Never a cached answer: the version response's Date is read as
           // the server's clock.
           "Cache-Control": "no-cache",
@@ -206,22 +256,15 @@ export class ImmichClient {
         { cause: err },
       );
     }
+  }
 
-    if (res.ok) {
-      try {
-        return { body: (await res.json()) as T, date: res.headers.get("date") };
-      } catch (err) {
-        throw new SyncError("unknown", `Immich returned a body that is not JSON for ${path}`, {
-          cause: err,
-        });
-      }
-    }
-
+  /** What a refused request means to the collector. */
+  private async failure(res: Response, path: string): Promise<SyncError> {
     const detail = await errorDetail(res);
     if (res.status === 401) {
       // The key itself was refused, so every source on this account is
       // affected, not only this one.
-      throw new SyncError(
+      return new SyncError(
         "auth",
         `Immich rejected the API key (HTTP 401)${detail ? `: ${detail}` : "."}`,
         { scope: "connection" },
@@ -229,35 +272,24 @@ export class ImmichClient {
     }
     if (res.status === 403) {
       const permission = missingPermission(detail);
-      throw new SyncError(
+      return new SyncError(
         "permission",
         `Immich refused the request (HTTP 403)${detail ? `: ${detail}` : "."}`,
-        permission
-          ? {
-              remediation: {
-                summary: `The Immich API key is missing the ${permission} permission`,
-                steps: [
-                  "In Immich open Account Settings, then API Keys.",
-                  `Edit the key Omnesis uses and grant ${permission}, or create a new key with it and reconnect the source.`,
-                ],
-                restartRequired: false,
-              },
-            }
-          : {},
+        permission ? { remediation: missingPermissionRemedy(permission) } : {},
       );
     }
     if (res.status === 429) {
       const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after")) ?? 30_000;
       // A key belongs to one user, so whatever a proxy counts, it counts per account.
-      throw new SyncError("rate-limit", "Immich (or a proxy in front of it) is rate limiting.", {
+      return new SyncError("rate-limit", "Immich (or a proxy in front of it) is rate limiting.", {
         retryAfterMs,
         quota: { kind: "account" },
       });
     }
     if (res.status >= 500) {
-      throw new SyncError("transient", `Immich server error (HTTP ${res.status}) on ${path}.`);
+      return new SyncError("transient", `Immich server error (HTTP ${res.status}) on ${path}.`);
     }
-    throw new SyncError(
+    return new SyncError(
       "unknown",
       `Immich request to ${path} failed (HTTP ${res.status})${detail ? `: ${detail}` : "."}`,
     );
@@ -272,6 +304,18 @@ export function parseNextPage(value: unknown): number | null {
     throw new SyncError("unknown", "Immich returned a page token that is not a page number");
   }
   return n;
+}
+
+/** What to do about a permission the key lacks. */
+export function missingPermissionRemedy(permission: string): SyncRemediation {
+  return {
+    summary: `The Immich API key is missing the ${permission} permission`,
+    steps: [
+      "In Immich open Account Settings, then API Keys.",
+      `Edit the key Omnesis uses and grant ${permission}, or create a new key with it and reconnect the source.`,
+    ],
+    restartRequired: false,
+  };
 }
 
 /** The permission named in `Missing required permission: asset.read`, if it is that message. */

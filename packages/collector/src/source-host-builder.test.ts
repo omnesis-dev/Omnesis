@@ -55,11 +55,16 @@ describe("what a source is lent for its pictures", () => {
   const copies = { pictureCopies: true };
   const previews = { documentPreviews: true };
   const off = { documentPreviews: false };
+  const optIn = { pictureCopies: "opt-in" as const };
+  const asked = { documentPreviews: true };
   it.each([
     ["copies, experiment on", copies, undefined, true, true, true],
     ["copies, experiment on, switched off by the owner", copies, off, true, false, true],
     ["copies, experiment off", copies, undefined, false, false, "if-kept"],
     ["previews, experiment off", previews, undefined, false, true, "if-kept"],
+    ["copies left to the owner, not asked for", optIn, undefined, true, false, true],
+    ["copies left to the owner, asked for", optIn, asked, true, true, true],
+    ["copies left to the owner, experiment off", optIn, asked, false, false, "if-kept"],
     ["neither", {}, undefined, true, false, false],
   ] as const)("%s", (_, declared, config, on, declaresPreviews, declaresPictures) => {
     expect(pictureLending(declared, config, on)).toEqual({ declaresPreviews, declaresPictures });

@@ -86,7 +86,15 @@ type Json = Record<string, unknown>;
  * Two collectors. `announces: false` is one that predates content passes: it
  * says nothing at connect, and only its descriptor tells it keeps pictures.
  */
-function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: ConfigStore } = {}) {
+function fixture(
+  options: {
+    alpha?: boolean;
+    /** The hosts announce that they keep copies only once the owner asks. */
+    optIn?: boolean;
+    beta?: boolean;
+    configStore?: ConfigStore;
+  } = {},
+) {
   const host = (name: string, announces: boolean) => {
     const capabilities: DeviceCapability = {
       hostableSourceTypes: [MAIL, NOTES, VISITS],
@@ -98,7 +106,10 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
             resyncContents: Object.fromEntries(
               [MAIL, NOTES, VISITS].map((type) => [
                 type,
-                [PICTURES, { content: "holograms", narrow: true }],
+                [
+                  options.optIn ? { ...PICTURES, optIn: true } : PICTURES,
+                  { content: "holograms", narrow: true },
+                ],
               ]),
             ),
           }
@@ -126,7 +137,12 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
     } as unknown as DeviceWsServer,
     collectorDescriptors: {
       lastReported: () => old,
-      allLastReported: () => new Map(),
+      allLastReported: () =>
+        new Map(
+          options.optIn
+            ? [[alpha.id, [MAIL, NOTES].map((id) => ({ id, pictureCopies: "opt-in" }))]]
+            : [],
+        ),
       descriptorsFor: async () => old,
     } as unknown as CollectorDescriptorCache,
     imageSearch: {
@@ -838,6 +854,31 @@ test("a source that keeps small copies again is offered its pictures again", asy
     await store.settled();
     expect((await f.listed(id)).contentPasses).toMatchObject([
       { content: "pictures", state: "offered", seen: 0 },
+    ]);
+  } finally {
+    store.stop();
+    rmSync(configDir, { recursive: true, force: true });
+  }
+});
+
+test("a source that leaves its copies to the owner offers its pictures only once they are on", async () => {
+  const configDir = mkdtempSync(join(tmpdir(), "omnesis-content-pass-config-"));
+  const store = new ConfigStore({ filePath: join(configDir, "omnesis.json") });
+  try {
+    const f = fixture({ configStore: store, optIn: true });
+    const unset = f.seed(MAIL);
+    offerContentPass(db, [{ sourceId: unset, streamId: "" }], "pictures");
+    expect((await f.listed(unset)).resyncContents).toBeUndefined();
+    expect((await f.resync(unset, { mode: "in-place", content: "pictures" })).status).toBe(400);
+
+    const asked = f.seed(NOTES, { documentPreviews: true });
+    expect((await f.listed(asked)).resyncContents).toEqual([PICTURES]);
+    await f.sync(f.asAlpha, asked);
+    expect((await f.listed(asked)).contentPasses).toBeUndefined();
+    await store.patch({ sources: { [asked]: { documentPreviews: true } } });
+    await store.settled();
+    expect((await f.listed(asked)).contentPasses).toMatchObject([
+      { content: "pictures", state: "offered" },
     ]);
   } finally {
     store.stop();

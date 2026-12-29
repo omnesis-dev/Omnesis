@@ -23,9 +23,11 @@ import {
   missingHostedWriteScopes,
   SCOPE_ADMIN,
   SourceId,
+  sourceTypeOf,
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { pictureCopiesAreOptIn, settingsKeepPictureCopies } from "@omnesis/source-sdk";
 import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
 import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
@@ -1675,8 +1677,14 @@ export function createServer(
   // What a source synced while it kept no small copies has none, so a source
   // that keeps them again is offered its pictures again.
   opts?.configStore?.onChange((before, after) => {
-    const keepsNone = (config: OmnesisConfig, id: string) =>
-      resolveSourceSettings(config, id).documentPreviews === false;
+    const described = [...collectorDescriptors.allLastReported().values()].flat();
+    const keepsNone = (config: OmnesisConfig, id: string) => {
+      const type = sourceTypeOf(id);
+      return !settingsKeepPictureCopies(
+        resolveSourceSettings(config, id),
+        described.some((d) => d.id === type && pictureCopiesAreOptIn(d)),
+      );
+    };
     return sourceService.offerPicturesAgain(
       statusCache.listSources
         .map((source) => String(source.id))

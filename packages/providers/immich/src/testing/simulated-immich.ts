@@ -74,7 +74,13 @@ const PERMISSION_BY_ROUTE: Record<string, string | null> = {
   "GET /partners": "partner.read",
   "GET /albums": "album.read",
   "POST /search/metadata": "asset.read",
+  "GET /assets/:id/thumbnail": "asset.view",
 };
+
+/** A route with the ids in its path named, as `PERMISSION_BY_ROUTE` lists it. */
+function routeOf(method: string, path: string): string {
+  return `${method} ${path.replace(/^\/assets\/[^/]+\//, "/assets/:id/")}`;
+}
 
 export class SimulatedImmich {
   version: ImmichServerVersion;
@@ -83,6 +89,8 @@ export class SimulatedImmich {
   readonly assets: Map<string, ImmichAsset>;
   readonly albums: SimulatedAlbum[];
   readonly partnerships: SimulatedPartnership[];
+  /** Asset id → the JPEG of its preview. */
+  readonly pictures = new Map<string, Uint8Array>();
   readonly calls: SimulatedCall[] = [];
   /** Statuses to answer the next matching requests with, in order. */
   private readonly failures: Array<{ route?: string; status: number; message?: string }> = [];
@@ -130,7 +138,7 @@ export class SimulatedImmich {
     });
     if (init?.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
 
-    const route = `${method} ${path}`;
+    const route = routeOf(method, path);
     const failureIndex = this.failures.findIndex((f) => !f.route || f.route === route);
     if (failureIndex >= 0) {
       const [failure] = this.failures.splice(failureIndex, 1);
@@ -165,9 +173,28 @@ export class SimulatedImmich {
         return json(200, this.partnersOf(user.id));
       case "GET /albums":
         return json(200, this.albumsOf(user.id));
+      case "GET /assets/:id/thumbnail":
+        return this.thumbnail(user.id, path.split("/")[2]!);
       default:
         return json(200, this.search(user.id, body as ImmichMetadataSearch));
     }
+  }
+
+  /**
+   * The rendered picture of an asset, as the bytes `pictures` holds for it.
+   * Without any, Immich has yet to make one.
+   */
+  private thumbnail(userId: string, assetId: string): Response {
+    const asset = this.assets.get(assetId);
+    if (!asset || !this.visibleOwners(userId).has(asset.ownerId)) {
+      return json(400, { message: "Not found or no asset.view access" });
+    }
+    const picture = this.pictures.get(assetId);
+    if (!picture) return json(404, { message: "Asset media not found" });
+    return new Response(new Uint8Array(picture), {
+      status: 200,
+      headers: { "Content-Type": "image/jpeg" },
+    });
   }
 
   /** Make the next request (on `route`, e.g. `POST /search/metadata`, or any) fail with `status`. */

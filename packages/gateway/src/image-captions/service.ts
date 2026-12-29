@@ -119,6 +119,8 @@ export interface ImageCaptionDeps {
   load: (resolved: ResolvedAssignment) => CompleteCapability | null;
   getBackendApiKey?: (backendKey: string) => string | undefined;
   describeExisting: () => boolean;
+  /** Whether the owner lets the model have this source's pictures. */
+  describes: (sourceId: string) => boolean;
   /** Throws while the gateway is short of disk; the work then waits. */
   assertDiskSpace?: () => void;
 }
@@ -157,6 +159,8 @@ export class ImageCaptionService {
   private wakeRequested = false;
   private retryTimer: NodeJS.Timeout | undefined;
   private reconciled = false;
+  /** The sources' choices may differ from what the queue was sorted for. */
+  private choicesChanged = true;
   /** Pictures a call failed on, and when each may be tried again. */
   private readonly setAside = new Map<string, number>();
   private unsubscribe: (() => void) | undefined;
@@ -186,6 +190,8 @@ export class ImageCaptionService {
   /** The assignment, a backend, its credentials or the settings changed. */
   configChanged(): void {
     this.counts = null;
+    this.sourcesRead = null;
+    this.choicesChanged = true;
     const assigned = this.assigned();
     const current = assigned && "model" in assigned ? assigned.model : null;
     if (this.model && this.model.model !== current) this.retire();
@@ -406,6 +412,12 @@ export class ImageCaptionService {
    * `later`, or the backend is being left alone.
    */
   private async pass(used: { model: Model | null }): Promise<"done" | "later" | "paused"> {
+    if (this.choicesChanged) {
+      this.choicesChanged = false;
+      for (const { sourceId } of this.deps.store.usageBySource()) {
+        this.state.sortAgain(sourceId, this.deps.describes(sourceId));
+      }
+    }
     await this.sortNewPictures();
     if (!this.reconciled) await this.reconcile();
     while (this.state.markAgain(PAGE)) await this.step();
@@ -483,12 +495,13 @@ export class ImageCaptionService {
       if (replaced.length > 0) await this.deps.writeGate.hideReplacedCaptions(replaced);
       const againSince = this.state.againSince();
       this.state.sort(
-        page.map(({ documentId, etag }) => {
+        page.map(({ documentId, sourceId, etag }) => {
           const caption = stored.get(documentId);
-          let state: CaptionStateName = "waiting";
+          const describes = this.deps.describes(sourceId);
+          let state: CaptionStateName = describes ? "waiting" : "withheld";
           if (!pictures.has(documentId)) state = "other";
           else if (caption && caption.text !== "" && caption.pictureEtag === etag) {
-            state = caption.createdAt >= againSince ? "described" : "again";
+            state = !describes || caption.createdAt >= againSince ? "described" : "again";
           }
           return { documentId, etag, state };
         }),
@@ -558,6 +571,11 @@ export class ImageCaptionService {
         if (this.assignedModel() !== model) return;
         signal.throwIfAborted();
         if (this.alreadyDone(picture)) continue;
+        // Chosen after the batch was read, or the picture was asked for again.
+        if (!this.deps.describes(picture.sourceId)) {
+          this.mark(picture, this.describedAmong([picture])(picture) ? "described" : "withheld");
+          continue;
+        }
         // A deleted document's copy goes after it, and is nobody's to see meanwhile.
         if (!pictureDocumentsAmong(this.deps.db, [picture.documentId]).has(picture.documentId)) {
           this.mark(picture, "other");
