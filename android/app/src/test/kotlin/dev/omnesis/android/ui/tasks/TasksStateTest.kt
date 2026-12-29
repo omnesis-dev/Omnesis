@@ -447,6 +447,7 @@ class TasksStateTest {
         val done = TaskEventDto(seq = 20, kind = "auto_applied", surface = "brain", change = "complete", note = "The receipt says it was paid.")
         assertEquals("Marked done by Omnesis — The receipt says it was paid.", taskEventTitle(done))
         assertEquals("Updated by Omnesis", taskEventTitle(done.copy(change = "edit", note = " ")))
+        assertEquals("Struck by Omnesis", taskEventTitle(done.copy(change = "strike", note = " ")))
         assertNull(taskEventAttribution(done))
         assertEquals("by Omnesis", taskEventAttribution(TaskEventDto(kind = "struck", surface = "brain")))
     }

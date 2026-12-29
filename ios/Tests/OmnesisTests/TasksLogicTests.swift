@@ -191,6 +191,9 @@ final class TasksLogicTests: XCTestCase {
         let withheld = event(9, "withheld")
         XCTAssertEqual(TaskJournal.eventTitle(done), "Marked done by Omnesis")
         XCTAssertEqual(TaskJournal.eventTitle(edit), "Updated by Omnesis")
+        XCTAssertEqual(
+            TaskJournal.eventTitle(event(9, "auto_applied", change: "strike")), "Struck by Omnesis"
+        )
         XCTAssertEqual(TaskJournal.eventTitle(added), "Added by Omnesis")
         XCTAssertEqual(TaskJournal.eventTitle(withheld), "Withheld by Omnesis")
         // The title already says who made the change.

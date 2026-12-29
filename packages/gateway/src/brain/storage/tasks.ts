@@ -577,7 +577,7 @@ export function userAuthoredTaskFields(
       case "undone": {
         const reverted = event.undoOf !== undefined ? bySeq.get(event.undoOf) : undefined;
         if (reverted?.kind === "auto_applied" && reverted.change) {
-          if (reverted.change.kind === "complete") authored.add("state");
+          if (reverted.change.kind !== "edit") authored.add("state");
           for (const field of reverted.change.fields ?? []) authored.add(field);
         }
         break;
@@ -616,9 +616,12 @@ export function readTaskAuthorship(
   };
 }
 
-/** A Brain change Omnesis applies on its own to one of the user's own tasks. */
+/**
+ * A change Omnesis applies on its own to one of the user's own tasks. A
+ * `strike` closes a task whose day is over, and may close a suggestion too.
+ */
 export interface AutoAppliedTaskChange {
-  kind: "complete" | "edit";
+  kind: "complete" | "edit" | "strike";
   /** For `edit`: the new values. */
   fields?: { title?: string; description?: string; deadline?: unknown };
   /** Why, in one sentence, citing what changed. */
@@ -630,6 +633,11 @@ export interface AutoAppliedTaskChange {
   basedOnSeq: number | null;
   /** Proposals can change without a structured task event while a check runs. */
   basedOnProposal?: ProposedTaskChange | null;
+  /**
+   * The task's `lastUpdate` when the change was judged. A Brain run edits a
+   * suggestion without a structured event, which `basedOnSeq` cannot see.
+   */
+  basedOnUpdate?: number;
 }
 
 export type AutoApplyTaskResult =
@@ -653,7 +661,10 @@ export function autoApplyTaskChange(
   return db.transaction((): AutoApplyTaskResult => {
     const loop = getOpenLoop(db, loopId);
     if (!loop) return { applied: false, reason: "not_found" };
-    if (!isOwnedTask(loop)) return { applied: false, reason: "not_owned" };
+    if (!isOwnedTask(loop) && change.kind !== "strike")
+      return { applied: false, reason: "not_owned" };
+    if (change.basedOnUpdate !== undefined && loop.lastUpdate !== change.basedOnUpdate)
+      return { applied: false, reason: "stale" };
     if (
       change.basedOnProposal !== undefined &&
       JSON.stringify(loop.proposedChange) !== JSON.stringify(change.basedOnProposal)
@@ -664,10 +675,11 @@ export function autoApplyTaskChange(
     const before = taskSnapshot(loop);
     const fields = change.fields ?? {};
     const changed: TaskAuthoredField[] = [];
-    if (change.kind === "complete") {
+    if (change.kind !== "edit") {
       if (loop.state === "done" || loop.state === "dismissed")
         return { applied: false, reason: "invalid" };
-      updateOpenLoop(db, loop.id, { state: "done", proposedChange: null }, now);
+      const state = change.kind === "complete" ? "done" : "dismissed";
+      updateOpenLoop(db, loop.id, { state, proposedChange: null }, now);
     } else {
       if (fields.title !== undefined) changed.push("title");
       if (fields.description !== undefined) changed.push("description");
@@ -702,7 +714,7 @@ export function autoApplyTaskChange(
       },
       now,
     );
-    return { applied: true, seq, resolved: change.kind === "complete" };
+    return { applied: true, seq, resolved: change.kind !== "edit" };
   })();
 }
 
@@ -723,5 +735,14 @@ export function withdrawTaskProposal(db: Db, loopId: string, proposedAt: number)
 
 /** How a task's history names a change Omnesis applied on its own. */
 export function autoAppliedLabel(kind: AutoAppliedTaskChange["kind"]): string {
-  return kind === "complete" ? "Marked done by Omnesis" : "Updated by Omnesis";
+  switch (kind) {
+    case "complete":
+      return "Marked done by Omnesis";
+    case "strike":
+      return "Struck by Omnesis";
+    case "edit":
+      return "Updated by Omnesis";
+    default:
+      return assertNever(kind);
+  }
 }

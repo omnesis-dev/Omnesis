@@ -2498,5 +2498,6 @@
     <string name="tasks_changes_history">履歴</string>
     <string name="tasks_changes_source">情報源%1$dを表示</string>
     <string name="tasks_changes_completed">Omnesisが完了に設定</string>
+    <string name="tasks_changes_struck">Omnesis が取り消し線で終了</string>
     <string name="tasks_changes_updated">Omnesisが更新</string>
 </resources>

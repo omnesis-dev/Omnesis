@@ -89,7 +89,7 @@ export function taskEventDto(entry: OpenLoopLedgerEntry) {
     // `change` already say what it did.
     note: autoApplied ? (entry.event?.note ?? entry.note) : entry.note,
     kind: entry.event?.kind ?? "note",
-    /** For `auto_applied`: `complete` or `edit`. */
+    /** For `auto_applied`: `complete`, `edit` or `strike`. */
     change: entry.event?.change?.kind ?? null,
     /** For `auto_applied`: the documents whose quotes established the change. */
     evidence: entry.event?.evidence ?? [],

@@ -198,6 +198,8 @@ public enum TaskJournal {
         case "auto_applied":
             if event.change == "complete" {
                 String(localized: "Marked done by Omnesis")
+            } else if event.change == "strike" {
+                String(localized: "Struck by Omnesis")
             } else {
                 String(localized: "Updated by Omnesis")
             }

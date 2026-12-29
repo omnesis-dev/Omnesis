@@ -91,7 +91,9 @@ export function renderAutoAppliedTaskLines(db: Database.Database, now: number): 
         ? "Added"
         : event.change?.kind === "complete"
           ? "Marked done"
-          : "Updated";
+          : event.change?.kind === "strike"
+            ? "Struck"
+            : "Updated";
     return [`- ${verb}: ${task}${event.note ? ` — ${event.note}` : ""}`];
   });
   return lines.length > AUTO_APPLIED_LINES_MAX

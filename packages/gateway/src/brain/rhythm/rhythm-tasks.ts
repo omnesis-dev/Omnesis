@@ -9,11 +9,14 @@
  *     daily enqueuer once per local day at the configured hour (the
  *     per-source batches over the previous day's structured data);
  *   - `cognition.decaySweep` — the dirty-gated decay sweep scheduling
- *     status-checks on stale loops.
+ *     status-checks on stale loops;
+ *   - `cognition.taskLapse` — strikes open tasks that were only for a day
+ *     that has passed.
  *
- * Both re-read `isEnabled` (the Briefs feature gate) every tick, so
+ * All re-read `isEnabled` (the Briefs feature gate) every tick, so
  * removing the background-agent model assignment quiesces them without
- * a restart. Both tasks only enqueue queue rows — the drainer executes
+ * a restart. Apart from the lapse sweep, which asks the decision model a few
+ * questions per pass, they only enqueue queue rows — the drainer executes
  * them — so their latency budget is small.
  */
 
@@ -22,6 +25,7 @@ import { periodicJob } from "../../background-jobs/scheduler-job.js";
 import { runWithPriority } from "../../priority.js";
 import { systemClock, type Clock } from "../storage/types.js";
 import { runMergeAdjudicationEnqueuePass } from "../merge-adjudication.js";
+import { runTaskLapsePass, type TaskLapseWriteOps } from "../tasks/lapse-sweep.js";
 import { runDailyEnqueuePass, type DailyEnqueuerWriteOps } from "./daily-enqueuer.js";
 import { runDigestEnqueuePass } from "./digest-enqueuer.js";
 import {
@@ -50,6 +54,7 @@ import {
 import { runSweepEnqueuePass } from "./sweep-enqueuer.js";
 import type { CollisionSweepReads } from "./collision-sweep-reads.js";
 import type { PruneObservationsResult } from "../storage/observations.js";
+import type { TaskChecks } from "../tasks/task-checks.js";
 import type { SweepDef } from "../sweeps/types.js";
 import type { Logger } from "@omnesis/core";
 import type Database from "better-sqlite3";
@@ -88,6 +93,18 @@ export interface CognitionRhythmOpts {
   /** Live kill-switch — the Briefs feature-gate verdict, re-read per tick. */
   isEnabled: () => boolean;
   tasksEnabled?: () => boolean;
+  /**
+   * Strikes tasks whose day is over. Absent when no decision model can be
+   * assigned, which leaves every such task open.
+   */
+  taskLapse?: {
+    checks: TaskChecks;
+    writeGate: TaskLapseWriteOps;
+    /** Config `brain.tasks.autoApply`, read per pass. */
+    getAutoApply: () => boolean;
+    /** Keeps the searchable copy of a struck task current. */
+    refreshMirror: (loopId: string) => Promise<void>;
+  };
   /** Live settings slices (config is hot-reloadable). */
   getDailyRunHour: () => number;
   /** Sources the Brain never processes (`brain.excludedSources`). */
@@ -292,6 +309,42 @@ export function createCognitionRhythmTasks(
       } catch (err) {
         log.warn(`decay sweep failed: ${err instanceof Error ? err.message : String(err)}`);
         return { kind: "done", value: { idle: false } };
+      }
+    },
+  };
+
+  const taskLapseTask: PeriodicTask<unknown, IdleResult> = {
+    name: "cognition.taskLapse",
+    runner: "main",
+    priority: "background",
+    periodMs: intervalMs,
+    idlePeriodMs: idleMs,
+    startDelayMs,
+    latencyBudgetMs: 60_000,
+    initialArgs: undefined,
+    isIdle: isIdleResult,
+    async run(): Promise<TaskOutcome<unknown, IdleResult>> {
+      const lapse = opts.taskLapse;
+      const enabled = (): boolean => opts.isEnabled() && opts.tasksEnabled?.() !== false;
+      if (!lapse || !enabled() || opts.isBudgetExhausted?.())
+        return { kind: "done", value: { idle: true } };
+      try {
+        const result = await runWithPriority("background", () =>
+          runTaskLapsePass({
+            db: opts.db,
+            writeGate: lapse.writeGate,
+            checks: lapse.checks,
+            autoApply: lapse.getAutoApply(),
+            isEnabled: enabled,
+            refreshMirror: lapse.refreshMirror,
+            clock,
+            log,
+          }),
+        );
+        return { kind: "done", value: { idle: !result.more } };
+      } catch (err) {
+        log.warn(`task lapse sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+        return { kind: "done", value: { idle: true } };
       }
     },
   };
@@ -624,6 +677,7 @@ export function createCognitionRhythmTasks(
     dailyTask,
     digestTask,
     decayTask,
+    taskLapseTask,
     observationRetentionTask,
     synthesisTask,
     collisionTask,
@@ -651,6 +705,15 @@ export function createCognitionRhythmTasks(
       category: "briefs",
       tracker: new StatelessTracker(),
       isDisabled: () => !opts.isEnabled() || opts.tasksEnabled?.() === false,
+    }),
+    periodicJob(taskLapseTask, {
+      scheduler,
+      displayName: "Tasks whose day is over",
+      description:
+        "Strikes open tasks and suggestions that were only for a day that has passed, once the decision model says nothing is left to do. Each can be undone.",
+      category: "briefs",
+      tracker: new StatelessTracker(),
+      isDisabled: () => !opts.isEnabled() || opts.tasksEnabled?.() === false || !opts.taskLapse,
     }),
     periodicJob(observationRetentionTask, {
       scheduler,

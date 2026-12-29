@@ -2498,5 +2498,6 @@
     <string name="tasks_changes_history">기록</string>
     <string name="tasks_changes_source">출처 %1$d 보기</string>
     <string name="tasks_changes_completed">Omnesis가 완료로 표시함</string>
+    <string name="tasks_changes_struck">Omnesis가 취소선으로 종료함</string>
     <string name="tasks_changes_updated">Omnesis가 업데이트함</string>
 </resources>

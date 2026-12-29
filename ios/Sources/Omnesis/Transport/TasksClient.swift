@@ -595,8 +595,8 @@ public struct TaskEvent: Decodable, Equatable, Sendable, Identifiable {
     public let conversationId: String?
     public let from: String?
     public let to: String?
-    /// For a change Omnesis applied on its own (`auto_applied`): `complete`
-    /// or `edit`. Nil for every other kind.
+    /// For a change Omnesis applied on its own (`auto_applied`): `complete`,
+    /// `edit` or `strike`. Nil for every other kind.
     public let change: String?
     /// For `auto_applied`: the documents whose quotes established the change.
     public let evidence: [String]

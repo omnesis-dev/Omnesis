@@ -27,6 +27,7 @@ const SCALES: Record<keyof typeof CONFIG_DEFAULTS.brain.thresholds, number> = {
   outcomeDeadline: 3,
   sameTask: 3,
   taskNoteNew: 1,
+  taskLapsed: 3,
   taskAdopt: 2,
   taskWithhold: 2,
 };

@@ -3535,6 +3535,10 @@ const brainThresholds = z
       1,
       "Score (0–1) at or above which a note on one of your tasks adds something new and is recorded.",
     ),
+    taskLapsed: levelThreshold(
+      3,
+      "Score (levels 0–3) at or above which a task whose day has passed is over with that day and is struck.",
+    ),
     taskAdopt: levelThreshold(
       2,
       "Score (levels 0–2) at or above which a new Brain suggestion becomes your task at once (proposal gate on enforce).",

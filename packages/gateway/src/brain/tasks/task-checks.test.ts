@@ -30,7 +30,7 @@ describe("TaskChecks ledger", () => {
   let interest: OwnerInterest | null;
   let lookups: string[];
   let now = 1_000;
-  let thresholds: { sameTask: number; taskNoteNew: number };
+  let thresholds: { sameTask: number; taskNoteNew: number; taskLapsed: number };
 
   const decision: DecisionCapability = {
     modelId: "scripted-decision",
@@ -96,7 +96,7 @@ describe("TaskChecks ledger", () => {
     // Scored 1.5: unclear at the default of 2, the same one once the cut is 1.5.
     score = 1.5;
     expect(await rename(checks())).toBe("unclear");
-    thresholds = { sameTask: 1.5, taskNoteNew: 1 };
+    thresholds = { sameTask: 1.5, taskNoteNew: 1, taskLapsed: 2 };
     expect(await rename(checks())).toBe("same");
     // Scored 0.6: a repeat at the default of 1, a new note once the cut is 0.5.
     const note = (target: TaskChecks) =>
@@ -110,7 +110,7 @@ describe("TaskChecks ledger", () => {
       });
     score = 1;
     expect(await note(checks())).toBe(true);
-    thresholds = { sameTask: 1.5, taskNoteNew: 1.2 };
+    thresholds = { sameTask: 1.5, taskNoteNew: 1.2, taskLapsed: 2 };
     expect(await note(checks())).toBe(false);
     expect(
       listDecisionsForRun(db, "run_checks").map((d) => [d.lane, d.threshold, d.verdict]),
@@ -220,6 +220,33 @@ describe("TaskChecks ledger", () => {
       state: Record<string, unknown>;
     };
     expect(request.state).not.toHaveProperty("owner_interest");
+  });
+
+  test("a day that passed is judged once per wording, day and model, and an outage is asked again", async () => {
+    const task = {
+      title: "Carry the parade banner",
+      description: "",
+      day: "2026-03-02",
+      type: "on_day",
+    };
+    const target = checks();
+    const ask = () =>
+      target.lapsed({ runId: null, loopId: "loop_l", documentId: null, task, today: "2026-03-03" });
+    score = "outage";
+    expect(await ask()).toBe("unavailable");
+    expect(target.knownLapsed(db, "loop_l", task)).toBeNull();
+    score = 1.9;
+    expect(await ask()).toBe("standing");
+    expect(target.knownLapsed(db, "loop_l", task)).toBe("standing");
+    // The stored score is read at the current cut.
+    thresholds = { ...thresholds, taskLapsed: 1.5 };
+    expect(target.knownLapsed(db, "loop_l", task)).toBe("lapsed");
+    expect(target.knownLapsed(db, "loop_l", { ...task, day: "2026-03-09" })).toBeNull();
+    expect(
+      target.knownLapsed(db, "loop_l", { ...task, title: "Carry the parade flag" }),
+    ).toBeNull();
+    expect(target.knownLapsed(db, "loop_other", task)).toBeNull();
+    expect(records.at(-1)).toMatchObject({ runId: null, lane: "lapsed", recordId: "loop_l" });
   });
 
   test("no decision model means no decision and no row", async () => {

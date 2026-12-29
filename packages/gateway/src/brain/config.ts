@@ -162,6 +162,7 @@ export const BRAIN_DEFAULTS = {
     outcomeDeadline: 1.5,
     sameTask: 2,
     taskNoteNew: 1,
+    taskLapsed: 2,
     taskAdopt: 1.5,
     taskWithhold: 0.5,
   },
