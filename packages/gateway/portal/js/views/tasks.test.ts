@@ -27,6 +27,8 @@ const router = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...api }));
 vi.mock("../lib/router.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...router }));
 // @ts-expect-error — portal is plain JS without sibling declarations.
+import { en } from "../i18n/en.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { TasksView, isRowToggleClick } from "./tasks.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { TASK_COUNTS_EVENT } from "../lib/task-counts.js";
@@ -411,6 +413,25 @@ describe("automatic changes", () => {
     expect(host.querySelector(".tasks-automatic")).toBeNull();
   });
 
+  it("offers reload while keeping the journal usable in a tab with a pre-upgrade catalog", async () => {
+    const key = "agent.tasks.changeDetails";
+    const label = en[key];
+    try {
+      delete en[key];
+      api.listTasks.mockResolvedValueOnce({
+        counts: COUNTS,
+        tasks: [task({ id: "proof", title: "Review the cover" })],
+        automaticChanges: [{ id: "order", title: "Order proofs", event, undoSeq: 41 }],
+      });
+      await mount({ experimental: true });
+      expect(host.querySelector(".tasks-row-title")?.textContent).toContain("Review the cover");
+      expect(host.querySelector(".tasks-reload")?.textContent?.trim()).toBe("Reload");
+      expect(host.textContent).not.toContain("agent.tasks.");
+    } finally {
+      en[key] = label;
+    }
+  });
+
   it("discloses the newest changes with reasons, evidence and only the available undo", async () => {
     api.listTasks.mockResolvedValueOnce({
       counts: COUNTS,
@@ -424,9 +445,18 @@ describe("automatic changes", () => {
     api.undoTask.mockResolvedValue({ receipt: { text: "Undone" } });
     await mount({ experimental: true });
     const digest = host.querySelector("details.tasks-automatic");
+    expect(host.querySelector(".tasks-groups ~ .tasks-automatic")).toBe(digest);
     expect(digest?.hasAttribute("open")).toBe(false);
     expect(digest?.querySelector("summary")?.textContent).toContain("Changes by Omnesis today (3)");
     expect(digest?.textContent).toContain("Showing the latest 2 of 3 changes.");
+    const toggle = digest?.querySelector(".tasks-change-toggle") ?? null;
+    expect(toggle?.getAttribute("aria-label")).toContain("Change details for Order print proofs");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(digest?.querySelector(".tasks-change-details")).toBeNull();
+    await act(async () => click(toggle));
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(digest?.querySelectorAll(".tasks-change-details")).toHaveLength(1);
+    expect(digest?.textContent).toContain("Source 1");
     expect(digest?.textContent).toContain("The printer confirmed delivery.");
     expect(digest?.textContent).toContain("Marked done by Omnesis");
     expect(digest?.textContent).toContain("Updated by Omnesis");

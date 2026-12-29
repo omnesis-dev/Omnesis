@@ -52,9 +52,10 @@ final class DesktopStore {
                 if oldValue.canOpenLibrary, state.canOpenLibrary, installationIdentityReady,
                    oldValue.installationId == state.installationId, !roleChanged,
                    oldValue.connection == api.connection, let connection = state.connection,
-                   api.completeRegistration(connection) {
-                    // Registration finishes after the library can open. Keep the window,
-                    // drafts and outstanding writes in this same authenticated context.
+                   api.refresh(connection) {
+                    // Registration finishes, and a joined Mac learns its library's direct addresses,
+                    // after the library can open. Keep the window, drafts and outstanding writes
+                    // in this same authenticated context.
                     configuredConnection = connection
                     safariCapture.follow(api)
                 } else {

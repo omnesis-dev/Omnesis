@@ -677,7 +677,8 @@ export function createSafariBackground(deps: SafariBackgroundDeps): SafariBackgr
       const fromPage = sender.tab?.id !== undefined && sender.tab.incognito !== true;
       if (fromPage && isCaptureMessage(message)) {
         // Only a tab Safari says is outside Private Browsing is ever shot.
-        const frameUrl = sender.url ?? sender.tab?.url;
+        // `sender.url` can stay at the address the document loaded with.
+        const frameUrl = sender.tab?.url ?? sender.url;
         const tab =
           sender.tab?.id !== undefined && sender.tab.incognito === false && frameUrl
             ? { id: sender.tab.id, frameUrl }

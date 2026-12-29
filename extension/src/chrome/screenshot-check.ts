@@ -103,14 +103,18 @@ export function checkScreenshot(
   page: {
     document: Document;
     location: Pick<Location, "href">;
-    /** The content hash of the last capture this page emitted, if any. */
-    lastEmittedHash: string | null;
+    /** The content hash of the last capture this page emitted and the address it was of, if any. */
+    lastEmitted: { hash: string; url: string } | null;
   },
   request: ScreenshotCheckMessage,
 ): ScreenshotCheckResult {
   const { document } = page;
   if (page.location.href !== request.url) return { ok: false, reason: "navigated" };
-  if (page.lastEmittedHash !== request.contentHash) return { ok: false, reason: "other-capture" };
+  // An in-page navigation keeps the document: until the new address is captured,
+  // the last capture is still of the one before it.
+  if (page.lastEmitted?.hash !== request.contentHash || page.lastEmitted.url !== request.url) {
+    return { ok: false, reason: "other-capture" };
+  }
   if (document.visibilityState !== "visible" || !document.hasFocus()) {
     return { ok: false, reason: "not-focused" };
   }

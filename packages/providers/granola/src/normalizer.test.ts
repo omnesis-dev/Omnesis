@@ -38,7 +38,14 @@ function sampleNote(overrides: Partial<GranolaNoteDetail> = {}): GranolaNoteDeta
       { name: "Alice", email: "alice@example.com" },
       { name: "Bob", email: "bob@example.com" },
     ],
-    calendar_event: { title: "Weekly sync", start_time: "2026-06-01T09:00:00.000Z" },
+    calendar_event: {
+      event_title: "Weekly sync (calendar)",
+      invitees: [{ email: "bob@example.com" }],
+      organiser: "alice@example.com",
+      calendar_event_id: "inventedevent_20260601T090000Z",
+      scheduled_start_time: "2026-06-01T09:00:00.000Z",
+      scheduled_end_time: "2026-06-01T09:30:00.000Z",
+    },
     folder_membership: [{ id: "fol_x", name: "Team" }],
     ...overrides,
   };
@@ -56,6 +63,7 @@ describe("noteToRecord", () => {
     // 09:00:10 → 09:30:02 = 1792 seconds
     expect(row.duration_seconds).toBe(1792);
     expect(row.started_at).toBe("2026-06-01T09:00:00.000Z");
+    expect(row.calendar_event_title).toBe("Weekly sync (calendar)");
     expect(row.synced_at).toBe("2026-06-02T00:00:00.000Z");
     expect(JSON.parse(row.attendees as string)).toHaveLength(2);
     expect(JSON.parse(row.folder_names as string)).toEqual(["Team"]);
@@ -97,6 +105,21 @@ describe("noteToDocument", () => {
     const attendees = people.filter((p) => p.role === "attendee");
     expect(attendees).toHaveLength(1);
     expect(attendees[0].emails).toEqual(["bob@example.com"]);
+  });
+
+  test("names the calendar event the meeting belongs to", () => {
+    const extra = noteToDocument(sampleNote(), providerId, sourceId).metadata.extra;
+    expect(extra?.calendarEventIds).toEqual(["inventedevent_20260601T090000Z"]);
+    expect(extra?.calendarEventTitle).toBe("Weekly sync (calendar)");
+  });
+
+  test("names no calendar event when Granola has none, or none with an id", () => {
+    const { calendar_event } = sampleNote();
+    for (const event of [null, { ...calendar_event!, calendar_event_id: null }]) {
+      const note = sampleNote({ calendar_event: event });
+      const extra = noteToDocument(note, providerId, sourceId).metadata.extra;
+      expect(extra?.calendarEventIds).toBeUndefined();
+    }
   });
 
   test("falls back to a default title for untitled notes", () => {

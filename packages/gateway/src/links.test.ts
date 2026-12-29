@@ -4295,6 +4295,83 @@ describe("calendar-event links via ICS UID ↔ event iCalUID", () => {
   });
 });
 
+describe("calendar-event links via calendarEventIds ↔ event eventId", () => {
+  const FIRST = "inventedseries_20260302T090000Z";
+  const SECOND = "inventedseries_20260309T090000Z";
+
+  const makeDoc = (
+    sourceId: string,
+    externalId: string,
+    extra: Record<string, unknown>,
+  ): DocumentInput => ({
+    providerId: ProviderId("synthetic-provider"),
+    sourceId: SourceId(sourceId),
+    externalId,
+    title: "Weekly planning",
+    content: "Invented content.",
+    contentHash: `h-${externalId}`,
+    metadata: { extra },
+    sourceCreatedAt: "2026-03-02T09:00:00Z",
+    sourceUpdatedAt: "2026-03-02T09:00:00Z",
+  });
+  // Occurrences of one series share an iCalUID and differ by event id.
+  const event = (eventId: string) =>
+    makeDoc("some-calendar:maya@example.com", `primary:${eventId}`, {
+      eventId,
+      iCalUID: "inventedseries@example.com",
+    });
+  const meeting = () =>
+    makeDoc("some-notes:maya@example.com", "note-1", { calendarEventIds: [SECOND] });
+  const process = (doc: DocumentInput) =>
+    processDocumentLinks(
+      db,
+      getDocId(db, doc.externalId),
+      doc.content,
+      doc.metadata,
+      String(doc.sourceId),
+      doc.externalId,
+      null,
+    );
+  const target = () =>
+    getDocumentRefs(db, getDocId(db, "note-1")).outbound.find(
+      (ref) => ref.linkType === "calendar-event",
+    )?.targetDocId;
+
+  test("resolves to the exact occurrence when the event is already indexed", () => {
+    upsertDocuments(db, [event(FIRST), event(SECOND), meeting()]);
+    process(meeting());
+    expect(target()).toBe(getDocId(db, `primary:${SECOND}`));
+  });
+
+  test("resolves when the event arrives after the document naming it", () => {
+    upsertDocuments(db, [meeting()]);
+    process(meeting());
+    expect(target()).toBeFalsy();
+
+    for (const arriving of [event(FIRST), event(SECOND)]) {
+      upsertDocuments(db, [arriving]);
+      resolveInboundLinks(
+        db,
+        getDocId(db, arriving.externalId),
+        null,
+        arriving.sourceId,
+        arriving.externalId,
+      );
+    }
+    expect(target()).toBe(getDocId(db, `primary:${SECOND}`));
+  });
+
+  test("the event-id lookup is served by its partial index", () => {
+    const plan = db
+      .prepare<[], { detail: string }>(
+        `EXPLAIN QUERY PLAN SELECT id FROM documents
+          WHERE json_extract(metadata, '$.extra.eventId') = 'x' AND id != 'y' LIMIT 1`,
+      )
+      .all();
+    expect(plan.map((step) => step.detail).join()).toContain("idx_documents_calendar_event_id");
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────
 // URL-canonicalizer-aware link extraction (Fix 1)
 //

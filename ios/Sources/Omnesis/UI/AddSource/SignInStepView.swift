@@ -165,9 +165,13 @@ struct SignInHere: View {
         if signIn.visit.phase == .open {
             AddSourceWorking(text: AddSourceCopy.waiting)
         }
-        if signIn.unsentCode != nil, !signIn.isSending {
-            Button(AddSourceCopy.tryAgain) { Task { await signIn.sendCaughtCode() } }
-                .buttonStyle(GroupedConfirmButtonStyle())
+        if signIn.unsentCode != nil {
+            if signIn.isSending {
+                AddSourceWorking(text: AddSourceCopy.submitting)
+            } else {
+                Button(AddSourceCopy.tryAgain) { Task { await signIn.sendCaughtCode() } }
+                    .buttonStyle(GroupedConfirmButtonStyle())
+            }
         }
         if page.acceptsPaste || page.otherWay != nil || !page.ways.isEmpty {
             AddSourceFold(title: AddSourceCopy.notBack, isOpen: $isStuck) {

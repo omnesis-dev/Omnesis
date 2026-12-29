@@ -12,6 +12,7 @@ import { getActivePriority, runWithPriority } from "../priority.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { beginLinkDeclarationUpdate, finishLinkDeclarationUpdate } from "../data/list-revisions.js";
 import { getRecanonicalizeFingerprint } from "../data/repositories/CanonicalizationStateRepository.js";
+import { computeLinkResolutions, upsertLinkResolutions } from "./LinkGraphService.js";
 import { computeUrlOwnershipRepairs } from "./UrlOwnershipReconciliation.js";
 import {
   SourceUrlRecanonicalizationService,
@@ -271,6 +272,112 @@ describe("source URL recanonicalization", () => {
     });
   });
 
+  describe("unresolved url edges", () => {
+    const CANONICAL = "https://example.com/notes/7";
+    const declaration = specs([
+      {
+        match: "^https://example[.]com/(?:open|share)/([0-9]+).*$",
+        replacement: "https://example.com/notes/$1",
+      },
+    ]);
+    const input = (externalId: string, sourceUrl?: string): DocumentInput => ({
+      ...doc(0),
+      externalId,
+      contentHash: `hash-${externalId}`,
+      metadata: sourceUrl ? { sourceUrl } : {},
+    });
+    const idOf = (externalId: string): string =>
+      db
+        .prepare<[string], string>("SELECT id FROM documents WHERE external_id = ?")
+        .pluck()
+        .get(externalId)!;
+    const store = (from: string, target: string): void => {
+      db.prepare(
+        `INSERT INTO document_links
+           (source_doc_id, link_type, raw_target, normalized_target, created_at)
+         VALUES (?, 'url', ?, ?, '2026-01-01T00:00:00Z')`,
+      ).run(idOf(from), target, target);
+    };
+    const stored = () =>
+      db
+        .prepare<
+          [],
+          { source_doc_id: string; normalized_target: string; target_doc_id: string | null }
+        >("SELECT source_doc_id, normalized_target, target_doc_id FROM document_links ORDER BY id")
+        .all();
+    const recompute = () =>
+      new SourceUrlRecanonicalizationService({
+        plan: async (specsIn, cursor) => planSourceUrlRecanonicalization(db, specsIn, cursor),
+        apply: async (cursor, mutations) =>
+          applySourceUrlRecanonicalizationPage(db, cursor, mutations),
+        finish: async (cursor) => finishSourceUrlRecanonicalization(db, cursor),
+      }).recompute(declaration);
+
+    test("take the new canonical form, so the reconciler finds a target indexed long ago", async () => {
+      // The target already carries the canonical URL: no document changes.
+      upsertDocuments(db, [input("note-7", CANONICAL), input("message")]);
+      store("message", "https://example.com/open/7?from=mail");
+      store("message", "https://example.com/elsewhere");
+
+      await recompute();
+
+      expect(stored().map((edge) => edge.normalized_target)).toEqual([
+        CANONICAL,
+        "https://example.com/elsewhere",
+      ]);
+      upsertLinkResolutions(db, computeLinkResolutions(db, 50));
+      expect(stored()[0]!.target_doc_id).toBe(idOf("note-7"));
+    });
+
+    test("collapse several URLs of one resource in one document to a single edge", async () => {
+      upsertDocuments(db, [input("message"), input("other-message")]);
+      store("message", "https://example.com/open/7?answer=yes");
+      store("message", "https://example.com/open/7?answer=no");
+      store("message", "https://example.com/share/7");
+      store("other-message", "https://example.com/share/7");
+
+      await recompute();
+
+      expect(stored()).toEqual([
+        { source_doc_id: idOf("message"), normalized_target: CANONICAL, target_doc_id: null },
+        { source_doc_id: idOf("other-message"), normalized_target: CANONICAL, target_doc_id: null },
+      ]);
+    });
+
+    test("are walked in bounded pages after the documents", async () => {
+      upsertDocuments(
+        db,
+        Array.from({ length: 60 }, (_, index) => input(`message-${index}`)),
+      );
+      for (let index = 0; index < 60; index++) {
+        store(`message-${index}`, `https://example.com/open/${index}`);
+      }
+      const pages: number[] = [];
+      let cursor;
+      for (let done = false; !done;) {
+        const plan = planSourceUrlRecanonicalization(db, declaration, cursor);
+        applySourceUrlRecanonicalizationPage(db, plan.cursor, plan.mutations);
+        pages.push(plan.mutations.length);
+        ({ cursor, done } = plan);
+      }
+      expect(pages).toEqual([0, 0, 50, 10]);
+    });
+
+    test("an edge that resolved or changed after planning is left alone", () => {
+      upsertDocuments(db, [input("note-7", CANONICAL), input("message")]);
+      store("message", "https://example.com/open/7");
+      const documents = planSourceUrlRecanonicalization(db, declaration);
+      const links = planSourceUrlRecanonicalization(db, declaration, documents.cursor);
+      expect(links.mutations).toHaveLength(1);
+      db.prepare("UPDATE document_links SET target_doc_id = ?").run(idOf("note-7"));
+      expect(applySourceUrlRecanonicalizationPage(db, links.cursor, links.mutations)).toEqual({
+        touched: 0,
+        abandoned: false,
+      });
+      expect(stored()[0]!.normalized_target).toBe("https://example.com/open/7");
+    });
+  });
+
   test("writer apply is capped, OCC guarded, and abandons a changed declaration", () => {
     upsertDocuments(db, [doc(1)]);
     const declaration = specs([
@@ -363,6 +470,8 @@ describe("source URL recanonicalization", () => {
               expectedDeclarationRevision: 2,
               cycleMaxRowid: 0,
               afterRowid: 0,
+              cycleMaxLinkId: 0,
+              afterLinkId: 0,
               scanned: 0,
             },
             mutations: [],
@@ -395,6 +504,8 @@ describe("source URL recanonicalization", () => {
             expectedDeclarationRevision: 0,
             cycleMaxRowid: 0,
             afterRowid: 0,
+            cycleMaxLinkId: 0,
+            afterLinkId: 0,
             scanned: 0,
           },
           mutations: [],
@@ -428,6 +539,8 @@ describe("source URL recanonicalization", () => {
             expectedDeclarationRevision: 0,
             cycleMaxRowid: 0,
             afterRowid: 0,
+            cycleMaxLinkId: 0,
+            afterLinkId: 0,
             scanned: 0,
           },
           mutations: [],
@@ -479,6 +592,8 @@ describe("source URL recanonicalization", () => {
             expectedDeclarationRevision: 0,
             cycleMaxRowid: 0,
             afterRowid: 0,
+            cycleMaxLinkId: 0,
+            afterLinkId: 0,
             scanned: 0,
           },
           mutations: [],

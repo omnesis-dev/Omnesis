@@ -52,6 +52,19 @@ describe("completed answer rendering", () => {
     expect(host.querySelectorAll(".agent-value-copy-btn")).toHaveLength(1);
   });
 
+  it("opens every message link in a new tab, while streaming and once done", async () => {
+    const targets = () => [...host.querySelectorAll("a")].map((a) => [
+      a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel"),
+    ]);
+    const opened = (href) => [href, "_blank", "noopener noreferrer"];
+    const turn = { role: "assistant", done: false, parts: [{ kind: "text", text: "See https://example.com/video" }] };
+    await mount(MessageBubble, { turn, citations: [], dispatch: () => {} });
+    expect(targets()).toEqual([opened("https://example.com/video")]);
+    const text = `${turn.parts[0].text} and [the note](/portal/doc/example)`;
+    await mount(MessageBubble, { turn: { ...turn, done: true, parts: [{ kind: "text", text }] }, citations: [], dispatch: () => {} });
+    expect(targets()).toEqual([opened("https://example.com/video"), opened("/portal/doc/example")]);
+  });
+
   it("offers marked values in the recorded conversation answer surface without detecting prose", async () => {
     await mount(PrivacyAnswerContent, { answer: "Address: `42 example street`", className: "privacy-quote" });
     expect(host.querySelector(".privacy-quote.doc-content")).not.toBeNull();

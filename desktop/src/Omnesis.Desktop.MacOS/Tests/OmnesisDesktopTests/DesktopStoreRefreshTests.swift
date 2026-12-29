@@ -174,15 +174,15 @@ final class DesktopStoreRefreshTests: XCTestCase {
     func testRegistrationCannotReplaceTransportOrAuthority() throws {
         let before = try api().connection
         let next = try api(collectorDeviceId: "fixture").connection
-        XCTAssertTrue(next.completesRegistration(of: before))
-        XCTAssertFalse(before.completesRegistration(of: next))
+        XCTAssertTrue(next.refreshesInPlace(of: before))
+        XCTAssertFalse(before.refreshesInPlace(of: next))
         for (field, value) in [
             ("token", "rotated-token"), ("url", "http://localhost:18000"), ("certificatePEM", "replacement"),
         ] {
             var properties = ["url": "http://localhost", "token": "fixture-token", "collectorDeviceId": "fixture"]
             properties[field] = value
             let changed = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: properties))
-            XCTAssertFalse(changed.completesRegistration(of: before))
+            XCTAssertFalse(changed.refreshesInPlace(of: before))
         }
     }
 
