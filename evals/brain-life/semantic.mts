@@ -165,6 +165,37 @@ function decode(blob: Buffer) {
   return vector;
 }
 
+/** Read-only exact vector views for experiments which need pair scores,
+ * e.g. to contrast two different suggested uses of a single source. A
+ * missing vector is a failed experiment, never a lexical fallback. */
+export function readSemanticVectors(root: string, documents: Document[], queries: string[]) {
+  const db = cache(root, false);
+  try {
+    const lookup = db.prepare<[string], { vector: Buffer }>(
+      "SELECT vector FROM vectors WHERE key=?",
+    );
+    const vectors = new Map<string, Float32Array>();
+    const h = createHash("sha256");
+    const get = (row: Input) => {
+      let vector = vectors.get(row.key);
+      if (!vector) {
+        const record = lookup.get(row.key);
+        if (!record) throw Error("Missing semantic input");
+        vector = decode(record.vector);
+        vectors.set(row.key, vector);
+        h.update(row.key).update(record.vector);
+      }
+      return vector;
+    };
+    const docs = new Map(documents.map((row) => [row.id, get(documentInput(row))] as const));
+    if (docs.size !== documents.length) throw Error("Conflicting semantic inputs");
+    const requests = new Map(queries.map((q) => [q, get(input("query", q))] as const));
+    return { docs, requests, stamp: h.digest("hex") };
+  } finally {
+    db.close();
+  }
+}
+
 type Encode = (texts: string[]) => Promise<number[][]>;
 type Progress = (kind: Kind, complete: number, total: number) => void;
 const batchMax = 16;

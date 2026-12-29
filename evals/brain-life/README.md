@@ -688,3 +688,7 @@ The [archive study](archive/) groups 81 development questions by story. It check
 ```sh
 NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive/run.mts --survey
 ```
+
+## Can work done overnight improve a later decision?
+
+[Rehearsal](sleep/) tests a writer that suggests future uses and exceptions for newly arrived evidence. [Consolidation](consolidation/) tests an additional pass connecting records that arrived weeks apart. Both use [paired fictional histories](sleep-world/) and verify what the reader could cite. The scripted tests run offline. Manual comparisons account for the writer, reader and repeated inputs separately.
