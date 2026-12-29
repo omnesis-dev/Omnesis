@@ -771,6 +771,26 @@ describe("PrivacyReviewer", () => {
       }
     });
 
+    it.each([
+      { reducedAnswer: "The venue is booked.\n" },
+      { citationReductions: [{ citation: 1, withhold: ["sourceUrl"] }] },
+    ])("is ignored beside a decision to allow: %j", async (extra) => {
+      const backend = new JsonBackend(review("allow", extra));
+      const result = await run(backend);
+      expect(result.decision).toBe("allow");
+      expect(result).not.toHaveProperty("reducedAnswer");
+      expect(backend.toolResults[0]).toMatchObject({ kind: "structured" });
+    });
+
+    it.each([
+      { reducedAnswer: "The venue is reserved." },
+      { citationReductions: [{ citation: 1, withhold: ["title"] }] },
+    ])("still sends back an allow that would change something: %j", async (extra) => {
+      const backend = new JsonBackend([review("allow", extra), review("ask")]);
+      expect((await run(backend)).decision).toBe("ask");
+      expect(backend.toolResults[0]).toMatchObject({ code: "privacy_review_invalid" });
+    });
+
     it("never becomes a release when the reviewer repeats it", async () => {
       const same = review("reduce", { reducedAnswer: "The venue is booked." });
       expect((await run(new JsonBackend([same, same]))).decision).toBe("reduce");

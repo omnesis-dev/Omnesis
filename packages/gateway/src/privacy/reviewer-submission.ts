@@ -50,7 +50,8 @@ export interface ValidatedReviewerOutput {
  * envelope carried, so a reduction naming a citation that does not exist is
  * sent back for correction rather than silently ignored.
  */
-function reviewerOutputSchema(citationCount: number) {
+function reviewerOutputSchema(candidate: ReviewedCandidate) {
+  const citationCount = candidate.citations.length;
   return z
     .object({
       decision: z.enum(["allow", "reduce", "ask", "deny"]),
@@ -75,14 +76,23 @@ function reviewerOutputSchema(citationCount: number) {
           message: "reduce requires reducedAnswer or citationReductions",
         });
       }
-      if (value.decision !== "reduce" && hasReducedAnswer) {
+      // Echoing the candidate beside another decision asks for nothing. Rejecting
+      // it would make the reviewer decide again over a formality.
+      if (
+        value.decision !== "reduce" &&
+        hasReducedAnswer &&
+        value.reducedAnswer?.trim() !== candidate.answer.trim()
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["reducedAnswer"],
           message: NON_REDUCTION_REDUCED_ANSWER_ISSUE,
         });
       }
-      if (value.decision !== "reduce" && hasCitationReductions) {
+      if (
+        value.decision !== "reduce" &&
+        !leavesCitationsAlone(candidate.citations, value.citationReductions ?? [])
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["citationReductions"],
@@ -231,7 +241,7 @@ export async function runPrivacyReviewSubmission(
 }
 
 function makeSubmissionTool(state: SubmissionState, candidate: ReviewedCandidate): ToolHandle {
-  const schema = reviewerOutputSchema(candidate.citations.length);
+  const schema = reviewerOutputSchema(candidate);
   return {
     name: "submit_privacy_review",
     description:
@@ -319,6 +329,15 @@ function contradictionOf(output: ValidatedReviewerOutput): string | null {
     : `The decision is "allow" but a finding is marked "${stricter.disposition}". Findings describe the candidate exactly as given: drop one about a detail that is not in it; if the detail is there, choose the decision that finding calls for.`;
 }
 
+/** Whether the reductions withhold only what the citations already lack. */
+function leavesCitationsAlone(
+  citations: readonly AnswerCitation[],
+  reductions: readonly AnswerCitationReduction[],
+): boolean {
+  const kept = applyCitationReductions(citations, reductions);
+  return JSON.stringify(kept) === JSON.stringify(citations);
+}
+
 /**
  * Why a "reduce" removes nothing from the candidate, or null when it does. A
  * reviewer of an already reduced answer may ask again for what is gone, which
@@ -329,9 +348,9 @@ function emptyReductionOf(
   candidate: ReviewedCandidate,
 ): string | null {
   if (output.decision !== "reduce") return null;
-  if (output.reducedAnswer !== undefined && output.reducedAnswer !== candidate.answer) return null;
-  const kept = applyCitationReductions(candidate.citations, output.citationReductions ?? []);
-  if (JSON.stringify(kept) !== JSON.stringify(candidate.citations)) return null;
+  const text = output.reducedAnswer ?? candidate.answer;
+  if (text.trim() !== candidate.answer.trim()) return null;
+  if (!leavesCitationsAlone(candidate.citations, output.citationReductions ?? [])) return null;
   return 'The decision is "reduce" but the reduction changes nothing: the text is the same and every citation field it withholds is already absent. If a restricted detail is still there, return the answer without it or withhold the field that carries it, or choose "ask" or "deny"; if none is, choose "allow".';
 }
 
