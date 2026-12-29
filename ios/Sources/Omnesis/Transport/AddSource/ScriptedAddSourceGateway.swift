@@ -21,6 +21,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     var whileStarting: (@MainActor () -> Void)?
     /// Runs inside `signIn`, while the gateway is still answering.
     var whileReading: (@MainActor () -> Void)?
+    /// Runs inside `sendSignInCode`, while the code is on its way.
+    var whileSending: (@MainActor () async -> Void)?
     private(set) var calls: [String] = []
     private(set) var signInRequests: [SignInRequest] = []
     private(set) var added: [AddSourceRequest] = []
@@ -114,6 +116,7 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     @MainActor
     func sendSignInCode(flowId: String, code: String, scope: String?) async throws {
         try call("code", [code, scope].compactMap { $0 }.joined(separator: " "))
+        await whileSending?()
     }
 
     @MainActor

@@ -170,11 +170,14 @@ final class SourceSignIn {
 
     private func show(_ next: SignInStep) {
         guard next != step else { return }
+        // The same sign-in with other details still wants the code that came back.
+        if next.route == nil || next.route != step.route {
+            answerProblem = nil
+            note = nil
+            unsentCode = nil
+        }
         if next.route != step.route { visit.reset() }
         step = next
-        answerProblem = nil
-        note = nil
-        unsentCode = nil
         guard opensNextPage, case .page = next else { return }
         opensNextPage = false
         Task { await openPage() }
@@ -261,7 +264,13 @@ final class SourceSignIn {
     func sendCaughtCode() async {
         guard let caught = unsentCode else { return }
         for attempt in 1 ... 5 {
-            guard unsentCode == caught else { return }
+            // Another answer on its way would turn this one away unsent.
+            while isSending, unsentCode == caught, !isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard unsentCode == caught, flowId != nil else {
+                return Self.log.notice("The caught code is no longer waiting to be sent")
+            }
             Self.log.notice("Sending the caught code, attempt \(attempt, privacy: .public)")
             let isUnreachable = await send(settled: AddSourceCopy.codeSubmitted) { gateway, flowId in
                 try await gateway.sendSignInCode(flowId: flowId, code: caught.code, scope: caught.scope)
