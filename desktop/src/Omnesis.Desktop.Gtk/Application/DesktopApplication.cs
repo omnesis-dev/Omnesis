@@ -49,7 +49,7 @@ internal sealed class DesktopApplication
             bool hidden = this.startsHidden && !shownBefore;
             shownBefore = true;
             if (hidden) Begin(hidden: true);
-            else Present();
+            else Open();
         };
     }
 
@@ -87,6 +87,7 @@ internal sealed class DesktopApplication
     /// <summary>Shows the window and starts what it needs.</summary>
     public void Present()
     {
+        if (leaving) return;
         shownBefore = true;
         Begin(hidden: false);
         window!.Show();
@@ -111,6 +112,13 @@ internal sealed class DesktopApplication
     public void Send(Action<AppEvents> report)
     {
         if (connection is { } current) report(current.App);
+    }
+
+    /// <summary>The owner opened the application, also while it was still finishing.</summary>
+    private void Open()
+    {
+        if (leaving) NextStart = [];
+        else Present();
     }
 
     private void Prepare()
@@ -236,13 +244,13 @@ internal sealed class DesktopApplication
         Add("about", null, _ => window?.ShowAbout());
         Add("ask", "s", question =>
         {
-            Present();
+            Open();
             string text = question!.GetString(out _);
             Send(app => app.Ask(text));
         });
         Add("notification", "s", id =>
         {
-            Present();
+            Open();
             string text = id!.GetString(out _);
             Send(app => app.Notification(text));
         });
@@ -258,7 +266,7 @@ internal sealed class DesktopApplication
     private void AddCommand(string name, AppCommand command, params string[] keys) =>
         libraryActions.Add(Add(name, null, _ =>
         {
-            Present();
+            Open();
             Send(app => app.Command(command));
         }, keys));
 
