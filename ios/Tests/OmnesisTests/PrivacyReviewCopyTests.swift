@@ -117,6 +117,49 @@ final class PrivacyReviewCopyTests: XCTestCase {
         )
     }
 
+    /// A request that cannot wait for approval names the check's own trouble,
+    /// instead of saying that the check recommended approval.
+    func testARefusalWithoutApprovalSaysWhenTheCheckItselfWasTheTrouble() {
+        for cause in [PrivacyReviewFallbackCause.requestFailed, .outputTruncated] {
+            XCTAssertEqual(
+                privacyExchangeDecisionCopy(refusedExchange(cause)),
+                "Omnesis could not verify this automatically. Nothing was shared."
+            )
+        }
+        XCTAssertTrue(
+            privacyExchangeDecisionCopy(refusedExchange(.lowConfidence))
+                .hasPrefix("The privacy check was not sure enough")
+        )
+    }
+
+    private func refusedExchange(_ cause: PrivacyReviewFallbackCause) -> PrivacyExchangePresentation {
+        PrivacyExchangePresentation(
+            taskId: "task-1",
+            conversationId: "conversation-1",
+            workflowId: "workflow-1",
+            externalAgent: PrivacyExternalAgent(displayName: "Atlas (openclaw)", source: .token),
+            workflow: PrivacyExchangeWorkflow(name: "Prepare itinerary", purpose: "Compare routes"),
+            question: "When is the user free?",
+            status: .denied,
+            outcome: .notShared,
+            createdAt: 100,
+            resolvedAt: 110,
+            sharedAnswer: nil,
+            draftAnswer: nil,
+            pendingCandidate: nil,
+            reductions: [],
+            approval: nil,
+            userDecision: nil,
+            denialReason: .approvalNotAvailable,
+            review: PrivacyExchangeReview(
+                fallbackCause: cause,
+                findings: [],
+                rationale: "An invented rationale."
+            ),
+            failure: nil
+        )
+    }
+
     func testFindingLabelsAreHumanDeduplicatedAndCapped() {
         let labels = privacyFindingLabels(
             [
