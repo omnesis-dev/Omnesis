@@ -103,8 +103,10 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(readdirSync(directory)).toEqual([]);
   });
   it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
-    const disk = join(root, "disk.vhdx"),
-      mount = join(root, "disk.txt");
+    // Apart from the other files: Windows can hold on to a disk for longer than a test may take.
+    const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
+      disk = join(folder, "disk.vhdx"),
+      mount = join(folder, "disk.txt");
     /** What diskpart says went wrong, if anything did. */
     const diskpart = (...lines: string[]): string | undefined => {
       writeFileSync(mount, lines.join("\r\n"));
@@ -135,19 +137,19 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
         prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
       ).toThrow();
     } finally {
-      // Windows looks at a new volume by itself and holds it for a moment. An attempt it refuses
-      // can still take effect, so what counts is that the file is free again.
-      await vi.waitFor(
-        () => {
-          const refused = diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
-          try {
-            rmSync(disk);
-          } catch (cause) {
-            throw new Error(refused ?? "The disk is still attached", { cause });
-          }
-        },
-        { timeout: 20_000, interval: 1_000 },
-      );
+      // Windows looks at a new volume by itself and may hold it. An attempt it refuses can still take
+      // effect, so what counts is that the file is free. A disk it never lets go of stays in the
+      // temporary folder: that says nothing about the storage directory.
+      await vi
+        .waitFor(
+          () => {
+            diskpart(`select volume ${letter}`, `remove letter=${letter} dismount`);
+            diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
+            rmSync(folder, { recursive: true });
+          },
+          { timeout: 20_000, interval: 1_000 },
+        )
+        .catch(() => {});
     }
   });
   it("never creates a missing suffix through an intermediate junction", () => {
