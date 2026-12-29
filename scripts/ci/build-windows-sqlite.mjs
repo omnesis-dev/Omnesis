@@ -77,6 +77,7 @@ export async function buildWindowsSqlite({
   npmEntry = npmJavaScriptEntry,
   headersComplete = completeNodeHeaders,
   gypEntry = (npmCli) => createRequire(pathToFileURL(npmCli)).resolve("node-gyp/bin/node-gyp.js"),
+  headerRetryDelayMs,
 } = {}) {
   if (platform !== "win32") throw new Error("Windows SQLite preparation requires Windows");
   if (!["x64", "arm64"].includes(arch)) throw new Error("Unsupported Windows SQLite architecture");
@@ -112,6 +113,7 @@ export async function buildWindowsSqlite({
       npmEntry,
       headersComplete,
       gypEntry,
+      retryDelayMs: headerRetryDelayMs,
     });
     for (const { name, root } of packages) {
       signal?.throwIfAborted();

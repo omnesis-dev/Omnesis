@@ -32,6 +32,7 @@ export async function buildWindowsUsearch({
   npmEntry = npmJavaScriptEntry,
   headersComplete = completeNodeHeaders,
   gypEntry = (npmCli) => createRequire(pathToFileURL(npmCli)).resolve("node-gyp/bin/node-gyp.js"),
+  headerRetryDelayMs,
 } = {}) {
   if (platform !== "win32") throw new Error("Windows vector preparation requires Windows");
   const { root, entry } = locate(join(cwd, "packages/gateway"));
@@ -50,6 +51,7 @@ export async function buildWindowsUsearch({
       npmEntry,
       headersComplete,
       gypEntry,
+      retryDelayMs: headerRetryDelayMs,
     });
     const built = await run(
       [nodeGyp, "rebuild", `--nodedir=${headers}`, `--arch=${arch}`, "--jobs=2"],

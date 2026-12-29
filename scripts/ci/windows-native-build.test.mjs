@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as platformBootstrap from "../lib/bootstrap-platform.mjs";
 import {
@@ -9,6 +12,7 @@ import {
   BUILD_TREE_LEAD_MS,
   describeBuildStep,
   formatProcessTree,
+  HEADER_INSTALL_ATTEMPTS,
   prepareWindowsNodeBuild,
   runWindowsBuildNode,
   windowsProcessTree,
@@ -198,27 +202,132 @@ test("lists only the step's descendants, indented by depth", () => {
   expect(formatProcessTree([], 99)).toBe("(no processes under pid 99)");
 });
 
-test("header preparation asks node-gyp to log each extracted file", async () => {
+/**
+ * Header preparation against a real scratch directory. Each scripted install
+ * outcome is `"partial"` (exits non-zero midway through extraction, as when the
+ * headers download ends early), `"incomplete"` (exits 0 but leaves a partial
+ * tree) or `"complete"`.
+ */
+function headerFixture(outcomes, overrides = {}) {
+  const scratch = mkdtempSync(join(tmpdir(), "omnesis-header-fixture-"));
+  const devdir = join(scratch, "headers");
+  const headers = join(devdir, "24.0.0");
   const calls = [];
-  await expect(
-    prepareWindowsNodeBuild({
-      scratch: "/fixture/scratch",
-      cwd: "/fixture",
-      env: {},
-      arch: "x64",
-      version: "24.0.0",
-      nodePath: "/fixture/node",
-      npmEntry: async () => "/fixture/npm-cli.js",
-      gypEntry: () => "/fixture/node-gyp.js",
-      headersComplete: async () => false,
-      run: async (args) => {
-        calls.push(args);
-        return 0;
-      },
-    }),
-  ).rejects.toThrow("complete headers");
-  expect(calls[0].slice(0, 2)).toEqual(["/fixture/node-gyp.js", "install"]);
-  expect(calls[0]).toContain("--loglevel=verbose");
+  const lines = [];
+  const options = {
+    scratch,
+    cwd: scratch,
+    env: {},
+    arch: "x64",
+    version: "24.0.0",
+    nodePath: "/fixture/node",
+    npmEntry: async () => "/fixture/npm-cli.js",
+    gypEntry: () => "/fixture/node-gyp.js",
+    retryDelayMs: 0,
+    report: (line) => lines.push(line),
+    headersComplete: async (root) => existsSync(join(root, "include/node/node_version.h")),
+    run: async (args) => {
+      calls.push({ args, startedWithLeftovers: existsSync(devdir) });
+      const outcome = outcomes[calls.length - 1];
+      mkdirSync(join(headers, "include/node/openssl"), { recursive: true });
+      writeFileSync(join(headers, "include/node/openssl/pkcs12.h"), "partial");
+      if (outcome === "partial") return 6;
+      if (outcome === "complete") {
+        writeFileSync(join(headers, "include/node/node_version.h"), "complete");
+        mkdirSync(join(headers, "x64"), { recursive: true });
+        writeFileSync(join(headers, "x64/node.lib"), "invented import library");
+      }
+      return 0;
+    },
+    ...overrides,
+  };
+  return { scratch, devdir, headers, calls, lines, options };
+}
+
+test.each(["partial", "incomplete"])(
+  "a header install that was %s is retried from an empty directory",
+  async (failure) => {
+    vi.useRealTimers();
+    const f = headerFixture([failure, "complete"]);
+    try {
+      const prepared = await prepareWindowsNodeBuild(f.options);
+      expect(prepared.headers).toBe(f.headers);
+      expect(f.calls).toHaveLength(2);
+      expect(f.calls.map((call) => call.startedWithLeftovers)).toEqual([false, false]);
+      expect(f.calls[0].args.slice(0, 2)).toEqual(["/fixture/node-gyp.js", "install"]);
+      expect(f.calls[0].args).toContain("--loglevel=verbose");
+      expect(f.calls[0].args).toContain("--ensure");
+      expect(f.lines).toEqual([
+        `[windows-native-build] node-gyp install attempt 1 of ${HEADER_INSTALL_ATTEMPTS} ${
+          failure === "partial" ? "exited with code 6" : "left incomplete headers"
+        }`,
+      ]);
+      expect(existsSync(join(f.headers, "Release/node.lib"))).toBe(true);
+      expect(existsSync(join(f.headers, "Debug/node.lib"))).toBe(true);
+    } finally {
+      rmSync(f.scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+test("header preparation fails after its last attempt and leaves no partial headers", async () => {
+  vi.useRealTimers();
+  const f = headerFixture(["partial", "incomplete", "partial", "complete"]);
+  try {
+    await expect(prepareWindowsNodeBuild(f.options)).rejects.toThrow(
+      `Could not prepare complete headers for the running Node version and architecture after ${HEADER_INSTALL_ATTEMPTS} attempts`,
+    );
+    expect(f.calls).toHaveLength(HEADER_INSTALL_ATTEMPTS);
+    expect(f.calls.every((call) => !call.startedWithLeftovers)).toBe(true);
+    expect(f.lines).toHaveLength(HEADER_INSTALL_ATTEMPTS);
+    expect(f.lines.at(-1)).toBe(
+      `[windows-native-build] node-gyp install attempt ${HEADER_INSTALL_ATTEMPTS} of ${HEADER_INSTALL_ATTEMPTS} exited with code 6`,
+    );
+    expect(existsSync(f.devdir)).toBe(false);
+  } finally {
+    rmSync(f.scratch, { recursive: true, force: true });
+  }
+});
+
+test("a header install that throws is not retried", async () => {
+  vi.useRealTimers();
+  const failure = new Error("Windows native build subprocess timeout (node-gyp install)");
+  const f = headerFixture([]);
+  const run = vi.fn(async () => {
+    throw failure;
+  });
+  try {
+    await expect(prepareWindowsNodeBuild({ ...f.options, run })).rejects.toBe(failure);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(f.scratch, { recursive: true, force: true });
+  }
+});
+
+test("an abort during the pause between attempts stops header preparation", async () => {
+  vi.useRealTimers();
+  const controller = new AbortController();
+  const f = headerFixture(["partial", "complete"]);
+  const run = f.options.run;
+  const calls = [];
+  try {
+    await expect(
+      prepareWindowsNodeBuild({
+        ...f.options,
+        signal: controller.signal,
+        retryDelayMs: 60_000,
+        run: async (args, options) => {
+          calls.push(args);
+          const code = await run(args, options);
+          setImmediate(() => controller.abort());
+          return code;
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toHaveLength(1);
+  } finally {
+    rmSync(f.scratch, { recursive: true, force: true });
+  }
 });
 
 test("process listing refuses without an absolute Windows system directory", async () => {
