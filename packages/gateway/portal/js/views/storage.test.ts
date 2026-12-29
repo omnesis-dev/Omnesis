@@ -605,3 +605,21 @@ test("Storage offers restored-work review independently of Lab and keeps capture
   expect(host.textContent).not.toMatch(/turn on recordings|record a conversation/i);
   expect(recordingReview.resumeRecordingRestoreReview).not.toHaveBeenCalled();
 });
+
+const GIB = 1024 ** 3;
+const disk = (extra = {}) => ({ id: "one", totalBytes: 1000 * GIB, availableBytes: 40 * GIB, ...extra });
+test.each([
+  ["the size limit", ["quota"], [disk()], ["Raise the limit above"], ["Free about"]],
+  ["a full disk", ["disk-used"], [disk({ bytesToFree: 30 * GIB })],
+    ["Free about 30 GiB on the gateway's disk", "Raising the size limit does not help"], ["Raise the limit above"]],
+  ["the safety reserve", ["disk-reserve"], [disk({ bytesToFree: GIB / 2 })], ["Free about 512 MiB"], ["Raise the limit above"]],
+  ["both", ["quota", "disk-used"], [disk({ bytesToFree: 30 * GIB })], ["Raise the limit above", "Free about 30 GiB"], []],
+  ["one full disk of two", ["disk-used"], [disk(), disk({ id: "two", bytesToFree: 30 * GIB })], ["Disk 2 · Free about 30 GiB"], ["Disk 1 · Free"]],
+])("a pause for %s says what ends it", async (_name, reasons, volumes, shown, absent) => {
+  api.getStorage.mockResolvedValue({ ...snapshot, pressure: { state: "blocked", reasons, volumes } });
+  await mount();
+  const notice = host.querySelector(".storage-health")!.textContent!;
+  expect(notice).toContain("They resume on their own once this is resolved.");
+  for (const text of shown) expect(notice).toContain(text);
+  for (const text of absent) expect(notice).not.toContain(text);
+});

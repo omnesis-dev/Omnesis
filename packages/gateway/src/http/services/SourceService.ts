@@ -88,6 +88,7 @@ import {
   type SourceModeTransition,
 } from "../../data/repositories/SourceModeTransitionRepository.js";
 import { getSourceMeta, getWipeEpoch, listSyncStatesForSource } from "../../db.js";
+import { listStorageRefusedSyncStates } from "../../data/repositories/SyncStateRepository.js";
 import {
   BadRequestError,
   ConflictError,
@@ -1000,6 +1001,26 @@ export class SourceService {
     const outcomes = result.sources.map((s) => `${s.sourceId}=${s.outcome}`).join(", ");
     log.info(`Sync-now: ${outcomes} in ${result.elapsedMs}ms`);
     return result;
+  }
+
+  /**
+   * Sources to sync once the gateway can store data again: enabled ones whose
+   * latest sync it refused to protect its storage, on a device that is online
+   * and not syncing them already.
+   */
+  storageRefusedSources(): string[] {
+    const refused = new Set<string>();
+    for (const row of listStorageRefusedSyncStates(this.deps.db)) {
+      const id = trySourceId(row.source_id);
+      const source = id ? getSource(this.deps.db, id) : null;
+      if (!source?.enabled) continue;
+      const host = tryDeviceId(row.last_error_device_id || row.device_id) ?? source.deviceId;
+      if (!this.deps.wsServer?.isConnected(host)) continue;
+      const reports = this.deps.syncStatus?.listMembers(source.id) ?? [];
+      if (reports.some((report) => report.state === "syncing")) continue;
+      refused.add(source.id);
+    }
+    return [...refused];
   }
 
   /**

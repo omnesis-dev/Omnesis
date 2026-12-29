@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
+import { STORAGE_REFUSED_MESSAGE } from "@omnesis/core";
 import { SourceId } from "@omnesis/types";
 import { buildSourceNotices } from "./source-notices.js";
 import type { DisplaySyncStatus } from "./sync-status.js";
@@ -15,6 +16,20 @@ const base: DisplaySyncStatus = {
 describe("buildSourceNotices", () => {
   test("a healthy source with nothing to say has no notices", () => {
     expect(buildSourceNotices(base)).toEqual([]);
+  });
+
+  test("a sync refused to protect the storage reads as a pause, not a failure", () => {
+    expect(
+      buildSourceNotices({ ...base, state: "error", errorMessage: STORAGE_REFUSED_MESSAGE }),
+    ).toEqual([
+      {
+        kind: "error",
+        severity: "warning",
+        title: "Paused to protect the gateway's storage",
+        detail: "Syncing resumes on its own once the gateway can store more data.",
+        steps: ["Open Settings → Storage to see what is needed."],
+      },
+    ]);
   });
 
   test("unknown coverage keeps the source's own reason and asks nothing", () => {

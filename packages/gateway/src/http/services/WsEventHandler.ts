@@ -2,9 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  STORAGE_REFUSED_ERROR_CODE,
+  STORAGE_REFUSED_MESSAGE,
   createLogger,
   isAuthErrorCode,
   isKnownEventType,
+  isStorageRefusalMessage,
   parseEventPayload,
   parseRequestPayload,
 } from "@omnesis/core";
@@ -146,6 +149,13 @@ export class WsEventHandler {
             );
           });
       }
+      // One stored sentence for every refusal to protect the storage, whether
+      // the collector sent the code or quoted the gateway's answer.
+      const errorMessage =
+        payload.errorCode === STORAGE_REFUSED_ERROR_CODE ||
+        isStorageRefusalMessage(payload.errorMessage)
+          ? STORAGE_REFUSED_MESSAGE
+          : payload.errorMessage;
       // Capture the reporting device's OWN prior state BEFORE the update:
       // the registry merges updates in place, so reading after update()
       // would lose the previous value, and the per-source aggregate would
@@ -166,7 +176,7 @@ export class WsEventHandler {
         coverageDetail: payload.coverageDetail,
         startedAt: payload.startedAt,
         completedAt: payload.completedAt,
-        errorMessage: payload.errorMessage,
+        errorMessage,
         remediation: payload.remediation,
         freshness: payload.freshness,
         lastUpdated: Date.now(),
@@ -207,7 +217,7 @@ export class WsEventHandler {
         (payload.state === "error" ||
           payload.state === "needs-auth" ||
           payload.state === "rate-limited") &&
-        payload.errorMessage
+        errorMessage
       ) {
         // Persist the message so it survives gateway restart. The
         // needs-auth / rate-limited cases carry a recognisable prefix
@@ -216,13 +226,7 @@ export class WsEventHandler {
         // structured remedy is persisted beside the message it explains.
         const row = this.statusRowFor(payload.sourceId, conn);
         void this.writeGate
-          .setSyncError(
-            payload.sourceId,
-            payload.errorMessage,
-            row,
-            payload.remediation,
-            conn.deviceId,
-          )
+          .setSyncError(payload.sourceId, errorMessage, row, payload.remediation, conn.deviceId)
           .catch((err) => {
             log.warn(
               `failed to persist sync error for ${payload.sourceId}: ${err instanceof Error ? err.message : String(err)}`,

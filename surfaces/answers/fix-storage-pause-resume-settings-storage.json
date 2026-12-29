@@ -1,0 +1,6 @@
+{
+  "journeys": ["settings/storage"],
+  "owed": {
+    "phones": "Say what resumes sync for each reason: raising the limit only when the size limit is reached, and for a disk how much to free (pressure.volumes[].bytesToFree)."
+  }
+}

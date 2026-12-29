@@ -35,6 +35,7 @@ import {
   sourcePermissionsRequestSchema,
   sourcePermissionsResponseSchema,
 } from "./source-permissions.js";
+import { STORAGE_REFUSED_ERROR_CODE } from "./storage-refusal.js";
 import { syncRemediationSchema } from "./sync-remediation.js";
 import { syncIssuesSchema, syncIssueAssessmentsSchema } from "./sync-issues.js";
 import { trySourceType } from "./ids.js";
@@ -850,6 +851,9 @@ const syncStatusEvent = z.object({
   startedAt: z.number().optional(),
   completedAt: z.number().optional(),
   errorMessage: z.string().optional(),
+  // What kind of failure `errorMessage` describes, when the gateway acts on
+  // it. A code this gateway does not know costs only itself.
+  errorCode: z.enum([STORAGE_REFUSED_ERROR_CODE]).optional().catch(undefined),
   // What the operator has to do before the failure behind `errorMessage` can
   // clear, authored by the provider that recognised it. Sent only with an
   // `error` state whose cause will not clear on its own; absent everywhere

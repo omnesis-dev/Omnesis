@@ -1,7 +1,0 @@
-{
-  "journeys": ["all"],
-  "notNeeded": {
-    "portal": "Only the look of the Linux and Windows apps changes: cards, titles, lists and forms follow the Mac application. Nothing a person can do was added, removed or moved between pages.",
-    "phones": "Only the look of the Linux and Windows apps changes: cards, titles, lists and forms follow the Mac application. Nothing a person can do was added, removed or moved between pages."
-  }
-}

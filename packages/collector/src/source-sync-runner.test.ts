@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  STORAGE_REFUSED_MESSAGE,
   sourcePermissionScopeDigest,
   LogLevel,
   setLogLevel,
@@ -27,6 +28,7 @@ import { FileWatcherManager } from "./file-watcher-manager.js";
 import { FreshnessProbe } from "./freshness-probe.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
 import { PreviewOutbox } from "./previews/preview-outbox.js";
+import { toSyncStatusPayload } from "./sync-status-payload.js";
 import type {
   RegisteredProvider,
   RegisteredSource,
@@ -4444,6 +4446,38 @@ describe("SourceSyncRunner — the source's version travels with every page", ()
 
     expect(prepared).toHaveLength(1);
     expect(writes.mock.calls.map(([args]) => (args as PageArgs).sourceVersion)).toEqual([1, 1]);
+  });
+});
+
+describe("SourceSyncRunner: a gateway protecting its storage", () => {
+  test("reports the refusal as a plain sentence with its code, and drops the code after", async () => {
+    const gateway = new RecordingGateway();
+    const { registry, events } = makeRegistry();
+    const source = makeDocumentSource("notes", async () => ({
+      documents: [],
+      deletedExternalIds: [],
+      cursor: null as unknown as SyncCursor,
+      hasMore: false,
+    }));
+    registry.registerProvider(makeProvider(source));
+    const runner = new SourceSyncRunner(gateway as unknown as GatewayClient, registry, 30_000);
+    const begin = vi.spyOn(gateway, "beginSyncAttempt");
+    begin.mockRejectedValueOnce(
+      new Error(
+        'Gateway error 507: {"error":"Storage limit reached.","code":"INSUFFICIENT_STORAGE"}',
+      ),
+    );
+    await runner.runOne(source);
+    expect(toSyncStatusPayload(events.at(-1)!)).toMatchObject({
+      state: "error",
+      errorMessage: STORAGE_REFUSED_MESSAGE,
+      errorCode: "insufficient-storage",
+    });
+    begin.mockRejectedValueOnce(new Error("Gateway error 500: broken"));
+    await runner.runOne(source);
+    const next = toSyncStatusPayload(events.at(-1)!);
+    expect(next.errorMessage).toBe("Gateway error 500: broken");
+    expect(next.errorCode).toBeUndefined();
   });
 });
 

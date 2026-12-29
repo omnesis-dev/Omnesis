@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle", "lifecycle/backups"],
-  "notNeeded": {
-    "linux-windows": "The shared reset and restore pages already open while the library is closed."
-  }
-}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isStorageRefusalMessage } from "@omnesis/core";
 import {
   aggregateDrivingMobilePermissionCapability,
   type MobilePermissionState,
@@ -124,6 +125,16 @@ function failureNotice(status: DisplaySyncStatus): SourceNotice | null {
         title: remediation.summary,
         ...(message ? { detail: message } : {}),
         steps: remediationSteps(remediation),
+        ...(since ? { since } : {}),
+      };
+    }
+    if (isStorageRefusalMessage(message)) {
+      return {
+        kind: "error",
+        severity: "warning",
+        title: "Paused to protect the gateway's storage",
+        detail: "Syncing resumes on its own once the gateway can store more data.",
+        steps: ["Open Settings → Storage to see what is needed."],
         ...(since ? { since } : {}),
       };
     }

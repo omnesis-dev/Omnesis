@@ -66,6 +66,7 @@ import {
 import { finishDocumentCascade } from "./absence/document-cascade.js";
 import { StorageRetentionService } from "./storage/retention.js";
 import { StorageService } from "./storage/service.js";
+import { StorageResumeSync } from "./storage/resume-sync.js";
 import { mountStorageRoutes } from "./http/routes/storage.js";
 import { getDevice, isRevokedDeviceKey } from "./data/repositories/DeviceRepository.js";
 import {
@@ -780,6 +781,7 @@ export function createServer(
     getStorageLogical?: () => StorageAccounting | null;
     getStorageIndex?: () => import("./storage/index-accounting.js").IndexStorageAccounting | null;
     onStorageService?: (service: StorageService) => void;
+    onStorageResumeSync?: (resumeSync: StorageResumeSync) => void;
     refreshStorageIfStale?: () => void;
     getStorageAccountingStatus?: () => import("./storage/accounting-status.js").StorageAccountingStatus;
     refreshStorage?: () => Promise<void>;
@@ -1810,6 +1812,15 @@ export function createServer(
     });
     mountStorageRoutes(app, storage);
     opts.onStorageService?.(storage);
+
+    const pressure = opts.storagePressure;
+    const resumeSync = new StorageResumeSync({
+      canGrow: () => ["normal", "warning"].includes(pressure.snapshot().state),
+      refusedSources: () => sourceService.storageRefusedSources(),
+      syncNow: (sourceId, timeoutMs) => sourceService.syncNow({ sourceIds: [sourceId], timeoutMs }),
+    });
+    pressure.onGrowthChange((paused) => (paused ? resumeSync.growthPaused() : resumeSync.kick()));
+    opts.onStorageResumeSync?.(resumeSync);
   }
 
   const watchRouting = new WatchRoutingService({
