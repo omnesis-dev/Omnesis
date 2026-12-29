@@ -38,7 +38,11 @@ function isFileState(value: unknown): value is LocalFileState {
     typeof value.stableId === "string" &&
     (value.fileIdentity === undefined || isExactFileIdentity(value.fileIdentity)) &&
     (value.partitionKey === undefined || typeof value.partitionKey === "string") &&
-    (value.parts === undefined || typeof value.parts === "number")
+    (value.parts === undefined || typeof value.parts === "number") &&
+    (value.missing === undefined ||
+      (isRecord(value.missing) &&
+        typeof value.missing.since === "number" &&
+        typeof value.missing.diskAway === "boolean"))
   );
 }
 

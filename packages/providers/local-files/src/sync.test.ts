@@ -810,8 +810,7 @@ describe("local-files sync", () => {
     rmSync(join(root, "gone.txt"));
     const second = await instance.sync(cursor);
     expect(second.documents).toHaveLength(0);
-    // Absence, not a tombstone: the source says what it holds and the host
-    // decides what that means for anything it stored and no longer sees.
+    // Not yet a deletion: one scan can catch a file while it is being moved.
     expect(second.presentExternalIds).toEqual([staysId]);
     expect(second.presentExternalIds).not.toContain(goneId);
     expect(second.deletedExternalIds ?? []).toHaveLength(0);
@@ -843,9 +842,9 @@ describe("local-files sync", () => {
     // is left out of the snapshot it can finally publish.
     const third = await instance.sync(blindCursor!);
     expect(third.presentExternalIds).toHaveLength(1);
-    expect(Object.keys((third.cursor as LocalFilesSyncCursor).fileMap)).not.toContain(
-      join(root, "keep.txt"),
-    );
+    expect(
+      (third.cursor as LocalFilesSyncCursor).fileMap[join(root, "keep.txt")]?.missing,
+    ).toBeDefined();
   });
 
   test("a folder that will not open leaves the rest of its parent read, and is named", async () => {
@@ -961,7 +960,10 @@ describe("local-files sync", () => {
         { partition: healthy, ids: [staysId], membershipCoverage: "all-history" },
       ]);
       expect(second.membershipCoverage).toBeUndefined();
-      expect(second.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+      expect(second.issues).toEqual([
+        expect.objectContaining({ code: "snapshot-withheld" }),
+        expect.objectContaining({ code: "local-files-pending-deletion" }),
+      ]);
       // And the dark folder's own files are still tracked, so nothing under
       // it is proposed for deletion.
       expect(Object.keys((second.cursor as LocalFilesSyncCursor).fileMap)).toContain(
@@ -1005,7 +1007,7 @@ describe("local-files sync", () => {
     }
   });
 
-  test("intentional root removal prunes state and keeps reconciling on later cycles", async () => {
+  test("a folder taken out of the settings leaves the inventory and keeps reconciling on later cycles", async () => {
     // The steady-state tick: nothing changed, so the page carries no
     // documents and no stray-document check can fire. If attribution silently
     // produced nothing, an unguarded snapshot would be `[]` — an instruction
@@ -1030,7 +1032,9 @@ describe("local-files sync", () => {
 
     const surviving = second.documents[0]!.externalId;
     expect(second.presentExternalIds).toEqual([surviving]);
-    expect((second.cursor as LocalFilesSyncCursor).fileMap[join(root, "note.txt")]).toBeUndefined();
+    expect(
+      (second.cursor as LocalFilesSyncCursor).fileMap[join(root, "note.txt")]?.missing,
+    ).toBeDefined();
     let cursor = second.cursor;
     for (let cycle = 0; cycle < 3; cycle++) {
       const page = await narrowed.sync(cursor as LocalFilesSyncCursor);

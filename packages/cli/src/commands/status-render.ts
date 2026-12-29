@@ -474,7 +474,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     }
     for (const issue of row.issues ?? []) {
       writeLine(
-        `  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}⚠ ${issue.message} ${ct("cli.status.since", { iso: new Date(issue.since).toISOString() })}${c.reset}`,
+        `  ${iconColPad}${"".padEnd(nameW + 2)}${issue.severity === "info" ? `${c.dim}ℹ` : `${c.yellow}⚠`} ${issue.message} ${ct("cli.status.since", { iso: new Date(issue.since).toISOString() })}${c.reset}`,
       );
       if (issue.remediation)
         writeLine(

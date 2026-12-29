@@ -172,6 +172,11 @@ test("successful syncs retain actionable nonfatal enumeration warnings", () => {
   expect(JSON.stringify(check)).toContain("1970-01-01T00:00:01.000Z");
   expect(JSON.stringify(check)).toContain("Check the example folder permission.");
   expect(data.syncStatus![0]!.state).toBe("synced");
+
+  data.syncStatus![0]!.issues![0]!.severity = "info";
+  expect(evaluateDoctor(data).checks.some(({ id }) => id.startsWith("sources.sync-issue."))).toBe(
+    false,
+  );
 });
 
 describe("evaluateDoctor — unreachable gateway and the config dir's lock", () => {

@@ -275,7 +275,9 @@ test.each(["file symlink", "directory junction"] as const)(
       expect(page.documents).toEqual([]);
       expect(page.deletedExternalIds ?? []).toEqual([]);
       expect(page.presentExternalIds).toEqual([id]);
-      expect(page.issues).toEqual([]);
+      expect(page.issues).toEqual([
+        expect.objectContaining({ code: "local-files-pending-deletion" }),
+      ]);
       expect((page.cursor as LocalFilesSyncCursor).fileMap[file.absolutePath]?.stableId).toBe(id);
       cursor = page.cursor;
     }
@@ -291,7 +293,9 @@ test.each(["file symlink", "directory junction"] as const)(
     });
     const removed = await excluded.sync(cursor);
     expect(removed.presentExternalIds).toEqual([]);
-    expect((removed.cursor as LocalFilesSyncCursor).fileMap[file.absolutePath]).toBeUndefined();
+    expect(
+      (removed.cursor as LocalFilesSyncCursor).fileMap[file.absolutePath]?.missing,
+    ).toBeDefined();
   },
 );
 
@@ -336,8 +340,10 @@ test("a permanent never-indexed outside alias does not hide an unrelated sibling
     const page = await source.sync(cursor);
     expect(page.documents).toEqual([]);
     expect(page.presentExternalIds).toEqual([kept]);
-    expect(page.issues).toEqual([]);
-    expect((page.cursor as LocalFilesSyncCursor).fileMap[removed]).toBeUndefined();
+    expect(page.issues).toEqual([
+      expect.objectContaining({ code: "local-files-pending-deletion" }),
+    ]);
+    expect((page.cursor as LocalFilesSyncCursor).fileMap[removed]?.missing).toBeDefined();
     cursor = page.cursor;
   }
 });
@@ -520,10 +526,12 @@ test.each([true, false])(
         expect(page.presentExternalIds?.slice().sort()).toEqual(
           (caseSensitive ? [keptId] : [keptId, historicalId]).sort(),
         );
-        expect((page.cursor as LocalFilesSyncCursor).fileMap[oldPath] !== undefined).toBe(
-          !caseSensitive,
+        expect((page.cursor as LocalFilesSyncCursor).fileMap[oldPath]?.missing !== undefined).toBe(
+          caseSensitive,
         );
-        expect(page.issues).toEqual([]);
+        expect(page.issues).toEqual(
+          caseSensitive ? [expect.objectContaining({ code: "local-files-pending-deletion" })] : [],
+        );
         cursor = page.cursor;
       }
       expect(read).not.toHaveBeenCalled();

@@ -64,14 +64,23 @@ import { exactFileIdentity, fileIdentityKey } from "./identity.js";
 import { applyWindowsEntryFlags } from "./windows-entries.js";
 import { createUnsafePathMatcher } from "./unsafe-paths.js";
 import { containsLocalPath, sameLocalPath } from "./path-boundary.js";
-import { displayLocalFilePath as displayPath } from "./paths.js";
+import { displayLocalFilePath as displayPath, nameSome } from "./paths.js";
 import { localFilesIconDataUri } from "./icons.js";
 import {
   LOCAL_FILES_FOLDER_FIELD,
   localFilesDocumentEventProfile,
 } from "./document-event-profile.js";
 import { localFilesStateSpec } from "./state.js";
-import { SKIP_RETRY_MS, UNOPENED, partsOf } from "./types.js";
+import { createDiskCheck, heldIssue, isEmptyDirectory, pendingIssue } from "./deletions.js";
+import {
+  DELETION_CONFIRM_MS,
+  DELETIONS_PER_PAGE,
+  HELD_NOTICE_MS,
+  SKIP_RETRY_MS,
+  UNOPENED,
+  partsOf,
+  toReadAgain,
+} from "./types.js";
 import type { LocalFileEntry, LocalFileState, LocalFilesSyncCursor } from "./types.js";
 
 const log = createLogger("source:local-files");
@@ -133,12 +142,6 @@ function comparePass(a: PassPosition, b: PassPosition): number {
 /** The tracked files a sync left out for one reason. */
 function skippedPaths(fileMap: Record<string, LocalFileState>, reason: string): string[] {
   return Object.keys(fileMap).filter((path) => fileMap[path]!.skipped === reason);
-}
-
-/** The first few of some paths, and how many more there are. */
-function nameSome(paths: readonly string[]): string {
-  const named = paths.slice(0, 3).map((path) => displayPath(path));
-  return named.join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
 }
 
 /** The tracked files left out as too large to read, as the issue an operator sees. */
@@ -1054,16 +1057,7 @@ export default defineSource({
         // Journal-only entries may come from an upload that never committed.
         // Keep their identity, but force them back through the read/upload path.
         const previousFileMap: Record<string, LocalFileState> = Object.fromEntries(
-          Object.entries(stored).map(([path, state]) => [
-            path,
-            {
-              ...state,
-              mtime: -1,
-              contentHash: "",
-              skipped: undefined,
-              skippedAt: undefined,
-            },
-          ]),
+          Object.entries(stored).map(([path, state]) => [path, toReadAgain(state)]),
         );
         if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
@@ -1077,6 +1071,13 @@ export default defineSource({
         // enumeration would ask for the deletion of a document that is fine.
         const allFiles = [...scan.files].sort((a, b) => a.mtime - b.mtime);
         const nowMs = Date.now();
+        // A file that is back after being missing keeps its identity, and is
+        // read again even when unchanged: its document may have been deleted
+        // while it was away.
+        for (const path of [...allFiles.map((file) => file.absolutePath), ...scan.placeholders]) {
+          const prev = previousFileMap[path];
+          if (prev?.missing) previousFileMap[path] = { ...toReadAgain(prev), missing: undefined };
+        }
         // A file that would not open is tried once a cycle: later pages of the
         // same cycle pass over the ones it already tried.
         const cycleStartedAt =
@@ -1160,7 +1161,11 @@ export default defineSource({
             const rel = relative(root, path).split(sep).join("/");
             // Explicit exclusions still mean removal; uncertainty about an
             // alias must not overrule the operator's configured boundary.
-            if (!isExcluded(rel) && !isRefusedPath(rel)) continue;
+            if (!isExcluded(rel) && !isRefusedPath(rel)) {
+              if (stateOf.missing)
+                newFileMap[path] = { ...toReadAgain(stateOf), missing: undefined };
+              continue;
+            }
           }
           if (root !== null && gappedRoots.has(root)) continue;
           disappearedPaths.push(path);
@@ -1171,7 +1176,10 @@ export default defineSource({
             if (list) list.push(stateOf);
             else disappearedByHash.set(stateOf.rawHash, [stateOf]);
           }
-          if (stateOf.inode > 0) disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
+          // Only a file that was here at the last scan is matched by inode:
+          // a filesystem soon gives a deleted file's number to another file.
+          if (stateOf.inode > 0 && !stateOf.missing)
+            disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
         }
         const disappearedRoots = new Set(disappearedPaths.map(rootOf));
         // Disappeared paths leave the cursor only where their deletions are
@@ -1353,7 +1361,7 @@ export default defineSource({
             ...(docs.length > 1 ? { parts: docs.length } : {}),
           };
         }
-        const hasMore = batch.length < filesToProcess.length;
+        const queueLeft = batch.length < filesToProcess.length;
 
         // What each folder holds, folder by folder. A folder whose walk
         // stopped short vouches for nothing; the ones that read cleanly still
@@ -1372,22 +1380,59 @@ export default defineSource({
           );
           gappedRoots.add(root);
         }
+        // A tracked file that is gone from a folder that read cleanly is
+        // remembered as missing, and reported deleted once a later scan still
+        // does not find it. One in a folder that did not read is left exactly
+        // as it was. A file whose disk may be away is never reported: the
+        // snapshot leaves it out, and the gateway waits before believing that.
+        const deletedExternalIds: string[] = [];
+        const pending: string[] = [];
+        const held: string[] = [];
+        let deletionsLeft = false;
+        if (!queueLeft) {
+          const sameDisk = createDiskCheck();
+          const emptyRoots = new Set(roots.filter(isEmptyDirectory));
+          const liveIds = new Set(
+            Object.values(newFileMap).flatMap((state) => (state.missing ? [] : [state.stableId])),
+          );
+          for (const path of disappearedPaths) {
+            const state = newFileMap[path];
+            // Claimed by the path the file moved to.
+            if (state === undefined) continue;
+            const root = rootOf(path);
+            if (root === null ? scan.gaps.size > 0 : gappedRoots.has(root)) continue;
+            // A folder taken out of the settings says nothing about a disk.
+            const diskAway =
+              root !== null && (emptyRoots.has(root) || !sameDisk(path, root, state.device));
+            const missing =
+              state.missing?.diskAway === diskAway ? state.missing : { since: nowMs, diskAway };
+            const age = nowMs - missing.since;
+            if (diskAway || age < DELETION_CONFIRM_MS) {
+              newFileMap[path] = { ...state, missing };
+              // A file never indexed has nothing in search to speak of.
+              if (state.rawHash === "") continue;
+              if (!diskAway) pending.push(path);
+              else if (age < HELD_NOTICE_MS) held.push(path);
+              continue;
+            }
+            if (deletedExternalIds.length >= DELETIONS_PER_PAGE) {
+              deletionsLeft = true;
+              break;
+            }
+            delete newFileMap[path];
+            if (!liveIds.has(state.stableId)) deletedExternalIds.push(state.stableId);
+          }
+        }
+        const hasMore = queueLeft || deletionsLeft;
         // A folder is only vouched for once the last page of the cycle has
         // run: until then the queue still holds files whose identity has not
         // been computed, and a claim naming the rest is an instruction to
         // delete them.
         if (!hasMore) {
-          // A tracked path that is gone from a folder that read cleanly is
-          // genuinely gone, and drops out of the state with the claim. One in
-          // a folder that did not is left exactly as it was.
-          for (const path of disappearedPaths) {
-            const root = rootOf(path);
-            if (root === null ? scan.gaps.size > 0 : gappedRoots.has(root)) continue;
-            delete newFileMap[path];
-          }
           let unattributed = 0;
           for (const [path, stateOf] of Object.entries(newFileMap)) {
             const root = rootOf(path);
+            if (stateOf.missing && (root !== null || scan.gaps.size === 0)) continue;
             if (root === null) {
               // An unavailable configured symlink may have lost its canonical
               // spelling. Until its root can be read, this is not evidence of
@@ -1460,18 +1505,18 @@ export default defineSource({
           );
         }
         log.info(
-          `Sync page: ${documents.length} docs, ${processed}/${cycleTotal} queue ` +
+          `Sync page: ${documents.length} docs, -${deletedExternalIds.length}, ${processed}/${cycleTotal} queue ` +
             `(tree: ${allFiles.length}, hasMore: ${hasMore}, folders vouched for: ` +
             `${strayDocument ? 0 : claims.length}/${roots.length})`,
+        );
+        const tracked = Object.fromEntries(
+          Object.entries(newFileMap).filter(([, state]) => !state.missing),
         );
         // A tracked file the scan did not reach (its folder was unreadable
         // this time, or it is evicted to the cloud) still has a document, so
         // its directory stays listed.
         knownDirectories = [
-          ...new Set([
-            ...scan.directories,
-            ...Object.keys(newFileMap).map((path) => dirname(path)),
-          ]),
+          ...new Set([...scan.directories, ...Object.keys(tracked).map((path) => dirname(path))]),
         ];
         // Persist before offering the page: even a lost upload must retry the same identities.
         await identities.write(newFileMap, generation);
@@ -1482,16 +1527,19 @@ export default defineSource({
           withheldIssue && gappedRoots.size === scan.missingRoots.length
             ? { ...withheldIssue, ...missingRootsReport(scan.missingRoots) }
             : withheldIssue;
-        const unopened = unopenedIssue(newFileMap);
-        const oversized = oversizedIssue(newFileMap, attachmentConfig.maxSizeBytes);
+        const unopened = unopenedIssue(tracked);
+        const oversized = oversizedIssue(tracked, attachmentConfig.maxSizeBytes);
         return syncPage(documents, updatedCursor, {
           hasMore,
+          deletedExternalIds,
           issues: hasMore
             ? undefined
             : [
                 ...(issue ? [issue] : []),
                 ...(unopened ? [unopened] : []),
                 ...(oversized ? [oversized] : []),
+                ...(held.length > 0 ? [heldIssue(held)] : []),
+                ...(pending.length > 0 ? [pendingIssue(pending)] : []),
               ],
           ...(permissionDenied ? { permissionDenied: true as const } : {}),
           // The whole-source form when the read was complete; folder by folder

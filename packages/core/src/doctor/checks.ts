@@ -638,6 +638,8 @@ function checkSources(d: DoctorData, ck: Checks): void {
   for (const source of sync) {
     if (source.state === "paused" || !source.issues?.length) continue;
     for (const [index, issue] of source.issues.entries()) {
+      // A note clears on its own: there is nothing here for the owner to repair.
+      if (issue.severity === "info") continue;
       ck.warn(
         "Sources & sync",
         `sources.sync-issue.${source.sourceId}.${index}`,
