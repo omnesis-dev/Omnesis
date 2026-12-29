@@ -211,12 +211,14 @@ it("signals the queued page job at the shared deadline and discards late titles"
   expect(flag.requested()).toBe(true);
   const result = await pending;
   blocked.resolve("late title");
-  expect(result).toEqual({
-    systemPromptSection: "profile",
-    modelNote: "",
-    guardStart: expect.any(Function),
-    refresh: undefined,
-  });
+  const onTime = { systemPromptSection: "profile", modelNote: "" };
+  expect(result).toMatchObject(onTime);
+  expect(result.guardStart!()()).toBe(true);
+  // Rechecking the surviving profile must never revive a timed-out title.
+  await result.refresh!();
+  expect(result).toMatchObject(onTime);
+  await result.confirmInherited!();
+  expect(result).toMatchObject(onTime);
 });
 
 it.each(["abort", "deadline"])("signals an abandoned survey graph on %s", async (reason) => {

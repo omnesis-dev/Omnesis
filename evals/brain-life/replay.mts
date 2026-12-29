@@ -13,6 +13,7 @@ import {
   publishKnowledgeCues,
 } from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
 import { matchWorldChanges } from "@omnesis/gateway/src/brain/knowledge/world-routing.js";
+import { createDocumentCaptionsTable } from "@omnesis/gateway/src/data/document-captions.js";
 import { history, inventory, type Entry } from "./history.js";
 import type { Episode } from "./types.js";
 
@@ -42,8 +43,12 @@ export function validate(episodes: Episode[]) {
 export function database(): Database.Database {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT);
+ -- Keep the forced source and title access paths used by originalBridge.
+ CREATE INDEX idx_documents_source_id ON documents(source_id);
+ CREATE INDEX idx_documents_title_source ON documents(source_id, LOWER(title)) WHERE title IS NOT NULL;
  CREATE VIRTUAL TABLE shelf USING fts5(id UNINDEXED,title,content,tokenize='unicode61');
  CREATE TABLE days(date TEXT PRIMARY KEY, summary TEXT);`);
+  createDocumentCaptionsTable(db);
   createKnowledgeTables(db);
   return db;
 }

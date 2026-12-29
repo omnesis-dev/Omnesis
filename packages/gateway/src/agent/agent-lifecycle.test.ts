@@ -112,8 +112,8 @@ describe("AgentLifecycle", () => {
     const errorSpy = vi.spyOn(log, "error");
     const warnSpy = vi.spyOn(log, "warn");
 
-    // The disabled / unresolved paths never build an AgentService, so the
-    // port/runtime collaborators are never dereferenced — empty stubs are safe.
+    // Boot and note-tool construction prepare the original-read transaction.
+    // Tests that use it for a turn supply a real database.
     const recoverInterruptedAnswerTasks = vi.fn(async () => 0);
     const expirePrivacyApprovals = vi.fn(async () => 0);
     const deps: AgentLifecycleDeps = {
@@ -126,6 +126,7 @@ describe("AgentLifecycle", () => {
       indexDb: {} as AgentLifecycleDeps["indexDb"],
       db: {
         prepare: () => ({ get: () => undefined }),
+        transaction: (run: () => void) => run,
       } as unknown as AgentLifecycleDeps["db"],
       searchPipeline: {} as AgentLifecycleDeps["searchPipeline"],
       syncStatus: {} as AgentLifecycleDeps["syncStatus"],
