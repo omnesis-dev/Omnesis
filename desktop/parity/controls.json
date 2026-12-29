@@ -91,10 +91,6 @@
       "controls": ["chat-failure-message", "chat-failure-details"]
     },
     {
-      "reason": "The shared notes page shows what came through a phone's share sheet in a change of its own.",
-      "controls": ["notes-shared-*", "notes-shared-retry"]
-    },
-    {
       "reason": "The shared checklist and Add a source lead to reconnecting in a change of their own.",
       "controls": ["setup-reconnect-collector", "finding-sources-reconnect"]
     },

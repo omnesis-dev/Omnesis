@@ -1,6 +1,0 @@
-{
-  "journeys": ["notes"],
-  "owed": {
-    "linux-windows": "Show shared documents inline with per-item processing status in desktop note history. The desktop views currently show the annotation and agent receipt."
-  }
-}
