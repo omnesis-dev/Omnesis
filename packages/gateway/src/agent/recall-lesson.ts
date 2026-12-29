@@ -152,11 +152,10 @@ export class RecallTrace {
    * delivered both originals, irrespective of their citation order. */
   repeat(rows: OriginalRead[], fingerprint: string) {
     const { first } = this;
-    if (
-      first?.fingerprint === fingerprint &&
+    return first?.fingerprint === fingerprint &&
       rows.every((row) => first.ids.includes(row.documentId))
-    )
-      return first.since;
+      ? first.since
+      : undefined;
   }
 
   /** Leave ordinary single searches alone. An incomplete or ungrounded
