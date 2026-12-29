@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { commandTimeoutError } from "./command-timeout.js";
-import { spawnWindowsJob, type WindowsJobProcess } from "./windows-job.js";
+import { bootstrapWindowsWorker, spawnWindowsJob, type WindowsJobProcess } from "./windows-job.js";
 import { prepareWindowsNativeWorker } from "./windows-worker-cache.js";
 
 // The POSIX side of a buffered run names its timeouts the same way.
@@ -24,7 +24,7 @@ export async function execWindowsJob(
   if (opts.signal?.aborted) {
     throw Object.assign(new Error("The operation was aborted"), { code: "ABORT_ERR" });
   }
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const started = performance.now();
   const timeout = opts.timeout !== undefined && opts.timeout > 0 ? opts.timeout : undefined;
   let proc: WindowsJobProcess;

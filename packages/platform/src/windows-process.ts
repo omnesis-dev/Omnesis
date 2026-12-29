@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { windowsFilesystemInvocation } from "./windows-job.js";
+import { bootstrapWindowsWorker, windowsFilesystemInvocation } from "./windows-job.js";
 import { prepareWindowsNativeWorker } from "./windows-worker-cache.js";
 import {
   runWindowsOwnedProcess,
@@ -38,7 +38,7 @@ function invocation(operation: Operation) {
     )
   )
     throw new Error("Invalid owned Windows process identity");
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const start = Date.now();
   const metadata = Buffer.from(
     JSON.stringify(
