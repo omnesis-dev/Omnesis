@@ -1,0 +1,9 @@
+{
+  "journeys": ["sources/add"],
+  "notNeeded": {
+    "portal": "Only the iPhone app offers to send a waiting code by hand while it also retries by itself, and dropped the code when the two met. Android keeps a code that another answer holds up (SourceSignIn.send answers true), the Mac app (SourceFlow.deliver) and the shared application (sign-in.ts #deliver) send it from one loop of their own, and the portal keeps no code to send again.",
+    "android": "Only the iPhone app offers to send a waiting code by hand while it also retries by itself, and dropped the code when the two met. Android keeps a code that another answer holds up (SourceSignIn.send answers true), the Mac app (SourceFlow.deliver) and the shared application (sign-in.ts #deliver) send it from one loop of their own, and the portal keeps no code to send again.",
+    "macos": "Only the iPhone app offers to send a waiting code by hand while it also retries by itself, and dropped the code when the two met. Android keeps a code that another answer holds up (SourceSignIn.send answers true), the Mac app (SourceFlow.deliver) and the shared application (sign-in.ts #deliver) send it from one loop of their own, and the portal keeps no code to send again.",
+    "linux-windows": "Only the iPhone app offers to send a waiting code by hand while it also retries by itself, and dropped the code when the two met. Android keeps a code that another answer holds up (SourceSignIn.send answers true), the Mac app (SourceFlow.deliver) and the shared application (sign-in.ts #deliver) send it from one loop of their own, and the portal keeps no code to send again."
+  }
+}

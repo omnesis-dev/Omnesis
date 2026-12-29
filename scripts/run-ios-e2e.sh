@@ -80,6 +80,7 @@ if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
 fi
 
 cleanup() {
+  if [[ -n "${LOAD_PID:-}" ]]; then kill "$LOAD_PID" 2>/dev/null || true; fi
   echo "→ Stopping synth gateway…"
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
   "$ROOT/scripts/ci/native-live-fixture.sh" stop
@@ -266,6 +267,14 @@ xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 
 echo "→ Running the app's screens against the gateway…"
+# How busy the machine is while the screens are driven, to tell a system process
+# that got no time from one that got stuck (#2389).
+while sleep 10; do
+  date -u +%FT%TZ
+  uptime
+  ps -Aro %cpu,command | cut -c1-110 | head -12
+done >"$OMNESIS_CONFIG_DIR/logs/host-load.log" 2>&1 &
+LOAD_PID=$!
 ui_status=0
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
   -project Omnesis.xcodeproj \
@@ -278,7 +287,15 @@ node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui
 xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
   --predicate 'subsystem == "dev.omnesis.ios" AND category BEGINSWITH "signin"' 2>&1 |
   tee "$OMNESIS_CONFIG_DIR/logs/sign-in.log" || true
-if [[ "$ui_status" -ne 0 ]]; then exit "$ui_status"; fi
+kill "$LOAD_PID" 2>/dev/null || true
+if [[ "$ui_status" -ne 0 ]]; then
+  # What the system's browser did with the pages it was given: most of a failed
+  # sign-in happens in Apple's processes, which the app's own log does not show.
+  xcrun simctl spawn "$SIMULATOR" log show --style compact --last 40m \
+    --predicate 'process IN {"SafariViewService", "com.apple.WebKit.Networking", "trustd", "AuthenticationServicesAgent"} OR (process == "Omnesis" AND subsystem IN {"com.apple.network", "com.apple.CFNetwork", "com.apple.AuthenticationServices"})' \
+    >"$OMNESIS_CONFIG_DIR/logs/system-browser.log" 2>&1 || true
+  exit "$ui_status"
+fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
   >"$RESULT_DIR/ui-tests.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/ui-tests.json" "$LIVE_UI_SUITE"
