@@ -65,7 +65,11 @@ struct SourceSetupView: View {
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
         .onDisappear {
             flow.pages -= 1
-            Task { if flow.pages == 0 { await flow.leave() } }
+            Task {
+                // A window that is made again for the same library opens this page again a moment later.
+                if store.isChosen(flow) { try? await Task.sleep(for: .seconds(2)) }
+                if flow.pages == 0 { await flow.leave() }
+            }
         }
     }
 

@@ -1659,6 +1659,12 @@ final class DesktopStore {
         }
     }
 
+    /// Whether the Sources page still means to show this setup.
+    func isChosen(_ draft: DesktopSourceFlow) -> Bool {
+        let id = draft.descriptor.id
+        return sourceDrafts[id] === draft && (startingSource?.id == id || sourceCatalog?.chosen?.id == id)
+    }
+
     /// Goes on with the same library through the credential it gave this application, keeping the
     /// source that is being set up.
     private func takeOwnCredential(_ connection: DesktopConnection) -> Bool {

@@ -61,10 +61,11 @@ final class DesktopFirstCredentialTests: XCTestCase {
         defer {
             window.contentView = nil
             window.close()
+            store.api = nil
             library.close()
         }
         let draft = store.sourceDraft(descriptor, api: library.api)
-        try await wait { draft.pages == 1 && draft.descriptorDeviceId == "local" }
+        try await wait("the form", draft) { draft.pages == 1 && draft.descriptorDeviceId == "local" }
         draft.params["folders"] = "Unfinished folder"
         draft.credentials = ["key": "fictional-value"]
 
@@ -73,9 +74,12 @@ final class DesktopFirstCredentialTests: XCTestCase {
         XCTAssertFalse(next === library.api)
         XCTAssertEqual(next.connection.token, "own-token")
         XCTAssertTrue(draft.api === next)
-        try await wait { draft.pages == 1 }
-        // The page that was replaced has gone by now, and it must not have ended the setup.
+        // The page that is replaced goes away and the new one opens, in either order.
         try await Task.sleep(for: .milliseconds(200))
+        try await wait("the form on the new credential", draft) { draft.pages == 1 }
+        // The page that was replaced has gone by now, and it must not have ended the setup.
+        try await Task.sleep(for: .milliseconds(2500))
+        XCTAssertEqual(draft.pages, 1)
         XCTAssertTrue(store.sourceDraft(descriptor, api: next) === draft)
         XCTAssertEqual(store.sourceCatalog?.chosen?.id, "mail")
         XCTAssertEqual(draft.params["folders"], "Unfinished folder")
@@ -88,8 +92,12 @@ final class DesktopFirstCredentialTests: XCTestCase {
 
     func testASourceStartedFromTheSourcesPageStaysOpenToo() throws {
         let library = try SourceRenderFixtures.library()
-        defer { library.close() }
         let store = try open(library.api)
+        defer {
+            // The new credential starts a read of the library, which must not outlive its session.
+            store.api = nil
+            library.close()
+        }
         store.startingSource = try mail()
         store.state = try state(library.api.connection.url, token: "own-token", device: "app")
         XCTAssertEqual(store.startingSource?.id, "mail")
@@ -118,10 +126,14 @@ final class DesktopFirstCredentialTests: XCTestCase {
         }
     }
 
-    private func wait(_ condition: () -> Bool) async throws {
+    private func wait(_ what: String, _ draft: DesktopSourceFlow, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("The page did not settle") }
+            guard ContinuousClock.now < deadline else {
+                return XCTFail(
+                    "Timed out waiting for \(what): \(draft.pages) pages, computer \(draft.descriptorDeviceId ?? "none"), \(draft.error ?? "no error")"
+                )
+            }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
