@@ -30,6 +30,9 @@ describe("Markdown copy payloads", () => {
       const result = renderCopyableMarkdown(`${fence}\n\n42 example street  \nExampleville\n${fence}`);
       expect(result.targets[0].text).toBe("\n42 example street  \nExampleville\n");
     }
+    for (const content of ["a\n\n", "a\n\n\n", "\n"]) {
+      expect(renderCopyableMarkdown(`\`\`\`\n${content}\`\`\``).targets[0].text).toBe(content);
+    }
     expect(renderCopyableMarkdown("```\n```").targets[0].text).toBe("");
     expect(renderCopyableMarkdown("```\na\n").targets).toEqual([]);
     expect(renderCopyableMarkdown("```\na\n~~`").targets).toEqual([]);
