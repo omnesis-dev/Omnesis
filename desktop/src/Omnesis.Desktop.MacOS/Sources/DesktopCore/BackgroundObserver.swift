@@ -35,6 +35,8 @@ public enum DesktopBackgroundObserver {
     }
 
     public struct StillClosing: LocalizedError {
+        public init() {}
+
         public var errorDescription: String? {
             "Omnesis is still closing your old library, so nothing was changed. Try again in a moment."
         }
