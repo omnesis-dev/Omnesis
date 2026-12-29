@@ -124,7 +124,7 @@ describe("files deleted from a folder the local-files source indexes", () => {
     const before = lastSynced();
     // A sync that commits within the millisecond of the last one stores the same time.
     const started = performance.now();
-    await expect.poll(() => performance.now(), { interval: 2 }).toBeGreaterThan(started + 2);
+    await vi.waitFor(() => expect(performance.now()).toBeGreaterThan(started + 2), { interval: 2 });
     expect(collector.engine.triggerSync(sourceId).triggered).toContain(sourceId);
     await waitForCondition(
       () => Promise.resolve(lastSynced() !== before && status()?.state === "idle"),
