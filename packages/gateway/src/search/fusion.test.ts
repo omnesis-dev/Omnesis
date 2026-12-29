@@ -132,6 +132,28 @@ describe("rrfFuse with an image list", () => {
     });
   });
 
+  test("ranks the best photo first though others have a description that fits loosely", () => {
+    const described = ["d1", "d2", "d3"];
+    const results = rrfFuse(
+      described.map((id, i) => makeCandidate(id, i + 5)),
+      described.map((id, i) => makeCandidate(id, i + 5)),
+      { ...OPTS, imageWeight: 2 },
+      [],
+      ["best", ...described].map((id, i) => makeCandidate(id, i + 1, { score: 1 })),
+    );
+    expect(results.map((r) => r.documentId)).toEqual(["best", ...described]);
+  });
+
+  test("never ranks a document lower for having a picture that matched", () => {
+    const text = [makeCandidate("a", 1), makeCandidate("scan", 2), makeCandidate("b", 3)];
+    const doubtful = [makeCandidate("scan", 40, { score: 0.2 })];
+    const [plain, pictured] = [[], doubtful].map((images) => rrfFuse(text, text, OPTS, [], images));
+    expect(pictured!.map((r) => [r.documentId, r.score])).toEqual(
+      plain!.map((r) => [r.documentId, r.score]),
+    );
+    expect(pictured![1]).toMatchObject({ documentId: "scan", imageMatch: true });
+  });
+
   test("puts a doubtful picture below the best text and a sure one beside it", () => {
     const text = [makeCandidate("t1", 1), makeCandidate("t2", 1), makeCandidate("t3", 30)];
     const order = (strength: number) =>
