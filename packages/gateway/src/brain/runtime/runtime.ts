@@ -335,6 +335,7 @@ export function buildCognitionToolset(
     ports: deps.basePorts,
     planStore: deps.planStore ?? new PlanStore(),
     experimental: deps.experimental ?? experimentalVisible(),
+    imageUnderstanding: () => labFeatureEnabled(deps.db, "imageUnderstanding"),
     // The Brain reconciles against facts and its own annotations; the date
     // mentions of the documents it reads are a lead it asks for by name.
     temporalDefaultOrigins: ["projection", "annotation"],
@@ -1027,6 +1028,9 @@ export async function createCognitionRuntime(
         const fetchMany = tools[fetchManyIndex]!;
         tools[fetchManyIndex] = {
           ...fetchMany,
+          get description() {
+            return fetchMany.description;
+          },
           async invoke(rawArgs, context) {
             const result = await fetchMany.invoke(rawArgs, context);
             if (

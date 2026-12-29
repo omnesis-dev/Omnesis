@@ -11,13 +11,20 @@
  *    sign-in has lapsed on the study computer. The mail sign-in opens a page
  *    that comes back to the computer itself; the calendar asks for a code. The
  *    calendar was added before its type could be shared by several devices.
+ *    The mail can read its pictures again on their own.
  *  - `example-files` signs in at a provider that really checks: its page has
  *    Approve and Decline, and the code it ends with is exchanged. Its saved
  *    credentials list `localhost` and a sign-in page, and each sign-in ends on
  *    the one a collector would choose.
  *  - `example-ledger` signs in with a hosted widget and needs credentials.
  *  - `example-folder` needs no sign-in, takes a folder of its own on each
- *    device, can be shared by both computers, and imports history.
+ *    device, can be shared by both computers, and imports history. Only
+ *    reading it all again reaches its older pictures.
+ *  - `example-album` and `example-scans` hold pictures; see
+ *    `native-live-pictures.ts`.
+ *
+ * `startPictureComputer` is one more computer, with pictures only, for the
+ * journeys of `picture-stage.ts`.
  */
 
 import { GatewayWsClient } from "@omnesis/gateway-client";
@@ -34,6 +41,19 @@ import {
   serveSignInPage,
   type ServerTls,
 } from "./fake-oauth-provider.js";
+import {
+  ALBUM_ID,
+  ALBUM_TYPE,
+  GALLERY_ID,
+  GALLERY_TYPE,
+  JOURNEY_CONTENTS,
+  PICTURE_CONTENTS,
+  SCANS_TYPE,
+  fillAlbum,
+  fillGallery,
+  fillScans,
+  readAlbum,
+} from "./native-live-pictures.js";
 
 const ACCOUNT = "maya.reeves@example.com";
 /** Another computer than the one a client runs on, which the command line tells apart by name. */
@@ -44,6 +64,8 @@ const HOSTABLE = [
   "example-files",
   "example-ledger",
   "example-folder",
+  ALBUM_TYPE,
+  SCANS_TYPE,
 ];
 const CAPABILITIES = {
   platform: "linux",
@@ -51,6 +73,11 @@ const CAPABILITIES = {
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
   memberScopedParams: { "example-calendar": [], "example-files": [], "example-folder": ["folder"] },
+  resyncContents: {
+    "example-mail": [{ content: "pictures", narrow: true, note: "may-miss-inline" }],
+    "example-folder": [{ content: "pictures", narrow: false }],
+    ...PICTURE_CONTENTS,
+  },
   syncLease: true,
   deviceDoctor: true,
   sourcePermissions: true,
@@ -138,6 +165,12 @@ const DESCRIPTORS = [
       fields: [{ key: "archive", label: "Archive", type: "path", required: true }],
     },
   }),
+  descriptor(ALBUM_TYPE, "Example Album", { pictureCopies: true }),
+  descriptor(SCANS_TYPE, "Example Scans", { pictureCopies: true }),
+];
+const PICTURE_DESCRIPTORS = [
+  ...DESCRIPTORS.filter(({ id }) => id === ALBUM_TYPE || id === SCANS_TYPE),
+  descriptor(GALLERY_TYPE, "Example Gallery", { pictureCopies: true }),
 ];
 
 const CREDENTIALS = {
@@ -223,10 +256,11 @@ async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
 }
 
 function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptions | undefined) {
-  const { returnTo, otherWay } = chooseReturn(
+  const { returnTo, otherWay, ways } = chooseReturn(
     `${FILES_REDIRECT} ${files.page}`,
     "",
     options ?? { localhost: "paste", page: false, gateways: [], skip: [] },
+    FILES_REDIRECT,
   );
   const redirectUri = returnTo.via === "page" ? returnTo.page : FILES_REDIRECT;
   files.redirects.set(flowId, redirectUri);
@@ -245,11 +279,12 @@ function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptio
     url: url.toString(),
     ...returnTo,
     ...(otherWay ? { otherWay } : {}),
+    ...(ways ? { ways } : {}),
   };
 }
 
 function finishFiles(computer: Computer, flowId: string, code: string): void {
-  const { provider, client, redirects } = computer.files;
+  const { provider, client, redirects } = computer.files!;
   const ok = provider.spend(code, client, redirects.get(flowId) ?? "");
   redirects.delete(flowId);
   computer.ws.emitEvent("auth.complete", {
@@ -261,28 +296,39 @@ function finishFiles(computer: Computer, flowId: string, code: string): void {
 }
 
 interface Computer {
-  files: FilesSignIn;
+  /** Absent on a computer that cannot host `example-files`. */
+  files?: FilesSignIn;
   deviceId: string;
   token: string;
   gatewayUrl: string;
   ws: GatewayWsClient;
+  descriptors: typeof DESCRIPTORS;
   configured: Set<string>;
   credentialsSaved: boolean;
   imports: Map<string, NodeJS.Timeout>;
 }
 
-async function post<T>(url: string, token: string | undefined, body: unknown): Promise<T> {
+async function send<T>(
+  method: string,
+  url: string,
+  token: string | undefined,
+  body: unknown,
+): Promise<T> {
   const response = await fetch(url, {
-    method: "POST",
+    method,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`POST ${url}: ${response.status} ${await response.text()}`);
+  if (!response.ok)
+    throw new Error(`${method} ${url}: ${response.status} ${await response.text()}`);
   return (await response.json()) as T;
 }
+
+const post = <T>(url: string, token: string | undefined, body: unknown) =>
+  send<T>("POST", url, token, body);
 
 async function host(
   computer: Computer,
@@ -330,7 +376,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   const flowId = String(payload.flowId ?? "");
   switch (type) {
     case "source.descriptors":
-      return { descriptors: DESCRIPTORS, hostname: HOSTNAME };
+      return { descriptors: computer.descriptors, hostname: HOSTNAME };
     case "sources.snapshot": {
       const sources = payload.sources as Array<{ id: string }>;
       computer.configured = new Set(sources.map(({ id }) => id));
@@ -385,6 +431,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
       return { sourceIds };
     }
     case "source.sync":
+      if (payload.sourceId === ALBUM_ID) await readAlbum(computer);
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
       const sourceIds = accountSources(computer, String(payload.accountId));
@@ -416,14 +463,14 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           id: "first",
           challenge:
             CHALLENGES[String(payload.sourceType)] ??
-            filesChallenge(computer.files, flowId, payload.returns as ReturnOptions | undefined),
+            filesChallenge(computer.files!, flowId, payload.returns as ReturnOptions | undefined),
           expectsAnswer: true,
         }),
       );
       return { started: true };
     case "auth.code":
       later(() =>
-        computer.files.redirects.has(flowId)
+        computer.files?.redirects.has(flowId)
           ? finishFiles(computer, flowId, String(payload.code))
           : finishSignIn(computer, flowId),
       );
@@ -494,7 +541,11 @@ async function pair(
   gatewayUrl: string,
   adminToken: string,
   name: string,
-  files: FilesSignIn,
+  {
+    capabilities = CAPABILITIES,
+    descriptors = DESCRIPTORS,
+    files,
+  }: { capabilities?: DeviceCapability; descriptors?: typeof DESCRIPTORS; files?: FilesSignIn },
 ): Promise<Computer> {
   const paired = await post<{ device: { id: string }; token: string }>(
     `${gatewayUrl}/admin/devices`,
@@ -503,16 +554,17 @@ async function pair(
       name,
       kind: "collector",
       scopes: ["read", "write:*", "admin"],
-      capabilities: { ...CAPABILITIES, multiDeviceModes: {} },
+      capabilities: { ...capabilities, multiDeviceModes: {} },
     },
   );
-  const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities: CAPABILITIES });
+  const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities });
   const computer: Computer = {
     files,
     deviceId: paired.device.id,
     token: paired.token,
     gatewayUrl,
     ws,
+    descriptors,
     configured: new Set(),
     credentialsSaved: false,
     imports: new Map(),
@@ -535,13 +587,45 @@ async function connect({ ws, deviceId }: Computer): Promise<void> {
 export interface FixtureCollectors {
   studyDeviceId: string;
   hallDeviceId: string;
+  albumSourceId: string;
+  scansSourceId: string;
   /** The return address of the sign-in page `example-files` can end on. */
   signInPage: string;
   close(): Promise<void>;
 }
 
 /**
- * Pairs both computers and leaves the study's sign-in to Example lapsed. With
+ * A computer's pictures. The album was read while its small copies were
+ * switched off, so switching them on offers its older pictures; with
+ * `scansRead`, so were the scans.
+ */
+async function hostPictures(
+  study: Computer,
+  adminToken: string,
+  scansRead = false,
+): Promise<Pick<FixtureCollectors, "albumSourceId" | "scansSourceId">> {
+  const [albumSourceId, scansSourceId] = await host(
+    study,
+    [ALBUM_TYPE, SCANS_TYPE].map((type) => ({ type, accountId: "local" })),
+  );
+  const read = [
+    { id: ALBUM_ID, fill: fillAlbum },
+    ...(scansRead ? [{ id: scansSourceId!, fill: fillScans }] : []),
+  ];
+  for (const { id, fill } of read) {
+    const settings = `${study.gatewayUrl}/admin/sources/${encodeURIComponent(id)}/settings`;
+    const keepCopies = (keep: boolean) =>
+      send("PATCH", settings, adminToken, { set: { documentPreviews: keep } });
+    await keepCopies(false);
+    await fill(study);
+    await keepCopies(true);
+  }
+  return { albumSourceId: albumSourceId!, scansSourceId: scansSourceId! };
+}
+
+/**
+ * Pairs both computers, leaves the study's sign-in to Example lapsed and gives
+ * it its pictures, so the gateway has Image Understanding switched on. With
  * `tls`, the provider of `example-files` is on HTTPS.
  */
 export async function startFixtureCollectors(
@@ -550,8 +634,8 @@ export async function startFixtureCollectors(
   tls?: ServerTls,
 ): Promise<FixtureCollectors> {
   const files = await startFilesSignIn(tls);
-  const study = await pair(gatewayUrl, adminToken, "study computer", files);
-  const hall = await pair(gatewayUrl, adminToken, "hall computer", files);
+  const study = await pair(gatewayUrl, adminToken, "study computer", { files });
+  const hall = await pair(gatewayUrl, adminToken, "hall computer", { files });
   const lapsed = await host(
     study,
     ["example-mail", "example-calendar"].map((type) => ({ type, accountId: ACCOUNT })),
@@ -559,14 +643,51 @@ export async function startFixtureCollectors(
   await connect(study);
   await connect(hall);
   for (const id of lapsed) report(study, id, "needs-auth");
+  const pictures = await hostPictures(study, adminToken);
   return {
     studyDeviceId: study.deviceId,
     hallDeviceId: hall.deviceId,
+    ...pictures,
     signInPage: files.page,
     close: async () => {
       study.ws.disconnect();
       hall.ws.disconnect();
       await files.close();
     },
+  };
+}
+
+/** A computer that hosts pictures alone, and how to take it away. */
+export interface PictureComputer {
+  deviceId: string;
+  gallerySourceId: string;
+  albumSourceId: string;
+  scansSourceId: string;
+  disconnect(): void;
+}
+
+export async function startPictureComputer(
+  gatewayUrl: string,
+  adminToken: string,
+): Promise<PictureComputer> {
+  const studio = await pair(gatewayUrl, adminToken, "studio computer", {
+    capabilities: {
+      ...CAPABILITIES,
+      hostableSourceTypes: PICTURE_DESCRIPTORS.map(({ id }) => id),
+      multiDeviceModes: {},
+      memberScopedParams: {},
+      resyncContents: JOURNEY_CONTENTS,
+    } as unknown as DeviceCapability,
+    descriptors: PICTURE_DESCRIPTORS,
+  });
+  await connect(studio);
+  await host(studio, [{ type: GALLERY_TYPE, accountId: "local" }]);
+  await fillGallery(studio);
+  const older = await hostPictures(studio, adminToken, true);
+  return {
+    deviceId: studio.deviceId,
+    gallerySourceId: GALLERY_ID,
+    ...older,
+    disconnect: () => studio.ws.disconnect(),
   };
 }

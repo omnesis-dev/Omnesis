@@ -5,13 +5,19 @@ import { notResponding, plainName, providerName } from "../../library/model-name
 import { Screen } from "../../app/navigator.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { firstSource } from "../first-source.js";
 import { showSettings } from "../links.js";
-import { placeTitles } from "../titles.js";
 import { Chat, type ModelInfo, type Origin } from "./chat.js";
 import { composerView } from "./composer-view.js";
 import { sourcesView } from "./sources-view.js";
-import { documents, researchView, TurnsView } from "./turns-view.js";
+import {
+  documents,
+  documentsPassing,
+  researchView,
+  SECONDARY_ICON,
+  TurnsView,
+} from "./turns-view.js";
 import type { App } from "../../app/app.js";
 import type { Evidence } from "./evidence.js";
 
@@ -33,6 +39,8 @@ export class AskScreen extends Screen {
   readonly #app: App;
   readonly #chat: Chat;
   readonly #turns: TurnsView;
+  readonly #pictures: DocumentPictures;
+  #cited: readonly Evidence[] = [];
   #sourcesOpen = false;
   #sources: { readonly evidence: readonly Evidence[]; readonly node: UiNode } | undefined;
 
@@ -40,8 +48,11 @@ export class AskScreen extends Screen {
     super();
     this.#app = app;
     this.#chat = this.adopt(new Chat(app, conversation, question));
+    this.#pictures = new DocumentPictures(app, { descriptions: true });
+    this.own(() => this.#pictures.dispose());
     this.#turns = new TurnsView(
       app,
+      this.#pictures,
       {
         edit: (text) => this.#chat.edit(text),
         askAgain: (text) => app.run(this.#chat.send(text)),
@@ -55,6 +66,30 @@ export class AskScreen extends Screen {
         this.#turns.reset();
         this.#sources = undefined;
       }),
+    );
+    this.own(
+      this.#pictures.subscribe(() => {
+        this.#turns.reset();
+        this.#sources = undefined;
+        this.changed();
+      }),
+    );
+    const followEvidence = (): void => {
+      const { items } = this.#chat.transcript.evidence;
+      if (items === this.#cited) return;
+      this.#cited = items;
+      void this.#pictures.load(
+        items.flatMap((item) =>
+          "document" in item ? item.document.ref.documentId : (item.record.boundDocumentId ?? []),
+        ),
+      );
+    };
+    this.own(this.#chat.subscribe(followEvidence));
+    followEvidence();
+    this.own(
+      this.#chat.subscribe(
+        () => void this.#pictures.load(documentsPassing(this.#chat.transcript.turns)),
+      ),
     );
     let provider: string | undefined;
     const followModel = (): void => {
@@ -78,21 +113,22 @@ export class AskScreen extends Screen {
       chat.opening ||
       transcript.turns.length > 0 ||
       chat.origin !== undefined ||
-      (chat.held !== undefined && !chat.needsModel);
+      chat.held !== undefined;
     return ui.page(
       {
-        title: placeTitles.ask.title,
+        title: "Ask Omnesis",
         width: "full",
         scrolls: false,
+        glow: !talking && !chat.missing && !chat.needsModel,
         actions: ui.button({
           name: "chat-new",
           title: "New Conversation",
-          symbol: "ask",
+          symbol: "compose",
           style: "flat",
           iconOnly: true,
           onActivate: () => this.#app.show("ask"),
         }),
-        footer: talking && !chat.missing && this.#footer(),
+        footer: (talking || chat.needsModel) && !chat.missing && this.#footer(),
       },
       chat.missing ? this.#missing() : talking ? this.#conversation() : this.#start(),
     );
@@ -122,23 +158,23 @@ export class AskScreen extends Screen {
   #start(): UiNode {
     const chat = this.#chat;
     if (chat.needsModel) {
-      return ui.landing(
-        {
-          name: "chat-empty-title",
-          ...(chat.model?.configured
-            ? {
-                title: "Omnesis can’t answer right now",
-                message: `${notResponding(chat.model)} Until it does, or you choose another model, you can still search your library and read past conversations.`,
-              }
-            : {
-                title: "Choose an AI model to get answers",
-                message:
-                  "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
-              }),
-        },
-        this.#chooseModel(),
-        this.#notice(),
-        composerView(this.#app, chat),
+      const why = {
+        name: "chat-empty-title",
+        symbol: "sparkle",
+        ...(chat.model?.configured
+          ? {
+              title: "Omnesis can’t answer right now",
+              message: `${notResponding(chat.model)} Until it does, or you choose another model, you can still search your library and read past conversations.`,
+            }
+          : {
+              title: "Choose an AI model to get answers",
+              message:
+                "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
+            }),
+      } as const;
+      return ui.stack(
+        { key: "needs-model", align: "center", justify: "center" },
+        ui.card({}, ui.empty(why, this.#chooseModel())),
       );
     }
     const first = firstSource(
@@ -153,8 +189,7 @@ export class AskScreen extends Screen {
         caption: this.#model(false),
       },
       first?.action,
-      this.#notice(),
-      composerView(this.#app, chat),
+      this.#composer(),
     );
   }
 
@@ -215,14 +250,14 @@ export class AskScreen extends Screen {
                   })),
                 }),
               ),
-            researchers.length > 0 && researchView(this.#app, researchers),
+            researchers.length > 0 && researchView(this.#app, researchers, this.#pictures),
           ),
     );
   }
 
   #evidence(evidence: readonly Evidence[]): UiNode {
     if (this.#sources?.evidence !== evidence) {
-      this.#sources = { evidence, node: sourcesView(this.#app, evidence) };
+      this.#sources = { evidence, node: sourcesView(this.#app, evidence, this.#pictures) };
     }
     return this.#sources.node;
   }
@@ -233,13 +268,36 @@ export class AskScreen extends Screen {
   }
 
   #footer(): Children {
-    return [this.#notice(), composerView(this.#app, this.#chat), this.#model(true)];
+    return [this.#composer(), this.#model(true)];
+  }
+
+  /** Where the next question is written, below what there is to say about it. */
+  #composer(): Children {
+    const chat = this.#chat;
+    return [
+      this.#notice(),
+      chat.waiting &&
+        !chat.usable &&
+        ui.text({
+          name: "chat-held-question",
+          text: "Omnesis will send your question as soon as an AI model can answer it.",
+          tone: "secondary",
+        }),
+      composerView(this.#app, chat),
+    ];
   }
 
   /** One plain sentence about the state of the conversation, when there is something to say. */
   #notice(): Children {
     const chat = this.#chat;
     if (chat.terminal) {
+      // The answer that failed has said why.
+      if (chat.transcript.turns.at(-1)?.failure) {
+        return ui.stack(
+          { key: "notice-ended", direction: "horizontal", justify: "center" },
+          this.#startNew(),
+        );
+      }
       return ui.statusCard({
         key: "notice-ended",
         kind: "info",
@@ -248,19 +306,6 @@ export class AskScreen extends Screen {
             ? "This conversation no longer fits in the selected model’s context window. Start a new conversation to continue."
             : "This conversation can’t continue. Start a new conversation to keep asking.",
         actions: this.#startNew(),
-      });
-    }
-    if (chat.held && (chat.needsModel || chat.failure)) {
-      return ui.statusCard({
-        name: "chat-held-question",
-        kind: "info",
-        title: "Omnesis will send your question as soon as an AI model can answer it.",
-        message: chat.held.text,
-        actions: ui.button({
-          name: "chat-held-edit",
-          title: "Edit",
-          onActivate: () => chat.release(),
-        }),
       });
     }
     if (chat.needsModel && chat.conversation !== undefined && !chat.opening) {
@@ -273,6 +318,7 @@ export class AskScreen extends Screen {
             }
           : {
               kind: "info",
+              symbol: "sparkle",
               title: "Choose an AI model to keep asking. You can still read this conversation.",
             }),
         actions: this.#chooseModel(),
@@ -290,7 +336,7 @@ export class AskScreen extends Screen {
     // Omnesis is already putting this right, so it asks nothing of the owner.
     return ui.stack(
       { key: "notice-passing", direction: "horizontal", gap: "tight", align: "center" },
-      ui.icon({ icon: { symbol: "connection" }, size: 16 }),
+      ui.icon({ icon: { symbol: "offline", color: SECONDARY_ICON }, size: 16 }),
       ui.text({ name: "chat-notice", tone: "secondary", text: chat.failure }),
     );
   }

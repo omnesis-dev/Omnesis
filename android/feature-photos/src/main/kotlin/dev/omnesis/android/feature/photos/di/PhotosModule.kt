@@ -13,11 +13,13 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
+import dev.omnesis.android.feature.photos.PhotoCopyLedger
 import dev.omnesis.android.feature.photos.PhotosIntegration
 import dev.omnesis.android.transport.HostedSourceOptIn
 import dev.omnesis.android.transport.PermissionHealthReporter
 import dev.omnesis.android.feature.photos.KeyValueStore
 import dev.omnesis.android.feature.photos.PhotosSettings
+import java.io.File
 import javax.inject.Singleton
 
 /** [KeyValueStore] over SharedPreferences — the production backing for [PhotosSettings]. */
@@ -47,6 +49,12 @@ object PhotosModule {
     /** The Photos page of the phone setup flow. */
     @Provides @IntoSet
     fun providePhoneSetupStep(step: PhotosSetupStep): PhoneSetupStep = step
+
+    /** Outside backups: what one phone has sent says nothing about the phone a backup is restored to. */
+    @Provides
+    @Singleton
+    fun providePhotoCopyLedger(@ApplicationContext context: Context): PhotoCopyLedger =
+        PhotoCopyLedger(File(context.noBackupFilesDir, "photo-copies"))
 
     @Provides
     @Singleton

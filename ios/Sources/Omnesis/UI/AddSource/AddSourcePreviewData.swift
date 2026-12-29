@@ -109,6 +109,22 @@ enum AddSourcePreviewData {
 
     static let ask = CredentialsAsk(providerName: "Example Mail", spec: credentials, deviceName: studio.name)
 
+    /// Asked for again after the provider turned them down.
+    static let secondAsk: CredentialsAsk = {
+        var again = ask
+        again.opensOnFields = true
+        return again
+    }()
+
+    /// A step with every return address the app has to know.
+    static let listingAsk: CredentialsAsk = {
+        var spec = credentials
+        spec.wizard.steps[0].body = "Choose **New app**. Under **Return addresses**, add every address in this list:\n"
+            + ways(current: .page).map { "`\($0.address)`" }.joined(separator: "\n")
+            + "\n\nThey are the places Example Mail may send you back to after you sign in."
+        return CredentialsAsk(providerName: "Example Mail", spec: spec, deviceName: studio.name)
+    }()
+
     /// An app that takes one return address, for a gateway reached at two.
     static let choosingAsk: CredentialsAsk = {
         var spec = credentials
@@ -136,18 +152,39 @@ enum AddSourcePreviewData {
     ))
 
     /// A sign-in that comes back to this phone by itself.
-    static let returningPage: SignInStep = {
+    static let returningPage = SignInStep.page(phonePage)
+
+    static let phonePage: SignInStep.Page = {
         let url = "https://accounts.example.com/authorize?client_id=example&state=example-state"
             + "&redirect_uri=http%3A%2F%2Flocalhost%3A3999%2Fcallback"
-        return .page(.init(
+        return .init(
             url: url,
             title: "Sign in to Example Mail",
             instructions: "Choose the account to read, then allow access.",
             acceptsPaste: true,
             finishesOnCollector: true,
-            route: SignInRoute(authorizationUrl: url)
-        ))
+            route: SignInRoute(authorizationUrl: url),
+            ways: ways(current: .loopback)
+        )
     }()
+
+    /// The ways an invented provider may send people back.
+    static func ways(current: ReturnWay.Via, passedOver: ReturnWay.Via? = nil) -> [ReturnWay] {
+        let addresses: [(ReturnWay.Via, String)] = [
+            (.loopback, "http://localhost:3999/callback"),
+            (.gateway, "https://omnesis.example.com/oauth/callback"),
+            (.page, "https://signin.example.com/return"),
+        ]
+        return addresses.map { via, address in
+            ReturnWay(
+                via: via,
+                address: address,
+                skip: ["all-but-\(via.rawValue)"],
+                isCurrent: via == current,
+                isPassedOver: via == passedOver
+            )
+        }
+    }
 
     /// A sign-in that ends on the gateway, and could end elsewhere.
     static let gatewayPage: SignInStep.Page = {
@@ -159,9 +196,41 @@ enum AddSourcePreviewData {
             acceptsPaste: true,
             finishesOnCollector: false,
             route: URL(string: url).map { .endsOnGateway(url: $0) },
-            otherWay: ["example-way"]
+            otherWay: ["example-way"],
+            ways: ways(current: .gateway, passedOver: .page)
         )
     }()
+
+    /// The same under a title that takes two lines.
+    static let longTitledPage: SignInStep.Page = {
+        var page = gatewayPage
+        page.title = "Sign in to Example Mail and Calendar for Teams"
+        return page
+    }()
+
+    /// The same from a computer that names no more than the next way.
+    static let unlistedPage: SignInStep.Page = {
+        var page = gatewayPage
+        page.ways = []
+        return page
+    }()
+
+    /// A sign-in whose return this phone cannot catch.
+    static let uncaughtPage = SignInStep.Page(
+        url: "https://accounts.example.com/authorize?client_id=example",
+        title: "Sign in to Example Mail",
+        instructions: "Choose the account to read, then allow access.",
+        acceptsPaste: true,
+        finishesOnCollector: true,
+        ways: ways(current: .loopback)
+    )
+
+    /// Credentials the provider turned down.
+    static let rejected = SourceSignIn.Problem(
+        message: "Example Mail turned the client secret down.",
+        remedy: "Copy it again from the app's Keys tab.",
+        areCredentialsRejected: true
+    )
 
     static let page = SignInStep.page(.init(
         url: "https://accounts.example.com/authorize?client_id=example",
@@ -195,7 +264,7 @@ enum AddSourcePreviewData {
 
     static let report = AddSourceReport(
         lines: [
-            .init(title: AddSourceCopy.addedTitle("Example Mail (maya@example.com)"), detail: AddSourceCopy.addedTail),
+            .init(title: AddSourceCopy.addedTitle("Example Mail"), detail: AddSourceCopy.connectedAs("maya@example.com")),
             .init(
                 title: AddSourceCopy.refusedTitle("Example Mail (team@example.org)"),
                 detail: AddSourceCopy.refusedExclusive("Travel laptop"),
@@ -205,6 +274,18 @@ enum AddSourcePreviewData {
         notices: [.init(title: "History is partial", detail: "Example Mail only supplied the last two years.")],
         accessEndsAt: "2030-01-01T00:00:00.000Z"
     )
+
+    static let newSource: AddSourceReport = {
+        var report = AddSourceReport()
+        report.add("Example Mail", account: "maya@example.com")
+        return report
+    }()
+
+    static let renewedSource: AddSourceReport = {
+        var report = AddSourceReport()
+        report.renew("Example Mail", account: "maya@example.com")
+        return report
+    }()
 
     static let lapsed = SignInAgainGroup(
         providerType: "example-mail",
@@ -257,7 +338,8 @@ enum AddSourcePreviewData {
     /// Signing in on this phone, once the page was opened, closed or came back.
     static func signingInHere(
         _ phase: SignInVisit.Phase = .notOpened,
-        unsentCode: SourceSignIn.CaughtCode? = nil
+        unsentCode: SourceSignIn.CaughtCode? = nil,
+        isSending: Bool = false
     )
         -> AddSourceFlow {
         let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
@@ -269,9 +351,10 @@ enum AddSourcePreviewData {
             signIn: SourceSignIn(
                 gateway: gateway,
                 showing: returningPage,
-                problem: unsentCode == nil ? nil : "The gateway could not be reached.",
+                problem: unsentCode == nil || isSending ? nil : "The gateway could not be reached.",
                 visit: phase,
-                unsentCode: unsentCode
+                unsentCode: unsentCode,
+                isSending: isSending
             )
         )
     }
@@ -333,29 +416,34 @@ struct AddSourceStagePreview: View {
     }
 }
 
-/// The step of a credentials guide where a value is chosen.
-struct CredentialsChoicePreview: View {
+/// The first step of a credentials guide.
+struct CredentialsStepPreview: View {
+    let ask: CredentialsAsk
+
     var body: some View {
         AddSourceScrollPreview {
-            CredentialsWizardView(ask: AddSourcePreviewData.choosingAsk, isSaving: false, problem: nil, startingAt: 0) { _ in }
+            CredentialsWizardView(ask: ask, isSaving: false, problem: nil, startingAt: 0) { _ in }
         }
     }
 }
 
 /// A sign-in that did not come back, with its help open.
 struct SignInStuckPreview: View {
+    var page = AddSourcePreviewData.gatewayPage
     var phase = SignInVisit.Phase.closed
+    var isPasting = false
 
     var body: some View {
+        let signIn = SourceSignIn(gateway: ScriptedAddSourceGateway(), showing: .page(page), visit: phase)
+        let machine = AddSourcePreviewData.studio.name
         AddSourceScrollPreview {
-            let page = AddSourcePreviewData.gatewayPage
             SignInStepHeading(title: page.title, instructions: page.instructions)
-            SignInHere(
-                signIn: SourceSignIn(gateway: ScriptedAddSourceGateway(), showing: .page(page), visit: phase),
-                page: page,
-                machine: AddSourcePreviewData.studio.name,
-                isStuck: true
-            )
+                .environment(\.signInHeader, SignInHeader(offer: AddSourcePreviewData.mail))
+            if page.waitsOnComputer(comesBack: true) {
+                SignInOnComputer(signIn: signIn, page: page, machine: machine, isPasting: isPasting)
+            } else {
+                SignInHere(signIn: signIn, page: page, machine: machine, isStuck: true, isPasting: isPasting)
+            }
         }
     }
 }
@@ -368,6 +456,7 @@ private struct AddSourceScrollPreview<Content: View>: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }.padding(Theme.Spacing.lg)
         }
         .background(Theme.bgPrimary.ignoresSafeArea())
+        .environment(AddSourcePreviewData.store)
         .omnesisColorScheme()
     }
 }
@@ -446,11 +535,37 @@ struct SourceAttentionPreview: View {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .credentials(AddSourcePreviewData.ask)))
 }
 
-#Preview("Credentials choice") { CredentialsChoicePreview() }
-#Preview("Sign in another way") { SignInStuckPreview() }
+#Preview("Credentials step") { CredentialsStepPreview(ask: AddSourcePreviewData.ask) }
+#Preview("Credentials choice") { CredentialsStepPreview(ask: AddSourcePreviewData.choosingAsk) }
+#Preview("Credentials addresses") { CredentialsStepPreview(ask: AddSourcePreviewData.listingAsk) }
+#Preview("Credentials refused") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .signInFailed(AddSourcePreviewData.rejected)))
+}
+
+#Preview("Credentials again") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .credentials(AddSourcePreviewData.secondAsk)))
+}
+
+#Preview("Declined") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .signInFailed(.declined)))
+}
+
+#Preview("Ways to come back") { SignInStuckPreview() }
+#Preview("Ways, not listed") { SignInStuckPreview(page: AddSourcePreviewData.unlistedPage) }
+#Preview("Ways, pasting") { SignInStuckPreview(isPasting: true) }
+#Preview("On the computer") { SignInStuckPreview(page: AddSourcePreviewData.uncaughtPage) }
+#Preview("On the computer, pasting") { SignInStuckPreview(page: AddSourcePreviewData.uncaughtPage, isPasting: true) }
 
 #Preview("Report") {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .done(AddSourcePreviewData.report)))
+}
+
+#Preview("Added") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .done(AddSourcePreviewData.newSource)))
+}
+
+#Preview("Renewed") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .done(AddSourcePreviewData.renewedSource)))
 }
 
 #Preview("Sign in again") {

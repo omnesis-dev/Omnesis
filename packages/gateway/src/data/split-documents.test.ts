@@ -307,6 +307,21 @@ describe("a deletion the source names", () => {
   });
 });
 
+describe("a source's delete", () => {
+  it("takes the attachments of what it names, and only those", () => {
+    upsertDocuments(db, [
+      ...split("mail-a", 2),
+      plain("mail-a/att/photo"),
+      plain("mail-a#part-2/att/scan"),
+      plain("mail-ab"),
+      plain("mail-ab/att/photo"),
+      plain("mail-a/attic"),
+    ]);
+    expect(deleteDocuments(db, PROVIDER, SOURCE, ["mail-a"])).toHaveLength(4);
+    expect(stored()).toEqual(["mail-a/attic", "mail-ab", "mail-ab/att/photo"]);
+  });
+});
+
 describe("the owner's delete", () => {
   beforeEach(() => {
     upsertDocuments(db, [

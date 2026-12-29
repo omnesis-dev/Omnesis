@@ -23,6 +23,7 @@ import {
   column,
   dataRow,
   diffLine,
+  fact,
   icon,
   menuItem,
   option,
@@ -51,11 +52,16 @@ export interface NodeDefinition {
 
 const node = <const D extends NodeDefinition>(definition: D): D => definition;
 
+/**
+ * Destructive is for the step that removes something for good. Removal is for the way there from an ordinary page: a
+ * normal button whose words are in the danger colour.
+ */
 const buttonStyle = oneOf(
   "ButtonStyle",
   "normal",
   "suggested",
   "destructive",
+  "removal",
   "flat",
   "link",
   "pill",
@@ -68,6 +74,10 @@ export const nodes = {
     props: {
       title: required(string),
       layout: required(oneOf("WindowLayout", "setup", "library")),
+      keepsWorking: optional(
+        boolean,
+        "Closing the window leaves the application running, though no library is open yet.",
+      ),
     },
     events: {},
     slots: ["sidebar", "children", "overlays"],
@@ -147,6 +157,10 @@ export const nodes = {
       width: optional(oneOf("PageWidth", "reading", "wide", "full")),
       scrolls: optional(boolean, "False when the content scrolls itself. Default true."),
       hidesTitle: optional(boolean),
+      glow: optional(
+        boolean,
+        "The light of a new conversation, behind the whole page. Every other page is plain.",
+      ),
     },
     events: { reachEnd: null },
     slots: ["actions", "banner", "children", "corner", "footer"],
@@ -173,7 +187,7 @@ export const nodes = {
   }),
 
   group: node({
-    doc: "Related rows under one heading.",
+    doc: "Related rows under one heading. The description stands below them.",
     props: {
       title: optional(string),
       description: optional(string),
@@ -236,7 +250,11 @@ export const nodes = {
   }),
   card: node({
     doc: "A surface that sets its content apart.",
-    props: { tone: optional(textTone), padded: optional(boolean) },
+    props: {
+      tone: optional(textTone),
+      padded: optional(boolean),
+      selected: optional(boolean, "The one of its kind the owner came for."),
+    },
     events: { activate: null },
     slots: ["children"],
   }),
@@ -246,7 +264,10 @@ export const nodes = {
     props: {
       items: required(list(tabItem)),
       selected: required(string),
-      style: optional(oneOf("TabStyle", "tabs", "segments")),
+      style: optional(
+        oneOf("TabStyle", "tabs", "segments", "places"),
+        "Places are the parts of a whole area, such as the settings: a large icon over each title, and a line below them all.",
+      ),
     },
     events: { select: string },
     slots: [],
@@ -326,6 +347,10 @@ export const nodes = {
       subtitle: optional(string),
       icon: optional(icon),
       value: required(boolean),
+      plain: optional(
+        boolean,
+        "Only the box and its words, without the surface of a row: for something to agree to beside a button or below a text.",
+      ),
       disabled: optional(boolean),
     },
     events: { change: boolean },
@@ -355,6 +380,10 @@ export const nodes = {
       label: required(string),
       value: optional(string),
       options: required(list(option)),
+      style: optional(
+        oneOf("RadioStyle", "rows", "cards", "plain"),
+        "Cards stand side by side where there is room, each with a large icon, for a choice that decides what comes next. Plain has no surface, for short choices inside something else.",
+      ),
       disabled: optional(boolean),
     },
     events: { change: string },
@@ -375,6 +404,10 @@ export const nodes = {
       document: optional(
         boolean,
         "A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.",
+      ),
+      bare: optional(
+        boolean,
+        "The card around a multiline field is its frame: the label is only spoken, and the card shows the keyboard.",
       ),
       disabled: optional(boolean),
       busy: optional(boolean),
@@ -494,6 +527,7 @@ export const nodes = {
       placeholder: required(string),
       busy: optional(boolean),
       focus: optional(boolean),
+      compact: optional(boolean, "No wider than a name or two, so that a command fits beside it."),
     },
     events: { change: string, submit: string },
     slots: ["trailing"],
@@ -513,6 +547,10 @@ export const nodes = {
       symbol: optional(
         symbolName,
         "Drawn in the accent colour in place of the sign of the kind, for a card that offers or asks something rather than warning.",
+      ),
+      icon: optional(
+        icon,
+        "What the card is about, such as a source, in place of the sign of the kind.",
       ),
       title: required(string),
       message: optional(string),
@@ -566,6 +604,10 @@ export const nodes = {
       text: required(string),
       label: optional(string),
       copyable: optional(boolean),
+      copyTitle: optional(
+        string,
+        "Words for the copy button, where copying is the step to take. Otherwise it is a small sign.",
+      ),
       wrap: optional(boolean),
       compare: optional(
         boolean,
@@ -585,6 +627,12 @@ export const nodes = {
     slots: [],
   }),
 
+  facts: node({
+    doc: "Short facts about one thing: a name and a value on each line, without the weight of rows. It stands inside a card.",
+    props: { items: required(list(fact)) },
+    events: {},
+    slots: [],
+  }),
   table: node({
     doc: "Records with several comparable values.",
     props: {
@@ -632,13 +680,15 @@ export const nodes = {
     doc: "Words taken from an item, with who wrote them.",
     props: {
       text: required(string),
+      spans: optional(list(span), "Replaces text."),
       author: optional(string),
       authorColor: optional(string, "Tells the authors of one timeline apart, as #RRGGBB."),
       own: optional(boolean, "The owner wrote it."),
       spoken: optional(boolean, "Said in a conversation: drawn as a chat bubble."),
       note: optional(string, "Why it was quoted."),
+      noteSpans: optional(list(span), "Replaces note."),
     },
-    events: {},
+    events: { link: string },
     slots: [],
   }),
   diff: node({
@@ -674,6 +724,10 @@ export const nodes = {
       align: optional(
         alignment,
         "Only start differs: the mark, title, message and caption then begin at the left edge of the column that holds the children, which itself stays in the middle of the page.",
+      ),
+      quiet: optional(
+        boolean,
+        "Draws a smaller mark in the colour of the text. The large blue one belongs to a new conversation.",
       ),
     },
     events: {},

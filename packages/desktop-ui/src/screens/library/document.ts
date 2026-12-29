@@ -8,7 +8,9 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { canFollow, openAddress, originalAddresses } from "../../app/web-links.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
-import { Pictures } from "../../library/pictures.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
+import { captionNote } from "../../library/picture-caption.js";
+import { Pictures, RowPictures, type PreviewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { openDocument, openPerson, showNotes } from "../links.js";
@@ -26,7 +28,9 @@ import {
   readRecords,
   readSimilar,
   readTrail,
+  type Connection,
   type LibraryDocument,
+  type Paged,
   type TrailEvent,
 } from "./document-content.js";
 import {
@@ -100,6 +104,8 @@ function withoutTitleSegment(
 export class DocumentScreen extends Screen {
   readonly #app: App;
   readonly #pictures: Pictures;
+  readonly #rowPictures: RowPictures;
+  readonly #trailPictures: DocumentPictures;
   readonly #segmentNodes = new WeakMap<Segment, UiNode>();
   #id: string;
   #itemId: string | undefined;
@@ -116,8 +122,6 @@ export class DocumentScreen extends Screen {
   #from = 0;
   #count = SEGMENTS_AT_ONCE;
   #blockCount = BLOCKS_AT_ONCE;
-  #identifiersOpen = false;
-  #sourcePeople = false;
   #view: "kinds" | "timeline" = "kinds";
   #trail: readonly TrailEvent[] | "failed" | undefined;
   readonly #loadingMore = new Set<PagedList>();
@@ -130,6 +134,8 @@ export class DocumentScreen extends Screen {
     this.#known = known;
     this.#itemId = known.item;
     this.#pictures = this.adopt(new Pictures(app));
+    this.#rowPictures = this.adopt(new RowPictures(app));
+    this.#trailPictures = this.adopt(new DocumentPictures(app));
     this.own(app.library.subscribe(() => this.changed()));
     this.own(() => this.#request.abort());
     void this.#load();
@@ -224,9 +230,16 @@ export class DocumentScreen extends Screen {
     void read(readPeople(api, id), keep("people"));
     void read(readDates(api, id), keep("dates"));
     void read(readAnnotations(api, id), keep("annotations"));
-    void read(readOutbound(api, id), keep("outbound"));
-    void read(readInbound(api, id), keep("inbound"));
-    void read(readSimilar(api, id), keep("similar"));
+    const connections = (name: "outbound" | "inbound" | "similar") => {
+      const accept = keep(name);
+      return (page: Paged<Connection>): void => {
+        this.#rowPictures.load(page.items.map((each) => each.preview));
+        accept(page);
+      };
+    };
+    void read(readOutbound(api, id), connections("outbound"));
+    void read(readInbound(api, id), connections("inbound"));
+    void read(readSimilar(api, id), connections("similar"));
     void read(readRecords(api, id), keep("records"));
   }
 
@@ -249,6 +262,9 @@ export class DocumentScreen extends Screen {
       if (signal.aborted) return;
       const identity = (item: object): string =>
         "key" in item ? String(item.key) : String((item as { id: string }).id);
+      this.#rowPictures.load(
+        (page.items as readonly { preview?: PreviewRef | null }[]).map((item) => item.preview),
+      );
       const known = new Set((current.items as readonly object[]).map(identity));
       const added = (page.items as readonly object[]).filter((item) => !known.has(identity(item)));
       this.#surroundings = {
@@ -271,6 +287,9 @@ export class DocumentScreen extends Screen {
       const { signal } = this.#request;
       try {
         const trail = await readTrail(this.#app.library.api, this.#id);
+        await this.#trailPictures.load(
+          trail.flatMap((event) => event.doc?.documentId ?? event.record?.boundDocumentId ?? []),
+        );
         if (signal.aborted) return;
         this.#trail = trail;
       } catch (error) {
@@ -307,7 +326,10 @@ export class DocumentScreen extends Screen {
   /** Another part of the same document takes this page's place. */
   #openPart(id: string): void {
     this.#id = id;
-    this.#known = { sourceId: this.#loaded?.document.source_id };
+    this.#known = {
+      title: this.#loaded?.document.title,
+      sourceId: this.#loaded?.document.source_id,
+    };
     this.#itemId = undefined;
     void this.#load();
   }
@@ -353,16 +375,19 @@ export class DocumentScreen extends Screen {
     }
   }
 
+  #copyId(): void {
+    this.#app.run(
+      this.#app
+        .call("copyText", { text: this.#loaded!.document.id })
+        .then(() => this.#app.call("toast", { text: "Document ID copied" })),
+    );
+  }
+
   #choose(action: string): void {
     const document = this.#loaded!.document;
     switch (action) {
       case "copy":
-        this.#app.run(
-          this.#app
-            .call("copyText", { text: document.id })
-            .then(() => this.#app.call("toast", { text: "Document ID copied" })),
-        );
-        return;
+        return this.#copyId();
       case "flag":
         return this.#app.nav.present(
           new DeveloperNote(this.#app, {
@@ -385,12 +410,11 @@ export class DocumentScreen extends Screen {
       return ui.page(
         {
           title: title || "Document",
-          icon: sourceId ? sourceIdentity(this.#app, sourceId).icon : undefined,
+          icon: sourceId ? sourceIdentity(this.#app, sourceId).icon : { symbol: "document" },
           width: "wide",
         },
         this.#failure
           ? ui.statusCard({
-              key: "failure",
               name: "chat-document-error",
               kind: "attention",
               title: this.#failure,
@@ -400,7 +424,15 @@ export class DocumentScreen extends Screen {
                 onActivate: () => void this.#load(),
               }),
             })
-          : ui.skeleton({ key: "loading", name: "chat-document-loading", shape: "text", count: 8 }),
+          : [
+              ui.skeleton({
+                key: "loading",
+                name: "chat-document-loading",
+                shape: "text",
+                count: 3,
+              }),
+              ui.skeleton({ key: "loading-more", shape: "text", count: 3 }),
+            ],
       );
     }
     const { document, facts } = loaded;
@@ -434,36 +466,30 @@ export class DocumentScreen extends Screen {
       ui.split(
         {
           key: document.id,
-          ratio: 0.64,
+          ratio: 0.68,
           secondary: documentInspector({
             app: this.#app,
             document,
             facts,
             files: this.#files,
             surroundings: this.#surroundings,
+            pictures: this.#rowPictures,
+            trailPictures: this.#trailPictures,
             loading: this.#pending > 0,
             loadingMore: this.#loadingMore,
             failedMore: this.#failedMore,
-            identifiersOpen: this.#identifiersOpen,
-            sourcePeople: this.#sourcePeople,
             view: this.#view,
             trail: this.#trail,
             loadMore: (list) => void this.#loadMore(list),
-            toggleIdentifiers: (open) => {
-              this.#identifiersOpen = open;
-              this.changed();
-            },
-            toggleSourcePeople: (open) => {
-              this.#sourcePeople = open;
-              this.changed();
-            },
             selectView: (view) => void this.#selectView(view),
             showAccess: () => this.#app.nav.push(new DocumentAccess(this.#app, document.id)),
+            copyId: () => this.#copyId(),
           }),
         },
         ui.stack(
           { gap: "loose" },
           this.#preview(document),
+          captionNote(document.caption),
           this.#attachmentTiles(loaded),
           this.#body(loaded),
         ),
@@ -518,15 +544,18 @@ export class DocumentScreen extends Screen {
 
   #preview(document: LibraryDocument): Children {
     const { preview } = document;
-    if (!preview || this.#pictures.failed(preview)) return null;
+    const picture = preview ? this.#pictures.asset(preview) : undefined;
+    // Its room is kept while it loads only when the size it will have is known.
+    const sized = preview?.width && preview.height;
+    if (!preview || this.#pictures.failed(preview) || !(picture || sized)) return null;
     const captured = preview.capturedAt;
     return ui.stack(
       { key: "preview", gap: "tight" },
       ui.image({
         name: "document-preview",
-        asset: this.#pictures.asset(preview),
+        asset: picture,
         description: `Preview of ${document.title || "this document"}`,
-        ...(preview.width && preview.height ? { aspectRatio: preview.width / preview.height } : {}),
+        ...(sized ? { aspectRatio: preview.width! / preview.height! } : {}),
         maxHeight: 480,
         rounded: true,
       }),
@@ -549,6 +578,7 @@ export class DocumentScreen extends Screen {
       { key: "attachments", name: "document-attachments", minTileWidth: 150, maxColumns: 4 },
       files.map((file) => {
         const { preview } = file;
+        const picture = preview && this.#pictures.asset(preview);
         const original = originalAddresses(file.appUrl, file.sourceUrl);
         const detail = [
           typeLabel("attachment", file.title),
@@ -573,12 +603,11 @@ export class DocumentScreen extends Screen {
                 }
               : {}),
           },
-          preview &&
-            !this.#pictures.failed(preview) &&
+          picture &&
             ui.image({
-              asset: this.#pictures.asset(preview),
+              asset: picture,
               description: `Preview of ${file.title}`,
-              ...(preview.width && preview.height
+              ...(preview?.width && preview.height
                 ? { aspectRatio: preview.width / preview.height }
                 : {}),
               maxHeight: 140,
@@ -654,7 +683,6 @@ export class DocumentScreen extends Screen {
         ui.button({
           name: place === "start" ? name : `${name}-end`,
           title,
-          style: "link",
           onActivate: () => this.#openPart(target.id),
         })
       );
@@ -722,7 +750,7 @@ export class DocumentScreen extends Screen {
     if (linked) {
       const name = "document-linked-item";
       return ui.card(
-        { key: `item-${index}`, name, tone: "accent", padded: true },
+        { key: `item-${index}`, name, selected: true, padded: true },
         ui.stack({ gap: "tight" }, lines),
       );
     }
@@ -747,7 +775,7 @@ export class DocumentScreen extends Screen {
     const author: Span[] = name
       ? [
           person
-            ? { text: name, bold: true, link: person, tooltip: `Open ${name}` }
+            ? { text: name, bold: true, tone: "normal", link: person, tooltip: `Open ${name}` }
             : { text: name, bold: true },
           { text: "  " },
         ]
@@ -756,7 +784,7 @@ export class DocumentScreen extends Screen {
       key: "byline",
       name: `document-item-author-${index}`,
       spans: [...author, { text: notes.join(" · "), tone: "secondary" }],
-      onLink: person ? (id) => openPerson(this.#app, id) : undefined,
+      onLink: person ? (id) => openPerson(this.#app, id, name) : undefined,
     });
   }
 

@@ -33,7 +33,7 @@ import {
 } from "@omnesis/types";
 import { AnalyticsDb } from "../../analytics-db.js";
 import { createDevice, getDevice } from "../../data/repositories/DeviceRepository.js";
-import { createToken } from "../../data/repositories/TokenRepository.js";
+import { createToken, lookupToken } from "../../data/repositories/TokenRepository.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { resetOwnedWebDomains } from "../../owned-web-domains.js";
 import { createServer } from "../../server.js";
@@ -335,6 +335,16 @@ const recipes: Record<RouteKey, Recipe> = {
   },
   "GET /health": {
     build: () => ({ path: "/health", init: { method: "GET" } }),
+    expected: 200,
+  },
+  "POST /devices/gateway-proof": {
+    build: () => ({
+      path: "/devices/gateway-proof",
+      init: json("POST", {
+        deviceId: lookupToken(db, browserToken)!.deviceId,
+        nonce: "ab".repeat(32),
+      }),
+    }),
     expected: 200,
   },
   "POST /devices/pair": {

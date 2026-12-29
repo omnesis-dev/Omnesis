@@ -12,13 +12,13 @@
 import { z } from "zod";
 
 import { runBatch, BATCH_MAX_ITEMS, type BatchChild } from "./batch.js";
-import { annotateArgsSchema, createAnnotateTool, type AnnotateToolDeps } from "./annotate.js";
+import { annotateSchema, createAnnotateTool, type AnnotateToolDeps } from "./annotate.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 import type { CitationSourceRead, SearchPort } from "./types.js";
 
-function batchSchema(item = annotateArgsSchema) {
+function batchSchema(item: ReturnType<typeof annotateSchema>) {
   return z.object({
     annotations: z
       .array(item)
@@ -35,12 +35,14 @@ function batchSchema(item = annotateArgsSchema) {
 
 // The gateway opts into these descriptions only in owner chat with recall.
 // The existing handler, read ledger and validator remain authoritative.
-export function ownerRecallCitations() {
-  const documentId = annotateArgsSchema.shape.documentId.describe(
+export function ownerRecallCitations(imageUnderstanding?: () => boolean) {
+  const documentId = annotateSchema(undefined).shape.documentId.describe(
     "Canonical documentId of this passage from a current read (including knowledge_recall), Open originals or the source link on its OPEN row. Strip source: only. Use cite_record for an addressable SQL row.",
   );
   return {
-    schema: batchSchema(annotateArgsSchema.extend({ documentId })),
+    get schema() {
+      return batchSchema(annotateSchema(imageUnderstanding).extend({ documentId }));
+    },
     description:
       "Record all supporting citations in one batch for the Timeline. Only bodies supplied by the gateway this turn in Open originals or OPEN rows in Brain highlights count as pre-opened. Fetch unopened leads first. Pair each quote with its own ID. For a clarification, quote only what distinguishes the choices. Omit private values. Cite a read wiki for what its answerPolicy permits. Retry failed items. Acceptance records a citation without certifying a read or the claim.",
   };
@@ -93,7 +95,7 @@ function checkOriginals(
 
 export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
   const singular = createAnnotateTool(deps);
-  const schema = batchSchema();
+  const schema = () => batchSchema(annotateSchema(deps.imageUnderstanding));
   return {
     name: "annotate_many",
     description:
@@ -105,7 +107,9 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
       (deps.port.requiresCitationRead
         ? " Cite only current documents explicitly fetched this turn. Batch unread IDs with fetch_many first; a fetched wiki can be cited directly without opening every source. Partial body reads require an exact quote from the observed span. A citation records observation, not semantic verification."
         : ""),
-    schema,
+    get schema() {
+      return schema();
+    },
     protectPendingCitations: deps.checkOwnerQuotes,
     summarize(args: unknown): string | undefined {
       const a = (args as { annotations?: unknown[] } | null)?.annotations;
@@ -114,7 +118,7 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
       return a.length === 1 ? singular.summarize?.(a[0]) : `${a.length} citations`;
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-      const parsed = schema.safeParse(rawArgs);
+      const parsed = schema().safeParse(rawArgs);
       if (!parsed.success) {
         return {
           kind: "error",

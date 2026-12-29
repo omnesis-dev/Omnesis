@@ -2299,7 +2299,7 @@
         "packages/gateway/src/http/client-ip.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
         "packages/gateway/src/inference/registry.test.ts",
-        "macos-experimental/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
         "packages/cloud-relay/src/direct-path.test.ts",
         "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
@@ -2543,7 +2543,7 @@
       "paths": [
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "packages/cloud-relay/src/direct-path.test.ts",
-        "macos-experimental/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2721,24 +2721,30 @@
     {
       "value": "10.23.4.5",
       "paths": [
-        "macos-experimental/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
-        "macos-experimental/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"
       ],
       "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
     },
     {
       "value": "172.16.1.2",
-      "paths": ["macos-experimental/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"],
+      "paths": [
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"
+      ],
       "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
     },
     {
       "value": "192.168.42.3",
-      "paths": ["macos-experimental/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"],
+      "paths": [
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"
+      ],
       "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
     },
     {
       "value": "10.23.4.6",
-      "paths": ["macos-experimental/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"],
+      "paths": [
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"
+      ],
       "reason": "Invented RFC1918-only discovery validation fixture; never a network endpoint."
     },
     {
@@ -2889,6 +2895,16 @@
     }
   ],
   "names": [
+    {
+      "value": "Enter Them Again",
+      "paths": ["packages/desktop-ui/src/screens/sources/setup.test.ts"],
+      "reason": "title of a button, not a person"
+    },
+    {
+      "value": "Try Again",
+      "paths": ["packages/desktop-ui/src/screens/sources/sign-in.test.ts"],
+      "reason": "title of a button, not a person"
+    },
     {
       "value": "Pause Collecting",
       "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
@@ -14822,6 +14838,21 @@
       "reason": "Words of a button or a page title of the desktop interface, not a person."
     },
     {
+      "value": "Reconnect Studio",
+      "paths": ["packages/desktop-ui/src/screens/devices/devices.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Copy Code",
+      "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Set Up",
+      "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
       "value": "Separate Library",
       "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
@@ -14835,6 +14866,39 @@
       "value": "Set Up",
       "paths": ["packages/desktop-ui/src/screens/sources/source.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Image Understanding",
+      "paths": [
+        "packages/cli/src/commands/resync.test.ts",
+        "packages/collector/src/e2e/image-understanding-lab.e2e.test.ts",
+        "packages/collector/src/source-host-builder.test.ts",
+        "packages/desktop-ui/src/screens/ask/ask.test.ts",
+        "packages/desktop-ui/src/screens/assistants/access.test.ts",
+        "packages/desktop-ui/src/screens/assistants/approvals.test.ts",
+        "packages/desktop-ui/src/screens/assistants/audit.test.ts",
+        "packages/desktop-ui/src/screens/assistants/watches.test.ts",
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/library/search.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts",
+        "packages/desktop-ui/src/screens/sources/source.test.ts",
+        "packages/gateway/portal/js/app-layout.test.ts",
+        "packages/gateway/portal/js/components/document-icon.test.ts",
+        "packages/gateway/portal/js/components/document-preview.test.ts",
+        "packages/gateway/portal/js/components/result-card.test.ts",
+        "packages/gateway/portal/js/views/search-url.test.ts",
+        "packages/gateway/portal/js/views/source-recent.test.ts",
+        "packages/gateway/src/http/routes/admin/source-content-passes.test.ts",
+        "packages/gateway/src/http/routes/document-previews.test.ts",
+        "packages/gateway/src/http/routes/documents.captions.test.ts",
+        "packages/gateway/src/http/services/ExportService.test.ts",
+        "packages/gateway/src/image-captions/service.test.ts",
+        "packages/gateway/src/inference/registry.test.ts",
+        "packages/gateway/src/lab/lab.test.ts",
+        "packages/gateway/src/models/manager.test.ts",
+        "packages/gateway/src/search/image-pipeline.test.ts"
+      ],
+      "reason": "Name of an Omnesis Lab feature, not a person."
     },
     {
       "value": "Ari Jensen",

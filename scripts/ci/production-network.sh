@@ -125,8 +125,22 @@ system_resolves() {
       console.error(`${process.argv[1]}: ${error ? error.code : address}`);
       process.exit(error ? 1 : 0);
     });
-    setTimeout(() => process.exit(1), 20000).unref();
+    setTimeout(() => {
+      console.error(`${process.argv[1]}: no answer within 20 seconds`);
+      process.exit(1);
+    }, 20000).unref();
   ' "$1"
+}
+
+# True when a name outside the block resolves. A resolver that was just
+# restarted can leave its first question unanswered, so one lookup that fails
+# proves nothing; a block that takes too much fails every attempt.
+others_resolve() {
+  local tries=0
+  until system_resolves github.com; do
+    ((++tries < 3)) || return 1
+    sleep 1
+  done
 }
 
 isolate() {
@@ -152,7 +166,7 @@ isolate() {
     fi
   done
   # The block takes only these names: anything else still resolves.
-  system_resolves github.com || {
+  others_resolve || {
     echo "::error::the block broke name resolution for everything else" >&2
     return 1
   }

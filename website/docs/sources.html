@@ -354,14 +354,15 @@
                   <strong>Settings → Linked Devices → Link a Device</strong>, and the collector
                   starts syncing without a restart. If WhatsApp accepts the scan but Omnesis cannot
                   save the link, remove just that new entry from Linked Devices before scanning a
-                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity;
-                  run <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
-                  code to reconnect it. A lost connection is retried with a growing delay. When
-                  WhatsApp refuses the link itself, the collector stops at once and the source says
-                  why: an unlinked device, or an account WhatsApp refuses (which can mean it is
-                  banned or restricted), makes no further attempt, even after a restart, until it is
-                  linked again with that command; a link that another connection took over stays
-                  down until the source is turned off and on again.
+                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity.
+                  Open Sources, choose <strong>Sign in again</strong> on the WhatsApp card and scan
+                  the new QR code from Linked Devices on your phone. From the command line, use
+                  <code>omnesis sources reauth whatsapp:&lt;account&gt;</code>. A lost connection is
+                  retried with a growing delay. When WhatsApp refuses the link itself, the collector
+                  stops at once and the source says why: an unlinked device, or an account WhatsApp
+                  refuses (which can mean it is banned or restricted), makes no further attempt,
+                  even after a restart, until it is linked again. A link that another connection
+                  took over stays down until the source is turned off and on again.
                 </td>
               </tr>
               <tr>
@@ -1245,7 +1246,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Meeting notes as documents — summaries and transcripts — plus a meetings analytics
-                  table; attendees feed the people graph. Several accounts can be connected, one API
+                  table; attendees feed the people graph, and a meeting links to its event when the
+                  calendar it came from is also a source. Several accounts can be connected, one API
                   key each. Each sync reads new and edited notes, and a full pass once a day picks
                   up deleted ones.
                 </td>
@@ -2672,12 +2674,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Omnesis ships no Google OAuth client. Google requires a security assessment before one
           shared client may read Gmail, so each installation registers its own client, in a Google
           Cloud project you own, and signs in through it. The first time you add a Google source,
-          the add flow walks you through the registration, which takes about five minutes: create a
-          project, enable the Gmail, Google Calendar, Google Drive and People APIs, configure the
-          consent screen for External users, publish it, then create an OAuth client of type
-          <strong>Desktop app</strong> and paste its client ID and secret. In the portal the same
-          wizard opens when you choose <strong>+ Add source</strong> for a Google source and no
-          client is configured. Additional Google accounts reuse the client you registered.
+          the add flow walks you through the registration, which takes about ten minutes, with a
+          link to each page: create a project, enable the Gmail, Google Calendar, Google Drive and
+          People APIs, describe the app for External users, give the home page and privacy policy
+          links, publish it, then create an OAuth client of type <strong>Desktop app</strong> and
+          paste its client ID and secret. In the portal the same wizard opens when you choose
+          <strong>+ Add source</strong> for a Google source and no client is configured. If Google
+          later refuses the client ID or secret, adding or signing in again offers to enter them
+          once more. Additional Google accounts reuse the client you registered.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -2704,7 +2708,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <code>https://omnesis.dev</code> as the home page,
           <code>https://omnesis.dev/privacy</code> as the privacy policy, and add
           <code>omnesis.dev</code> as an authorized domain, or use any public page you control.
-          Don't submit the app for verification.
+          Leave the terms of service link and the logo empty. Don't submit the app for verification.
         </p>
 
         <h3 id="credential-broker">Credentials from a broker</h3>
@@ -2892,7 +2896,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   The <strong>Sign in again</strong> banner on the Sources page of the portal and
                   the apps, <strong>Sign in again</strong> on the source's own page in the apps, or
                   <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code>.<br />
-                  Renews the sign-in for every source under that account (for example
+                  The apps open sign-in for the existing account on the device that reported the
+                  problem. This renews the sign-in for every source under that account (for example
                   <code>google:maya@example.com</code> covers Gmail, Calendar, Drive, and Contacts).
                   It must resolve to the same account; add a different account as a new source
                   instead. Adding a source that is already set up on the same device renews its

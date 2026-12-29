@@ -105,7 +105,7 @@ export type {
   PersonRole,
 } from "./document.js";
 
-export { KNOWN_DOCUMENT_TYPES, PERSON_ROLES } from "./document.js";
+export { CAPTION_LABEL, KNOWN_DOCUMENT_TYPES, PERSON_ROLES } from "./document.js";
 
 export type { Provider } from "./provider.js";
 
@@ -931,6 +931,7 @@ export {
   fileKindName,
   resolveEffectiveMimeType,
   buildAttachmentDocuments,
+  extractionContentState,
   attachmentDocumentIds,
   buildMediaAttachmentDocument,
   deriveAttachmentStableId,
@@ -942,6 +943,13 @@ export {
   DEFAULT_MAX_TEXT_LENGTH,
   ATTACHMENT_PART_CHARS,
   isInlineDecorationImage,
+  isFileOfContent,
+  isPictureMimeType,
+  isDecorativePicture,
+  isRepeatableDecoration,
+  isShownInline,
+  describeChatPicture,
+  describeMessagePicture,
 } from "./attachments.js";
 
 export type {
@@ -950,6 +958,7 @@ export type {
   AttachmentExtractionConfig,
   ExtractionResult,
   AttachmentExtractFn,
+  PictureFacts,
 } from "./attachments.js";
 
 export type {
@@ -1247,6 +1256,8 @@ export {
   CODEX_SUPPORTED_ROLES,
   CLAUDE_CODE_SUPPORTED_ROLES,
   CAPABILITY_METADATA,
+  ImageUnreadableError,
+  isImageRole,
   CATALOG,
   catalogForRole,
   defaultForRole,
@@ -1275,6 +1286,7 @@ export {
   backendConfidential,
   fillDecisionPresetUrl,
   providerPresetView,
+  providersOfferedFor,
   splitPresetViews,
   backendTranscriptionProtocol,
   decisionUrlPlaceholders,
@@ -1338,10 +1350,14 @@ export type {
   LoadResult,
   EmbedCapability,
   CompleteCapability,
+  CompletionImage,
+  CompletionOptions,
   TranscribeCapability,
   TranscriptionResult,
   TranscriptSegment,
   OcrCapability,
+  EmbeddableImage,
+  ImageEmbedCapability,
   EntailCapability,
   EntailVerdict,
   DecisionAnswer,

@@ -1,0 +1,7 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "android": "A phone and a browser join as one device, with one sign-in already.",
+    "portal": "A phone and a browser join as one device, with one sign-in already."
+  }
+}

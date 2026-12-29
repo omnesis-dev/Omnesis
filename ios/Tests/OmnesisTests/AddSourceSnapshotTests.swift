@@ -31,12 +31,15 @@ extension PreviewSnapshotTests {
                 fresh: ["maya@example.com", "team@example.org"], alreadyAdded: ["david@example.com"], isFromSignIn: true
             )))),
             ("credentials", Data.flow(Data.mail, .credentials(Data.ask))),
+            ("credentials-again", Data.flow(Data.mail, .credentials(Data.secondAsk))),
             ("report", Data.flow(Data.mail, .done(Data.report))),
+            ("added", Data.flow(Data.mail, .done(Data.newSource))),
+            ("renewed", Data.flow(Data.mail, .done(Data.renewedSource))),
+            ("rejected", Data.flow(Data.mail, .signInFailed(Data.rejected))),
             ("failed", Data.flow(Data.mail, .signInFailed(.init(
-                message: "Example Mail turned the client secret down.",
-                remedy: "Copy it again from the app's Keys tab.",
-                wait: AddSourceCopy.waitMinutes("5"),
-                areCredentialsRejected: true
+                message: "Example Mail did not answer.",
+                remedy: "Wait before trying again.",
+                wait: AddSourceCopy.waitMinutes("5")
             )))),
         ]
         for (name, flow) in stages {
@@ -76,20 +79,45 @@ extension PreviewSnapshotTests {
             ("ready", Data.signingInHere()),
             ("open", Data.signingInHere(.open)),
             ("closed", Data.signingInHere(.closed)),
+            ("sending", Data.signingInHere(.back, unsentCode: .init(code: "example-code"), isSending: true)),
             ("unsent", Data.signingInHere(.back, unsentCode: .init(code: "example-code"))),
-            ("declined", Data.flow(Data.mail, .signInFailed(.init(message: AddSourceCopy.signInDeclined)))),
+            ("declined", Data.flow(Data.mail, .signInFailed(.declined))),
         ] {
             snapshot(AddSourceStagePreview(flow: flow), name: "sign-in-here-\(name)")
         }
+        let large = AddSourceStagePreview(flow: Data.signingInHere()).environment(\.dynamicTypeSize, .accessibility2)
+        snapshot(large, name: "sign-in-here-ready-large-text")
     }
 
-    func testChoosingAReturnAddress() {
-        snapshot(CredentialsChoicePreview(), name: "add-source-credentials-choice")
+    func testCredentialsGuideSteps() {
+        snapshot(CredentialsStepPreview(ask: Data.ask), name: "add-source-credentials-step")
+        snapshot(CredentialsStepPreview(ask: Data.choosingAsk), name: "add-source-credentials-choice")
+        snapshot(CredentialsStepPreview(ask: Data.listingAsk), name: "add-source-credentials-addresses")
     }
 
-    func testSigningInAnotherWay() {
-        snapshot(SignInStuckPreview(), name: "sign-in-another-way")
-        snapshot(SignInStuckPreview(phase: .open), name: "sign-in-another-way-open")
+    func testWaysForASignInToComeBack() {
+        let small = CGSize(width: 320, height: 568)
+        let tall = CGSize(width: 393, height: 1700)
+        for (name, view) in [
+            ("list", SignInStuckPreview()),
+            ("list-phone", SignInStuckPreview(page: Data.phonePage)),
+            ("list-open", SignInStuckPreview(phase: .open)),
+            ("list-unlisted", SignInStuckPreview(page: Data.unlistedPage)),
+            ("paste", SignInStuckPreview(isPasting: true)),
+            ("computer", SignInStuckPreview(page: Data.uncaughtPage)),
+            ("computer-paste", SignInStuckPreview(page: Data.uncaughtPage, isPasting: true)),
+        ] {
+            snapshot(view, name: "sign-in-ways-\(name)")
+        }
+        for (name, view) in [
+            ("list", SignInStuckPreview()),
+            ("paste", SignInStuckPreview(isPasting: true)),
+            ("long-title", SignInStuckPreview(page: Data.longTitledPage)),
+        ] {
+            snapshot(view, name: "sign-in-ways-\(name)-small", size: small)
+            snapshot(view, name: "sign-in-ways-\(name)-small-whole", size: CGSize(width: 320, height: 900))
+            snapshot(view.environment(\.dynamicTypeSize, .accessibility2), name: "sign-in-ways-\(name)-large-text", size: tall)
+        }
     }
 
     func testSignInAgain() {
@@ -97,7 +125,10 @@ extension PreviewSnapshotTests {
         snapshot(SourceAttentionPreview(isOpen: true), name: "sign-in-again-attention-open")
         for (name, flow) in [
             ("page", Data.again(.signIn, step: Data.returningPage)),
+            ("computer", Data.again(.signIn, step: .page(Data.uncaughtPage))),
             ("wrong-account", Data.again(.wrongAccount("jamie@example.com"))),
+            ("rejected", Data.again(.signInFailed(Data.rejected))),
+            ("declined", Data.again(.signInFailed(.declined))),
             ("done", Data.again(.done(SignInRecord(state: "completed")))),
         ] {
             snapshot(

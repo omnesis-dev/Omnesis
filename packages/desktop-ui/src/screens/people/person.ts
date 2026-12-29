@@ -2,16 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate, midSentence } from "../../app/friendly-date.js";
+import { friendlyDate } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { OwnerQuestion } from "../../library/owner-question.js";
+import { RowPictures } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js";
 import { annotationDetail } from "../library/document-inspector.js";
+import { failureCard } from "../library/failure-card.js";
 import { openDocument, openPerson } from "../links.js";
 import { OwnerChooserScreen } from "../owner-question.js";
 import { avatar } from "./avatar.js";
@@ -27,15 +29,14 @@ import {
   type PersonDocument,
   type PersonRecord,
 } from "./person-content.js";
-import { listEnd, listFailure, oneOfEachType, sourceIcons } from "./person-row.js";
+import { listEnd, listFailure, oneOfEachType, sourceIcons, timeAgo } from "./person-row.js";
 import type { App } from "../../app/app.js";
 import type { Chip, Span, SymbolName } from "../../protocol/shapes.js";
 import type { Annotation } from "../library/document-content.js";
 import type { PagedSearch } from "./paged-search.js";
 
 const ALIASES = 16;
-/** Begins the id of a filter chip that chooses a role rather than a source. */
-const ROLE = "role:";
+const AVATAR = 56;
 const OTHERS = 3;
 const POLL_MS = 1000;
 const MERGE_POLLS = 15;
@@ -93,6 +94,7 @@ export class PersonScreen extends Screen {
   readonly #id: string;
   readonly #annotations: PagedSearch<Annotation>;
   readonly #rules: PagedSearch<MergeRule>;
+  readonly #pictures: RowPictures;
   readonly #documents: PagedSearch<PersonDocument>;
   readonly #owner: OwnerQuestion;
   readonly #removing = new Set<string>();
@@ -107,13 +109,19 @@ export class PersonScreen extends Screen {
   #applying: string | undefined;
   #notice: string | undefined;
 
-  constructor(app: App, id: string) {
+  constructor(
+    app: App,
+    id: string,
+    /** What the page it was opened from calls them. */
+    private readonly known?: string,
+  ) {
     super();
     this.#app = app;
     this.#id = id;
     this.#annotations = this.adopt(personAnnotations(app, id));
     this.#rules = this.adopt(personRules(app, id));
-    this.#documents = this.adopt(personDocuments(app, id));
+    this.#pictures = this.adopt(new RowPictures(app));
+    this.#documents = this.adopt(personDocuments(app, id, this.#pictures));
     this.#owner = this.adopt(new OwnerQuestion(app));
     this.own(app.library.subscribe(() => this.changed()));
     void this.#load();
@@ -227,18 +235,12 @@ export class PersonScreen extends Screen {
     const person = this.#person;
     if (!person) {
       return ui.page(
-        { title: "Person", width: "wide" },
+        { title: this.known || "Person", width: "wide" },
+        this.known && ui.icon({ key: "avatar", icon: avatar(this.known), size: AVATAR }),
         this.#failure
-          ? ui.statusCard({
-              key: "failure",
-              name: "person-failed",
-              kind: "failed",
-              title: this.#failure,
-              actions: ui.button({
-                name: "person-retry",
-                title: "Try Again",
-                onActivate: () => void this.#load(),
-              }),
+          ? failureCard("person-failed", this.#failure, {
+              name: "person-retry",
+              again: () => void this.#load(),
             })
           : ui.skeleton({ key: "loading", shape: "rows", count: 8 }),
       );
@@ -246,12 +248,10 @@ export class PersonScreen extends Screen {
     return ui.page(
       {
         title: person.canonicalName || "Unnamed person",
-        subtitle: this.#about(person),
-        icon: avatar(person.canonicalName || "Unnamed person"),
         width: "wide",
         onReachEnd: () => void this.#documents.more(),
-        actions: this.#actions(person),
       },
+      this.#header(person),
       this.#progress(),
       this.#mergedInto(person),
       this.#learned(person),
@@ -262,24 +262,46 @@ export class PersonScreen extends Screen {
     );
   }
 
-  #about(person: PersonRecord): string | undefined {
+  /** Who this is in one line of the page: the picture, when and where they were seen, and what can be done. */
+  #header(person: PersonRecord): UiNode {
     const { formats } = this.#app;
     const first = Date.parse(person.firstSeen ?? "");
-    const last = friendlyDate(formats, person.lastSeen);
-    const parts = [
+    const last = timeAgo(this.#app, person.lastSeen);
+    const seen = [
       !Number.isNaN(first) &&
         `First seen ${formats.date(new Date(first), { month: "long", year: "numeric" })}`,
-      last && `last seen ${midSentence(last)}`,
-      origins[person.source ?? ""],
+      last && `last seen ${last}`,
     ].filter(Boolean);
-    return parts.length > 0 ? parts.join(" · ") : undefined;
+    const origin = origins[person.source ?? ""];
+    return ui.stack(
+      { key: "header", direction: "horizontal", justify: "fill", align: "center" },
+      ui.stack(
+        { direction: "horizontal", align: "center" },
+        ui.icon({ icon: avatar(person.canonicalName || "Unnamed person"), size: AVATAR }),
+        ui.stack(
+          { gap: "tight" },
+          person.isSelf &&
+            ui.stack(
+              { key: "you", direction: "horizontal" },
+              ui.badge({ name: "person-you", text: "You", tone: "accent" }),
+            ),
+          seen.length > 0 &&
+            ui.text({ name: "person-seen", tone: "secondary", text: seen.join(" · ") }),
+          origin &&
+            ui.text({ name: "person-origin", style: "caption", tone: "tertiary", text: origin }),
+        ),
+      ),
+      ui.stack(
+        { key: "actions", direction: "horizontal", gap: "tight", align: "center", wrap: true },
+        this.#actions(person),
+      ),
+    );
   }
 
   #actions(person: PersonRecord): Children {
     const app = this.#app;
     const name = person.canonicalName || "Unnamed person";
     return [
-      person.isSelf && ui.badge({ name: "person-you", text: "You", tone: "accent" }),
       person.isSelf &&
         ui.button({
           name: "person-change-owner",
@@ -342,13 +364,7 @@ export class PersonScreen extends Screen {
             this.changed();
           },
         }),
-      this.#failure &&
-        ui.statusCard({
-          key: "refresh-failed",
-          name: "person-refresh-failed",
-          kind: "failed",
-          title: this.#failure,
-        }),
+      this.#failure && failureCard("person-refresh-failed", this.#failure),
     ];
   }
 
@@ -367,7 +383,8 @@ export class PersonScreen extends Screen {
           name: "person-merged-into-open",
           title: `Open ${person.mergedIntoCanonicalName || "Person"}`,
           style: "suggested",
-          onActivate: () => openPerson(this.#app, target),
+          onActivate: () =>
+            openPerson(this.#app, target, person.mergedIntoCanonicalName ?? undefined),
         }),
       }),
       this.#decisions("Why they were merged"),
@@ -449,10 +466,9 @@ export class PersonScreen extends Screen {
         tooltip: `${label}${seen}. Click to copy.`,
       };
     };
-    return ui.stack(
-      { key: "identities", gap: "tight" },
-      aliases.length > 0 && [
-        ui.text({ style: "heading", text: "Aliases" }),
+    return ui.group(
+      { key: "identities", title: aliases.length > 0 ? "Aliases" : undefined },
+      aliases.length > 0 &&
         ui.chips({
           name: "person-aliases",
           label: `Names, addresses and numbers of ${person.canonicalName}`,
@@ -475,21 +491,21 @@ export class PersonScreen extends Screen {
               },
             }),
         }),
-      ],
       sources.length > 0 &&
         ui.stack(
           {
             key: "seen-in",
-            name: "person-seen-in",
             direction: "horizontal",
             gap: "tight",
             align: "center",
             wrap: true,
           },
           ui.text({ tone: "secondary", text: "Seen in" }),
-          sources.map((id) => {
-            const { name, icon } = sourceIdentity(app, id);
-            return ui.badge({ key: id, text: name, icon });
+          sourceIcons(app, sources),
+          ui.text({
+            name: "person-seen-in",
+            tone: "secondary",
+            text: sources.map((id) => sourceIdentity(app, id).name).join(", "),
           }),
         ),
     );
@@ -507,8 +523,11 @@ export class PersonScreen extends Screen {
           merged.length === 1
             ? "1 person merged into this profile"
             : `${formats.number(merged.length)} people merged into this profile`,
-        description: "Their aliases, documents and interactions are included here.",
       },
+      ui.text({
+        tone: "secondary",
+        text: "Their aliases, documents and interactions are included here.",
+      }),
       merged.map((entry) =>
         ui.row({
           name: `person-merged-from-${entry.id}`,
@@ -519,7 +538,7 @@ export class PersonScreen extends Screen {
               : undefined,
           icon: avatar(entry.canonicalName || "Unnamed person"),
           trailing: sourceIcons(this.#app, entry.sourceIds),
-          onActivate: () => openPerson(this.#app, entry.id),
+          onActivate: () => openPerson(this.#app, entry.id, entry.canonicalName),
         }),
       ),
     );
@@ -569,20 +588,20 @@ export class PersonScreen extends Screen {
     const list = this.#documents;
     const { formats, library } = this.#app;
     const failure = listFailure(list, "person-documents");
-    const heading = (title: string): UiNode =>
-      ui.text({ key: "documents-title", style: "heading", text: title });
+    const section = (title: string, ...content: Children[]): UiNode =>
+      ui.group({ key: "documents", name: "person-documents", title }, content);
     if (!list.items) {
-      return [
-        heading("Documents"),
+      return section(
+        "Documents",
         failure ?? ui.skeleton({ key: "documents-loading", shape: "rows", count: 5 }),
-      ];
+      );
     }
     const documents = list.items.filter((document) => library.hasDocument(document.id));
     if (documents.length === 0 && !list.hasMore) {
       const text = person.isSelf
         ? "No documents mention you yet."
         : `No documents mention ${person.canonicalName} yet.`;
-      return [heading("Documents"), ui.text({ key: "no-documents", tone: "secondary", text })];
+      return section("Documents", ui.text({ key: "no-documents", tone: "secondary", text }));
     }
     const shown = documents.filter(
       (document) =>
@@ -593,8 +612,8 @@ export class PersonScreen extends Screen {
     const total = `${formats.number(documents.length)}${list.hasMore ? "+" : ""}`;
     const count =
       this.#source || this.#role ? `${formats.number(shown.length)} of ${total}` : total;
-    return [
-      heading(`Documents (${count})`),
+    return section(
+      `Documents (${count})`,
       failure,
       this.#documentFilters(documents),
       shown.length === 0
@@ -603,10 +622,7 @@ export class PersonScreen extends Screen {
             tone: "secondary",
             text: "None of the documents loaded so far match.",
           })
-        : ui.group(
-            { key: "documents", name: "person-documents" },
-            shown.map((document) => this.#document(document)),
-          ),
+        : shown.map((document) => this.#document(document)),
       listEnd(list, "person-documents") ??
         (list.hasMore &&
           ui.button({
@@ -615,7 +631,7 @@ export class PersonScreen extends Screen {
             style: "link",
             onActivate: () => void list.more(),
           })),
-    ];
+    );
   }
 
   #documentFilters(documents: readonly PersonDocument[]): Children {
@@ -628,43 +644,40 @@ export class PersonScreen extends Screen {
           .map(roleLabel),
       ),
     ];
-    const items: Chip[] = [];
-    if (sources.length > 1) {
-      items.push(
-        { id: "", title: "All sources", selected: !this.#source },
-        ...sources.map((id) => {
-          const { name, icon } = sourceIdentity(this.#app, id);
-          const type = sourceTypeOf(id);
-          return { id: type, title: name, icon, selected: this.#source === type };
+    return [
+      sources.length > 1 &&
+        ui.chips({
+          key: "sources",
+          name: "person-document-sources",
+          label: "Show documents by source",
+          items: [
+            { id: "", title: "All sources", icon: { symbol: "inbox" }, selected: !this.#source },
+            ...sources.map((id) => {
+              const { name, icon } = sourceIdentity(this.#app, id);
+              const type = sourceTypeOf(id);
+              return { id: type, title: name, icon, selected: this.#source === type };
+            }),
+          ],
+          onSelect: (type) => {
+            this.#source = type === this.#source ? undefined : type || undefined;
+            this.changed();
+          },
         }),
-      );
-    }
-    if (roles.length > 1) {
-      items.push(
-        { id: ROLE, title: "Any role", selected: !this.#role },
-        ...roles.map((role) => ({
-          id: `${ROLE}${role}`,
-          title: role,
-          selected: this.#role === role,
-        })),
-      );
-    }
-    return (
-      items.length > 0 &&
-      ui.chips({
-        key: "filters",
-        name: "person-document-filters",
-        label: "Show documents by source and role",
-        items,
-        onSelect: (id) => {
-          if (id.startsWith(ROLE)) {
-            const role = id.slice(ROLE.length);
+      roles.length > 1 &&
+        ui.chips({
+          key: "roles",
+          name: "person-document-roles",
+          label: "Show documents by role",
+          items: [
+            { id: "", title: "Any role", icon: { symbol: "person" }, selected: !this.#role },
+            ...roles.map((role) => ({ id: role, title: role, selected: this.#role === role })),
+          ],
+          onSelect: (role) => {
             this.#role = role === this.#role ? undefined : role || undefined;
-          } else this.#source = id === this.#source ? undefined : id || undefined;
-          this.changed();
-        },
-      })
-    );
+            this.changed();
+          },
+        }),
+    ];
   }
 
   #document(document: PersonDocument): UiNode {
@@ -691,8 +704,9 @@ export class PersonScreen extends Screen {
       maxLines: 2,
       icon: source?.icon ?? { symbol: "document" },
       value: friendlyDate(app.formats, document.createdAt),
+      trailing: this.#pictures.thumbnail(document.preview, document.title),
       onActivate: () => openDocument(app, document.id, document),
-      onLink: (id) => openPerson(app, id),
+      onLink: (id) => openPerson(app, id, others.find((other) => other.id === id)?.name),
     });
   }
 }

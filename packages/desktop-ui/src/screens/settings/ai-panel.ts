@@ -16,6 +16,8 @@ import {
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
 import { AiServicesScreen, chatGptInvitation, openService } from "./ai-services.js";
+import { CAPTION_ROLE, descriptionProgress } from "./ai-descriptions.js";
+import { IMAGE_ROLE, imageProgress } from "./ai-images.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { InstructionsScreen } from "./instructions.js";
@@ -24,7 +26,7 @@ import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
 import type { AssignmentDisplay, Capability, ModelsOverview } from "./ai-schema.js";
 
-/** Services listed before the owner asks for all of them. */
+/** Services listed before the owner asks for all of them, and named in the row that leads to those. */
 const OFFERED = 3;
 
 /** What AI does in Omnesis, with which models, and the services they come from. */
@@ -68,7 +70,7 @@ export class AiPanel extends Panel {
           name: "ai-instructions",
           title: "Instructions for every answer",
           subtitle: "Tell Omnesis about you and how you like answers written.",
-          icon: { symbol: "edit" },
+          icon: { symbol: "document" },
           onActivate: () => this.#app.nav.push(new InstructionsScreen(this.#app)),
         }),
       ),
@@ -124,7 +126,7 @@ export class AiPanel extends Panel {
     }
     return ui.statusCard({
       name: "ai-hero",
-      kind: "info",
+      kind: "attention",
       title: "Choose an AI model to get answers",
       message: "Search works without one.",
       actions: choose,
@@ -161,7 +163,11 @@ export class AiPanel extends Panel {
     return ui.row({
       name: `model-capability-${capability.role}`,
       title: words.title,
-      subtitle: follows ? USES_AGENT : (setup?.text ?? words.detail),
+      subtitle:
+        (capability.role === IMAGE_ROLE && imageProgress(this.#app, this.#ai.images.state)) ||
+        (capability.role === CAPTION_ROLE &&
+          descriptionProgress(this.#app, this.#ai.descriptions.state)) ||
+        (follows ? USES_AGENT : (setup?.text ?? words.detail)),
       icon: display?.configured
         ? this.#ai.icon(display.providerId, words.symbol)
         : { symbol: words.symbol },
@@ -193,13 +199,15 @@ export class AiPanel extends Panel {
     const services = aiServices(overview, this.#ai.credentials);
     const connected = services.filter((service) => service.connected);
     const invited = this.#invites(overview);
-    // Without answers the likeliest ways to get them are one step away.
-    const offers = overview.assignmentDisplays.agent?.configured
-      ? []
-      : services
-          .filter(({ connected, works }) => !connected && works.includes("agent"))
-          .filter(({ kind }) => !(invited && kind === "chatgpt"))
-          .slice(0, OFFERED);
+    // The likeliest ways to get answers are one step away.
+    const offers = services
+      .filter(({ connected, works }) => !connected && works.includes("agent"))
+      .filter(({ kind }) => !(invited && kind === "chatgpt"))
+      .slice(0, OFFERED);
+    const others = services
+      .filter((service) => !service.connected && !offers.includes(service))
+      .filter(({ kind }) => !(invited && kind === "chatgpt"))
+      .slice(0, OFFERED);
     return ui.group(
       {
         key: "services",
@@ -215,9 +223,9 @@ export class AiPanel extends Panel {
           title: service.name,
           subtitle: service.detail,
           icon: serviceIcon(this.#ai, service),
-          status: service.silent
-            ? { kind: "attention", label: "Not responding" }
-            : { kind: "ready", label: "Connected" },
+          ...(service.silent
+            ? { status: { kind: "attention", label: "Not responding" } }
+            : { value: "Connected" }),
           trailing: service.confidential && privateMark(),
           onActivate: () => openService(this.#app, this.#ai, service),
         }),
@@ -234,7 +242,8 @@ export class AiPanel extends Panel {
       ),
       ui.row({
         name: "ai-provider-more",
-        title: "Connect an AI service",
+        title: connected.length + offers.length > 0 ? "More AI services" : "Connect an AI service",
+        ...(others.length > 0 ? { subtitle: others.map(({ name }) => name).join(", ") } : {}),
         icon: { symbol: "add" },
         onActivate: () => this.#app.nav.push(new AiServicesScreen(this.#app, this.#ai)),
       }),

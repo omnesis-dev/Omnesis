@@ -78,6 +78,7 @@ describe("a new conversation", () => {
     await open();
     const landing = ui.get("chat-empty-title");
     expect(landing.kind).toBe("landing");
+    expect(ui.all().filter(({ props }) => props.glow === true)).toHaveLength(1);
     expect(landing.props.message).toBeUndefined();
     expect(ui.get("chat-input").props.focus).toBe(1);
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
@@ -199,6 +200,7 @@ describe("a question from outside the page", () => {
     const { title, message } = ui.get("chat-empty-title").props;
     expect(title).toBe("Omnesis can’t answer right now");
     expect(message).toContain("isn’t responding");
+    expect(ui.all().some(({ props }) => props.glow === true)).toBe(false);
   });
 
   it("waits for a model, wherever the owner goes to choose one", async () => {
@@ -206,7 +208,9 @@ describe("a question from outside the page", () => {
     await open();
     askQuestion(app, "Where is the tent?");
     await ui.settle();
-    expect(ui.get("chat-held-question").props.message).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(questions()).toEqual([]);
     expect(ui.get("chat-empty-title").props.title).toContain("Choose an AI model");
     await ui.act("chat-setup-model");
     expect(app.nav.place).toBe("settings");
@@ -235,9 +239,25 @@ describe("a question from outside the page", () => {
     library.on("GET", "/agent/model", { ...testModel, available: false });
     await open();
     await ask("Where is the tent?");
-    expect(ui.get("chat-input").props.value).toBe("");
-    await ui.act("chat-held-edit");
     expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    await ui.act("chat-input", "change", "Where is the tent, and");
+    expect(ui.find("chat-held-question")).toBeUndefined();
+
+    library.on("GET", "/agent/model", testModel);
+    app.show("ask");
+    await eventually(() => expect(ui.get("chat-empty-title").kind).toBe("landing"));
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(0);
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent, and");
+  });
+
+  it("does not send what was already being written along with it", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    await ui.act("chat-input", "change", "And who plays?");
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?\nAnd who plays?");
     expect(ui.find("chat-held-question")).toBeUndefined();
   });
 });
@@ -290,6 +310,23 @@ describe("an answer being written", () => {
     expect(dots()).toBe(false);
   });
 
+  it("puts the picture of a found document in the place of its icon", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ a: {} });
+    await begin();
+    library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
+    library.emit("agent.tool.result", {
+      toolCallId: "t1",
+      tool: "search_documents",
+      result: { kind: "search.results", results: [document("a"), document("b")] },
+    });
+    await ui.settle();
+    expect(ui.get("ask-tool-activity-t1-0").props).toMatchObject({
+      current: "Letter a",
+      currentIcon: { asset: expect.stringContaining("/documents/a/preview") },
+    });
+  });
+
   it("shows what the model thinks until it says something", async () => {
     await begin();
     library.emit("agent.thinking.delta", { messageId: "m1", delta: "**Looking** at the calendar" });
@@ -313,6 +350,7 @@ describe("an answer being written", () => {
   });
 
   it("shows the plan and the researchers of an in-depth question", async () => {
+    library.imageUnderstanding = true;
     await open();
     await ui.act("chat-input", "change", "/deep");
     await ui.act("chat-command-deep-research");
@@ -334,6 +372,7 @@ describe("an answer being written", () => {
         ],
       },
     });
+    library.pictures({ a: {} });
     library.emit("agent.subagent.spawned", { subagentId: "r1", title: "Prices" });
     library.emit("agent.subagent.event", {
       subagentId: "r1",
@@ -344,8 +383,12 @@ describe("an answer being written", () => {
     });
     await ui.settle();
     expect(ui.get("chat-plan").props.title).toBe("Plan · 1 of 2 done");
-    expect(ui.get("chat-research").kind).toBe("group");
+    expect(ui.find("chat-research")).toBeDefined();
+    expect(ui.text()).toContain("Researching");
     expect(ui.text()).toContain("Reading 1 document");
+    expect(kinds("icon").map(({ props }) => props.icon)).toContainEqual(
+      expect.objectContaining({ asset: expect.stringContaining("/documents/a/preview") }),
+    );
     library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
     await finish();
     expect(ui.find("chat-research")).toBeUndefined();
@@ -500,6 +543,8 @@ describe("a failed answer", () => {
     await begin();
     await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
     expect(ui.get("chat-input").props.disabled).toBe(true);
+    // The failed answer says why; nothing repeats it above the composer.
+    expect(ui.text().match(/too long|no longer fits/g)).toHaveLength(1);
     await ui.act("chat-start-new");
     expect(ui.get("chat-empty-title").kind).toBe("landing");
   });
@@ -557,6 +602,112 @@ describe("the sources of an answer", () => {
     await ui.act("chat-document-late");
     expect(ui.find("chat-document-late")).toBeDefined();
     expect(kinds("page")).toHaveLength(2);
+  });
+
+  it("show the picture of a cited document that has one", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
+    await begin();
+    await say("In May.");
+    cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+    cite("early", {});
+    await finish();
+    expect(kinds("image").map((node) => node.props)).toMatchObject([
+      { asset: expect.stringContaining("/documents/late/preview"), aspectRatio: 1.5 },
+    ]);
+    expect(ui.get("document-image-description").props.title).toBe("Image description");
+    expect(ui.text()).toContain("A stage at dusk.");
+    expect(ui.text()).toContain("Written by AI (example-1). It can be wrong.");
+    const asked = library.to("POST", "/documents/bulk").map(({ body }) => body);
+    // The description comes with a document's text, so only the one with a picture is read whole.
+    expect(asked).toEqual([
+      { ids: ["late"], summary: true },
+      { ids: ["late"] },
+      { ids: ["early"], summary: true },
+    ]);
+  });
+
+  it.each([false, undefined])(
+    "show no picture and look none up without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
+      await begin();
+      library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
+      library.emit("agent.tool.result", {
+        toolCallId: "t1",
+        tool: "search_documents",
+        result: { kind: "search.results", results: [document("late")] },
+      });
+      await ui.settle();
+      expect(ui.get("ask-tool-activity-t1-0").props.currentIcon).not.toHaveProperty(
+        "asset",
+        expect.stringContaining("/preview"),
+      );
+      await say("In May.");
+      cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+      await finish();
+      expect(kinds("image")).toEqual([]);
+      expect(ui.find("document-image-description")).toBeUndefined();
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
+  it("show the picture of the document a cited record belongs to", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ receipt: {} });
+    await begin();
+    await say("In May.");
+    library.emit("agent.tool.result", {
+      toolCallId: "r",
+      tool: "cite_record",
+      result: {
+        kind: "cite_record.recorded",
+        recordKey: "tickets:1",
+        title: "Concert ticket",
+        boundDocumentId: "receipt",
+      },
+    });
+    await finish();
+    expect(kinds("image").map((node) => node.props)).toMatchObject([
+      { description: "Preview of Concert ticket" },
+    ]);
+  });
+
+  it("open the web addresses written in a quotation and its note", async () => {
+    await begin();
+    await say("Here.");
+    cite(
+      "video",
+      {},
+      {
+        quote: "Watch https://example.com/video.",
+        note: "Saved from www.example.org",
+      },
+    );
+    await finish();
+    const quotation = kinds("quotation")[0]!;
+    expect(quotation.props.spans).toEqual([
+      { text: "Watch " },
+      { text: "https://example.com/video", link: "https://example.com/video" },
+      { text: "." },
+    ]);
+    expect(quotation.props.noteSpans).toEqual([
+      { text: "Saved from " },
+      { text: "www.example.org", link: "https://www.example.org" },
+    ]);
+    ui.runtime.receive({
+      type: "event",
+      seq: 99,
+      node: quotation.id,
+      name: "link",
+      value: "https://example.com/video",
+    });
+    await ui.settle();
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "openUrl",
+      params: { url: "https://example.com/video" },
+    });
   });
 
   it("copies an answer and says so", async () => {

@@ -432,6 +432,7 @@
     <string name="privacy_watch_task_removed">Attività rimossa. Le attivazioni del Watch non la raggiungono più.</string>
     <string name="privacy_watch_task_failed">Impossibile salvare la tua decisione. Aggiorna e riprova.</string>
     <string name="privacy_watch_task_portal_only">Il tuo gateway conferma questa attività solo nel portale web. Apri lì il Watch per confermarla.</string>
+    <string name="privacy_watch_samples">Esempi da ciò che è già salvato</string>
     <string name="privacy_watch_task_open_portal">Apri nel portale</string>
     <string name="cloud_account_closed_title">Hai già un account Omnesis?</string>
     <string name="cloud_account_signup_closed">Per ora le registrazioni di nuovi account Omnesis sono chiuse. Consulta omnesis.dev per sapere quando riapriranno.</string>
@@ -1604,6 +1605,7 @@
     <string name="source_admin_resync_already_many">%1$s stavano già sincronizzando</string>
     <string name="source_admin_resync_paused">la sorgente è in pausa su %1$s; si risincronizzerà alla ripresa</string>
     <string name="source_admin_resync_started">Risincronizzazione %1$s</string>
+    <string name="source_admin_resync_after_sync">parte su %1$s al termine della sincronizzazione in corso</string>
     <string name="source_admin_resync_skipped">Risincronizzazione saltata; %1$s</string>
     <string name="source_admin_resync_queued">Risincronizzazione in coda; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nulla è stato eliminato</string>
@@ -1789,8 +1791,7 @@
     <string name="add_source_sign_in_covers">Questo accesso comprende %1$s account %2$s non ancora aggiunti. Scegli quelli da aggiungere.</string>
     <string name="add_source_already_list">Già aggiunti: %1$s</string>
     <string name="add_source_connect_different">Usa un altro account %1$s</string>
-    <string name="add_source_added_title">%1$s aggiunta.</string>
-    <string name="add_source_added_tail">La sincronizzazione inizierà a breve.</string>
+    <string name="add_source_added_title">%1$s aggiunta</string>
     <string name="add_source_joined_title">Ora %1$s legge %2$s.</string>
     <string name="add_source_updated_title">Impostazioni modificate su %1$s.</string>
     <string name="add_source_updated_tail">Si applicano dalla prossima sincronizzazione.</string>
@@ -1818,16 +1819,10 @@
     <string name="add_source_scan_with">Scansiona questo codice con %1$s</string>
     <string name="add_source_linked_devices">Apri %1$s sul telefono e usa l\'impostazione dei dispositivi collegati.</string>
     <string name="add_source_loopback_machine">il computer che legge questa sorgente</string>
-    <string name="add_source_loopback_title">Completa questo accesso su %1$s</string>
     <string name="add_source_copy_link">Copia link</string>
     <string name="add_source_link_copied">Link copiato. Aprilo sull\'altro computer.</string>
-    <string name="add_source_continue_here">Continua comunque qui</string>
-    <string name="add_source_continue_here_open">L\'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e aprilo in un browser su %1$s.</string>
-    <string name="add_source_continue_here_paste">L\'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e incollalo qui sotto, oppure aprilo in un browser su %1$s.</string>
-    <string name="add_source_open_here">Apri qui la pagina di accesso</string>
-    <string name="add_source_paste_label">Indirizzo dell’ultima pagina, o il codice che contiene</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — oppure solo il codice</string>
-    <string name="add_source_submit_code">Invia codice</string>
+    <string name="add_source_paste_label">Indirizzo dell’ultima pagina</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Invio…</string>
     <string name="add_source_code_submitted">Codice inviato. Completamento dell’accesso…</string>
     <string name="add_source_code_already">Questo accesso ha già il suo codice. Non serve incollare altro.</string>
@@ -1869,7 +1864,7 @@
     <string name="add_source_all_added">Tutti gli account %1$s trovati su %2$s sono già stati aggiunti.</string>
     <string name="add_source_adding">Aggiunta della sorgente…</string>
     <string name="add_source_checking">Verifica in corso…</string>
-    <string name="add_source_renewed_tail">Le sue sorgenti riprendono alla prossima sincronizzazione.</string>
+    <string name="add_source_renewed_tail">Il suo accesso è stato rinnovato.</string>
     <string name="add_source_refused_member_paused">Già configurata su %1$s, ma in pausa. Riprendila da Sorgenti.</string>
     <string name="add_source_refused_member">Già configurata su %1$s.</string>
     <string name="add_source_refused_paused">In pausa su %1$s. Riprendila da Sorgenti prima di aggiungerla a %2$s.</string>
@@ -1885,7 +1880,6 @@
     <string name="add_source_open_sign_in">Apri la pagina di accesso</string>
     <string name="add_source_return_here">Poi torna qui. Questa schermata prosegue da sola.</string>
     <string name="add_source_comes_back">Quando hai finito di accedere, questo telefono ti riporta qui.</string>
-    <string name="add_source_declined">Hai rifiutato l’accesso, quindi non è stato collegato nulla.</string>
     <string name="add_source_refused_by_provider">Il fornitore ha terminato l’accesso senza concedere l’autorizzazione.</string>
     <string name="sign_in_page_done_title">Torna a Omnesis</string>
     <string name="sign_in_page_done">Omnesis ha ricevuto l’accesso e lo sta completando. Puoi chiudere questa pagina.</string>
@@ -1893,7 +1887,6 @@
     <string name="sign_in_page_refused">Non è stato collegato nulla. Puoi chiudere questa pagina e tornare a Omnesis.</string>
     <string name="add_source_loopback_screen_waits">L’ultima pagina di questo accesso si carica solo su %1$s. Apri questo link lì, in qualsiasi browser. Questa schermata resta in attesa e prosegue da sola.</string>
     <string name="add_source_loopback_waiting">In attesa dell’accesso su %1$s…</string>
-    <string name="add_source_share_link">Condividi link</string>
     <string name="add_source_share_code">Condividi il codice</string>
     <string name="add_source_qr_same_phone">Se l’app che lo scansiona è su questo telefono, condividi il codice su un altro schermo e scansionalo da lì.</string>
     <string name="add_source_unsupported_step">Questa app non può mostrare questo passaggio dell’accesso. Aggiorna l’app, poi accedi di nuovo.</string>
@@ -1904,7 +1897,138 @@
     <string name="add_source_wrong_account">Hai effettuato l’accesso come %1$s, ma questa sorgente appartiene a %2$s. Accedi di nuovo e scegli quell’account.</string>
     <string name="add_source_scope_missing">Questo telefono non è autorizzato a gestire le sorgenti.</string>
     <string name="add_source_empty_body">Aggiungi qui la tua prima sorgente.</string>
-    <string name="add_source_use_different_creds">Modifica le credenziali</string>
+    <string name="document_picture_matched">Trovato tramite l’immagine</string>
+    <string name="document_picture_of">Immagine di %1$s</string>
+    <string name="document_picture_enlarge">Ingrandisci l’immagine</string>
+    <string name="document_picture_close">Chiudi</string>
+    <string name="image_search_unavailable">La ricerca per immagini non funziona in questo momento.</string>
+    <string name="image_search_remote">Il tuo gateway invia le piccole copie a %1$s per renderle ricercabili.</string>
+    <string name="image_search_previous_model">Fino al termine, le ricerche usano ancora il modello precedente.</string>
+    <string name="image_search_remote_recipient">Il tuo gateway invia le piccole copie a %1$s, che esegue %2$s.</string>
+    <string name="image_search_no_copies">Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una sorgente per includere quelle precedenti.</string>
+    <string name="image_search_bytes">Le piccole copie occupano %1$s sul tuo gateway.</string>
+    <string name="image_search_confirm_title">Inviare piccole copie delle tue immagini a %1$s?</string>
+    <string name="image_search_confirm_body">%1$s riceverà la piccola copia di ogni immagine conservata da Omnesis, comprese le foto del telefono, le immagini di messaggi, email e file e gli screenshot delle pagine web, oltre alle parole che cerchi. Gli originali non vengono inviati.</string>
+    <string name="image_search_confirm_action">Invia le copie e usa</string>
+    <string name="image_description_byline_unnamed">Scritta dall’IA. Può essere sbagliata.</string>
+    <string name="image_captions_unavailable">In questo momento non è possibile descrivere le immagini. Il tuo gateway riproverà da solo.</string>
+    <string name="image_captions_recipient">Il tuo gateway invia le piccole copie a %1$s, che scrive una descrizione di ogni immagine.</string>
+    <string name="resync_content_whole_source_note">%1$s; viene riletta l’intera sorgente</string>
+    <string name="image_description_title">Descrizione dell’immagine</string>
+    <string name="image_description_byline">Scritta dall’IA (%1$s). Può essere sbagliata.</string>
+    <string name="image_captions_none">Non ci sono ancora piccole copie. Le nuove immagini ne ricevono una durante la sincronizzazione.</string>
+    <string name="image_captions_new_only">Vengono descritte solo le immagini arrivate dopo la scelta di un modello.</string>
+    <string name="image_captions_again">Descrivi di nuovo tutte</string>
+    <string name="image_captions_again_title">Descrivere di nuovo tutte le immagini?</string>
+    <string name="image_captions_again_body">Il modello legge ogni immagine conservata e ne scrive una nuova descrizione. Può richiedere tempo, e un servizio a pagamento addebita ogni immagine.</string>
+    <string name="image_captions_again_confirm">Descrivi di nuovo</string>
+    <string name="image_captions_confirm_title">Usare %1$s per le descrizioni delle immagini?</string>
+    <string name="image_captions_confirm_body">%1$s riceverà le piccole copie delle tue immagini, comprese le foto del telefono e le immagini di messaggi, email e file. Gli originali non vengono inviati.</string>
+    <string name="image_captions_written">Viene scritta una descrizione di ogni immagine e conservata su questo gateway.</string>
+    <string name="image_captions_by_ai">Le descrizioni sono scritte dall’IA e possono essere sbagliate. Sono sempre contrassegnate come tali.</string>
+    <string name="image_captions_existing_toggle">Descrivi anche le immagini esistenti</string>
+    <string name="image_captions_existing_hint">Senza questa opzione vengono descritte solo le nuove immagini.</string>
+    <string name="image_captions_use">Usa questo modello</string>
+    <string name="older_pictures_title">Immagini precedenti</string>
+    <string name="older_pictures_intro">Le nuove immagini vengono incluse automaticamente. Quelle precedenti vanno recuperate di nuovo da ogni sorgente.</string>
+    <string name="older_pictures_intro_no_model">Recuperando le immagini precedenti se ne crea una piccola copia. Diventano ricercabili o descritte quando scegli un modello.</string>
+    <string name="older_pictures_include">Includi le immagini precedenti</string>
+    <string name="older_pictures_whole_source">L’intera sorgente viene riletta. Può richiedere molto tempo.</string>
+    <string name="older_pictures_may_miss">Le immagini che il servizio non conserva più non si possono recuperare.</string>
+    <string name="older_pictures_may_miss_inline">Le immagini inserite nel testo di un messaggio possono mancare.</string>
+    <string name="older_pictures_paused">La sorgente è in pausa. Riprende quando la riattivi.</string>
+    <string name="resync_content_may_miss">I file che il servizio non conserva più non si possono recuperare.</string>
+    <string name="older_pictures_nothing_deleted">Non viene eliminato nulla. Ciò che non si può più recuperare mantiene quello che Omnesis ne ha già letto.</string>
+    <string name="older_pictures_phones">Le foto del telefono si aggiornano da sole quando “Trova le foto in base a ciò che mostrano” è attivo su quel telefono.</string>
+    <string name="older_pictures_waiting">In attesa di iniziare</string>
+    <string name="older_pictures_failed">Si è fermato prima della fine. Quanto recuperato resta.</string>
+    <string name="older_whole_title">Rileggere tutto da %1$s?</string>
+    <string name="older_whole_body">Può richiedere molto tempo e non si può interrompere, solo mettere in pausa in Sorgenti. Non viene eliminato nulla.</string>
+    <string name="older_whole_confirm">Rileggi</string>
+    <string name="older_pictures_failed_reason">Si è fermato prima della fine: %1$s</string>
+    <string name="older_pictures_kept">Le immagini già recuperate restano.</string>
+    <string name="content_pass_pdfs_kept">I PDF già recuperati restano.</string>
+    <string name="older_pictures_stop">Interrompi</string>
+    <string name="resync_content_pictures">Solo le immagini</string>
+    <string name="resync_content_pdfs">Solo i PDF</string>
+    <string name="resync_content_pictures_body">Rilegge le immagini di %1$s e aggiunge quelle mancanti.</string>
+    <string name="resync_content_pdfs_body">Rilegge i PDF di %1$s e aggiunge il testo mancante.</string>
+    <string name="image_captions_paid">Un servizio a pagamento addebita ogni immagine.</string>
+    <string name="image_captions_retry_failed">Riprova con queste</string>
+    <string name="image_captions_clear_note">Se la disattivi, le nuove immagini non riceveranno una descrizione. Le descrizioni già scritte restano.</string>
+    <string name="older_pictures_one_go">Questa sorgente viene letta tutta in una volta e non può essere interrotta.</string>
+    <string name="resync_read_again">Cosa rileggere</string>
+    <string name="resync_everything">Tutto</string>
+    <string name="content_pass_running">%1$s controllati, %2$s aggiunti</string>
+    <string name="content_pass_stop">Interrompi “%1$s” per %2$s</string>
+    <string name="content_pass_again">Riprova “%1$s” per %2$s</string>
+    <string name="content_pass_whole_pictures">Tutto viene riletto per le immagini</string>
+    <string name="content_pass_whole_pdfs">Tutto viene riletto per i PDF</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="one">Non è stato possibile recuperare %1$s PDF.</item>
+        <item quantity="other">Non è stato possibile recuperare %1$s PDF.</item>
+    </plurals>
+    <plurals name="image_captions_describe_existing">
+        <item quantity="one">Descrivi anche l’immagine esistente (%1$s)</item>
+        <item quantity="other">Descrivi anche le %1$s immagini esistenti</item>
+    </plurals>
+    <string name="image_captions_again_progress">Nuova descrizione in corso: %1$s di %2$s</string>
+    <string name="image_captions_again_keeps">Ogni immagine conserva la descrizione precedente finché non viene scritta quella nuova.</string>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s di %2$s immagine descritta</item>
+        <item quantity="other">%1$s di %2$s immagini descritte</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s immagine descritta</item>
+        <item quantity="other">%1$s immagini descritte</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">Il modello non aveva nulla da dire su %1$s immagine.</item>
+        <item quantity="other">Il modello non aveva nulla da dire su %1$s immagini.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">Il modello non è riuscito a descrivere %1$s immagine.</item>
+        <item quantity="other">Il modello non è riuscito a descrivere %1$s immagini.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">%1$s immagine controllata, %2$s aggiunte</item>
+        <item quantity="other">%1$s immagini controllate, %2$s aggiunte</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Non è stato possibile recuperare %1$s immagine.</item>
+        <item quantity="other">Non è stato possibile recuperare %1$s immagini.</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Fatto. %1$s immagine aggiunta.</item>
+        <item quantity="other">Fatto. %1$s immagini aggiunte.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s immagine conservata. Scegli un modello per descriverla.</item>
+        <item quantity="other">%1$s immagini conservate. Scegli un modello per descriverle.</item>
+    </plurals>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s di %2$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s di %2$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s piccola copia conservata. Scegli un modello per renderla ricercabile.</item>
+        <item quantity="other">%1$s piccole copie conservate. Scegli un modello per renderle ricercabili.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Il modello non è riuscito a leggere %1$s immagine.</item>
+        <item quantity="other">Il modello non è riuscito a leggere %1$s immagini.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s immagine corrisponde</item>
+        <item quantity="other">%1$s immagini corrispondono</item>
+    </plurals>
+    <string name="search_pictures_show_only">Mostra solo le immagini</string>
+    <string name="search_pictures_only">Sono mostrate solo le immagini</string>
+    <string name="search_pictures_show_all">Mostra tutti i risultati</string>
     <string name="source_admin_details">Dettagli</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se al momento dell’operazione ogni dispositivo ha dati propri, ciò che questo dispositivo ha inviato viene eliminato.</string>
@@ -1916,9 +2040,25 @@
     <string name="add_source_connect_computer">Collega un computer</string>
     <string name="add_source_more_sources">Altre sorgenti</string>
     <string name="add_source_move_instead">Spostala su un altro computer</string>
-    <string name="add_source_not_back">Non è tornato da solo?</string>
-    <string name="add_source_other_way">Accedi in un altro modo</string>
-    <string name="add_source_other_way_body">Se la pagina non si apre o il fornitore rifiuta l’accesso, prova in un altro modo.</string>
+    <string name="add_source_not_back">Non è tornato?</string>
+    <string name="add_source_other_way">Prova un altro modo</string>
+    <string name="add_source_ways_title">Scegli un altro modo per far tornare l’accesso.</string>
+    <string name="add_source_ways_title_elsewhere">Scegli in che modo far tornare l’accesso.</string>
+    <string name="add_source_way_gateway">Il tuo gateway</string>
+    <string name="add_source_way_page">Pagina di accesso di Omnesis</string>
+    <string name="add_source_way_phone">Questo telefono</string>
+    <string name="add_source_way_current">In uso</string>
+    <string name="add_source_way_passed_over">Saltato l’ultima volta</string>
+    <string name="add_source_paste_yourself">Incolla tu l’indirizzo</string>
+    <string name="add_source_paste_yourself_body">Completa l’accesso in qualsiasi browser, poi incolla l’indirizzo dell’ultima pagina.</string>
+    <string name="add_source_open_in_browser">Apri nel browser</string>
+    <string name="add_source_awaiting_return">In attesa dell’accesso. Se hai chiuso la pagina, aprila di nuovo.</string>
+    <string name="add_source_connected_as">Connesso come %1$s. Omnesis sta già leggendo i dati.</string>
+    <string name="add_source_reading_now">Omnesis sta già leggendo i dati.</string>
+    <string name="add_source_already_connected">%1$s era già connesso.</string>
+    <string name="add_source_cancelled_title">Accesso annullato</string>
+    <string name="add_source_cancelled_body">Non è stato collegato nulla.</string>
+    <string name="add_source_enter_again">Inseriscile di nuovo</string>
     <string name="add_source_now_shared">Ora un altro computer può leggere %1$s.</string>
     <string name="source_detail_sync_now">Sincronizza ora</string>
     <string name="source_detail_recent_items">Elementi recenti</string>
@@ -1933,6 +2073,8 @@
     <string name="source_detail_remove_footer">Elimina tutto ciò che Omnesis ha indicizzato da questa sorgente, su tutti i dispositivi. Gli originali restano dove sono.</string>
     <string name="source_detail_about">Informazioni sulla sorgente</string>
     <string name="source_detail_gone">Questa sorgente non esiste più</string>
+    <string name="source_detail_removed">La sorgente %1$s è stata rimossa</string>
+    <string name="source_detail_removed_body">Omnesis sta eliminando in background ciò che ha indicizzato da questa sorgente. Gli originali restano dove sono.</string>
     <string name="source_detail_searchable">%1$d%% pronto per la ricerca</string>
     <string name="source_detail_synced">Sincronizzato %1$s</string>
     <string name="source_detail_last_synced">ultima sincronizzazione %1$s</string>

@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Plays the journeys in `macos-experimental/Journeys` with the application that
+ * Plays the journeys in `desktop/src/Omnesis.Desktop.MacOS/Journeys` with the application that
  * `prepare-macos-journeys.mjs` made:
  *   macos-journeys.mts --output <folder> [journey…]
  * The XCUITests use the application as its owner would. What happens around that computer they ask of
@@ -28,7 +28,7 @@ if (process.platform !== "darwin" || process.env.RUNNER_ENVIRONMENT !== "github-
   throw new Error("It erases what Omnesis keeps on this computer. Run it on a hosted Mac only.");
 
 const APPLICATION = "/Applications/Omnesis.app";
-const PROJECT = resolve(import.meta.dirname, "../../macos-experimental/Journeys");
+const PROJECT = resolve(import.meta.dirname, "../../desktop/src/Omnesis.Desktop.MacOS/Journeys");
 const LIBRARY = join(homedir(), "Library");
 const LOGS = join(LIBRARY, "Logs/Omnesis Desktop");
 const RUNTIMES = join(LIBRARY, "Application Support/Omnesis Desktop Runtime");

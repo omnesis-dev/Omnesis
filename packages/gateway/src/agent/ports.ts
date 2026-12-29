@@ -26,6 +26,7 @@ import {
   withoutCutInstantAtEnd,
 } from "@omnesis/agent";
 import {
+  CAPTION_LABEL,
   deriveRecordCitationFields,
   experimentalVisible,
   parseSourceKey,
@@ -64,6 +65,8 @@ import {
 import { permittedSourceIds } from "../access/permitted-sources.js";
 import { documentAccessGrant } from "../access/document-inclusion.js";
 import { decideDocumentAccess } from "../access/filter-decision.js";
+import { withCaptions } from "../data/caption-view.js";
+import { readLabelledDescriptions } from "../data/document-captions.js";
 import { matchDocumentIdPrefix } from "../data/like-prefix-seek.js";
 import {
   reconstructBoundDocumentRef,
@@ -93,6 +96,8 @@ import type {
   ColumnType,
   DocRef,
   EventTrail,
+  TrailEvent,
+  TrailEventDoc,
   GraphVertex,
   RecordReference,
 } from "@omnesis/core";
@@ -212,23 +217,35 @@ function originalPreviews(
       `SELECT CASE WHEN octet_length(content) <= ? THEN content END AS body
          FROM documents WHERE id=?`,
     );
-    const result: DocRef[] = [];
+    const bounded = [];
     for (const { documentId, snippet } of hits) {
-      const lead = includeOpening?.has(documentId);
+      if (!snippet && !includeOpening?.has(documentId)) continue;
+      const content = read.get(MAX_PREVIEW_BODY_BYTES, documentId)?.body;
+      if (content === undefined) return null;
+      if (content === null) continue;
       const row = live.get(documentId)!;
-      const body = snippet || lead ? read.get(MAX_PREVIEW_BODY_BYTES, documentId)?.body : null;
-      if (body === undefined) return null;
-      result.push({
+      bounded.push({ id: documentId, sourceId: row.source, title: row.title ?? "", content });
+    }
+    // A stale hit can still point at a superseded device description. Use
+    // the same visible text as a fetch, without including the generated caption.
+    const bodies = new Map(withCaptions(db, bounded).map(({ id, content }) => [id, content]));
+    return hits.map(({ documentId, snippet }) => {
+      const row = live.get(documentId)!;
+      return {
         documentId,
         sourceId: row.source,
         sourceType: row.source.split(":", 1)[0]!,
         documentType: typeof row.kind === "string" ? row.kind : undefined,
         title: row.title === null ? undefined : Array.from(row.title).slice(0, 128).join(""),
         ts: parseEpochMillis(row.created ?? undefined),
-        snippet: surveyPassage(body, snippet, lead, terms),
-      });
-    }
-    return result;
+        snippet: surveyPassage(
+          bodies.get(documentId) ?? null,
+          snippet,
+          includeOpening?.has(documentId),
+          terms,
+        ),
+      };
+    });
   })();
 }
 
@@ -299,6 +316,7 @@ export function createGatewaySearchPort(
             text: parsed?.text ?? input.query,
             ...(input.literal ? { literal: true } : {}),
             limit: input.limit,
+            ...(input.filters?.imagesOnly ? { imagesOnly: true } : {}),
             ...(input.timeZone ? { timeZone: input.timeZone } : {}),
             filters: requestedFilters
               ? {
@@ -392,6 +410,7 @@ export function createGatewaySearchPort(
       if (ownConversationDocId) {
         results = results.filter((r) => r.documentId !== ownConversationDocId);
       }
+      if (db && !originals) attachImageDescriptions(db, results);
       // Breadcrumb is attached here in the AGENT search port only — never on
       // the public /search route — so portal / iOS search payloads stay lean.
       // Graph context replaces it: the facts on the leading hits cover the
@@ -414,11 +433,20 @@ export function createGatewaySearchPort(
           ? undefined
           : (response.timing.bm25Candidates ?? 0) + (response.timing.vectorCandidates ?? 0) ||
             undefined,
+        ...(results.some((ref) => ref.imageMatch) ? { note: IMAGE_MATCH_NOTE } : {}),
         results,
       };
     },
   };
 }
+
+/** Sent with results that hold a picture match: the model reads text, never the picture. */
+const IMAGE_MATCH_NOTE =
+  "An image model judged the pictures of hits with imageMatch similar to the query; it can be " +
+  "wrong, and you cannot see them. Say that they may show it, and do not describe what is in " +
+  "them beyond what an image description of the document says. The user sees a picture only when " +
+  "you cite its document: where you have annotate_many, cite each picture you mention with a " +
+  "short note and no quote, also when its document has little or no text.";
 
 const NO_AUTHORIZED_SOURCE_ID = "\u0000omnesis:no-authorized-source";
 
@@ -492,8 +520,66 @@ function attachBreadcrumbs(
         (knowledgeReads || !isKnowledgeReadSource(n.sourceId ?? "")) &&
         !taskDocumentHidden(db, n.documentId),
     );
-    if (visible.length > 0) r.breadcrumb = visible.map(oneHopNeighborToBreadcrumb);
+    if (visible.length > 0)
+      r.breadcrumb = describeNeighbors(db, visible, oneHopNeighborToBreadcrumb);
   }
+}
+
+/**
+ * Put its description on every hit that is a described picture, however it
+ * was found: a photo found by its file name or its looks says nothing of what
+ * it shows otherwise. A snippet that is the description already says it.
+ */
+function attachImageDescriptions(db: Db, refs: readonly DocRef[]): void {
+  const missing = refs.filter((ref) => !ref.snippet?.startsWith(CAPTION_LABEL));
+  const descriptions = readLabelledDescriptions(
+    db,
+    missing.map((ref) => ref.documentId),
+    "whole",
+  );
+  for (const ref of missing) {
+    const imageDescription = descriptions.get(ref.documentId);
+    if (imageDescription) ref.imageDescription = imageDescription;
+  }
+}
+
+/** Project neighbours, each picture among them with the start of its description. */
+function describeNeighbors<T extends { imageDescription?: string }>(
+  db: Db,
+  neighbors: readonly OneHopNeighbor[],
+  project: (neighbor: OneHopNeighbor) => T,
+): T[] {
+  const descriptions = readLabelledDescriptions(
+    db,
+    neighbors.map((neighbor) => neighbor.documentId),
+    "start",
+  );
+  return neighbors.map((neighbor) => {
+    const imageDescription = descriptions.get(neighbor.documentId);
+    return { ...project(neighbor), ...(imageDescription ? { imageDescription } : {}) };
+  });
+}
+
+/** Put the start of its description on every picture of a trail, nested ones included. */
+function describeTrail(db: Db, trail: EventTrail): EventTrail {
+  const docs: TrailEventDoc[] = [];
+  const collect = (events: readonly TrailEvent[]): void => {
+    for (const event of events) {
+      if (event.doc) docs.push(event.doc);
+      collect(event.attachments);
+    }
+  };
+  collect(trail.events);
+  const descriptions = readLabelledDescriptions(
+    db,
+    docs.map((doc) => doc.documentId),
+    "start",
+  );
+  for (const doc of docs) {
+    const imageDescription = descriptions.get(doc.documentId);
+    if (imageDescription) doc.imageDescription = imageDescription;
+  }
+  return trail;
 }
 
 /**
@@ -542,6 +628,7 @@ function searchResultToDocRef(
     people: item.author ? [item.author] : undefined,
     unitName: unitNameFor(syncStatus, item.sourceId),
     ...(includeGraphContext && item.provenance ? { provenance: item.provenance } : {}),
+    ...(item.imageMatch ? { imageMatch: true } : {}),
   };
   // refCount is computed for free by the ref-count search stage; surface it to
   // the agent only under the adjacency gate. Sparse by construction —
@@ -685,12 +772,15 @@ function documentView(
             allowVerifiedAnswers: options?.allowVerifiedAnswers,
           })
       : undefined;
+  // A derived description is separate from the original. If the visible
+  // body lost a device caption, bind partial-read offsets to that body.
+  const { content, caption } = withCaptions(db, [row])[0]!;
   const document = {
     id: row.id,
     sourceId: row.sourceId,
     title: row.title,
-    content: row.content,
-    sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
+    content,
+    sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, content),
     metadata,
     sourceCreatedAt: row.sourceCreatedAt,
     updatedAt: row.updatedAt,
@@ -703,7 +793,15 @@ function documentView(
   const version = createHash("sha256")
     .update(JSON.stringify([sourceRevision, document]))
     .digest("hex");
-  return { document, row, metadata, knowledgeContext, sourceRevision, version, sourceType };
+  return {
+    document: !originalsOnly && caption ? { ...document, caption } : document,
+    row,
+    metadata,
+    knowledgeContext,
+    sourceRevision,
+    version,
+    sourceType,
+  };
 }
 
 export function createGatewayDocumentPort(
@@ -773,7 +871,7 @@ export function createGatewayDocumentPort(
           sourceId: row.sourceId,
           documentType,
           title: row.title,
-          ...(!opts?.originalsOnly ? { snippet: snippetOf(row.content) } : {}),
+          ...(!opts?.originalsOnly ? { snippet: snippetOf(document.content) } : {}),
           ts: parseEpochMillis(row.sourceCreatedAt),
           ...eventMoment(metadata),
           url,
@@ -861,13 +959,15 @@ export function createGatewayDocumentPort(
                 : {},
           );
           if (expansion.neighbors.length > 0) {
-            result.neighbors = expansion.neighbors
-              .filter(
+            result.neighbors = describeNeighbors(
+              db,
+              expansion.neighbors.filter(
                 (n) =>
                   (options?.knowledgeReads !== false || !isKnowledgeReadSource(n.sourceId ?? "")) &&
                   !taskDocumentHidden(db, n.documentId),
-              )
-              .map((n) => oneHopNeighborToDocRef(n, syncStatus));
+              ),
+              (n) => oneHopNeighborToDocRef(n, syncStatus),
+            );
             result.neighborsTruncated = expansion.truncated;
           }
         }
@@ -970,6 +1070,7 @@ export function createGatewayDocumentByUrlPort(
         mimeType: extraMimeType(metadata),
         unitName: unitNameFor(syncStatus, row.sourceId),
       };
+      attachImageDescriptions(db, [ref]);
       return { url, durationMs: Date.now() - t0, ref };
     },
   };
@@ -1529,7 +1630,7 @@ export function createGatewayTrailPort(
         (edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to),
       );
       await attachRecordFields(db, analytics, graph);
-      return eventTrailFromGraph(graph);
+      return describeTrail(db, eventTrailFromGraph(graph));
     },
   };
 }

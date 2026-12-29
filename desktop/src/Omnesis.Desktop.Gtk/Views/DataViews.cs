@@ -157,7 +157,7 @@ internal sealed class TableView : GtkView<TableProps>
             // The space stays, so choosing a column does not move its title.
             arrow.SetVisible(Column.Sortable == true);
             arrow.SetOpacity(descending is null ? 0 : 1);
-            arrow.SetFromIconName(descending == true ? "pan-down-symbolic" : "pan-up-symbolic");
+            arrow.ShowIcon(descending == true ? "pan-down-symbolic" : "pan-up-symbolic");
             if (Column.Sortable != true) return;
             Widget.SetAccessibleLabel(descending switch
             {
@@ -302,6 +302,8 @@ internal sealed class TableView : GtkView<TableProps>
             text.SetVisible(cell.Text is not null && cell.Link is null);
             text.SetText(cell.Text ?? "");
             text.SetTone(cell.Tone);
+            text.SetClass("heading", cell.Strong == true);
+            linkText?.SetClass("heading", cell.Strong == true);
             LinkButton?.SetVisible(cell.Link is not null);
             linkText?.SetText(cell.Text ?? cell.Link ?? "");
             detail?.SetVisible(cell.Detail is not null);
@@ -705,7 +707,7 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
     private void Expand(bool open)
     {
         revealer.SetRevealChild(open);
-        toggle.SetIconName(open ? "pan-down-symbolic" : "pan-end-symbolic");
+        toggle.ShowIcon(open ? "pan-down-symbolic" : "pan-end-symbolic");
         toggle.SetTooltipText(open ? "Hide Details" : "Show Details");
     }
 

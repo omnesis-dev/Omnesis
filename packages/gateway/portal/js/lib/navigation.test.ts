@@ -32,6 +32,7 @@ test("titles name destinations without including filters or identifiers", () => 
   expect(routeLabel({ view: "debug", tab: "brain", cognitionTab: "bootstrap" })).toBe("Discovery · Brain · Debug");
   expect(routeLabel({ view: "debug", tab: "brain", cognitionTab: "loops" })).toBe("Library · Brain · Debug");
   expect(routeLabel({ view: "settings", tab: "models", modelsSection: "backends" })).toBe("Backends · Models · Settings");
+  expect(routeLabel({ view: "settings", tab: "models", modelsSection: "image-captioner" })).toBe("Image descriptions · Models · Settings");
   expect(routeLabel({ view: "agent", convoId: "opaque-id" })).toBe("Conversation");
   expect(routeLabel({ view: "privacy", directTab: true })).toBe("Direct · Audit");
   expect(routeLabel({ view: "search", query: "unpublished query" })).toBe("Search");

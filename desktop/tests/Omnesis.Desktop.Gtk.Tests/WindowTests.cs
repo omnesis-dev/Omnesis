@@ -146,8 +146,8 @@ public sealed class WindowTests
             """)!.AsArray(), 0);
         Run();
         Gtk.Button[] buttons = [.. All(kit.Window).OfType<Gtk.Button>()];
-        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "window-close-symbolic");
-        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "go-previous-symbolic");
+        Assert.Contains(buttons, button => button.GetMapped() && ThemeIcons.NameOn(button) == "window-close-symbolic");
+        Assert.Contains(buttons, button => button.GetMapped() && ThemeIcons.NameOn(button) == "go-previous-symbolic");
         Assert.DoesNotContain(buttons, button => button.GetActionName() is not null);
         kit.Window.Destroy();
     }
@@ -418,7 +418,9 @@ public sealed class WindowTests
         Gtk.Label[] labels = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => words.Contains(label.GetText()))];
         Assert.Equal(2, labels.Length);
         Assert.All(labels, label => Assert.False(label.GetLayout().IsEllipsized()));
-        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("What an assistant may read.")));
+        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("Access levels")));
+        Assert.True(Top(LabelOf(words[0])) < Top(LabelOf("Harbour assistant")));
+        Assert.True(Top(LabelOf("What an assistant may read.")) > Top(LabelOf("Harbour assistant")));
         Assert.True(Top(LabelOf(words[1])) > Top(LabelOf("Harbour assistant")));
 
         kit.Narrow = false;
@@ -605,6 +607,54 @@ public sealed class WindowTests
         Gtk.Widget card = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-status-card"));
         card.Measure(Gtk.Orientation.Vertical, card.GetWidth(), out _, out int natural, out _, out _);
         Assert.InRange(card.GetHeight(), 1, natural);
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData(360, true)]
+    [InlineData(900, false)]
+    public void ACardMakesRoomForWhatItComesToSay(int width, bool narrow)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(width, 600);
+        kit.Narrow = narrow;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Image descriptions"}},
+              {"op":"create","node":2,"kind":"statusCard","parent":1,"slot":"children","index":0,
+               "props":{"kind":"ready","title":"6 pictures described","message":"Descriptions are written by AI and can be wrong. They are always marked as such."}},
+              {"op":"create","node":3,"kind":"button","parent":2,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Describe All Again"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"remove","node":3},
+              {"op":"update","node":2,"props":{"kind":"off","title":"Image descriptions are off",
+               "message":"Turning this on writes a short description of each photo and picture attachment, so searching by words and the assistant can use what it shows. The model reads the small copy your library keeps of each picture."}},
+              {"op":"create","node":4,"kind":"text","parent":2,"slot":"children","index":0,
+               "props":{"text":"It needs a chat model that can read pictures. Omnesis checks this with a test picture before using a model."}},
+              {"op":"create","node":5,"kind":"text","parent":2,"slot":"children","index":1,
+               "props":{"text":"Descriptions are written by AI and can be wrong. They are always marked as such."}},
+              {"op":"create","node":6,"kind":"text","parent":2,"slot":"children","index":2,
+               "props":{"text":"Your library already keeps 6 pictures. You choose whether they are described too when you choose a model."}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget card = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-status-card"));
+        card.Measure(Gtk.Orientation.Vertical, card.GetWidth(), out int minimum, out _, out _, out _);
+        Gtk.Label last = Assert.Single(All(card).OfType<Gtk.Label>(), label => label.GetText().StartsWith("Your library", StringComparison.Ordinal));
+        Assert.True(last.TranslateCoordinates(card, 0, last.GetHeight(), out _, out double end));
+        Assert.True(end <= card.GetHeight(), $"text ends at {end} in a card of {card.GetHeight()}, which asks for {minimum}");
         kit.Window.Destroy();
     }
 

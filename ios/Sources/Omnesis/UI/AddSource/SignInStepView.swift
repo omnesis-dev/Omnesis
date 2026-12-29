@@ -12,7 +12,10 @@ struct SignInStepView: View {
     let providerName: String
     /// The computer the source runs on.
     let machine: String?
-    let widgetOrigins: SourceOffer.WidgetOrigins
+    /// The source being signed in to, once it is known.
+    let offer: SourceOffer?
+    /// What the person should know under the title, such as the account this is for.
+    var context: [String] = []
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -25,6 +28,7 @@ struct SignInStepView: View {
             if let note = signIn.note { AddSourceWorking(text: note) }
             if let problem = signIn.answerProblem { AddSourceNote(tone: .danger, text: problem) }
         }
+        .environment(\.signInHeader, SignInHeader(offer: offer, context: context))
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
@@ -42,13 +46,22 @@ struct SignInStepView: View {
     private var step: some View {
         switch signIn.step {
         case .starting:
+            providerHeading
             AddSourceWorking(text: AddSourceCopy.starting)
         case .waiting(let message):
+            providerHeading
             AddSourceWorking(text: message ?? AddSourceCopy.waiting)
         case .finishing(let message):
+            providerHeading
             AddSourceWorking(text: message ?? AddSourceCopy.codeSubmitted)
         case .page(let page):
-            SignInPageStep(signIn: signIn, page: page, providerName: providerName, machine: machine).id(page.url)
+            SignInPageStep(
+                signIn: signIn,
+                page: page,
+                providerName: providerName,
+                machine: machine ?? AddSourceCopy.loopbackMachine
+            )
+            .id(page.url)
         case .scan(let code):
             SignInScanStep(code: code, providerName: providerName)
         case .code(let question):
@@ -56,27 +69,57 @@ struct SignInStepView: View {
         case .fields(let question):
             SignInFieldsStep(signIn: signIn, question: question).id(question.id)
         case .widget(let widget):
-            SourceWidgetStep(signIn: signIn, widget: widget, origins: widgetOrigins)
+            SourceWidgetStep(signIn: signIn, widget: widget, origins: offer?.widgetOrigins ?? .init())
         case .unsupported(let title, let instructions):
-            SignInStepHeading(title: title.isEmpty ? nil : title, instructions: instructions)
+            SignInStepHeading(title: title.isEmpty ? AddSourceCopy.signInTo(providerName) : title, instructions: instructions)
             AddSourceNote(tone: .warning, text: AddSourceCopy.unsupportedStep)
         }
     }
+
+    /// Stands over a step that has no title of its own.
+    private var providerHeading: some View {
+        SignInStepHeading(title: AddSourceCopy.signInTo(providerName), instructions: nil)
+    }
+}
+
+/// What a running sign-in adds to the title of each of its steps, which is the
+/// only title on the page.
+struct SignInHeader {
+    var offer: SourceOffer?
+    var context: [String] = []
+}
+
+extension EnvironmentValues {
+    /// Nil outside a running sign-in, where the page has a header of its own.
+    @Entry var signInHeader: SignInHeader?
 }
 
 /// The source's own title and instructions above a step.
 struct SignInStepHeading: View {
     let title: String?
     let instructions: String?
+    @Environment(\.signInHeader) private var header
+    @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 32
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if let title {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                    if let offer = header?.offer { SourceOfferIcon(offer: offer, size: iconSize) }
+                    Text(title)
+                        .font((header == nil ? Font.title3 : .title2).weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // A title of one line stands at the middle of the icon.
+                        .frame(minHeight: header == nil ? nil : iconSize)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            if let context = header?.context, !context.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    ForEach(context, id: \.self) { AddSourceLead(text: $0) }
+                }
+                .padding(.bottom, Theme.Spacing.sm)
             }
             if let instructions { MarkdownView(text: instructions, bodySize: 15) }
         }
@@ -89,77 +132,51 @@ private struct SignInPageStep: View {
     let signIn: SourceSignIn
     let page: SignInStep.Page
     let providerName: String
-    let machine: String?
-    @State private var pastes = false
-    @Environment(\.openURL) private var openURL
+    let machine: String
 
     var body: some View {
         SignInStepHeading(
-            title: page.title ?? AddSourceCopy.completeProvider(providerName),
+            title: page.title ?? AddSourceCopy.signInTo(providerName),
             instructions: page.instructions
         )
-        if page.route != nil, signIn.comesBack {
-            SignInHere(signIn: signIn, page: page, machine: machine ?? AddSourceCopy.loopbackMachine)
-        } else if page.finishesOnCollector {
-            LoopbackHandover(signIn: signIn, page: page, machine: machine ?? AddSourceCopy.loopbackMachine)
+        if page.waitsOnComputer(comesBack: signIn.comesBack) {
+            SignInOnComputer(signIn: signIn, page: page, machine: machine)
         } else {
-            Button(AddSourceCopy.openSignIn) {
-                if let url = URL(string: page.url), SignInAddress.isWebPage(page.url) { openURL(url) }
-            }
-            .buttonStyle(GroupedConfirmButtonStyle())
-            AddSourceLead(text: AddSourceCopy.returnHere)
-            if page.acceptsPaste || page.otherWay != nil {
-                AddSourceFold(title: AddSourceCopy.notBack, isOpen: $pastes) {
-                    if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
-                    if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
-                }
-            }
+            SignInHere(signIn: signIn, page: page, machine: machine)
         }
     }
 }
 
-/// Leaves this page for one that ends somewhere else.
-private struct SignInAnotherWay: View {
-    let signIn: SourceSignIn
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            AddSourceLead(text: AddSourceCopy.anotherWayWhen)
-            Button(AddSourceCopy.anotherWay) { signIn.signInAnotherWay() }
-                .frame(maxWidth: .infinity, minHeight: Theme.tapTarget)
-                .tint(Theme.accent)
-        }
-    }
-}
-
-/// A sign-in that opens over the app and comes back by itself.
+/// A sign-in opened on this phone, which goes on by itself once it is through.
 struct SignInHere: View {
     let signIn: SourceSignIn
     let page: SignInStep.Page
     let machine: String
     @State var isStuck = false
+    @State var isPasting = false
     @State private var goesElsewhere = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        switch signIn.visit.phase {
-        case .notOpened, .closed:
-            let isClosed = signIn.visit.phase == .closed
-            AddSourceLead(text: isClosed ? AddSourceCopy.pageClosed : AddSourceCopy.pageOpensHere)
-            Button(isClosed ? AddSourceCopy.openAgain : AddSourceCopy.openSignIn) {
-                Task { await signIn.openPage() }
-            }
-            .buttonStyle(GroupedConfirmButtonStyle())
-        case .open:
+        // Pasting has its own button for the page, and there is only ever one.
+        if !(isStuck && isPasting) {
+            opening
+        }
+        if signIn.visit.phase == .open {
             AddSourceWorking(text: AddSourceCopy.waiting)
-        case .back:
-            if signIn.unsentCode != nil, !signIn.isSending {
+        }
+        if signIn.unsentCode != nil {
+            if signIn.isSending {
+                AddSourceWorking(text: AddSourceCopy.submitting)
+            } else {
                 Button(AddSourceCopy.tryAgain) { Task { await signIn.sendCaughtCode() } }
                     .buttonStyle(GroupedConfirmButtonStyle())
             }
         }
-        AddSourceFold(title: AddSourceCopy.notBack, isOpen: $isStuck) {
-            SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openInBrowser)
-            if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
+        if page.acceptsPaste || page.otherWay != nil || !page.ways.isEmpty {
+            AddSourceFold(title: AddSourceCopy.notBack, isOpen: $isStuck) {
+                SignInWays(title: AddSourceCopy.waysTitle, signIn: signIn, page: page, machine: machine, isPasting: $isPasting)
+            }
         }
         if page.finishesOnCollector {
             AddSourceFold(title: AddSourceCopy.signInElsewhere(machine), isOpen: $goesElsewhere) {
@@ -170,36 +187,113 @@ struct SignInHere: View {
             }
         }
     }
+
+    @ViewBuilder
+    private var opening: some View {
+        if page.route == nil {
+            Button(AddSourceCopy.openSignIn) {
+                if let address = page.opening {
+                    openURL(address)
+                }
+            }
+            .buttonStyle(GroupedConfirmButtonStyle())
+            AddSourceLead(text: AddSourceCopy.returnHere)
+        } else if signIn.visit.phase == .notOpened || signIn.visit.phase == .closed {
+            let isClosed = signIn.visit.phase == .closed
+            AddSourceLead(text: isClosed ? AddSourceCopy.pageClosed : AddSourceCopy.pageOpensHere)
+            Button(isClosed ? AddSourceCopy.openAgain : AddSourceCopy.openSignIn) {
+                Task { await signIn.openPage() }
+            }
+            .buttonStyle(GroupedConfirmButtonStyle())
+        }
+    }
 }
 
-/// Opens the page in the phone's browser and takes the last address by hand.
-private struct SignInByHand: View {
+/// A sign-in whose last page only loads on the collector's own computer. The
+/// link can go there, or the last page's address can be pasted here.
+struct SignInOnComputer: View {
     let signIn: SourceSignIn
     let page: SignInStep.Page
     let machine: String
-    /// What the button that opens the page says.
-    let opening: String
-    @Environment(\.openURL) private var openURL
+    @State var isPasting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            AddSourceLead(text: lead)
-            Button(opening) {
-                if let address { openURL(address) }
+        SignInWays(title: AddSourceCopy.waysToChoose, signIn: signIn, page: page, machine: machine, isPasting: $isPasting)
+        if !isPasting {
+            AddSourceLead(text: AddSourceCopy.loopbackScreenWaits(machine))
+            SignInLink(url: page.url, isMain: true)
+            AddSourceWorking(text: AddSourceCopy.loopbackWaiting(machine))
+        }
+    }
+}
+
+/// The ways a sign-in can come back, with the one in use marked. A tap on another
+/// way starts the sign-in over at once; pasting unfolds what it needs under the list.
+private struct SignInWays: View {
+    /// Stands over the list when there is something to choose.
+    let title: String
+    let signIn: SourceSignIn
+    let page: SignInStep.Page
+    let machine: String
+    @Binding var isPasting: Bool
+
+    var body: some View {
+        let options = page.options(
+            waitsOnComputer: page.waitsOnComputer(comesBack: signIn.comesBack),
+            phone: UIDevice.current.userInterfaceIdiom == .pad ? AddSourceCopy.wayTablet : AddSourceCopy.wayPhone,
+            machine: machine
+        )
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            AddSourceGroup(options, title: options.count > 1 ? title : nil) { option in
+                SignInWayRow(option: option, isPasting: isPasting) { choose(option) }
             }
-            .buttonStyle(GroupedSecondaryButtonStyle())
-            if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
+            if isPasting {
+                SignInPasteForm(signIn: signIn, page: page)
+            }
         }
     }
 
-    private var lead: String {
-        if !page.finishesOnCollector { return AddSourceCopy.returnHere }
-        return page.acceptsPaste ? AddSourceCopy.continueHerePaste(machine) : AddSourceCopy.continueHereOpen(machine)
+    private func choose(_ option: SignInOption) {
+        switch option.action {
+        case .startOver(let skip): signIn.signInAnotherWay(without: skip)
+        case .paste: withAnimation(.snappy(duration: 0.2)) { isPasting.toggle() }
+        case .stay, .useComputer: break
+        }
+    }
+}
+
+/// One way in the list. The one in use is not a button: a chevron marks the rows a tap does something for.
+private struct SignInWayRow: View {
+    let option: SignInOption
+    let isPasting: Bool
+    let action: () -> Void
+
+    var body: some View {
+        switch option.action {
+        case .stay, .useComputer:
+            row(value: isPasting ? nil : AddSourceCopy.wayCurrent, valueColor: Theme.accent)
+        case .startOver:
+            tappable(value: option.isPassedOver ? AddSourceCopy.wayPassedOver : nil)
+        case .paste:
+            tappable(isOpen: isPasting)
+                .accessibilityValue(isPasting ? String(localized: "Expanded") : String(localized: "Collapsed"))
+        }
     }
 
-    private var address: URL? {
-        if let route = page.route { return route.opening }
-        return SignInAddress.isWebPage(page.url) ? URL(string: page.url) : nil
+    private func tappable(value: String? = nil, isOpen: Bool? = nil) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.md) {
+                row(value: value)
+                GroupedChevron(isOpen: isOpen)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(value: String? = nil, valueColor: Color = Theme.textSecondary) -> some View {
+        GroupedRow(title: option.title, caption: option.detail, value: value, valueColor: valueColor)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -215,8 +309,6 @@ private struct SignInLink: View {
         } else {
             copy.buttonStyle(GroupedSecondaryButtonStyle())
         }
-        ShareLink(item: url) { Text(AddSourceCopy.shareLink) }
-            .buttonStyle(GroupedSecondaryButtonStyle())
         if isCopied {
             Label(AddSourceCopy.linkCopied, systemImage: "checkmark")
                 .font(.footnote)
@@ -232,42 +324,31 @@ private struct SignInLink: View {
     }
 }
 
-/// A sign-in whose last page only loads on the collector's own computer: the
-/// link goes there, and this screen waits. Going on here stays possible.
-private struct LoopbackHandover: View {
-    let signIn: SourceSignIn
-    let page: SignInStep.Page
-    let machine: String
-    @State private var continuesHere = false
-
-    var body: some View {
-        AddSourceNote(
-            tone: .warning,
-            title: AddSourceCopy.loopbackTitle(machine),
-            text: AddSourceCopy.loopbackScreenWaits(machine)
-        )
-        SignInLink(url: page.url, isMain: true)
-        AddSourceWorking(text: AddSourceCopy.loopbackWaiting(machine))
-        AddSourceFold(title: AddSourceCopy.continueHere, isOpen: $continuesHere) {
-            SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openHere)
-        }
-        if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
-    }
-}
-
-/// Takes the address of the browser's last page, or the code in it.
+/// Opens the page in the phone's own browser, and takes the address of its
+/// last page or the code in it.
 private struct SignInPasteForm: View {
     let signIn: SourceSignIn
+    let page: SignInStep.Page
     @State private var text = ""
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            if page.finishesOnCollector {
+                AddSourceLead(text: AddSourceCopy.lastPageBlank)
+            }
+            Button(AddSourceCopy.openInBrowser) {
+                if let address = page.opening {
+                    openURL(address)
+                }
+            }
+            .buttonStyle(GroupedConfirmButtonStyle())
             AddSourceGroup([0], id: \.self) { _ in
                 AddSourceTextInput(label: AddSourceCopy.pasteLabel, placeholder: AddSourceCopy.pastePlaceholder, text: $text)
                     .submitLabel(.send)
                     .onSubmit(send)
             }
-            Button(signIn.isSending ? AddSourceCopy.submitting : AddSourceCopy.submitCode, action: send)
+            Button(signIn.isSending ? AddSourceCopy.submitting : AddSourceCopy.proceed, action: send)
                 .buttonStyle(GroupedSecondaryButtonStyle())
                 .disabled(signIn.isSending || text.trimmed.isEmpty)
         }
@@ -275,6 +356,13 @@ private struct SignInPasteForm: View {
 
     private func send() {
         Task { await signIn.submitCode(text) }
+    }
+}
+
+extension SignInStep.Page {
+    /// The address to open in a browser, when it is one a browser can open.
+    fileprivate var opening: URL? {
+        route?.opening ?? (SignInAddress.isWebPage(url) ? URL(string: url) : nil)
     }
 }
 
@@ -398,15 +486,18 @@ struct SignInFailedView: View {
 
     var body: some View {
         AddSourceNote(
-            tone: .danger,
+            tone: problem.isDeclined ? .neutral : .danger,
             title: problem.message,
             details: [problem.remedy, problem.wait.map(AddSourceCopy.tryAgainIn)].compactMap { $0 }
         )
-        Button(AddSourceCopy.signInAgain) { host.retrySignIn() }
-            .buttonStyle(GroupedConfirmButtonStyle())
         if canChangeCredentials {
-            Button(AddSourceCopy.useDifferentCreds) { host.changeCredentials() }
+            Button(AddSourceCopy.enterAgain) { host.changeCredentials() }
+                .buttonStyle(GroupedConfirmButtonStyle())
+            Button(AddSourceCopy.signInAgain) { host.retrySignIn() }
                 .buttonStyle(GroupedSecondaryButtonStyle())
+        } else {
+            Button(problem.isDeclined ? AddSourceCopy.tryAgain : AddSourceCopy.signInAgain) { host.retrySignIn() }
+                .buttonStyle(GroupedConfirmButtonStyle())
         }
     }
 }

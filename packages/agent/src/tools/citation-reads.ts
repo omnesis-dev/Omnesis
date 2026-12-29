@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
+import { captionText, isFromCaption } from "./caption.js";
 import type { ToolContext } from "../backend.js";
 import type { DocumentPortResult } from "./types.js";
 
 type Turn = Pick<ToolContext, "sessionId" | "messageId">;
 type Span = { offset: number; length: number };
-type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]> & { projection?: true };
+type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]> & {
+  projection?: true;
+  captionDigest?: string;
+};
 // A reserved selector counts against capacity immediately. It has no proof
 // until delivery, and a retry cannot replace a live digest before delivery.
 type RequiredReads = Map<string, Map<string, string | undefined> | undefined>;
@@ -20,6 +25,7 @@ const MAX_FOCUSED_REFS_PER_PAGE = 16;
 const MAX_FOCUSED_REFS_PER_TURN = 64;
 
 export type CitationReadResolution =
+  /** Without `quote`: none was given, or it is from the picture's description and not the document. */
   | { ok: true; quote?: string }
   | {
       ok: false;
@@ -44,6 +50,7 @@ export class CitationReads {
       valid?: () => boolean;
       sourceRevision?: string;
       projection?: true;
+      captionDigest?: string;
       projectionScope?: Snapshot["projectionScope"];
       fullPageAuthorityVersion?: string;
       full: boolean;
@@ -224,7 +231,7 @@ export class CitationReads {
     // Preserve the host's projection marker even for partial pages and
     // pages without a full authority digest. Retain no body or overlay.
     const { document } = result;
-    const snapshot: Snapshot =
+    let snapshot: Snapshot =
       read.fullPageAuthorityVersion ||
       (document &&
         typeof document === "object" &&
@@ -232,6 +239,8 @@ export class CitationReads {
         document.knowledgeContext)
         ? { ...read, projection: true }
         : read;
+    const digest = captionDigest(document);
+    if (digest) snapshot = { ...snapshot, captionDigest: digest };
     const focused = snapshot.focusedAuthorities;
     const guarded = ctx.recallSnippets !== undefined || focused !== undefined;
     if (ctx.abortSignal?.aborted && (guarded || this.requiresRead(ctx, snapshot.documentId)))
@@ -331,6 +340,7 @@ export class CitationReads {
       ...(valid ? { valid } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(snapshot.projection ? { projection: true } : {}),
+      ...(snapshot.captionDigest ? { captionDigest: snapshot.captionDigest } : {}),
       ...(snapshot.projectionScope ? { projectionScope: snapshot.projectionScope } : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
@@ -388,7 +398,7 @@ export const MAX_CITATION_QUOTE_CHARS = 1024;
 export function matchDocumentQuote(
   document: unknown,
   quote: string,
-  read?: { full: boolean; spans: Span[] },
+  read?: { full: boolean; spans: Span[]; captionDigest?: string },
 ): CitationReadResolution {
   const full = read?.full ?? true;
   if (!quote.trim()) return { ok: false, reason: "quote_mismatch", full };
@@ -416,10 +426,32 @@ export function matchDocumentQuote(
       if (matches.size > 1) return { ok: false, reason: "quote_ambiguous", full };
     }
   }
+  // A caption the caller actually received supports a note, never a
+  // quotation. An automatic read of only the original cannot stand in for it.
+  if (
+    !matches.size &&
+    (!read || (read.captionDigest && read.captionDigest === captionDigest(document))) &&
+    isFromCaption(document, quote)
+  )
+    return { ok: true };
   const text = matches.values().next().value;
   return text && text.length <= MAX_CITATION_QUOTE_CHARS
     ? { ok: true, quote: text }
     : { ok: false, reason: "quote_mismatch", full };
+}
+
+function captionDigest(document: unknown): string | undefined {
+  const text = captionText(document);
+  return text ? createHash("sha256").update(text).digest("hex") : undefined;
+}
+
+/** Whether `quote` is from the picture's description and nowhere in the document's own text. */
+export function captionQuoteOnly(document: unknown, quote: string): boolean {
+  const content = (document as { content?: unknown } | null | undefined)?.content;
+  return (
+    isFromCaption(document, quote) &&
+    !(typeof content === "string" && whitespaceMatches(content, quote).length > 0)
+  );
 }
 
 /** Whitespace equivalence only; return literal source offsets, never rewritten prose. */

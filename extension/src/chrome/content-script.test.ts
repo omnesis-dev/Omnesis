@@ -582,8 +582,10 @@ describe("content script — screenshot confirmation", () => {
     expect(ask(page, PAGE_URL, contentHash)).toEqual({ ok: true });
     expect(ask(page, PAGE_URL, "f".repeat(64))).toEqual({ ok: false, reason: "other-capture" });
 
-    page.location.href = "https://news.example.com/account/billing";
+    const next = "https://news.example.com/account/billing";
+    page.location.href = next;
     expect(ask(page, PAGE_URL, contentHash)).toEqual({ ok: false, reason: "navigated" });
+    expect(ask(page, next, contentHash)).toEqual({ ok: false, reason: "other-capture" });
   });
 
   it("tells the worker once it is back in view after a capture, so a missed shot can be retried", async () => {

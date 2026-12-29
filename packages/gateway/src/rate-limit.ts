@@ -172,6 +172,19 @@ export function pairingRateLimiter(): RateLimiter {
 }
 
 /**
+ * Per-address limiter for `POST /devices/gateway-proof`. There is no secret to
+ * guess there; it bounds how often a stranger can make the gateway answer. A
+ * browser asks only when it changes address and every few minutes after that.
+ */
+export function gatewayProofRateLimiter(): RateLimiter {
+  return new RateLimiter({
+    surface: "/devices/gateway-proof",
+    burst: { capacity: 60, windowMs: 60_000 },
+    hourly: { capacity: 1_000, windowMs: 3_600_000 },
+  });
+}
+
+/**
  * Per-address limiter for `POST /portal/api/login`. The portal login accepts
  * the same 40-bit pairing codes as `/devices/pair`, so it needs the same
  * brute-force resistance; sized identically to the pairing limiter and, like

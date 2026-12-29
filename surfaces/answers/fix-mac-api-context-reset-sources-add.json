@@ -1,0 +1,9 @@
+{
+  "journeys": ["sources/add"],
+  "notNeeded": {
+    "portal": "AddSourcePage.swift only follows the renamed Mac connection rule, so an open Add a source form survives a joined Mac learning its library's direct addresses. The portal and the phones have no such local transport, and the shared application already keeps its pages through that change.",
+    "ios": "AddSourcePage.swift only follows the renamed Mac connection rule, so an open Add a source form survives a joined Mac learning its library's direct addresses. The portal and the phones have no such local transport, and the shared application already keeps its pages through that change.",
+    "android": "AddSourcePage.swift only follows the renamed Mac connection rule, so an open Add a source form survives a joined Mac learning its library's direct addresses. The portal and the phones have no such local transport, and the shared application already keeps its pages through that change.",
+    "linux-windows": "AddSourcePage.swift only follows the renamed Mac connection rule, so an open Add a source form survives a joined Mac learning its library's direct addresses. The portal and the phones have no such local transport, and the shared application already keeps its pages through that change."
+  }
+}

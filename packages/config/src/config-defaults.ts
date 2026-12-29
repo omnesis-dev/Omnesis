@@ -223,6 +223,10 @@ export const CONFIG_DEFAULTS = {
       enabled: true,
       weight: 1.0,
     },
+    // Mirrors DEFAULT_IMAGE_WEIGHT in the gateway's search-config.
+    image: {
+      weight: 2.0,
+    },
     diversity: {
       enabled: true,
       bucketBy: "type",

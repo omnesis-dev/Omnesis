@@ -292,6 +292,18 @@ describe("what the sidebar shows: Approvals waiting, warnings and labels", () =>
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
 
+  /** Reads the flag the way a view does, with the Preact the freshly imported app uses. */
+  async function expectImageUnderstanding(expected: boolean) {
+    const preact = await import("preact");
+    // @ts-expect-error — portal modules are plain JS without sibling declarations.
+    const { useImageUnderstanding } = await import("./lib/image-understanding.js");
+    const probe = document.createElement("div");
+    const Probe = () => String(useImageUnderstanding());
+    preact.render(preact.h(Probe, null), probe);
+    await vi.waitFor(() => expect(probe.textContent).toBe(String(expected)));
+    preact.render(null, probe);
+  }
+
   test("in experimental mode, Recordings stays hidden until its Lab opt-in is on", async () => {
     getStatus.mockResolvedValue({
       experimental: true, developer: false, labAvailable: true,
@@ -311,6 +323,23 @@ describe("what the sidebar shows: Approvals waiting, warnings and labels", () =>
     await mount();
     await vi.waitFor(() => expect(itemNamed("Recordings")?.getAttribute("href")).toBe("/portal/recordings"));
     expect(itemNamed("Watches")).toBeUndefined();
+  });
+
+  test.each([
+    ["on", { lab: { imageUnderstanding: true } }, true],
+    ["off", { lab: { imageUnderstanding: false } }, false],
+    ["not known to the gateway", { lab: { tasks: true } }, false],
+    ["not advertised at all", {}, false],
+  ])("Image Understanding %s in /status is what the views read", async (_case, status, expected) => {
+    getStatus.mockResolvedValue({ experimental: true, developer: false, ...status } as never);
+    await mount();
+    await expectImageUnderstanding(expected);
+  });
+
+  test("a status that cannot be read leaves Image Understanding off", async () => {
+    getStatus.mockRejectedValue(new Error("offline"));
+    await mount();
+    await expectImageUnderstanding(false);
   });
 
   test("flags Settings and routes directly to Models until runtime health recovers", async () => {

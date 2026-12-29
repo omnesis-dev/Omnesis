@@ -654,6 +654,7 @@ struct TrailTimelineEventBody: View {
             if !isAttachment, let record = event.record {
                 TrailTimelineRecordKeyFields(keyFields: record.keyFields)
             }
+            TimelineDocumentPicture(documentId: event.doc?.documentId, documentType: event.doc?.documentType)
             // "cites X" / "cited by X" lines for every related doc
             // that's ALSO a row on this Timeline. Lets a doc explain
             // why it shows up at all ("Omnesis TODO" cites the PDF
@@ -801,7 +802,7 @@ struct TrailTimelineEventBody: View {
             Text(phrase)
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textMuted)
-            SourceIconView(sourceId: rel.sourceId, store: store, size: 11)
+            DocumentIcon(documentId: rel.documentId, sourceId: rel.sourceId, store: store, size: 11, pictureSize: 15)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(rel.title.isEmpty ? "(untitled)" : rel.title)
@@ -831,7 +832,7 @@ struct TrailTimelineEventBody: View {
                         .foregroundStyle(Theme.textSecondary)
                         .opacity(0.5)
                         .padding(.top, 3)
-                    Text(note)
+                    Text(TextLinks.attributed(note))
                         .scaledFont(size: 11)
                         .italic()
                         .foregroundStyle(Theme.textSecondary)
@@ -842,7 +843,7 @@ struct TrailTimelineEventBody: View {
                 quoteBlock(entry)
             }
         }
-        .padding(.top, 2)
+        .tint(Theme.accent).padding(.top, 2)
     }
 
     /// Document types that represent chat conversations — quotes from
@@ -869,7 +870,7 @@ struct TrailTimelineEventBody: View {
                     .fill(Theme.textMuted.opacity(0.4))
                     .frame(width: 5)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.quote)
+                    Text(TextLinks.attributed(entry.quote))
                         .scaledFont(size: 11)
                         .italic()
                         .foregroundStyle(Theme.textSecondary)
@@ -964,7 +965,7 @@ struct TrailTimelineEventBody: View {
                     .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(quoteAuthorColors[author] ?? Theme.textPrimary)
             }
-            Text(entry.quote)
+            Text(TextLinks.attributed(entry.quote))
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -979,7 +980,7 @@ struct TrailTimelineEventBody: View {
                 .foregroundStyle(Theme.textMuted)
                 .opacity(0.5)
                 .padding(.top, 2)
-            Text(text)
+            Text(TextLinks.attributed(text))
                 .font(font)
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1022,6 +1023,7 @@ struct TrailTimelineRecordBody: View {
             titleRow
             metadataRow
             TrailTimelineRecordKeyFields(keyFields: record.keyFields)
+            TimelineDocumentPicture(documentId: record.boundDocumentId)
         }
     }
 
@@ -1083,7 +1085,7 @@ struct TrailTimelineRecordKeyFields: View {
                         Text(field.label)
                             .scaledFont(size: 11, weight: .medium)
                             .foregroundStyle(Theme.textMuted)
-                        Text(field.value ?? "—")
+                        Text(TextLinks.attributed(field.value ?? "—")).tint(Theme.accent)
                             .scaledFont(size: 11)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

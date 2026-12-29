@@ -21,7 +21,7 @@ export function renderNoteMarkdown(note: GranolaNoteDetail): string {
   lines.push(`# ${title}`, "");
 
   const meta: string[] = [];
-  const start = note.calendar_event?.start_time ?? note.transcript?.[0]?.start_time;
+  const start = note.calendar_event?.scheduled_start_time ?? note.transcript?.[0]?.start_time;
   if (start) meta.push(formatDate(start));
   if (note.attendees.length > 0) meta.push(`${note.attendees.length} attendees`);
   if (meta.length > 0) {

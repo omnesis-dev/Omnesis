@@ -245,6 +245,24 @@ const BOOT_BUDGET_MS = gatewayBootBudgetMs();
 // leave a test timing out one line after the wait it was given.
 const WITH_GATEWAY_TIMEOUT_MS = BOOT_BUDGET_MS + 60_000;
 const PID_CAPTURE_TIMEOUT_MS = 5_000;
+
+/**
+ * The PID a script has written to `path`, or undefined while the file is missing
+ * or empty: a shell redirection creates the file before the number lands in it,
+ * and a failing script's cleanup can remove it at any time.
+ */
+function readWrittenPid(path) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  }
+  const pid = Number(text.trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+}
+
 const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const leanGatewayEnv = {
   OMNESIS_IO_CONCURRENCY: "2",
@@ -1089,8 +1107,7 @@ describe("scripts/dev-instance.sh one-command isolated instance", () => {
     let gatewayPid;
     const pidDeadline = Date.now() + PID_CAPTURE_TIMEOUT_MS;
     while (Date.now() < pidDeadline && gatewayPid === undefined) {
-      const pidPath = join(configDir, "gateway.pid");
-      if (existsSync(pidPath)) gatewayPid = Number(readFileSync(pidPath, "utf8").trim());
+      gatewayPid = readWrittenPid(join(configDir, "gateway.pid"));
       if (gatewayPid === undefined) await new Promise((resolve) => setTimeout(resolve, 20));
     }
 

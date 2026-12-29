@@ -17,6 +17,7 @@ import {
   fetchDocumentArgsSchema,
   type FetchDocumentToolDeps,
 } from "./fetch-document.js";
+import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
@@ -37,15 +38,19 @@ export function createFetchManyTool(deps: FetchDocumentToolDeps): ToolHandle {
   });
   return {
     name: "fetch_many",
-    description:
-      "Fetch the full bodies of SEVERAL previously surfaced documents at once, " +
-      "concurrently, in one round-trip. Put each documentId in `documents`. " +
-      "Returns one document (or error) per entry in order. Only fetch the hits " +
-      "likely to answer the question, not every candidate." +
-      (deps.port.supportsKnowledgeAliases
-        ? " documentId also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. knowledgeContext separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly, without adding wiki: or any other prefix. Use search when a page is unavailable."
-        : "") +
-      documentPagingNote(deps.defaultMaxContentChars),
+    get description() {
+      return (
+        "Fetch the full bodies of SEVERAL previously surfaced documents at once, " +
+        "concurrently, in one round-trip. Put each documentId in `documents`. " +
+        "Returns one document (or error) per entry in order. Only fetch the hits " +
+        "likely to answer the question, not every candidate." +
+        (deps.port.supportsKnowledgeAliases
+          ? " documentId also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. knowledgeContext separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly, without adding wiki: or any other prefix. Use search when a page is unavailable."
+          : "") +
+        (deps.imageUnderstanding?.() ? CAPTION_NOTE : "") +
+        documentPagingNote(deps.defaultMaxContentChars)
+      );
+    },
     schema,
     summarize(args: unknown): string | undefined {
       const d = (args as { documents?: unknown[] } | null)?.documents;

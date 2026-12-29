@@ -16,6 +16,7 @@ import { ct } from "./i18n/index.js";
 import { GATEWAY_REQUEST_URL, GATEWAY_URL } from "./utils.js";
 import { isDefaultGatewayTrustExempt } from "./trust-preflight.js";
 import { SUB_COMMANDS, visibleSubCommands } from "./subcommands.js";
+import { withoutHiddenOptions } from "./hidden-options.js";
 import { assertKnownFlags } from "./unknown-flags.js";
 import { runsUntilStopped } from "./invocation.js";
 import { installUpdateSignalHandlers, updateInterruptionRouter } from "./update/interruption.js";
@@ -116,7 +117,7 @@ try {
         rawArgs.includes("-h")
       ) {
         const target = await resolveSubcommandForHelp(main, rawArgs);
-        await showUsage(target === main ? mainForHelp : target);
+        await showUsage(target === main ? mainForHelp : withoutHiddenOptions(target));
         return;
       }
       // After help and before the parser: an unrecognised flag is a usage error,

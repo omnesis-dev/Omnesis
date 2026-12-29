@@ -61,7 +61,7 @@
       <main id="main" class="docs-content">
         <p class="docs-kicker">Legal</p>
         <h1>Omnesis Browser Extension Privacy Policy</h1>
-        <p class="docs-lead"><strong>Last updated:</strong> 2026-12-25</p>
+        <p class="docs-lead"><strong>Last updated:</strong> 2026-12-27</p>
 
         <h2>Summary</h2>
         <p>
@@ -128,7 +128,11 @@
             issued; the extension keeps only a hash of the code and that identifier, for at most
             fifteen minutes, and never the code itself. The extension's own version number is sent
             when pairing and with each upload and periodic check, so the gateway can show which
-            build each paired browser runs; it identifies the extension build, not you.
+            build each paired browser runs; it identifies the extension build, not you. The gateway
+            can tell the extension its other addresses, which are kept with the pairing, removed
+            when you unpair, and used when the first address cannot be reached. One of them can be
+            its address on the Omnesis relay, if you connected the gateway to an Omnesis account;
+            the relay passes the encrypted connection on and cannot read it.
           </li>
           <li>
             <strong>Signing in to a source</strong> — this happens only when your gateway's

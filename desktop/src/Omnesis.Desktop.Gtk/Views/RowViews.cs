@@ -80,7 +80,7 @@ internal sealed class RowSuffix
         valueLength = valueText?.Length ?? 0;
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
-        if (arrowName is not null) arrow.SetFromIconName(arrowName);
+        if (arrowName is not null) arrow.ShowIcon(arrowName);
         arrow.SetClass("dim-label", arrowName != Chosen);
         arrow.SetClass("omn-chosen-sign", arrowName == Chosen);
         Arrange();
@@ -205,7 +205,6 @@ internal sealed class RowView : GtkView<RowProps>
         ShowProgress(props.Progress);
         row.SetSensitive(props.Disabled != true);
         row.SetClass("omn-destructive", props.Destructive == true);
-        row.SetClass("omn-chosen-row", props.Selected == true);
         row.SetAccessibleSelected(props.Selected == true);
         ShowEnd();
         suffix.More!.Describe(props.Title);
@@ -286,7 +285,7 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         };
         row.AddSuffix(suffix.Widget);
         // Themes disagree on the direction of the arrow that the toolkit turns.
-        RowWords.ArrowOf(row)?.SetFromIconName("omnesis-unfold-symbolic");
+        RowWords.ArrowOf(row)?.ShowIcon("omnesis-unfold-symbolic");
         row.OnNotify += (_, change) =>
         {
             if (!updating && change.Pspec.GetName() == "expanded") events.Toggle(row.GetExpanded());
@@ -406,6 +405,7 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
     private readonly Adw.ActionRow row = Adw.ActionRow.New();
     private readonly Gtk.CheckButton check = Gtk.CheckButton.New();
     private readonly IconImage icon;
+    private (Gtk.Label Title, Gtk.Label Subtitle)? plain;
     private bool updating;
 
     public CheckRowView(CheckRowEvents events, Kit kit)
@@ -422,12 +422,32 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
         };
     }
 
-    public override Gtk.Widget Widget => row;
+    public override Gtk.Widget Widget => plain is null ? row : check;
 
-    public override bool IsRow => true;
+    public override bool IsRow => plain is null;
 
     public override void Update(CheckRowProps props, PropertyChanges changes)
     {
+        // Said once, before the row is placed.
+        if (props.Plain == true && plain is null)
+        {
+            row.SetActivatableWidget(null);
+            row.Remove(check);
+            plain = (Text(), Text("caption", "dim-label"));
+            Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+            words.Append(plain.Value.Title);
+            words.Append(plain.Value.Subtitle);
+            check.SetChild(words);
+        }
+
+        if (plain is { } shown)
+        {
+            shown.Title.SetText(props.Title);
+            shown.Subtitle.SetVisible(props.Subtitle is not null);
+            shown.Subtitle.SetText(props.Subtitle ?? "");
+            check.SetSensitive(props.Disabled != true);
+        }
+
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
         check.SetAccessibleLabel(props.Title);
@@ -436,6 +456,16 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
         updating = true;
         if (check.GetActive() != props.Value) check.SetActive(props.Value);
         updating = false;
+    }
+
+    private static Gtk.Label Text(params string[] classes)
+    {
+        Gtk.Label label = Gtk.Label.New(null);
+        label.SetXalign(0);
+        label.SetWrap(true);
+        label.SetWrapMode(Pango.WrapMode.WordChar);
+        foreach (string name in classes) label.AddCssClass(name);
+        return label;
     }
 }
 
@@ -451,7 +481,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
     private readonly IconImage icon;
     private readonly Gtk.Label value = Gtk.Label.New(null);
     private readonly BusyMark busy = new();
-    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("pan-down-symbolic");
+    private readonly Gtk.Image arrow = ThemeIcons.Image("pan-down-symbolic");
     private readonly Gtk.Popover popover = Gtk.Popover.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
@@ -585,7 +615,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         foreach (Option option in props.Options)
         {
             (Gtk.Box content, IconImage picture) = OptionContent.New(option, kit);
-            Gtk.Image check = Gtk.Image.NewFromIconName("object-select-symbolic");
+            Gtk.Image check = ThemeIcons.Image("object-select-symbolic");
             content.Append(check);
             Gtk.ListBoxRow candidate = Gtk.ListBoxRow.New();
             candidate.SetChild(content);
@@ -652,6 +682,7 @@ internal sealed class RadioGroupView : GtkView<RadioGroupProps>
     private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
     private readonly List<Choice> choices = [];
+    private RadioStyle style;
     private bool updating;
 
     public RadioGroupView(RadioGroupEvents events, Kit kit)
@@ -668,18 +699,14 @@ internal sealed class RadioGroupView : GtkView<RadioGroupProps>
         box.SetAccessibleLabel(props.Label);
         box.SetSensitive(props.Disabled != true);
         updating = true;
-        if (!props.Options.Select(Shape).SequenceEqual(choices.Select(choice => Shape(choice.Option)))) Build(props.Options);
-        foreach ((Choice choice, Option option) in choices.Zip(props.Options))
+        RadioStyle wanted = props.Style ?? RadioStyle.Rows;
+        if (style != wanted || !props.Options.Select(Shape).SequenceEqual(choices.Select(choice => Shape(choice.Option))))
         {
-            choice.Row.SetTitle(Markup.Escape(option.Title));
-            choice.Row.SetSubtitle(Markup.Escape(option.Detail ?? ""));
-            choice.Row.SetSensitive(option.Disabled != true);
-            choice.Icon.Show(option.Icon);
-            choice.Badge.Show(option.Badge);
-            choice.Check.SetAccessibleLabel(option.Title);
-            choice.Check.SetActive(option.Value == props.Value);
-            choice.Row.SetClass("omn-destructive", option.Destructive == true && option.Value == props.Value);
+            style = wanted;
+            Build(props.Options);
         }
+
+        foreach ((Choice choice, Option option) in choices.Zip(props.Options)) choice.Show(option, option.Value == props.Value);
 
         updating = false;
     }
@@ -691,24 +718,49 @@ internal sealed class RadioGroupView : GtkView<RadioGroupProps>
         DropChoices();
         while (box.GetFirstChild() is { } old) box.Remove(old);
         Adw.PreferencesGroup? group = null;
+        Gtk.Box? plain = null;
+        Gtk.Box? cards = null;
+        if (style == RadioStyle.Cards)
+        {
+            cards = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+            new TileLayout { MinimumTileWidth = 240, MaximumColumns = Math.Max(1, options.Count) }.Attach(cards);
+            box.Append(cards);
+        }
+
         // Without a chosen value no button may be on, and only buttons in a group look like radio buttons.
         Gtk.CheckButton none = Gtk.CheckButton.New();
         foreach (Option option in options)
         {
-            if (group is null || option.Group != choices[^1].Option.Group)
+            Choice choice = style switch
+            {
+                RadioStyle.Rows => new RowChoice(option, IconImage.ForRow(kit), none),
+                RadioStyle.Cards => new CardChoice(option, new IconImage(kit.Assets, kit.Appearance, 24, 48, badgesSymbols: true), none),
+                RadioStyle.Plain => new PlainChoice(option, new IconImage(kit.Assets, kit.Appearance, 16, 20), none),
+            };
+            if (cards is not null) cards.Append(choice.Widget);
+            else if (style == RadioStyle.Plain)
+            {
+                if (plain is null)
+                {
+                    plain = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
+                    box.Append(plain);
+                }
+
+                plain.Append(choice.Widget);
+            }
+            else if (group is null || option.Group != choices[^1].Option.Group)
             {
                 group = Adw.PreferencesGroup.New();
                 if (option.Group is not null) group.SetTitle(Markup.Escape(option.Group));
                 box.Append(group);
             }
 
-            Choice choice = new(option, IconImage.ForRow(kit), none);
             choice.Check.OnToggled += (_, _) =>
             {
                 if (!updating && choice.Check.GetActive()) events.Change(option.Value);
             };
             choices.Add(choice);
-            group.Add(choice.Row);
+            if (style == RadioStyle.Rows) group!.Add(choice.Widget);
         }
     }
 
@@ -720,32 +772,157 @@ internal sealed class RadioGroupView : GtkView<RadioGroupProps>
 
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
-        choices.SelectMany(choice => Automation.Geometry.Part(choice.Row, choice.Option.Value, choice.Option.Title, choice.Check.GetActive()));
+        choices.SelectMany(choice => Automation.Geometry.Part(choice.Widget, choice.Option.Value, choice.Option.Title, choice.Check.GetActive()));
 #endif
 
-    private sealed class Choice
+    private abstract class Choice
     {
-        public Choice(Option option, IconImage icon, Gtk.CheckButton group)
+        protected Choice(Option option, IconImage icon, Gtk.CheckButton group)
         {
             Option = option;
             Icon = icon;
             Check.SetGroup(group);
-            Check.SetValign(Gtk.Align.Center);
-            Row.AddPrefix(icon.Widget);
-            Row.AddPrefix(Check);
-            Row.AddSuffix(Badge.Widget);
-            Row.SetActivatableWidget(Check);
         }
 
         public Option Option { get; }
 
         public IconImage Icon { get; }
 
-        public Adw.ActionRow Row { get; } = Adw.ActionRow.New();
+        public abstract Gtk.Widget Widget { get; }
 
         public Gtk.CheckButton Check { get; } = Gtk.CheckButton.New();
 
-        public BadgeLabel Badge { get; } = new();
+        protected BadgeLabel Badge { get; } = new();
+
+        public virtual void Show(Option option, bool chosen)
+        {
+            Widget.SetSensitive(option.Disabled != true);
+            Icon.Show(option.Icon);
+            Badge.Show(option.Badge);
+            Check.SetAccessibleLabel(option.Title);
+            Check.SetActive(chosen);
+            Widget.SetClass("omn-destructive", option.Destructive == true && chosen);
+        }
+    }
+
+    private sealed class RowChoice : Choice
+    {
+        private readonly Adw.ActionRow row = Adw.ActionRow.New();
+
+        public RowChoice(Option option, IconImage icon, Gtk.CheckButton group)
+            : base(option, icon, group)
+        {
+            Check.SetValign(Gtk.Align.Center);
+            row.AddPrefix(icon.Widget);
+            row.AddPrefix(Check);
+            row.AddSuffix(Badge.Widget);
+            row.SetActivatableWidget(Check);
+        }
+
+        public override Gtk.Widget Widget => row;
+
+        public override void Show(Option option, bool chosen)
+        {
+            row.SetTitle(Markup.Escape(option.Title));
+            row.SetSubtitle(Markup.Escape(option.Detail ?? ""));
+            base.Show(option, chosen);
+        }
+    }
+
+    /// <summary>The title of a choice over what it means.</summary>
+    private sealed class ChoiceWords
+    {
+        private readonly Gtk.Label title = Gtk.Label.New(null);
+        private readonly Gtk.Label detail = Gtk.Label.New(null);
+
+        public ChoiceWords(BadgeLabel badge)
+        {
+            title.AddCssClass("heading");
+            detail.AddCssClass("dim-label");
+            foreach (Gtk.Label label in new[] { title, detail })
+            {
+                label.SetXalign(0);
+                label.SetWrap(true);
+                label.SetWrapMode(Pango.WrapMode.WordChar);
+            }
+
+            Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
+            line.Append(title);
+            line.Append(badge.Widget);
+            Widget.Append(line);
+            Widget.Append(detail);
+        }
+
+        public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Vertical, 3);
+
+        public void Show(Option option)
+        {
+            title.SetText(option.Title);
+            detail.SetVisible(!string.IsNullOrEmpty(option.Detail));
+            detail.SetText(option.Detail ?? "");
+        }
+    }
+
+    /// <summary>A choice on the ground of the page.</summary>
+    private sealed class PlainChoice : Choice
+    {
+        private readonly ChoiceWords words;
+
+        public PlainChoice(Option option, IconImage icon, Gtk.CheckButton group)
+            : base(option, icon, group)
+        {
+            words = new ChoiceWords(Badge);
+            Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
+            content.Append(icon.Widget);
+            content.Append(words.Widget);
+            Check.SetChild(content);
+            Check.AddCssClass("omn-plain-choice");
+        }
+
+        public override Gtk.Widget Widget => Check;
+
+        public override void Show(Option option, bool chosen)
+        {
+            words.Show(option);
+            base.Show(option, chosen);
+        }
+    }
+
+    /// <summary>A card with a large icon above its words and the ring in its corner. All of it chooses.</summary>
+    private sealed class CardChoice : Choice
+    {
+        private readonly Gtk.Overlay card = Gtk.Overlay.New();
+        private readonly ChoiceWords words;
+
+        public CardChoice(Option option, IconImage icon, Gtk.CheckButton group)
+            : base(option, icon, group)
+        {
+            words = new ChoiceWords(Badge);
+            icon.Widget.SetHalign(Gtk.Align.Start);
+            icon.Widget.SetMarginBottom(12);
+            Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+            content.AddCssClass("omn-choice-card");
+            content.Append(icon.Widget);
+            content.Append(words.Widget);
+            card.AddCssClass("card");
+            card.SetChild(content);
+            Check.SetHalign(Gtk.Align.End);
+            Check.SetValign(Gtk.Align.Start);
+            Check.AddCssClass("omn-choice-ring");
+            card.AddOverlay(Check);
+            Gtk.GestureClick click = Gtk.GestureClick.New();
+            click.OnReleased += (_, _) => Check.SetActive(true);
+            card.AddController(click);
+        }
+
+        public override Gtk.Widget Widget => card;
+
+        public override void Show(Option option, bool chosen)
+        {
+            words.Show(option);
+            card.SetClass("omn-chosen", chosen);
+            base.Show(option, chosen);
+        }
     }
 }
 

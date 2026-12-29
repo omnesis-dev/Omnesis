@@ -11,10 +11,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00000",
-      "title": "sourdough discussion",
-      "start_time": "2023-09-01T14:00:00.000Z",
-      "end_time": "2023-09-01T14:30:00.000Z"
+      "event_title": "sourdough discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00000",
+      "scheduled_start_time": "2023-09-01T14:00:00.000Z",
+      "scheduled_end_time": "2023-09-01T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -68,10 +70,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ada Westbrook", "email": "ada.westbrook@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00001",
-      "title": "balcony herbs discussion",
-      "start_time": "2023-09-12T14:00:00.000Z",
-      "end_time": "2023-09-12T14:30:00.000Z"
+      "event_title": "balcony herbs discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00001",
+      "scheduled_start_time": "2023-09-12T14:00:00.000Z",
+      "scheduled_end_time": "2023-09-12T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -125,10 +129,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00002",
-      "title": "board games discussion",
-      "start_time": "2023-09-23T14:00:00.000Z",
-      "end_time": "2023-09-23T14:30:00.000Z"
+      "event_title": "board games discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00002",
+      "scheduled_start_time": "2023-09-23T14:00:00.000Z",
+      "scheduled_end_time": "2023-09-23T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -182,10 +188,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Sophia Lark", "email": "sophia.lark@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00003",
-      "title": "film photography discussion",
-      "start_time": "2023-10-05T14:00:00.000Z",
-      "end_time": "2023-10-05T14:30:00.000Z"
+      "event_title": "film photography discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00003",
+      "scheduled_start_time": "2023-10-05T14:00:00.000Z",
+      "scheduled_end_time": "2023-10-05T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -239,10 +247,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Zoe Winslow", "email": "zoe.winslow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00004",
-      "title": "bicycle care discussion",
-      "start_time": "2023-10-16T14:00:00.000Z",
-      "end_time": "2023-10-16T14:30:00.000Z"
+      "event_title": "bicycle care discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00004",
+      "scheduled_start_time": "2023-10-16T14:00:00.000Z",
+      "scheduled_end_time": "2023-10-16T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -296,10 +306,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Emile Newbury", "email": "emile.newbury@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00005",
-      "title": "pasta night discussion",
-      "start_time": "2023-10-27T14:00:00.000Z",
-      "end_time": "2023-10-27T14:30:00.000Z"
+      "event_title": "pasta night discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00005",
+      "scheduled_start_time": "2023-10-27T14:00:00.000Z",
+      "scheduled_end_time": "2023-10-27T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -353,10 +365,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Celine Bellamy", "email": "celine.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00006",
-      "title": "jigsaw swap discussion",
-      "start_time": "2023-11-08T14:00:00.000Z",
-      "end_time": "2023-11-08T14:30:00.000Z"
+      "event_title": "jigsaw swap discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00006",
+      "scheduled_start_time": "2023-11-08T14:00:00.000Z",
+      "scheduled_end_time": "2023-11-08T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -410,10 +424,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ines Bellamy", "email": "ines.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00007",
-      "title": "bird spotting discussion",
-      "start_time": "2023-11-19T14:00:00.000Z",
-      "end_time": "2023-11-19T14:30:00.000Z"
+      "event_title": "bird spotting discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00007",
+      "scheduled_start_time": "2023-11-19T14:00:00.000Z",
+      "scheduled_end_time": "2023-11-19T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -467,10 +483,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Maya Bellamy", "email": "maya.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00008",
-      "title": "language practice discussion",
-      "start_time": "2023-12-01T14:00:00.000Z",
-      "end_time": "2023-12-01T14:30:00.000Z"
+      "event_title": "language practice discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00008",
+      "scheduled_start_time": "2023-12-01T14:00:00.000Z",
+      "scheduled_end_time": "2023-12-01T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -524,10 +542,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00009",
-      "title": "coffee brewing discussion",
-      "start_time": "2023-12-12T14:00:00.000Z",
-      "end_time": "2023-12-12T14:30:00.000Z"
+      "event_title": "coffee brewing discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00009",
+      "scheduled_start_time": "2023-12-12T14:00:00.000Z",
+      "scheduled_end_time": "2023-12-12T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -581,10 +601,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leila Hartwell", "email": "leila.hartwell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00010",
-      "title": "picnic lunches discussion",
-      "start_time": "2023-12-23T14:00:00.000Z",
-      "end_time": "2023-12-23T14:30:00.000Z"
+      "event_title": "picnic lunches discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00010",
+      "scheduled_start_time": "2023-12-23T14:00:00.000Z",
+      "scheduled_end_time": "2023-12-23T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -638,10 +660,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Hugo Arden", "email": "hugo.arden@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00011",
-      "title": "chess puzzles discussion",
-      "start_time": "2024-01-04T14:00:00.000Z",
-      "end_time": "2024-01-04T14:30:00.000Z"
+      "event_title": "chess puzzles discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00011",
+      "scheduled_start_time": "2024-01-04T14:00:00.000Z",
+      "scheduled_end_time": "2024-01-04T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -695,10 +719,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Max Dewberry", "email": "max.dewberry@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00012",
-      "title": "houseplants discussion",
-      "start_time": "2024-01-15T14:00:00.000Z",
-      "end_time": "2024-01-15T14:30:00.000Z"
+      "event_title": "houseplants discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00012",
+      "scheduled_start_time": "2024-01-15T14:00:00.000Z",
+      "scheduled_end_time": "2024-01-15T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -752,10 +778,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ada Westbrook", "email": "ada.westbrook@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00013",
-      "title": "bread baking discussion",
-      "start_time": "2024-01-26T14:00:00.000Z",
-      "end_time": "2024-01-26T14:30:00.000Z"
+      "event_title": "bread baking discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00013",
+      "scheduled_start_time": "2024-01-26T14:00:00.000Z",
+      "scheduled_end_time": "2024-01-26T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -809,10 +837,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00014",
-      "title": "knitting circle discussion",
-      "start_time": "2024-02-07T14:00:00.000Z",
-      "end_time": "2024-02-07T14:30:00.000Z"
+      "event_title": "knitting circle discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00014",
+      "scheduled_start_time": "2024-02-07T14:00:00.000Z",
+      "scheduled_end_time": "2024-02-07T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -866,10 +896,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00015",
-      "title": "local history discussion",
-      "start_time": "2024-02-18T14:00:00.000Z",
-      "end_time": "2024-02-18T14:30:00.000Z"
+      "event_title": "local history discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00015",
+      "scheduled_start_time": "2024-02-18T14:00:00.000Z",
+      "scheduled_end_time": "2024-02-18T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -923,10 +955,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00016",
-      "title": "repair cafe discussion",
-      "start_time": "2024-03-01T14:00:00.000Z",
-      "end_time": "2024-03-01T14:30:00.000Z"
+      "event_title": "repair cafe discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00016",
+      "scheduled_start_time": "2024-03-01T14:00:00.000Z",
+      "scheduled_end_time": "2024-03-01T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -980,10 +1014,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ada Westbrook", "email": "ada.westbrook@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00017",
-      "title": "bouldering basics discussion",
-      "start_time": "2024-03-12T14:00:00.000Z",
-      "end_time": "2024-03-12T14:30:00.000Z"
+      "event_title": "bouldering basics discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00017",
+      "scheduled_start_time": "2024-03-12T14:00:00.000Z",
+      "scheduled_end_time": "2024-03-12T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1037,10 +1073,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00018",
-      "title": "quiz night discussion",
-      "start_time": "2024-03-23T14:00:00.000Z",
-      "end_time": "2024-03-23T14:30:00.000Z"
+      "event_title": "quiz night discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00018",
+      "scheduled_start_time": "2024-03-23T14:00:00.000Z",
+      "scheduled_end_time": "2024-03-23T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1094,10 +1132,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Maya Bellamy", "email": "maya.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00019",
-      "title": "drawing practice discussion",
-      "start_time": "2024-04-04T14:00:00.000Z",
-      "end_time": "2024-04-04T14:30:00.000Z"
+      "event_title": "drawing practice discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00019",
+      "scheduled_start_time": "2024-04-04T14:00:00.000Z",
+      "scheduled_end_time": "2024-04-04T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1151,10 +1191,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Jamie Lopez", "email": "jamie.lopez@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00020",
-      "title": "secondhand books discussion",
-      "start_time": "2024-04-15T14:00:00.000Z",
-      "end_time": "2024-04-15T14:30:00.000Z"
+      "event_title": "secondhand books discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00020",
+      "scheduled_start_time": "2024-04-15T14:00:00.000Z",
+      "scheduled_end_time": "2024-04-15T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1208,10 +1250,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leo Merritt", "email": "leo.merritt@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00021",
-      "title": "batch cooking discussion",
-      "start_time": "2024-04-27T14:00:00.000Z",
-      "end_time": "2024-04-27T14:30:00.000Z"
+      "event_title": "batch cooking discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00021",
+      "scheduled_start_time": "2024-04-27T14:00:00.000Z",
+      "scheduled_end_time": "2024-04-27T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1265,10 +1309,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Daniel Mercer", "email": "daniel.mercer@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00022",
-      "title": "sewing repairs discussion",
-      "start_time": "2024-05-08T14:00:00.000Z",
-      "end_time": "2024-05-08T14:30:00.000Z"
+      "event_title": "sewing repairs discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00022",
+      "scheduled_start_time": "2024-05-08T14:00:00.000Z",
+      "scheduled_end_time": "2024-05-08T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1322,10 +1368,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Daniel Mercer", "email": "daniel.mercer@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00023",
-      "title": "museum sketches discussion",
-      "start_time": "2024-05-19T14:00:00.000Z",
-      "end_time": "2024-05-19T14:30:00.000Z"
+      "event_title": "museum sketches discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00023",
+      "scheduled_start_time": "2024-05-19T14:00:00.000Z",
+      "scheduled_end_time": "2024-05-19T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1379,10 +1427,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Hugo Arden", "email": "hugo.arden@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00024",
-      "title": "window cleaning discussion",
-      "start_time": "2024-05-31T14:00:00.000Z",
-      "end_time": "2024-05-31T14:30:00.000Z"
+      "event_title": "window cleaning discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00024",
+      "scheduled_start_time": "2024-05-31T14:00:00.000Z",
+      "scheduled_end_time": "2024-05-31T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1436,10 +1486,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ines Bellamy", "email": "ines.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00025",
-      "title": "puzzle evenings discussion",
-      "start_time": "2024-06-11T14:00:00.000Z",
-      "end_time": "2024-06-11T14:30:00.000Z"
+      "event_title": "puzzle evenings discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00025",
+      "scheduled_start_time": "2024-06-11T14:00:00.000Z",
+      "scheduled_end_time": "2024-06-11T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1493,10 +1545,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Marc Bellamy", "email": "marc.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00026",
-      "title": "community gardening discussion",
-      "start_time": "2024-06-22T14:00:00.000Z",
-      "end_time": "2024-06-22T14:30:00.000Z"
+      "event_title": "community gardening discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00026",
+      "scheduled_start_time": "2024-06-22T14:00:00.000Z",
+      "scheduled_end_time": "2024-06-22T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1550,10 +1604,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Alice Fenwick", "email": "alice.fenwick@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00027",
-      "title": "music listening discussion",
-      "start_time": "2024-07-04T14:00:00.000Z",
-      "end_time": "2024-07-04T14:30:00.000Z"
+      "event_title": "music listening discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00027",
+      "scheduled_start_time": "2024-07-04T14:00:00.000Z",
+      "scheduled_end_time": "2024-07-04T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1607,10 +1663,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Clara Hawthorn", "email": "clara.hawthorn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00028",
-      "title": "badminton discussion",
-      "start_time": "2024-07-15T14:00:00.000Z",
-      "end_time": "2024-07-15T14:30:00.000Z"
+      "event_title": "badminton discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00028",
+      "scheduled_start_time": "2024-07-15T14:00:00.000Z",
+      "scheduled_end_time": "2024-07-15T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1664,10 +1722,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leo Merritt", "email": "leo.merritt@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00029",
-      "title": "paper folding discussion",
-      "start_time": "2024-07-27T14:00:00.000Z",
-      "end_time": "2024-07-27T14:30:00.000Z"
+      "event_title": "paper folding discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00029",
+      "scheduled_start_time": "2024-07-27T14:00:00.000Z",
+      "scheduled_end_time": "2024-07-27T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1721,10 +1781,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Alice Fenwick", "email": "alice.fenwick@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00030",
-      "title": "spice cupboard discussion",
-      "start_time": "2024-08-07T14:00:00.000Z",
-      "end_time": "2024-08-07T14:30:00.000Z"
+      "event_title": "spice cupboard discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00030",
+      "scheduled_start_time": "2024-08-07T14:00:00.000Z",
+      "scheduled_end_time": "2024-08-07T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1778,10 +1840,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Tariq Fairburn", "email": "tariq.fairburn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00031",
-      "title": "walk planning discussion",
-      "start_time": "2024-08-18T14:00:00.000Z",
-      "end_time": "2024-08-18T14:30:00.000Z"
+      "event_title": "walk planning discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00031",
+      "scheduled_start_time": "2024-08-18T14:00:00.000Z",
+      "scheduled_end_time": "2024-08-18T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1835,10 +1899,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00032",
-      "title": "home shelving discussion",
-      "start_time": "2024-08-30T14:00:00.000Z",
-      "end_time": "2024-08-30T14:30:00.000Z"
+      "event_title": "home shelving discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00032",
+      "scheduled_start_time": "2024-08-30T14:00:00.000Z",
+      "scheduled_end_time": "2024-08-30T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1892,10 +1958,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Tariq Fairburn", "email": "tariq.fairburn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00033",
-      "title": "card making discussion",
-      "start_time": "2024-09-10T14:00:00.000Z",
-      "end_time": "2024-09-10T14:30:00.000Z"
+      "event_title": "card making discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00033",
+      "scheduled_start_time": "2024-09-10T14:00:00.000Z",
+      "scheduled_end_time": "2024-09-10T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -1949,10 +2017,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Tariq Fairburn", "email": "tariq.fairburn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00034",
-      "title": "table tennis discussion",
-      "start_time": "2024-09-22T14:00:00.000Z",
-      "end_time": "2024-09-22T14:30:00.000Z"
+      "event_title": "table tennis discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00034",
+      "scheduled_start_time": "2024-09-22T14:00:00.000Z",
+      "scheduled_end_time": "2024-09-22T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2006,10 +2076,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00035",
-      "title": "soup experiments discussion",
-      "start_time": "2024-10-03T14:00:00.000Z",
-      "end_time": "2024-10-03T14:30:00.000Z"
+      "event_title": "soup experiments discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00035",
+      "scheduled_start_time": "2024-10-03T14:00:00.000Z",
+      "scheduled_end_time": "2024-10-03T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2063,10 +2135,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Daniel Mercer", "email": "daniel.mercer@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00036",
-      "title": "seed saving discussion",
-      "start_time": "2024-10-14T14:00:00.000Z",
-      "end_time": "2024-10-14T14:30:00.000Z"
+      "event_title": "seed saving discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00036",
+      "scheduled_start_time": "2024-10-14T14:00:00.000Z",
+      "scheduled_end_time": "2024-10-14T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2120,10 +2194,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leila Hartwell", "email": "leila.hartwell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00037",
-      "title": "reusable containers discussion",
-      "start_time": "2024-10-26T14:00:00.000Z",
-      "end_time": "2024-10-26T14:30:00.000Z"
+      "event_title": "reusable containers discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00037",
+      "scheduled_start_time": "2024-10-26T14:00:00.000Z",
+      "scheduled_end_time": "2024-10-26T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2177,10 +2253,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00038",
-      "title": "short stories discussion",
-      "start_time": "2024-11-06T14:00:00.000Z",
-      "end_time": "2024-11-06T14:30:00.000Z"
+      "event_title": "short stories discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00038",
+      "scheduled_start_time": "2024-11-06T14:00:00.000Z",
+      "scheduled_end_time": "2024-11-06T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2234,10 +2312,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00039",
-      "title": "model building discussion",
-      "start_time": "2024-11-17T14:00:00.000Z",
-      "end_time": "2024-11-17T14:30:00.000Z"
+      "event_title": "model building discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00039",
+      "scheduled_start_time": "2024-11-17T14:00:00.000Z",
+      "scheduled_end_time": "2024-11-17T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2291,10 +2371,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Elliot Rowan", "email": "elliot.rowan@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00040",
-      "title": "grocery lists discussion",
-      "start_time": "2024-11-29T14:00:00.000Z",
-      "end_time": "2024-11-29T14:30:00.000Z"
+      "event_title": "grocery lists discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00040",
+      "scheduled_start_time": "2024-11-29T14:00:00.000Z",
+      "scheduled_end_time": "2024-11-29T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2348,10 +2430,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ruth Elwood", "email": "ruth.elwood@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00041",
-      "title": "parcel collection discussion",
-      "start_time": "2024-12-10T14:00:00.000Z",
-      "end_time": "2024-12-10T14:30:00.000Z"
+      "event_title": "parcel collection discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00041",
+      "scheduled_start_time": "2024-12-10T14:00:00.000Z",
+      "scheduled_end_time": "2024-12-10T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2405,10 +2489,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Zoe Winslow", "email": "zoe.winslow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00042",
-      "title": "laundry sorting discussion",
-      "start_time": "2024-12-22T14:00:00.000Z",
-      "end_time": "2024-12-22T14:30:00.000Z"
+      "event_title": "laundry sorting discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00042",
+      "scheduled_start_time": "2024-12-22T14:00:00.000Z",
+      "scheduled_end_time": "2024-12-22T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2462,10 +2548,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Sam Redfern", "email": "sam.redfern@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00043",
-      "title": "family video calls discussion",
-      "start_time": "2025-01-02T14:00:00.000Z",
-      "end_time": "2025-01-02T14:30:00.000Z"
+      "event_title": "family video calls discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00043",
+      "scheduled_start_time": "2025-01-02T14:00:00.000Z",
+      "scheduled_end_time": "2025-01-02T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2519,10 +2607,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00044",
-      "title": "weekly groceries discussion",
-      "start_time": "2025-01-13T14:00:00.000Z",
-      "end_time": "2025-01-13T14:30:00.000Z"
+      "event_title": "weekly groceries discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00044",
+      "scheduled_start_time": "2025-01-13T14:00:00.000Z",
+      "scheduled_end_time": "2025-01-13T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2576,10 +2666,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Noemi Vale", "email": "noemi.vale@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00045",
-      "title": "recycling rota discussion",
-      "start_time": "2025-01-25T14:00:00.000Z",
-      "end_time": "2025-01-25T14:30:00.000Z"
+      "event_title": "recycling rota discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00045",
+      "scheduled_start_time": "2025-01-25T14:00:00.000Z",
+      "scheduled_end_time": "2025-01-25T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2633,10 +2725,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Sam Redfern", "email": "sam.redfern@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00046",
-      "title": "work lunch rota discussion",
-      "start_time": "2025-02-05T14:00:00.000Z",
-      "end_time": "2025-02-05T14:30:00.000Z"
+      "event_title": "work lunch rota discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00046",
+      "scheduled_start_time": "2025-02-05T14:00:00.000Z",
+      "scheduled_end_time": "2025-02-05T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2690,10 +2784,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Marc Bellamy", "email": "marc.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00047",
-      "title": "desk ergonomics discussion",
-      "start_time": "2025-02-17T14:00:00.000Z",
-      "end_time": "2025-02-17T14:30:00.000Z"
+      "event_title": "desk ergonomics discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00047",
+      "scheduled_start_time": "2025-02-17T14:00:00.000Z",
+      "scheduled_end_time": "2025-02-17T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2747,10 +2843,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leo Merritt", "email": "leo.merritt@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00048",
-      "title": "team documentation discussion",
-      "start_time": "2025-02-28T14:00:00.000Z",
-      "end_time": "2025-02-28T14:30:00.000Z"
+      "event_title": "team documentation discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00048",
+      "scheduled_start_time": "2025-02-28T14:00:00.000Z",
+      "scheduled_end_time": "2025-02-28T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2804,10 +2902,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Noemi Vale", "email": "noemi.vale@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00049",
-      "title": "book club reminders discussion",
-      "start_time": "2025-03-11T14:00:00.000Z",
-      "end_time": "2025-03-11T14:30:00.000Z"
+      "event_title": "book club reminders discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00049",
+      "scheduled_start_time": "2025-03-11T14:00:00.000Z",
+      "scheduled_end_time": "2025-03-11T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2861,10 +2961,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Finn Meadow", "email": "finn.meadow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00050",
-      "title": "umbrella repair discussion",
-      "start_time": "2025-03-23T14:00:00.000Z",
-      "end_time": "2025-03-23T14:30:00.000Z"
+      "event_title": "umbrella repair discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00050",
+      "scheduled_start_time": "2025-03-23T14:00:00.000Z",
+      "scheduled_end_time": "2025-03-23T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2918,10 +3020,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Jamie Lopez", "email": "jamie.lopez@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00051",
-      "title": "linen cupboard discussion",
-      "start_time": "2025-04-03T14:00:00.000Z",
-      "end_time": "2025-04-03T14:30:00.000Z"
+      "event_title": "linen cupboard discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00051",
+      "scheduled_start_time": "2025-04-03T14:00:00.000Z",
+      "scheduled_end_time": "2025-04-03T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -2975,10 +3079,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00052",
-      "title": "neighbour noticeboard discussion",
-      "start_time": "2025-04-14T14:00:00.000Z",
-      "end_time": "2025-04-14T14:30:00.000Z"
+      "event_title": "neighbour noticeboard discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00052",
+      "scheduled_start_time": "2025-04-14T14:00:00.000Z",
+      "scheduled_end_time": "2025-04-14T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3032,10 +3138,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Jamie Lopez", "email": "jamie.lopez@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00053",
-      "title": "shared courtyard discussion",
-      "start_time": "2025-04-26T14:00:00.000Z",
-      "end_time": "2025-04-26T14:30:00.000Z"
+      "event_title": "shared courtyard discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00053",
+      "scheduled_start_time": "2025-04-26T14:00:00.000Z",
+      "scheduled_end_time": "2025-04-26T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3089,10 +3197,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Alice Fenwick", "email": "alice.fenwick@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00054",
-      "title": "laptop backups discussion",
-      "start_time": "2025-05-07T14:00:00.000Z",
-      "end_time": "2025-05-07T14:30:00.000Z"
+      "event_title": "laptop backups discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00054",
+      "scheduled_start_time": "2025-05-07T14:00:00.000Z",
+      "scheduled_end_time": "2025-05-07T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3146,10 +3256,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Elliot Rowan", "email": "elliot.rowan@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00055",
-      "title": "train reading discussion",
-      "start_time": "2025-05-19T14:00:00.000Z",
-      "end_time": "2025-05-19T14:30:00.000Z"
+      "event_title": "train reading discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00055",
+      "scheduled_start_time": "2025-05-19T14:00:00.000Z",
+      "scheduled_end_time": "2025-05-19T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3203,10 +3315,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Max Dewberry", "email": "max.dewberry@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00056",
-      "title": "lost scarf discussion",
-      "start_time": "2025-05-30T14:00:00.000Z",
-      "end_time": "2025-05-30T14:30:00.000Z"
+      "event_title": "lost scarf discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00056",
+      "scheduled_start_time": "2025-05-30T14:00:00.000Z",
+      "scheduled_end_time": "2025-05-30T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3260,10 +3374,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00057",
-      "title": "potluck arrangements discussion",
-      "start_time": "2025-06-10T14:00:00.000Z",
-      "end_time": "2025-06-10T14:30:00.000Z"
+      "event_title": "potluck arrangements discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00057",
+      "scheduled_start_time": "2025-06-10T14:00:00.000Z",
+      "scheduled_end_time": "2025-06-10T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3317,10 +3433,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Clara Hawthorn", "email": "clara.hawthorn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00058",
-      "title": "plant watering rota discussion",
-      "start_time": "2025-06-22T14:00:00.000Z",
-      "end_time": "2025-06-22T14:30:00.000Z"
+      "event_title": "plant watering rota discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00058",
+      "scheduled_start_time": "2025-06-22T14:00:00.000Z",
+      "scheduled_end_time": "2025-06-22T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3374,10 +3492,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00059",
-      "title": "meeting room setup discussion",
-      "start_time": "2025-07-03T14:00:00.000Z",
-      "end_time": "2025-07-03T14:30:00.000Z"
+      "event_title": "meeting room setup discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00059",
+      "scheduled_start_time": "2025-07-03T14:00:00.000Z",
+      "scheduled_end_time": "2025-07-03T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3431,10 +3551,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Finn Meadow", "email": "finn.meadow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00060",
-      "title": "market vegetables discussion",
-      "start_time": "2025-07-15T14:00:00.000Z",
-      "end_time": "2025-07-15T14:30:00.000Z"
+      "event_title": "market vegetables discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00060",
+      "scheduled_start_time": "2025-07-15T14:00:00.000Z",
+      "scheduled_end_time": "2025-07-15T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3488,10 +3610,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00061",
-      "title": "spare keys discussion",
-      "start_time": "2025-07-26T14:00:00.000Z",
-      "end_time": "2025-07-26T14:30:00.000Z"
+      "event_title": "spare keys discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00061",
+      "scheduled_start_time": "2025-07-26T14:00:00.000Z",
+      "scheduled_end_time": "2025-07-26T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3545,10 +3669,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Maya Bellamy", "email": "maya.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00062",
-      "title": "saturday errands discussion",
-      "start_time": "2025-08-06T14:00:00.000Z",
-      "end_time": "2025-08-06T14:30:00.000Z"
+      "event_title": "saturday errands discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00062",
+      "scheduled_start_time": "2025-08-06T14:00:00.000Z",
+      "scheduled_end_time": "2025-08-06T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3602,10 +3728,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Elliot Rowan", "email": "elliot.rowan@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00063",
-      "title": "handwritten letters discussion",
-      "start_time": "2025-08-18T14:00:00.000Z",
-      "end_time": "2025-08-18T14:30:00.000Z"
+      "event_title": "handwritten letters discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00063",
+      "scheduled_start_time": "2025-08-18T14:00:00.000Z",
+      "scheduled_end_time": "2025-08-18T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3659,10 +3787,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00064",
-      "title": "sourdough discussion",
-      "start_time": "2025-08-29T14:00:00.000Z",
-      "end_time": "2025-08-29T14:30:00.000Z"
+      "event_title": "sourdough discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00064",
+      "scheduled_start_time": "2025-08-29T14:00:00.000Z",
+      "scheduled_end_time": "2025-08-29T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3716,10 +3846,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Finn Meadow", "email": "finn.meadow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00065",
-      "title": "balcony herbs discussion",
-      "start_time": "2025-09-09T14:00:00.000Z",
-      "end_time": "2025-09-09T14:30:00.000Z"
+      "event_title": "balcony herbs discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00065",
+      "scheduled_start_time": "2025-09-09T14:00:00.000Z",
+      "scheduled_end_time": "2025-09-09T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3773,10 +3905,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Owen Bramble", "email": "owen.bramble@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00066",
-      "title": "board games discussion",
-      "start_time": "2025-09-21T14:00:00.000Z",
-      "end_time": "2025-09-21T14:30:00.000Z"
+      "event_title": "board games discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00066",
+      "scheduled_start_time": "2025-09-21T14:00:00.000Z",
+      "scheduled_end_time": "2025-09-21T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3830,10 +3964,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Daniel Mercer", "email": "daniel.mercer@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00067",
-      "title": "film photography discussion",
-      "start_time": "2025-10-02T14:00:00.000Z",
-      "end_time": "2025-10-02T14:30:00.000Z"
+      "event_title": "film photography discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00067",
+      "scheduled_start_time": "2025-10-02T14:00:00.000Z",
+      "scheduled_end_time": "2025-10-02T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3887,10 +4023,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Hugo Arden", "email": "hugo.arden@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00068",
-      "title": "bicycle care discussion",
-      "start_time": "2025-10-14T14:00:00.000Z",
-      "end_time": "2025-10-14T14:30:00.000Z"
+      "event_title": "bicycle care discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00068",
+      "scheduled_start_time": "2025-10-14T14:00:00.000Z",
+      "scheduled_end_time": "2025-10-14T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -3944,10 +4082,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Finn Meadow", "email": "finn.meadow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00069",
-      "title": "pasta night discussion",
-      "start_time": "2025-10-25T14:00:00.000Z",
-      "end_time": "2025-10-25T14:30:00.000Z"
+      "event_title": "pasta night discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00069",
+      "scheduled_start_time": "2025-10-25T14:00:00.000Z",
+      "scheduled_end_time": "2025-10-25T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4001,10 +4141,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Nora Finch", "email": "nora.finch@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00070",
-      "title": "jigsaw swap discussion",
-      "start_time": "2025-11-05T14:00:00.000Z",
-      "end_time": "2025-11-05T14:30:00.000Z"
+      "event_title": "jigsaw swap discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00070",
+      "scheduled_start_time": "2025-11-05T14:00:00.000Z",
+      "scheduled_end_time": "2025-11-05T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4058,10 +4200,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Clara Hawthorn", "email": "clara.hawthorn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00071",
-      "title": "bird spotting discussion",
-      "start_time": "2025-11-17T14:00:00.000Z",
-      "end_time": "2025-11-17T14:30:00.000Z"
+      "event_title": "bird spotting discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00071",
+      "scheduled_start_time": "2025-11-17T14:00:00.000Z",
+      "scheduled_end_time": "2025-11-17T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4115,10 +4259,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Sophia Lark", "email": "sophia.lark@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00072",
-      "title": "language practice discussion",
-      "start_time": "2025-11-28T14:00:00.000Z",
-      "end_time": "2025-11-28T14:30:00.000Z"
+      "event_title": "language practice discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00072",
+      "scheduled_start_time": "2025-11-28T14:00:00.000Z",
+      "scheduled_end_time": "2025-11-28T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4172,10 +4318,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00073",
-      "title": "coffee brewing discussion",
-      "start_time": "2025-12-10T14:00:00.000Z",
-      "end_time": "2025-12-10T14:30:00.000Z"
+      "event_title": "coffee brewing discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00073",
+      "scheduled_start_time": "2025-12-10T14:00:00.000Z",
+      "scheduled_end_time": "2025-12-10T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4229,10 +4377,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00074",
-      "title": "picnic lunches discussion",
-      "start_time": "2025-12-21T14:00:00.000Z",
-      "end_time": "2025-12-21T14:30:00.000Z"
+      "event_title": "picnic lunches discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00074",
+      "scheduled_start_time": "2025-12-21T14:00:00.000Z",
+      "scheduled_end_time": "2025-12-21T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4286,10 +4436,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ada Westbrook", "email": "ada.westbrook@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00075",
-      "title": "chess puzzles discussion",
-      "start_time": "2026-01-01T14:00:00.000Z",
-      "end_time": "2026-01-01T14:30:00.000Z"
+      "event_title": "chess puzzles discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00075",
+      "scheduled_start_time": "2026-01-01T14:00:00.000Z",
+      "scheduled_end_time": "2026-01-01T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4343,10 +4495,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Louis Fairchild", "email": "louis.fairchild@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00076",
-      "title": "houseplants discussion",
-      "start_time": "2026-01-13T14:00:00.000Z",
-      "end_time": "2026-01-13T14:30:00.000Z"
+      "event_title": "houseplants discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00076",
+      "scheduled_start_time": "2026-01-13T14:00:00.000Z",
+      "scheduled_end_time": "2026-01-13T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4400,10 +4554,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Noemi Vale", "email": "noemi.vale@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00077",
-      "title": "bread baking discussion",
-      "start_time": "2026-01-24T14:00:00.000Z",
-      "end_time": "2026-01-24T14:30:00.000Z"
+      "event_title": "bread baking discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00077",
+      "scheduled_start_time": "2026-01-24T14:00:00.000Z",
+      "scheduled_end_time": "2026-01-24T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4457,10 +4613,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Hugo Arden", "email": "hugo.arden@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00078",
-      "title": "knitting circle discussion",
-      "start_time": "2026-02-04T14:00:00.000Z",
-      "end_time": "2026-02-04T14:30:00.000Z"
+      "event_title": "knitting circle discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00078",
+      "scheduled_start_time": "2026-02-04T14:00:00.000Z",
+      "scheduled_end_time": "2026-02-04T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4514,10 +4672,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Max Dewberry", "email": "max.dewberry@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00079",
-      "title": "local history discussion",
-      "start_time": "2026-02-16T14:00:00.000Z",
-      "end_time": "2026-02-16T14:30:00.000Z"
+      "event_title": "local history discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00079",
+      "scheduled_start_time": "2026-02-16T14:00:00.000Z",
+      "scheduled_end_time": "2026-02-16T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4571,10 +4731,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Nora Finch", "email": "nora.finch@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00080",
-      "title": "repair cafe discussion",
-      "start_time": "2026-02-27T14:00:00.000Z",
-      "end_time": "2026-02-27T14:30:00.000Z"
+      "event_title": "repair cafe discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00080",
+      "scheduled_start_time": "2026-02-27T14:00:00.000Z",
+      "scheduled_end_time": "2026-02-27T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4628,10 +4790,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Rosie Kestrel", "email": "rosie.kestrel@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00081",
-      "title": "bouldering basics discussion",
-      "start_time": "2026-03-11T14:00:00.000Z",
-      "end_time": "2026-03-11T14:30:00.000Z"
+      "event_title": "bouldering basics discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00081",
+      "scheduled_start_time": "2026-03-11T14:00:00.000Z",
+      "scheduled_end_time": "2026-03-11T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4685,10 +4849,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Rosie Kestrel", "email": "rosie.kestrel@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00082",
-      "title": "quiz night discussion",
-      "start_time": "2026-03-22T14:00:00.000Z",
-      "end_time": "2026-03-22T14:30:00.000Z"
+      "event_title": "quiz night discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00082",
+      "scheduled_start_time": "2026-03-22T14:00:00.000Z",
+      "scheduled_end_time": "2026-03-22T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4742,10 +4908,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Marc Bellamy", "email": "marc.bellamy@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00083",
-      "title": "drawing practice discussion",
-      "start_time": "2026-04-02T14:00:00.000Z",
-      "end_time": "2026-04-02T14:30:00.000Z"
+      "event_title": "drawing practice discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00083",
+      "scheduled_start_time": "2026-04-02T14:00:00.000Z",
+      "scheduled_end_time": "2026-04-02T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4799,10 +4967,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Priya Calder", "email": "priya.calder@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00084",
-      "title": "secondhand books discussion",
-      "start_time": "2026-04-14T14:00:00.000Z",
-      "end_time": "2026-04-14T14:30:00.000Z"
+      "event_title": "secondhand books discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00084",
+      "scheduled_start_time": "2026-04-14T14:00:00.000Z",
+      "scheduled_end_time": "2026-04-14T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4856,10 +5026,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Max Dewberry", "email": "max.dewberry@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00085",
-      "title": "batch cooking discussion",
-      "start_time": "2026-04-25T14:00:00.000Z",
-      "end_time": "2026-04-25T14:30:00.000Z"
+      "event_title": "batch cooking discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00085",
+      "scheduled_start_time": "2026-04-25T14:00:00.000Z",
+      "scheduled_end_time": "2026-04-25T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4913,10 +5085,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Sam Redfern", "email": "sam.redfern@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00086",
-      "title": "sewing repairs discussion",
-      "start_time": "2026-05-07T14:00:00.000Z",
-      "end_time": "2026-05-07T14:30:00.000Z"
+      "event_title": "sewing repairs discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00086",
+      "scheduled_start_time": "2026-05-07T14:00:00.000Z",
+      "scheduled_end_time": "2026-05-07T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -4970,10 +5144,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ruth Elwood", "email": "ruth.elwood@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00087",
-      "title": "museum sketches discussion",
-      "start_time": "2026-05-18T14:00:00.000Z",
-      "end_time": "2026-05-18T14:30:00.000Z"
+      "event_title": "museum sketches discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00087",
+      "scheduled_start_time": "2026-05-18T14:00:00.000Z",
+      "scheduled_end_time": "2026-05-18T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5027,10 +5203,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Caleb Finchley", "email": "caleb.finchley@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00088",
-      "title": "window cleaning discussion",
-      "start_time": "2026-05-29T14:00:00.000Z",
-      "end_time": "2026-05-29T14:30:00.000Z"
+      "event_title": "window cleaning discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00088",
+      "scheduled_start_time": "2026-05-29T14:00:00.000Z",
+      "scheduled_end_time": "2026-05-29T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5084,10 +5262,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Dina Hazell", "email": "dina.hazell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00089",
-      "title": "puzzle evenings discussion",
-      "start_time": "2026-06-10T14:00:00.000Z",
-      "end_time": "2026-06-10T14:30:00.000Z"
+      "event_title": "puzzle evenings discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00089",
+      "scheduled_start_time": "2026-06-10T14:00:00.000Z",
+      "scheduled_end_time": "2026-06-10T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5141,10 +5321,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Finn Meadow", "email": "finn.meadow@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00090",
-      "title": "community gardening discussion",
-      "start_time": "2026-06-21T14:00:00.000Z",
-      "end_time": "2026-06-21T14:30:00.000Z"
+      "event_title": "community gardening discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00090",
+      "scheduled_start_time": "2026-06-21T14:00:00.000Z",
+      "scheduled_end_time": "2026-06-21T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5198,10 +5380,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Nora Finch", "email": "nora.finch@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00091",
-      "title": "music listening discussion",
-      "start_time": "2026-07-02T14:00:00.000Z",
-      "end_time": "2026-07-02T14:30:00.000Z"
+      "event_title": "music listening discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00091",
+      "scheduled_start_time": "2026-07-02T14:00:00.000Z",
+      "scheduled_end_time": "2026-07-02T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5255,10 +5439,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Leila Hartwell", "email": "leila.hartwell@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00092",
-      "title": "badminton discussion",
-      "start_time": "2026-07-14T14:00:00.000Z",
-      "end_time": "2026-07-14T14:30:00.000Z"
+      "event_title": "badminton discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00092",
+      "scheduled_start_time": "2026-07-14T14:00:00.000Z",
+      "scheduled_end_time": "2026-07-14T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5312,10 +5498,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Clara Hawthorn", "email": "clara.hawthorn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00093",
-      "title": "paper folding discussion",
-      "start_time": "2026-07-25T14:00:00.000Z",
-      "end_time": "2026-07-25T14:30:00.000Z"
+      "event_title": "paper folding discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00093",
+      "scheduled_start_time": "2026-07-25T14:00:00.000Z",
+      "scheduled_end_time": "2026-07-25T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5369,10 +5557,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Emile Newbury", "email": "emile.newbury@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00094",
-      "title": "spice cupboard discussion",
-      "start_time": "2026-08-06T14:00:00.000Z",
-      "end_time": "2026-08-06T14:30:00.000Z"
+      "event_title": "spice cupboard discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00094",
+      "scheduled_start_time": "2026-08-06T14:00:00.000Z",
+      "scheduled_end_time": "2026-08-06T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5426,10 +5616,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Rosie Kestrel", "email": "rosie.kestrel@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00095",
-      "title": "walk planning discussion",
-      "start_time": "2026-08-17T14:00:00.000Z",
-      "end_time": "2026-08-17T14:30:00.000Z"
+      "event_title": "walk planning discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00095",
+      "scheduled_start_time": "2026-08-17T14:00:00.000Z",
+      "scheduled_end_time": "2026-08-17T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5483,10 +5675,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Ben Ashcombe", "email": "ben.ashcombe@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00096",
-      "title": "home shelving discussion",
-      "start_time": "2026-08-28T14:00:00.000Z",
-      "end_time": "2026-08-28T14:30:00.000Z"
+      "event_title": "home shelving discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00096",
+      "scheduled_start_time": "2026-08-28T14:00:00.000Z",
+      "scheduled_end_time": "2026-08-28T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5540,10 +5734,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Rosie Kestrel", "email": "rosie.kestrel@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00097",
-      "title": "card making discussion",
-      "start_time": "2026-09-09T14:00:00.000Z",
-      "end_time": "2026-09-09T14:30:00.000Z"
+      "event_title": "card making discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00097",
+      "scheduled_start_time": "2026-09-09T14:00:00.000Z",
+      "scheduled_end_time": "2026-09-09T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5597,10 +5793,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Priya Calder", "email": "priya.calder@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00098",
-      "title": "table tennis discussion",
-      "start_time": "2026-09-20T14:00:00.000Z",
-      "end_time": "2026-09-20T14:30:00.000Z"
+      "event_title": "table tennis discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00098",
+      "scheduled_start_time": "2026-09-20T14:00:00.000Z",
+      "scheduled_end_time": "2026-09-20T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [
@@ -5654,10 +5852,12 @@
     "owner": { "name": "Sacha Bellamy", "email": "sacha.bellamy@example.com" },
     "attendees": [{ "name": "Tariq Fairburn", "email": "tariq.fairburn@example.com" }],
     "calendar_event": {
-      "id": "sb-bg-club-meeting-00099",
-      "title": "soup experiments discussion",
-      "start_time": "2026-10-02T14:00:00.000Z",
-      "end_time": "2026-10-02T14:30:00.000Z"
+      "event_title": "soup experiments discussion",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "sb-bg-club-meeting-00099",
+      "scheduled_start_time": "2026-10-02T14:00:00.000Z",
+      "scheduled_end_time": "2026-10-02T14:30:00.000Z"
     },
     "folder_membership": [{ "id": "club-notes", "name": "Leisure group" }],
     "transcript": [

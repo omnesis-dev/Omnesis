@@ -147,6 +147,12 @@ beforeEach(() => {
 });
 
 describe("Safari page screenshots", () => {
+  it("shoots a page reached by an in-page navigation, whose sender still names the first one", async () => {
+    await background.start();
+    await capture({ ...sender({ url: PAGE }), url: new URL("/", PAGE).href });
+    await vi.waitFor(() => expect(bridged()).toContain("PUT /documents/preview"));
+  });
+
   it("hands the app a JPEG of the visible tab, after its page", async () => {
     await background.start();
     await expect(capture()).resolves.toEqual({ ok: true, accepted: true });

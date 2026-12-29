@@ -15,13 +15,14 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
   <a href="https://x.com/Omnesisdev"><img src="https://img.shields.io/badge/X-%40Omnesisdev-black?logo=x&amp;logoColor=white" alt="Omnesis on X"></a>
   <a href="https://discord.gg/QeaNZGAs2V"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&amp;logoColor=white" alt="Join Omnesis on Discord"></a>
+  <a href="https://glama.ai/mcp/servers/omnesis-dev/Omnesis"><img src="https://glama.ai/mcp/servers/omnesis-dev/Omnesis/badges/score.svg" alt="Omnesis MCP server on Glama"></a>
 </p>
 
 <p align="center"><strong>Index, search, and reason about your entire digital life.<br>On machines you own, with the models you choose.</strong></p>
 
 Omnesis syncs your email, messages, notes, calendars, tasks, contacts, files, health data, finances, meetings, photos, browsing and phone activity — more than 40 sources — into one search index on a machine you own. Search is hybrid: keyword and semantic ranking over the same index, with structured filters and SQL over the numeric data. No Omnesis service stores your data. An account is optional for source and Docker installations.
 
-The [experimental macOS app source](macos-experimental/README.md) manages an encrypted library or joins an existing compatible gateway. Its setup uses an Omnesis account. See the build guide for native checks and distribution requirements.
+The [experimental macOS app source](desktop/src/Omnesis.Desktop.MacOS/README.md) manages an encrypted library or joins an existing compatible gateway. Its setup uses an Omnesis account. See the build guide for native checks and distribution requirements.
 
 Omnesis also connects what it indexes. A **people graph** resolves every email address, phone number and display name across your sources into one person, so searching for someone finds every conversation with them, on every platform. A **reference graph** links threads, attachments and cited documents, so search ranks well-referenced documents higher and the agent can follow an email to its attachment and on to the meeting notes that cite it.
 
@@ -201,7 +202,7 @@ A development checkout is for working on Omnesis; to use it, install with the co
 
 [WatchBench](evals/watch/README.md) measures compiled watches against a timed fictional corpus. Run `npm run eval:watch -- --list` for the original suite or `npm run eval:watch -- --suite challenge --list` for Hard and Frontier. Listing makes no model calls.
 
-Native macOS development lives in [`macos-experimental/`](macos-experimental/README.md). The managed runtime and packaging boundaries are described in [`docs/desktop.md`](docs/desktop.md); the desktop app keeps its state and services separate from headless installations.
+Native macOS development lives in [`desktop/src/Omnesis.Desktop.MacOS/`](desktop/src/Omnesis.Desktop.MacOS/README.md). The managed runtime and packaging boundaries are described in [`docs/desktop.md`](docs/desktop.md); the desktop app keeps its state and services separate from headless installations.
 
 Building a new source? The contract is on [Building sources](https://omnesis.dev/docs/building-sources), and the repository ships a shared `source-review` skill for Codex (`$source-review`) and Claude Code (`/source-review`) (`.agents/skills/source-review/SKILL.md`) that checks a source against it before you open the pull request.
 

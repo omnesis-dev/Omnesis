@@ -3,6 +3,9 @@
 
 package dev.omnesis.android.ui.sources.add
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +32,7 @@ class CredentialsWizardTest {
 
     private val own = SourceFormField.Option("gateway.example.org", "Your gateway")
     private val page = SourceFormField.Option("signin.example.com", "The sign-in page")
+    private val opened = mutableListOf<String>()
     private val sent = mutableListOf<Map<String, String>>()
 
     private fun show(vararg options: SourceFormField.Option) {
@@ -70,5 +74,34 @@ class CredentialsWizardTest {
         compose.onNodeWithText("Callback domain").assertDoesNotExist()
         save()
         compose.runOnIdle { assertEquals(listOf(mapOf("clientId" to "abc", "domain" to own.value)), sent) }
+    }
+
+    @Test
+    fun `a step opens its page above its instructions, and an address in them is only copied`() {
+        val address = "https://gateway.example.org/oauth/callback"
+        val step = SourceCredentialsSpec.Step("Create the app", "Add this address:\n`$address`", "https://developer.example.com/apps", choose = "domain")
+        val spec = SourceCredentialsSpec(
+            fileKey = "example-app",
+            fields = listOf(SourceCredentialsSpec.Field("domain", "Callback domain", hidden = true, options = listOf(own, page))),
+            steps = listOf(step),
+        )
+        val pages = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened += uri
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides pages) {
+                OmnesisTheme { CredentialsWizard(CredentialsAsk("Example", spec, "Studio"), isSaving = false, problem = null, initialPage = 0) {} }
+            }
+        }
+        val tops = listOf("Create the app", "Callback domain", "Open the page", "Add this address:", address, "Continue")
+            .map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
+        compose.onNodeWithText(address).performClick()
+        compose.onNodeWithContentDescription("Copy").performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), opened) }
+        compose.onNodeWithText("Open the page").performClick()
+        compose.runOnIdle { assertEquals(listOf("https://developer.example.com/apps"), opened) }
     }
 }

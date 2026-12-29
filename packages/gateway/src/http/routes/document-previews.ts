@@ -21,6 +21,10 @@
  *     its content type, `Cache-Control: private` and an ETag; 404 when there
  *     is none.
  *
+ *   - `DELETE /documents/previews?sourceId=` deletes the previews of a source's
+ *     documents and keeps the documents: a phone's or collector's own ones, or
+ *     all of them for the owner. 200 `{ deleted }`.
+ *
  * Without a preview store (it failed to open) an upload answers 409
  * `PREVIEWS_UNAVAILABLE`, which a client does not retry, and a read 404.
  */
@@ -95,6 +99,12 @@ export function mountDocumentPreviewRoutes(
       }
       throw error;
     }
+  });
+
+  app.delete("/documents/previews", scope.writeAny(), async (c) => {
+    const sourceId = c.req.query("sourceId");
+    if (!sourceId) throw new BadRequestError("sourceId is required");
+    return c.json({ deleted: await service().deleteForSource(sourceId, c.get("auth")) });
   });
 
   app.get("/documents/:id/preview", scope.read(), (c) => {

@@ -160,7 +160,8 @@ export interface SynthHarnessStatus {
   [key: string]: unknown;
 }
 
-type LabFeature = "brain" | "tasks" | "watches" | "recordings" | "signInAnywhere";
+export type LabFeature =
+  "brain" | "tasks" | "watches" | "recordings" | "signInAnywhere" | "imageUnderstanding";
 
 export type SyntheticGatewayMode =
   "stable" | "experimental" | "synthetic" | "synthetic-experimental";

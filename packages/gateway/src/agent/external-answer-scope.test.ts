@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { AnalyticsDb } from "../analytics-db.js";
+import { setDocumentCaption } from "../data/document-captions.js";
+import { setLabFlag } from "../lab/store.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import {
   createExternalAnswerTools,
@@ -24,6 +26,8 @@ describe("external Answer context", () => {
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), "omnesis-answer-scopes-"));
     db = createFreshTestDatabase(join(directory, "corpus.db"));
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "imageUnderstanding", true);
     analytics = new AnalyticsDb(join(directory, "analytics.db"));
     await analytics.open();
     db.exec(
@@ -55,6 +59,7 @@ describe("external Answer context", () => {
     }
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await analytics.close();
     db.close();
     rmSync(directory, { recursive: true, force: true });
@@ -221,6 +226,41 @@ describe("external Answer context", () => {
     // Building the tools is what closes the run's read set: every tool reads
     // through the observer it was built with.
     expect(scopeReads.markComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("never takes words of a picture's description for a quote of the document", async () => {
+    db.prepare(
+      `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,
+      source_created_at,source_updated_at,ingested_at,updated_at) VALUES ('photo','fictional','fictional:whole','photo','harbour.png',
+      'harbour.png','hash','{"documentType":"photo"}','2026-01-01','2026-01-01','2026-01-01','2026-01-01')`,
+    ).run();
+    setDocumentCaption(db, {
+      documentId: "photo",
+      text: "A red kite over a harbour.",
+      pictureEtag: '"a"',
+      model: "vision-1",
+      promptVersion: 1,
+      createdAt: "2026-01-02T10:00:00.000Z",
+    });
+    const ctx = { sessionId: "session", messageId: "message" };
+    const handles = tools(true);
+    const call = (name: string, args: unknown) =>
+      handles.find((tool) => tool.name === name)!.invoke(args, ctx);
+    await call("fetch_many", { documents: [{ documentId: "photo" }] });
+    const result = await call("annotate_many", {
+      annotations: [
+        { documentId: "photo", quote: "A red kite over a harbour.", note: "Shows a kite" },
+        { documentId: "photo", quote: "harbour.png" },
+      ],
+    });
+    expect(result).toMatchObject({
+      kind: "annotate.batch",
+      items: [
+        { kind: "annotate.recorded", documentId: "photo", note: "Shows a kite" },
+        { kind: "annotate.recorded", documentId: "photo", quote: "harbour.png" },
+      ],
+    });
+    expect((result as { items: Array<{ quote?: string }> }).items[0]!.quote).toBeUndefined();
   });
 
   it("enforces the same table boundary in the filtered Answer SQL tool", async () => {

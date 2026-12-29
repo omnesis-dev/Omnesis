@@ -29,12 +29,18 @@ function isInterruption(text: string): boolean {
  * a command to run. It only says that a sign-in is missing: which source and device to sign in
  * comes from the report, never from the text.
  */
-const asksForSignIn = (text: string): boolean =>
-  /Run 'omnesis sources reauth [^'\s:]+:[^'\r\n]+'/.test(text);
+const asksForSignIn = (text: string): boolean => /\bomnesis\s+sources\s+reauth(?:\s|$)/i.test(text);
 
 /** An error in words an owner can use. Some devices report the text of their network library. */
 export function spokenError(text: string): string {
   if (asksForSignIn(text)) return "Sign in again to resume collection.";
+  if (/\bomnesis\s+keyring\s+/i.test(text))
+    return "Unlock the keyring on the computer collecting this source.";
+  if (/\bomnesis\s+broker\s+/i.test(text))
+    return "Check the account linked to this source in your broker.";
+  // Other commands can be quoted, introduced by "run", or printed as a bare example.
+  if (/(?:\b[Rr]un\s+|['"`‘“])omnesis\s+[a-z-]+|\bomnesis\s+(?:sources|tls|cloud)\s+/u.test(text))
+    return "Check this source on the computer collecting it.";
   if (isInterruption(text)) {
     return "The device couldn’t connect. Check its network. Omnesis tries again by itself.";
   }
@@ -54,7 +60,15 @@ function needsAccess(health: MemberHealth): boolean {
 
 const needsSignIn = (health: MemberHealth): boolean =>
   health.state === "needs-auth" ||
-  (health.state === "error" && asksForSignIn(health.errorMessage ?? ""));
+  (health.state === "error" &&
+    (asksForSignIn(health.errorMessage ?? "") ||
+      asksForSignIn(health.remediation?.summary ?? "") ||
+      health.remediation?.steps.some(asksForSignIn) === true ||
+      (health.notices ?? []).some(
+        (notice) =>
+          notice.kind === "needs-auth" ||
+          [notice.title, notice.detail ?? "", ...(notice.steps ?? [])].some(asksForSignIn),
+      )));
 const signInExpires = (health: MemberHealth): boolean => health.state === "auth-expiring";
 
 export function waitsForConnection(health: MemberHealth, now = Date.now()): boolean {
@@ -85,6 +99,7 @@ export function spokenNotices(health: MemberHealth): readonly HealthNotice[] {
           ...notice,
           title: spokenError(notice.title),
           detail: notice.detail && spokenError(notice.detail),
+          steps: notice.steps?.map(spokenError),
         },
   );
 }
@@ -145,7 +160,6 @@ export function sourceStatus(
   if (!source.enabled) return { kind: "paused", label: "Paused" };
   if (!health) return undefined;
   const all = reports(health);
-  const syncing = all.find(({ state }) => state === "syncing");
   const lost = app.library.devices?.filter(needsReconnecting) ?? [];
   if (lost.some(({ id }) => all.some(({ deviceId }) => deviceId === id))) {
     return { kind: "attention", label: "Needs reconnecting" };
@@ -154,19 +168,12 @@ export function sourceStatus(
   if (problems.includes("access")) return { kind: "attention", label: "Needs permission" };
   if (problems.includes("signIn")) return { kind: "attention", label: "Sign in again" };
   if (problems.includes("failure")) return { kind: "failed", label: "Needs attention" };
-  if (syncing) {
-    const fraction = progressFraction(syncing);
-    return {
-      kind: "working",
-      label:
-        fraction === undefined
-          ? "Collecting"
-          : `Collecting ${app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })}`,
-    };
+  if (all.some(({ state }) => state === "syncing")) {
+    return { kind: "working", label: "Collecting" };
   }
   if (problems.includes("expiring")) return { kind: "attention", label: "Sign in soon" };
   if (all.some((report) => waitsForConnection(report)) || health.state === "rate-limited") {
-    return { kind: "info", label: "Retrying soon" };
+    return { kind: "working", label: "Retrying soon" };
   }
   switch (health.state) {
     case "synced":
@@ -176,7 +183,7 @@ export function sourceStatus(
       // Items arrive when an app sends them, so there is no first collection to wait for.
       return source.pushBased === true
         ? { kind: "ready", label: "Automatic" }
-        : { kind: "info", label: "Starts soon" };
+        : { kind: "working", label: "Starts soon" };
     case "unavailable":
       return { kind: "off", label: "Computer offline" };
     case "paused":
@@ -188,18 +195,18 @@ export function sourceStatus(
 
 /**
  * The state to show beside a source: what the owner just asked for, unless something is wrong, which
- * a request that was only accepted does not change.
+ * a request that was only accepted does not change. Nothing while no state is known.
  */
 export function shownStatus(
   known: Status | undefined,
   progress?: { readonly label: string; readonly busy: boolean },
-): Status {
+): Status | undefined {
   if (progress?.busy) return { kind: "working", label: progress.label };
   const needsOwner = known?.kind === "attention" || known?.kind === "failed";
   if (progress && !needsOwner && progress.label !== known?.label) {
-    return { kind: "info", label: progress.label };
+    return { kind: "working", label: progress.label };
   }
-  return known ?? { kind: "off", label: "Waiting for news" };
+  return known;
 }
 
 /** One state for every source together, as far as each has reported. */
@@ -242,10 +249,12 @@ export interface SourceProblem {
 }
 
 function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
-  const list = health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? []);
+  const list = (
+    health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? [])
+  ).map(spokenError);
   return health.remediation?.restartRequired
     ? [...list, "Then restart Omnesis on that computer."]
-    : [...list];
+    : list;
 }
 
 export function problemKind(health: MemberHealth): SourceProblem["kind"] | undefined {
@@ -274,16 +283,27 @@ function technicalText({ remediation, notices, errorMessage }: MemberHealth): st
 /** What stops a source, for each device where it does. */
 export function sourceProblems(source: SourceRow, health: SourceHealth): SourceProblem[] {
   if (!source.enabled) return [];
-  return reports(health).flatMap((member): SourceProblem[] => {
+  const all = reports(health);
+  return all.flatMap((member): SourceProblem[] => {
     const kind = problemKind(member);
     if (!kind) return [];
     const report = standing(member);
+    const signsIn = kind === "signIn" || kind === "expiring";
+    const members = source.members ?? [source.deviceId];
+    const deviceId = report.deviceId ?? (signsIn ? members[0] : source.deviceId);
+    if (
+      !deviceId ||
+      (signsIn &&
+        (report.sourceId !== source.id ||
+          (!report.deviceId && (all.length !== 1 || members.length !== 1))))
+    )
+      return [];
     const notice =
       report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
     return [
       {
         kind,
-        deviceId: report.deviceId ?? source.deviceId,
+        deviceId,
         summary: spokenError(
           report.remediation?.summary ??
             notice?.detail ??

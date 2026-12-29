@@ -1,31 +1,33 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "older-pictures-action-*": "older-pictures-start-*",
     "available-update-dismiss": "available-update",
+    "document-listed-people": "document-people",
     "document-item-author": "document-item-author-*",
     "document-item-reply": "document-item-reply-*",
     "document-item-other-reply": "document-item-other-reply-*",
     "merge-rule-card-*": "merge-rule-expand-*",
     "person-alias-*": "person-aliases",
-    "search-example-week": "search-suggestions",
+    "person-document-filters": "person-document-sources",
+    "search-example-week": "search-suggestion-*",
     "chat-stop": "chat-input",
     "chat-send": "chat-input",
     "chat-citations": "chat-citations-*",
     "ask-tool-activity": "ask-tool-activity-*",
     "settings-tab-*": "settings-tabs",
     "ai-local-*": "model-choice-*",
-    "ai-provider-actions-*": "ai-remove-*",
-    "chatgpt-actions": "chatgpt-sign-out",
-    "chatgpt-signing-out": "chatgpt-sign-out",
+    "settings-storage": "settings-room",
+    "ai-replace-key-*": "ai-provider-actions-*",
+    "chatgpt-signing-out": "chatgpt-actions",
     "chatgpt-signed-in": "chatgpt-use-for-answers",
     "model-other-*": "model-choice-*",
     "model-group-*": "model-backend-*",
     "model-group-none-suggested-*": "model-search-empty-*",
-    "recovery-copy-confirmation-title": "confirm-remove-recovery-copy",
-    "recovery-copy-confirmation-details": "confirm-remove-recovery-copy",
-    "recovery-copy-confirmation-explanation": "confirm-remove-recovery-copy",
-    "confirm-recovery-copy-understood": "confirm-remove-recovery-copy",
-    "keep-recovery-copy": "confirm-remove-recovery-copy",
+    "recovery-copy-confirmation-title": "recovery-copy-review",
+    "recovery-copy-confirmation-details": "recovery-copy-review",
+    "recovery-copy-confirmation-explanation": "recovery-copy-review",
+    "confirm-recovery-copy-understood": "recovery-copy-understood",
     "source-review-updated-settings": "source-recovery-sign-in",
     "source-auth-complete": "source-setup-progress",
     "source-legacy-auth-answer": "source-auth-answer",
@@ -95,7 +97,7 @@
     },
     {
       "reason": "The title and the line under it are properties of the page itself, not controls.",
-      "controls": ["chat-document-title", "document-metadata-line", "person-origin"]
+      "controls": ["chat-document-title", "document-metadata-line"]
     },
     {
       "reason": "The inspector is the second side of the page's split, which has no name of its own.",
@@ -151,8 +153,7 @@
         "source-setting-problem-*",
         "source-setting-status-*",
         "source-problem-toggle",
-        "source-health-details-*",
-        "source-settings-omnesis"
+        "source-health-details-*"
       ]
     },
     {
@@ -201,6 +202,16 @@
     {
       "reason": "The macOS application replaces itself. On Linux and Windows the system's installer does, after the owner agrees, so nothing installs by itself or asks to relaunch.",
       "controls": ["update-relaunch", "update-install-automatically"]
+    },
+    {
+      "reason": "The Updates page and the setup page share the steps of an update. Each begins these names with its own word, `update` or `pending-update`, when it draws them.",
+      "controls": [
+        "update-primary",
+        "update-progress",
+        "update-cancel",
+        "update-actions",
+        "update-cleanup-preview"
+      ]
     },
     {
       "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",

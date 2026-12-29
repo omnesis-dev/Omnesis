@@ -80,16 +80,35 @@ describe("requests as they arrive", () => {
   });
 
   it("closes the decision on an open page when another device answered", async () => {
+    library.imageUnderstanding = true;
     answers(answer);
+    library.pictures({ d1: {} });
     library.on("GET", "/admin/privacy/approvals/a1", answerDetail && { approval: answerDetail });
     await open();
     await ui.act("approval-answer-a1");
     expect(ui.find("held-answer-approve")).toBeDefined();
+    expect(ui.get("citation-0").props.icon).toMatchObject({
+      asset: expect.stringContaining("/documents/d1/preview"),
+    });
     answers();
     await arrive("answers");
     expect(ui.find("held-answer-approve")).toBeUndefined();
     expect(ui.get("request-gone").props.title).toContain("already answered");
   });
+
+  it.each([false, undefined])(
+    "show the sources of an answer without pictures, without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      answers(answer);
+      library.pictures({ d1: {} });
+      library.on("GET", "/admin/privacy/approvals/a1", { approval: answerDetail });
+      await open();
+      await ui.act("approval-answer-a1");
+      expect(ui.get("citation-0").props.icon).toMatchObject({ symbol: "source" });
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
 
   it("says that requests could not be checked rather than that none wait", async () => {
     library.on("GET", "/admin/privacy/approvals", () => {
@@ -191,7 +210,7 @@ describe("a new device", () => {
     devices(device);
     library.on("POST", "/admin/cloud-pairing/decision", {});
     await open();
-    expect(ui.get("approval-device-r1").props.subtitle).toMatch(
+    expect(ui.get("approval-device-r1-card").props.message).toMatch(
       /^Approve only if you are setting it up now and it shows 0417 92\. Expires in .+\.$/,
     );
     await ui.act("approval-device-r1");
@@ -202,6 +221,20 @@ describe("a new device", () => {
     expect(ui.get("device-code").props.text).toBe("0417 92");
     await ui.act("device-request-approve");
     expect(decisions().map(({ body }) => body)).toEqual([{ requestId: "r1", approve: true }]);
+  });
+
+  it("says when the computer brings its collector, and does not approve one it did not show", async () => {
+    expect(ui.find("device-also-collects")).toBeUndefined();
+    devices({ ...device, companion: { kind: "collector", name: "Studio" } });
+    await ui.act("device-request-approve");
+    expect(decisions()).toHaveLength(0);
+    expect(ui.get("device-also-collects").props.text).toBe(
+      "Approving also lets it collect sources from that computer.",
+    );
+    await ui.act("device-request-approve");
+    expect(decisions().map(({ body }) => body)).toEqual([
+      { requestId: "r1", approve: true, companion: true },
+    ]);
   });
 
   it("does not approve a device that signed in differently than it was shown", async () => {
@@ -267,6 +300,51 @@ describe("a new device", () => {
   });
 });
 
+describe("a device answered from the list", () => {
+  const decisions = () => library.to("POST", "/admin/cloud-pairing/decision");
+
+  it("lets it in without agreeing to anything the card does not say", async () => {
+    answers(answer);
+    devices({ ...device, canTrustSignIn: true, rememberByDefault: true });
+    library.on("POST", "/admin/cloud-pairing/decision", () => void devices());
+    await open();
+    expect(ui.find("approval-answer-a1")).toBeDefined();
+    await ui.act("approval-device-r1-approve");
+    expect(decisions().map(({ body }) => body)).toEqual([
+      { requestId: "r1", approve: true, trustSignIn: false },
+    ]);
+    expect(ui.page.name).toBe("approvals");
+    expect(ui.find("approval-device-r1-card")).toBeUndefined();
+  });
+
+  it("warns about a refused device, and offers to always ask", async () => {
+    devices(device);
+    library.on("POST", "/admin/cloud-pairing/decision", () => void devices());
+    await open();
+    await ui.act("approval-device-r1-deny");
+    expect(decisions()[0]?.body).toEqual({ requestId: "r1", approve: false });
+    expect(ui.find("ask-always")).toBeDefined();
+    await ui.act("device-denied-done");
+    expect(ui.page.name).toBe("approvals");
+  });
+
+  it("says why a device was not let in, and shows the code it has now", async () => {
+    devices(device);
+    await open();
+    devices({ ...device, verificationCode: "5555 01" });
+    await ui.act("approval-device-r1-approve");
+    expect(decisions()).toHaveLength(0);
+    expect(ui.find("waiting-devices-failure")).toBeDefined();
+    expect(ui.get("approval-device-r1-card").props.message).toContain("5555 01");
+  });
+
+  it("says that the owner removed the device before", async () => {
+    devices({ ...device, revokedDevice: true });
+    await open();
+    expect(ui.get("approval-device-r1-card").props.message).toContain("You removed this device");
+  });
+});
+
 describe("a computer that asks to collect", () => {
   const join = {
     id: "j1",
@@ -283,8 +361,8 @@ describe("a computer that asks to collect", () => {
     library.on("GET", PATH, { requests: [join] });
     library.on("POST", `${PATH}/j1/decision`, {});
     await open();
-    expect(ui.get("tailscale-join-j1").props.subtitle).toMatch(
-      /^Approve only if you are setting it up now\. Expires in .+\.$/,
+    expect(ui.get("tailscale-join-j1-card").props.message).toMatch(
+      /^studio \(linux\) asks through Tailscale as maya@example\.com\. Approve only if you are setting it up now\. Expires in .+\.$/,
     );
     await ui.act("tailscale-join-j1");
   });
@@ -321,7 +399,7 @@ describe("watches", () => {
     status: "pending",
     workflow: { purpose: "To rebook in time" },
     reaction: { instruction: "Tell the owner" },
-    firingEstimate: { perDay: 0.4, basis: "matches", samples: [] },
+    firingEstimate: { perDay: 0.4, basis: "matches", samples: [{ docId: "d7", title: "Pier" }] },
   };
   const change = { id: "c1", instructions: "Book the next one" };
 
@@ -333,11 +411,16 @@ describe("watches", () => {
   });
 
   it("approves the revision that was read, and not one that replaced it", async () => {
+    library.imageUnderstanding = true;
     library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
     library.on("GET", "/admin/privacy/subscription-approvals/w1", { approval: detail });
     library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", {});
     await open();
+    library.pictures({ d7: {} });
     await ui.act("approval-watch-request-w1");
+    expect(ui.get("watch-example-0").props.icon).toMatchObject({
+      asset: expect.stringContaining("/documents/d7/preview"),
+    });
     expect(ui.get("watch-request-estimate").props.text).toContain("About 0.4 matches per day");
     library.on("GET", "/admin/privacy/subscription-approvals/w1", {
       approval: { ...detail, reaction: { instruction: "Forward it" } },
@@ -379,7 +462,11 @@ describe("watches", () => {
     await ui.act("approval-watch-request-w1");
     await ui.act("watch-request-approve");
     expect(ui.page.props.title).toBe("You approved");
-    expect(ui.get("watch-request-outcome").props.title).toContain("task is not confirmed");
+    expect(ui.get("watch-request-outcome").props).toMatchObject({
+      kind: "ready",
+      title: "You approved",
+      message: expect.stringContaining("task is not confirmed") as string,
+    });
     expect(ui.get("watch-request-task").props.text).toContain("Not confirmed yet");
     expect(ui.get("watch-example-0").props.title).toBe("Ferry timetable");
     expect(ui.find("watch-request-approve")).toBeUndefined();
@@ -405,6 +492,21 @@ describe("watches", () => {
       expect(ui.find("watch-request-deny")).toBeUndefined();
     },
   );
+
+  it("is found in a library that does not count what waits", async () => {
+    library.on("GET", "/admin/watch/pending-decisions", () => {
+      throw refusal(404);
+    });
+    library.on("GET", "/admin/watch/watches", {
+      watches: [
+        { id: "w8", name: "tide" },
+        { id: "w9", name: "ferry", label: "Ferry news", instructionsChange: { id: "c1" } },
+      ],
+    });
+    await open();
+    expect(app.library.approvals.count).toBe(1);
+    expect(ui.find("approval-watch-change-w9")).toBeDefined();
+  });
 
   it("names the change it keeps or approves, and none that replaced it", async () => {
     library.on("GET", "/admin/watch/pending-decisions", {

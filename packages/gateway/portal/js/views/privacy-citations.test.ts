@@ -13,6 +13,11 @@ vi.mock("../components/agent/assistant-markdown.js", async () => {
   };
 });
 
+vi.mock("../components/document-icon.js", async () => {
+  const { h } = await import("preact");
+  return { DocumentIcon: ({ documentId }: { documentId: string }) => h("i", { class: "picture", id: documentId }) };
+});
+
 vi.mock("../lib/markdown.js", () => ({
   renderMarkdown: (value: string) => value,
 }));
@@ -214,6 +219,24 @@ describe("a citation list", () => {
     expect(dropped.class).toContain("privacy-citation--withheld");
     expect(dropped.text).toContain("Withheld");
     expect(allText(nodes)).toContain("did not leave this machine");
+  });
+
+  test("only a citation that went out whole may show its document's picture", () => {
+    const pictures = (nodes: any[]) => nodes.filter((node) => node.class === "picture").map((node) => node.props.id);
+    const { title: _title, ...untitled } = BUDGET_EMAIL;
+    const whole = expandToHostNodes(
+      PrivacyCitationList({ citations: [BUDGET_EMAIL, UNTITLED_NOTE], heading: "Citations shared" }),
+    );
+    expect(pictures(whole)).toEqual(["doc-budget", "doc-note"]);
+    // The title of one and the whole of the other were withheld.
+    const reduced = expandToHostNodes(
+      PrivacyCitationList({
+        citations: [untitled, UNTITLED_NOTE],
+        baseline: [BUDGET_EMAIL, PLANNING_CHAT, UNTITLED_NOTE],
+        heading: "Citations shared",
+      }),
+    );
+    expect(pictures(reduced)).toEqual(["doc-note"]);
   });
 
   test("without a baseline nothing is marked withheld", () => {

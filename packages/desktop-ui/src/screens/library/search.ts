@@ -11,6 +11,7 @@ import { Pictures, previewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { firstSource } from "../first-source.js";
 import { openDocument, showSettings } from "../links.js";
+import { failureCard } from "./failure-card.js";
 import {
   diagnosticsFields,
   scoreBreakdown,
@@ -18,27 +19,34 @@ import {
   searchDiagnostics,
 } from "./search-diagnostics.js";
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
-import { snippetSpans } from "./snippet.js";
-import { SourcePicker } from "./source-picker.js";
+import { repeatsTitle, snippetSpans } from "./snippet.js";
+import { SourcePicker, sourceTypes } from "./source-picker.js";
 import type { App } from "../../app/app.js";
 import type { Span } from "../../protocol/shapes.js";
 
 const PAGE = 30;
 const MOST = 210;
+/** The part of the results read at a glance. */
+const TOP = 10;
 const READINESS_MS = 4000;
 
 const searchResult = z.looseObject({
   documentId: z.string(),
   sourceId: z.string(),
+  documentType: z.string().nullish(),
   title: z.string().nullish(),
   sourceCreatedAt: z.string().nullish(),
   author: z.string().nullish(),
   chunkText: z.string().nullish(),
   preview: previewRef.nullish(),
+  /** Found by what the picture shows. */
+  imageMatch: z.boolean().nullish(),
   scoreBreakdown: scoreBreakdown.nullish(),
 });
 const searchAnswer = z.looseObject({
   results: z.array(searchResult),
+  /** How many items a picture matched; absent from a library that does not count them. */
+  imageMatches: z.number().nullish(),
   notices: z.array(z.looseObject({ level: z.string(), message: z.string() })).nullish(),
   ...diagnosticsFields,
 });
@@ -62,6 +70,8 @@ interface Shown {
   /** The whole request, so more of the same results can be asked for. */
   readonly text: string;
   readonly answer: SearchAnswer;
+  /** Only pictures. */
+  readonly imagesOnly: boolean;
   /** The library had no more than it returned. */
   readonly complete: boolean;
 }
@@ -88,6 +98,12 @@ export class SearchScreen extends Screen {
     this.#query = query;
     this.#pictures = this.adopt(new Pictures(app));
     this.own(app.library.subscribe(() => this.changed()));
+    // The library finds pictures, or stops finding them, by what they show.
+    this.own(
+      app.library.followImageUnderstanding(() => {
+        if (this.#shown || this.#searching) void this.#search();
+      }),
+    );
     this.own(() => this.#searching?.abort());
     this.every(READINESS_MS, () => this.#checkReadiness());
     if (query.trim()) void this.#search();
@@ -112,14 +128,26 @@ export class SearchScreen extends Screen {
     return [this.#query.trim(), ...filters].filter(Boolean).join(" ");
   }
 
-  async #request(text: string, limit: number, signal: AbortSignal): Promise<SearchAnswer> {
+  async #request(
+    text: string,
+    limit: number,
+    imagesOnly: boolean,
+    signal: AbortSignal,
+  ): Promise<SearchAnswer> {
     return this.#app.library.api.json("POST", "/search", searchAnswer, {
-      body: { text, limit, verbose: this.#diagnostics, timeZone: this.#app.hello.timeZone },
+      body: {
+        text,
+        limit,
+        verbose: this.#diagnostics,
+        timeZone: this.#app.hello.timeZone,
+        ...(imagesOnly ? { imagesOnly } : {}),
+      },
       signal,
     });
   }
 
-  async #search(): Promise<void> {
+  /** Everything that matches, unless `imagesOnly` keeps only the pictures. */
+  async #search(imagesOnly = false): Promise<void> {
     const text = this.#text;
     if (!text) return;
     this.#searching?.abort();
@@ -130,9 +158,9 @@ export class SearchScreen extends Screen {
     const query = this.#query.trim();
     this.changed();
     try {
-      const answer = await this.#request(text, PAGE, request.signal);
+      const answer = await this.#request(text, PAGE, imagesOnly, request.signal);
       if (this.disposed || this.#searching !== request) return;
-      this.#shown = { query, text, answer, complete: answer.results.length < PAGE };
+      this.#shown = { query, text, answer, imagesOnly, complete: answer.results.length < PAGE };
       this.#pictures.load(answer.results.map((result) => result.preview));
       const count = answer.results.length;
       this.#app.run(this.#app.call("announce", { text: this.#countLabel(count) }));
@@ -140,6 +168,7 @@ export class SearchScreen extends Screen {
       if (isAbort(error) || this.disposed || this.#searching !== request) return;
       this.#shown = undefined;
       this.#failure = plainFailure(error, "Search could not finish. Try again.");
+      this.#app.run(this.#app.call("announce", { text: this.#failure }));
     }
     this.#searching = undefined;
     this.changed();
@@ -156,7 +185,7 @@ export class SearchScreen extends Screen {
     this.#searching = request;
     this.changed();
     try {
-      const answer = await this.#request(shown.text, limit, request.signal);
+      const answer = await this.#request(shown.text, limit, shown.imagesOnly, request.signal);
       if (this.disposed || this.#searching !== request) return;
       const known = new Set(shown.answer.results.map((result) => result.documentId));
       const added = answer.results.filter((result) => !known.has(result.documentId));
@@ -198,7 +227,7 @@ export class SearchScreen extends Screen {
   #changeSources(change: () => void): void {
     const active = this.#shown || this.#searching || this.#failure || !this.#query.trim();
     change();
-    if (active && this.#text) void this.#search();
+    if (active && this.#text) void this.#search(this.#shown?.imagesOnly);
     else if (!this.#text) this.#reset();
     this.changed();
   }
@@ -218,22 +247,6 @@ export class SearchScreen extends Screen {
   }
 
   render(): UiNode {
-    const app = this.#app;
-    const first = firstSource(app, "Add a source, and everything in it can be found here.");
-    if (first && !this.#shown && !this.#searching) {
-      return ui.page(
-        { title: "Search", width: "wide" },
-        ui.empty(
-          {
-            name: "search-no-sources",
-            title: "Search your mail, notes and files",
-            message: first.message,
-            symbol: "search",
-          },
-          first.action,
-        ),
-      );
-    }
     return ui.page(
       { title: "Search", width: "wide", onReachEnd: () => void this.#loadMore() },
       ui.searchField({
@@ -261,58 +274,69 @@ export class SearchScreen extends Screen {
     );
   }
 
+  /** The sources to search at the start of the line, and what explains a search at its end. */
   #filters(): UiNode {
     const selected = [...this.#sources]
       .map((type) => ({ type, ...sourceIdentity(this.#app, type) }))
       .sort((left, right) => left.name.localeCompare(right.name));
-    return ui.chips({
-      name: "search-sources",
-      label: "Sources to search",
-      items: selected.map(({ type, name, icon }) => ({
-        id: type,
-        title: name,
-        icon,
-        selected: true,
-        removable: true,
-      })),
-      onRemove: (type) => this.#toggleSource(type),
-      trailing: [
-        ui.button({
-          name: "library-search-sources",
-          title: "Sources",
-          symbol: "filter",
-          style: "pill",
-          tooltip: "Choose which sources to search",
-          onActivate: () =>
-            this.#app.nav.present(
-              new SourcePicker(
-                this.#app,
-                () => this.#sources,
-                (type) => this.#toggleSource(type),
-              ),
-            ),
-        }),
-        selected.length > 1 &&
+    const choosable = selected.length > 0 || (sourceTypes(this.#app)?.length ?? 0) > 0;
+    return ui.stack(
+      {
+        key: "filters",
+        direction: "horizontal",
+        justify: choosable ? "fill" : "end",
+        align: "center",
+      },
+      choosable &&
+        ui.stack(
+          { key: "sources", direction: "horizontal", gap: "tight", align: "center", wrap: true },
           ui.button({
-            name: "search-clear-sources",
-            title: "Clear All",
-            style: "link",
-            onActivate: () => this.#clearSources(),
+            name: "library-search-sources",
+            title: "Sources",
+            symbol: "filter",
+            tooltip: "Choose which sources to search",
+            onActivate: () =>
+              this.#app.nav.present(
+                new SourcePicker(
+                  this.#app,
+                  () => this.#sources,
+                  (type) => this.#toggleSource(type),
+                ),
+              ),
           }),
-        ui.button({
-          name: "library-search-diagnostics",
-          title: "Diagnostics",
-          symbol: "performance",
-          style: "pill",
-          selected: this.#diagnostics,
-          tooltip: "Show how the search was read and why each result ranks where it does",
-          onActivate: () => {
-            this.#diagnostics = !this.#diagnostics;
-            this.changed();
-          },
-        }),
-      ],
-    });
+          selected.length > 0 &&
+            ui.chips({
+              name: "search-sources",
+              label: "Sources to search",
+              items: selected.map(({ type, name, icon }) => ({
+                id: type,
+                title: name,
+                icon,
+                selected: true,
+                removable: true,
+              })),
+              onRemove: (type) => this.#toggleSource(type),
+            }),
+          selected.length > 1 &&
+            ui.button({
+              name: "search-clear-sources",
+              title: "Clear All",
+              style: "link",
+              onActivate: () => this.#clearSources(),
+            }),
+        ),
+      ui.button({
+        name: "library-search-diagnostics",
+        title: "Show Search Diagnostics",
+        style: "flat",
+        selected: this.#diagnostics,
+        tooltip: "Show how the search was read and why each result ranks where it does",
+        onActivate: () => {
+          this.#diagnostics = !this.#diagnostics;
+          this.changed();
+        },
+      }),
+    );
   }
 
   /** Says why results may miss items that use other words, and what to do about it. */
@@ -363,7 +387,6 @@ export class SearchScreen extends Screen {
   #content(): Children {
     if (this.#failure) {
       return ui.statusCard({
-        key: "failure",
         name: "library-search-error",
         kind: "failed",
         title: this.#failure,
@@ -381,25 +404,43 @@ export class SearchScreen extends Screen {
   }
 
   #start(): Children {
-    return [
-      ui.empty(
+    const first = firstSource(
+      this.#app,
+      "Choose a source to make it searchable. Your originals stay where they are.",
+    );
+    if (first) {
+      return ui.empty(
         {
-          key: "start",
-          title: "Find something in your data",
-          message: "Start with a few words, a person or a date. Use filters to narrow the results.",
+          key: "no-sources",
+          name: "search-no-sources",
+          title: "Search your mail, notes and files",
+          message: first.message,
           symbol: "search",
         },
-        ui.chips({
-          name: "search-suggestions",
-          label: "Searches to try",
-          items: suggestions.map(({ label, query }) => ({
-            id: query,
-            title: label,
-            tooltip: query,
-          })),
-          onSelect: (query) => this.#try(query),
+        first.action,
+      );
+    }
+    return [
+      ui.stack(
+        { key: "start", gap: "tight" },
+        ui.text({ style: "title", text: "Find something in your data" }),
+        ui.text({
+          tone: "secondary",
+          text: "Start with a few words, a person or a date. Use filters to narrow the results.",
         }),
       ),
+      ui.stack(
+        { name: "search-suggestions", direction: "horizontal", gap: "tight", wrap: true },
+        suggestions.map(({ label, query }) =>
+          ui.button({
+            name: `search-suggestion-${query}`,
+            title: label,
+            tooltip: query,
+            onActivate: () => this.#try(query),
+          }),
+        ),
+      ),
+      ui.divider({ key: "rule" }),
       this.#syntax(),
     ];
   }
@@ -411,7 +452,6 @@ export class SearchScreen extends Screen {
         {
           name: "search-guide-toggle",
           title: "Search filters and syntax",
-          icon: { symbol: "info" },
           expanded: this.#guide,
           onToggle: (open) => {
             this.#guide = open;
@@ -461,37 +501,62 @@ export class SearchScreen extends Screen {
               onActivate: () => this.#clearSources(),
             }),
         ),
+        this.#pictureMatches(shown),
         notices.length > 0 && this.#syntax(),
         this.#explained(shown),
       ];
     }
     return [
+      this.#pictureMatches(shown),
       this.#explained(shown),
+      ui.text({
+        key: "count",
+        name: "search-count",
+        style: "caption",
+        tone: "secondary",
+        text: shown.complete
+          ? this.#countLabel(results.length)
+          : `First ${this.#countLabel(results.length)}`,
+      }),
       ui.group(
         {
           key: "results",
           name: "search-results",
-          title: shown.complete
-            ? this.#countLabel(results.length)
-            : `First ${this.#countLabel(results.length)}`,
           busy: this.#searching !== undefined && !this.#more,
         },
         results.map((result) => this.#result(result, shown.query)),
       ),
       this.#more && ui.skeleton({ key: "more", shape: "rows", count: 3 }),
       this.#moreFailed &&
-        ui.statusCard({
-          key: "more-failed",
-          name: "search-more-failed",
-          kind: "failed",
-          title: "More results could not be loaded.",
-          actions: ui.button({
-            name: "search-more-retry",
-            title: "Try Again",
-            onActivate: () => void this.#loadMore(),
-          }),
+        failureCard("search-more-failed", "More results could not be loaded.", {
+          name: "search-more-retry",
+          again: () => void this.#loadMore(),
         }),
     ];
+  }
+
+  /** Pictures the top of the list leaves out, and the way to see only those. */
+  #pictureMatches({ answer, imagesOnly }: Shown): Children {
+    if (!this.#app.library.imageUnderstanding) return null;
+    const count = answer.imageMatches ?? 0;
+    const top = answer.results.slice(0, TOP).filter((result) => result.imageMatch).length;
+    if (!imagesOnly && count <= top) return null;
+    const matches =
+      count === 1 ? "1 picture matches" : `${this.#app.formats.number(count)} pictures match`;
+    return ui.group(
+      { key: "pictures" },
+      ui.row({
+        name: "search-pictures",
+        title: imagesOnly ? "Showing only pictures" : matches,
+        icon: { symbol: "image" },
+        trailing: ui.button({
+          name: "search-pictures-toggle",
+          title: imagesOnly ? "Show All Results" : "Show Only Pictures",
+          disabled: this.#searching !== undefined,
+          onActivate: () => void this.#search(!imagesOnly),
+        }),
+      }),
+    );
   }
 
   #nothingAdvice(shown: Shown, filtered: boolean): string {
@@ -506,7 +571,9 @@ export class SearchScreen extends Screen {
   #result(result: SearchAnswer["results"][number], query: string): UiNode {
     const { name, icon } = sourceIdentity(this.#app, result.sourceId);
     const { preview } = result;
-    const snippet = snippetSpans(result.chunkText ?? "", query);
+    const understands = this.#app.library.imageUnderstanding;
+    const snippet =
+      understands && repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
     const scores = this.#diagnostics ? scoreLine(result.scoreBreakdown) : "";
     const date = friendlyDate(this.#app.formats, result.sourceCreatedAt);
     const subtitle: Span[] = [
@@ -520,19 +587,11 @@ export class SearchScreen extends Screen {
       subtitleSpans: subtitle,
       maxLines: scores ? 5 : 4,
       icon,
+      ...(understands && result.imageMatch ? { badge: "Matched by image" } : {}),
       onActivate: () => openDocument(this.#app, result.documentId, result),
-      trailing:
-        preview &&
-        !this.#pictures.failed(preview) &&
-        ui.image({
-          asset: this.#pictures.asset(preview),
-          description: `Preview of ${result.title || "this item"}`,
-          ...(preview.width && preview.height
-            ? { aspectRatio: preview.width / preview.height }
-            : {}),
-          maxHeight: 64,
-          rounded: true,
-        }),
+      trailing: understands
+        ? this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64)
+        : this.#pictures.whole(preview, `Preview of ${result.title || "this item"}`, 64),
     });
   }
 

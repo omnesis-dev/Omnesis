@@ -12,11 +12,18 @@ struct ModelPickerSheet: View {
     let overview: ModelsOverview
     /// Host capacity, for the cautions beside a local model (nil = none).
     var system: SystemInfo?
+    var imageSearch: ImageSearchStatus?
+    var imageDescriptions: ImageCaptionsStatus?
+    /// The gateway's work on the pictures it keeps, for the roles that use them.
+    var pictureWork: PictureWork?
     let currentlyConfigured: Bool
     var busy = false
     /// How the last change asked for on this sheet went.
     var outcome: ActionOutcome?
     var onPick: (ModelManagement.PickerOption) -> Void = { _ in }
+    /// Assign a model that describes pictures, and say whether it also
+    /// describes the ones already kept.
+    var onPickDescriber: (ModelManagement.PickerOption, Bool) -> Void = { _, _ in }
     var onClear: () -> Void = {}
     var onSaveBehavior: (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" }
     var onInstall: (String) -> Void = { _ in }
@@ -35,16 +42,25 @@ struct ModelPickerSheet: View {
     @State private var path: [String] = []
     @State private var showAddSheet = false
     @State private var addFailure: ActionOutcome?
+    /// A model outside the gateway's machine, waiting for the owner to agree
+    /// to send it the small copies.
+    @State private var remoteImageOption: ModelManagement.PickerOption?
+    /// A model waiting for the owner to say which pictures it describes.
+    @State private var describerOption: ModelManagement.PickerOption?
     private var initialSearch = ""
 
     init(
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
+        imageDescriptions: ImageCaptionsStatus? = nil,
+        pictureWork: PictureWork? = nil,
         currentlyConfigured: Bool,
         busy: Bool = false,
         outcome: ActionOutcome? = nil,
         onPick: @escaping (ModelManagement.PickerOption) -> Void = { _ in },
+        onPickDescriber: @escaping (ModelManagement.PickerOption, Bool) -> Void = { _, _ in },
         onClear: @escaping () -> Void = {},
         onSaveBehavior: @escaping (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" },
         onInstall: @escaping (String) -> Void = { _ in },
@@ -56,10 +72,14 @@ struct ModelPickerSheet: View {
         self.cap = cap
         self.overview = overview
         self.system = system
+        self.imageSearch = imageSearch
+        self.imageDescriptions = imageDescriptions
+        self.pictureWork = pictureWork
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.outcome = outcome
         self.onPick = onPick
+        self.onPickDescriber = onPickDescriber
         self.onClear = onClear
         self.onSaveBehavior = onSaveBehavior
         self.onInstall = onInstall
@@ -75,13 +95,25 @@ struct ModelPickerSheet: View {
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
+        imageDescriptions: ImageCaptionsStatus? = nil,
+        pictureWork: PictureWork? = nil,
         currentlyConfigured: Bool,
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
         previewSearch: String = "",
         previewRecent: [RecentModelEntry] = []
     ) {
-        self.init(cap: cap, overview: overview, system: system, currentlyConfigured: currentlyConfigured, outcome: outcome)
+        self.init(
+            cap: cap,
+            overview: overview,
+            system: system,
+            imageSearch: imageSearch,
+            imageDescriptions: imageDescriptions,
+            pictureWork: pictureWork,
+            currentlyConfigured: currentlyConfigured,
+            outcome: outcome
+        )
         _path = State(initialValue: previewSelectedBackend.map { [$0] } ?? [])
         _recent = State(initialValue: previewRecent)
         initialSearch = previewSearch
@@ -99,15 +131,17 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             Form {
-                Section { Text(cap.description).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
+                Section { Text(cap.localizedDescription).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
+                PictureModelSections(role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork)
                 recentlyUsed
                 providers
                 clear
+                olderPictures
             }
             .groupedPage()
-            .navigationTitle(cap.title)
+            .navigationTitle(cap.localizedTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { done }
             .navigationDestination(for: String.self) { id in
@@ -116,11 +150,29 @@ struct ModelPickerSheet: View {
             .sheet(isPresented: $showAddSheet) {
                 AddBackendSheet(presets: overview.presets, onAdd: add).omnesisColorScheme()
             }
+            .sheet(item: $describerOption) { option in
+                DescribePicturesSheet(
+                    option: option,
+                    recipient: ModelManagement.imageCopiesRecipient(option, overview: overview),
+                    existing: picturesToDescribe,
+                    describesExisting: pictureWork?.descriptions?.describeExisting ?? true
+                ) { describesExisting in
+                    path = []
+                    onPickDescriber(option, describesExisting)
+                }
+            }
+            .task { await pictureWork?.follow() }
             .task(id: cap.role) {
                 // Previews/snapshots seed `recent` directly; only fetch when empty.
                 if recent.isEmpty { recent = await onLoadRecent(cap.role) }
             }
         }
+        // On the stack: an alert of its first page never shows while a provider's page covers it.
+        .modifier(RemoteImageModelConfirmation(
+            option: $remoteImageOption,
+            recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
+            onConfirm: { apply($0) }
+        ))
         .tint(Theme.accent)
         .presentationDragIndicator(.visible)
     }
@@ -152,7 +204,35 @@ struct ModelPickerSheet: View {
         }
     }
 
+    /// A model on the gateway's own machine with nothing to describe yet needs
+    /// no answer.
+    private func askAboutPictures(_ option: ModelManagement.PickerOption) {
+        if picturesToDescribe > 0 || ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
+            describerOption = option
+        } else {
+            path = []
+            onPickDescriber(option, true)
+        }
+    }
+
+    private var picturesToDescribe: Int {
+        (pictureWork?.descriptions ?? imageDescriptions)?.images ?? 0
+    }
+
     private func pickAndReturn(_ option: ModelManagement.PickerOption) {
+        if cap.role == PictureModelSections.describerRole {
+            askAboutPictures(option)
+            return
+        }
+        if cap.role == ImageSearchProgressRows.role,
+           ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
+            remoteImageOption = option
+            return
+        }
+        apply(option)
+    }
+
+    private func apply(_ option: ModelManagement.PickerOption) {
         path = []
         onPick(option)
     }
@@ -268,8 +348,20 @@ struct ModelPickerSheet: View {
                     action: onClear
                 )
                 .disabled(busy)
+            } footer: {
+                if cap.role == PictureModelSections.describerRole {
+                    Text(PictureCopy.clearingKeeps).foregroundStyle(Theme.textSecondary)
+                }
             }
             .groupedRows()
+        }
+    }
+
+    @ViewBuilder
+    private var olderPictures: some View {
+        if let work = pictureWork, let older = work.older,
+           PictureModelSections.offersOlderPictures(role: cap.role, descriptions: work.descriptions ?? imageDescriptions) {
+            OlderPicturesSection(older: older, work: work)
         }
     }
 }

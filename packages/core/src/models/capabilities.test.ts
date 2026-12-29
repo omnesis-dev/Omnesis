@@ -62,6 +62,8 @@ describe("CAPABILITY_METADATA", () => {
     ]);
     expect(bySection("core")).toEqual([
       "embedder",
+      "image-captioner",
+      "image-embedder",
       "ocr",
       "privacy-reviewer",
       "speech-to-speech",

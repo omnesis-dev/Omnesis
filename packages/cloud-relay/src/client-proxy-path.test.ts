@@ -39,8 +39,15 @@ async function travelling() {
     new Promise<never>((_resolve, reject) =>
       signal.addEventListener("abort", () => reject(coded("ABORT_ERR")), { once: true }),
     );
+  let held: { started(): void; released: Promise<void> } | undefined;
   // Synthetic private hints map only to these isolated loopback TLS fixtures.
-  const dial: typeof connectOrigin = (origin, ca, signal, opaque, pin, _host, port, spki) => {
+  const dial: typeof connectOrigin = async (origin, ca, signal, opaque, pin, _host, port, spki) => {
+    const hold = held;
+    held = undefined;
+    if (hold) {
+      hold.started();
+      await hold.released;
+    }
     if (port === undefined) {
       dials.relay++;
       if (!state.relay) return Promise.reject(coded("ENETUNREACH"));
@@ -101,6 +108,13 @@ async function travelling() {
       expectedGatewayToken: "fixture-token",
     },
     dial,
+    /** Keeps the adapter's next connection dialing until `release`. */
+    holdNextDial() {
+      let started!: () => void, release!: () => void;
+      const dialing = new Promise<void>((resolve) => (started = resolve));
+      held = { started, released: new Promise<void>((resolve) => (release = resolve)) };
+      return { dialing, release };
+    },
     /** One request through the adapter; resolves to the route the gateway saw it arrive on. */
     async request(body = "payload"): Promise<string> {
       const response = await fetch(url + "/binary", {
@@ -205,6 +219,28 @@ test("leaving home mid-connection moves requests, the open stream and the socket
     ]);
     expect(pending).toBe("open");
     await runningReader.cancel();
+  } finally {
+    await t.close();
+  }
+});
+
+test("a request still connecting when a check confirms the home route is served, not refused", async () => {
+  const t = await travelling();
+  try {
+    await t.path.check();
+    expect(t.path.isLocal()).toBe(true);
+    const held = t.holdNextDial();
+    const answered = t.request("connecting-during-a-check");
+    await held.dialing;
+    // An adapter at home announces its route after every successful check, every interval.
+    await t.path.check();
+    held.release();
+    expect(await answered).toBe("local");
+    // The connection dialled before the announcement was dropped and the request dialled again.
+    expect(t.dials.home).toBe(2);
+    expect(
+      t.gateway.requests.filter((row) => row.body.toString() === "connecting-during-a-check"),
+    ).toHaveLength(1);
   } finally {
     await t.close();
   }

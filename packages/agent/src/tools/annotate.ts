@@ -20,12 +20,17 @@ import { assertNever, isSelfQuoteAuthor, type ToolResult } from "@omnesis/core";
 
 import {
   MAX_CITATION_QUOTE_CHARS,
+  captionQuoteOnly,
   matchDocumentQuote,
   type CitationReadResolution,
   type CitationReads,
 } from "./citation-reads.js";
 import type { ToolContext, ToolHandle } from "../backend.js";
 import type { DocumentPort, DocumentPortResult } from "./types.js";
+
+const QUOTE_DESCRIPTION =
+  "Short excerpt from the document body that supports the cited fact. " +
+  "Prefer one short sentence (≤25 words). Must exactly match the observed body; required for a partial read and limited to its returned span.";
 
 export const annotateArgsSchema = z.object({
   documentId: z
@@ -36,15 +41,7 @@ export const annotateArgsSchema = z.object({
         "lookup_document_by_url, or trace_connections. Never pass a raw " +
         "run_sql row value; cite an addressable SQL row with cite_record.",
     ),
-  quote: z
-    .string()
-    .min(1)
-    .max(MAX_CITATION_QUOTE_CHARS)
-    .optional()
-    .describe(
-      "Short excerpt from the document body that supports the cited fact. " +
-        "Prefer one short sentence (≤25 words). Must exactly match the observed body; required for a partial read and limited to its returned span.",
-    ),
+  quote: z.string().min(1).max(MAX_CITATION_QUOTE_CHARS).optional().describe(QUOTE_DESCRIPTION),
   quoteAuthor: z
     .string()
     .min(1)
@@ -71,8 +68,21 @@ export const annotateArgsSchema = z.object({
 
 export type AnnotateArgs = z.infer<typeof annotateArgsSchema>;
 
+const pictureAnnotateArgsSchema = annotateArgsSchema.extend({
+  quote: annotateArgsSchema.shape.quote.describe(
+    `${QUOTE_DESCRIPTION} Never the image description in \`caption\`, which is not the document's own text: use a note.`,
+  ),
+});
+
+/** The schema that applies now: a switch in Omnesis Lab can change it between calls. */
+export function annotateSchema(imageUnderstanding: (() => boolean) | undefined) {
+  return imageUnderstanding?.() ? pictureAnnotateArgsSchema : annotateArgsSchema;
+}
+
 export interface AnnotateToolDeps {
   port: DocumentPort;
+  /** Whether Image Understanding is on, so a document can carry a `caption`; absent means off. */
+  imageUnderstanding?: () => boolean;
   citationReads?: CitationReads;
   checkOwnerQuotes?: () => boolean;
 }
@@ -95,7 +105,9 @@ export function createAnnotateTool(
       (deps.port.requiresCitationRead
         ? " First fetch the cited document in this turn. A fetched wiki is directly citable; its source pointers alone do not authorize original-source citations. Partial reads require an exact quote from the returned span. This checks exposure and freshness, not truth."
         : ""),
-    schema: annotateArgsSchema,
+    get schema() {
+      return annotateSchema(deps.imageUnderstanding);
+    },
     protectPendingCitations: deps.checkOwnerQuotes,
     summarize(args: unknown): string | undefined {
       if (deps.checkOwnerQuotes?.()) return "1 citation";
@@ -155,7 +167,13 @@ export function createAnnotateTool(
                 reason: "unread" as const,
                 full: false,
               })
-            : { ok: true as const, quote: args.quote };
+            : {
+                ok: true as const,
+                quote:
+                  args.quote && captionQuoteOnly(fetched.document, args.quote)
+                    ? undefined
+                    : args.quote,
+              };
         const direct = !needsRead && !observed.ok && observed.reason === "unread";
         const checked =
           direct && args.quote ? matchDocumentQuote(fetched.document, args.quote) : observed;
@@ -176,11 +194,12 @@ export function createAnnotateTool(
           // Connections can expose other records or tasks. They belong to
           // the read, outside the authority of this one citation.
           delete ref.snippet;
+          delete ref.imageDescription;
           delete ref.openLoops;
           delete ref.annotations;
           delete ref.temporalAnnotations;
         }
-        const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
+        const quoteAuthor = checked.quote ? args.quoteAuthor : undefined;
         const item = {
           kind: "annotate.recorded" as const,
           documentId: fetched.ref.documentId,

@@ -63,6 +63,13 @@ describe("refusing a flag the command does not have", () => {
     expect(err.message).toContain("Available options: --help, --json, --version");
   });
 
+  it("never lists or suggests a hidden option, and still parses it with its value", async () => {
+    const typo = await refusalFor(["sources", "resync", "gmail:", "--onyl", "pictures"]);
+    expect(typo.message).toContain("--from-scratch");
+    expect(typo.message).not.toContain("--only");
+    await accepts(["sources", "resync", "gmail:", "--only", "pictures"]);
+  });
+
   it("refuses an unknown flag on a group node", async () => {
     expect((await refusalFor(["keyring", "--nonsense"])).message).toContain(
       "Unknown option: --nonsense",

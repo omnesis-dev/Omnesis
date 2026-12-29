@@ -12,17 +12,20 @@ import type { AccountProgress } from "../../app/progress.js";
 export function signInCode(app: App, { stage }: AccountProgress): UiNode | undefined {
   if (stage.stage !== "signIn" || !stage.code || !stage.connectUrl) return undefined;
   const { code, connectUrl } = stage;
-  return ui.group(
-    {
-      title: "Signing in on another device?",
-      description: `Go to ${connectUrl.replace(/^https:\/\//, "").replace(/\/$/, "")} and enter this code.`,
-    },
+  return ui.card(
+    { padded: true },
+    ui.stack(
+      { gap: "tight" },
+      ui.text({ style: "heading", text: "Signing in on another device?" }),
+      ui.text({
+        tone: "secondary",
+        text: `Go to ${connectUrl.replace(/^https:\/\//, "").replace(/\/$/, "")} and enter this code:`,
+      }),
+    ),
     ui.code({
       name: "account-step-code",
-      label: "Sign-in code",
       text: code,
-      compare: true,
-      copyable: true,
+      copyTitle: "Copy Code",
       onCopy: () => app.run(app.call("copyText", { text: code })),
     }),
   );

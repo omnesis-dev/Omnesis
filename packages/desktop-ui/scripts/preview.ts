@@ -98,7 +98,12 @@ const outline = (node: ShownNode, depth = 0): string => {
 const [place, ...actions] = process.argv.slice(2);
 if (place === undefined) {
   await serveApp(
-    { input: process.stdin, output: process.stdout, onError: (error) => console.error(error) },
+    {
+      input: process.stdin,
+      output: process.stdout,
+      onError: (error) => console.error(error),
+      onNote: (line) => console.error(line),
+    },
     withUpdates(new FakeLifecycle(state)),
   );
 } else {

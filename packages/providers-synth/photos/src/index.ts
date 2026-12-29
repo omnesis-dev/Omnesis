@@ -82,6 +82,7 @@ export default defineSource<SynthCursor>({
   documentEventProfile: {
     documentTypes: ["photo", "screenshot"],
     personRoles: [],
+    deviceCaption: { linePrefix: "LLM caption: " },
     metadataFields: [
       {
         path: "tags",

@@ -6,6 +6,7 @@ import { markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { iconOf } from "./agents.js";
 import { openRequest } from "./approvals-page.js";
@@ -46,7 +47,7 @@ import {
 } from "./audit-wording.js";
 import { revealLinks } from "./held-answer.js";
 import { openPolicy } from "./policy-page.js";
-import { labelled, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
+import { Loaded, OwnerMessage, quotedInside, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Citation } from "../../library/approvals.js";
@@ -63,6 +64,7 @@ type Clock = (at: number | null | undefined) => string | undefined;
 export class ExchangeScreen extends Screen {
   readonly #record: Loaded<AuditRecord>;
   readonly #openings = this.adopt(new Openings());
+  readonly #pictures: DocumentPictures;
   readonly #trouble = this.adopt(new Trouble("audit-delete-failure"));
   #live: LiveAnswer | undefined;
   #deleting = false;
@@ -79,6 +81,14 @@ export class ExchangeScreen extends Screen {
         const record = await readRecord(app.library, from);
         if (!record) throw new OwnerMessage("This question is no longer in the record.");
         return record;
+      }),
+    );
+    this.#pictures = this.adopt(new DocumentPictures(app));
+    this.own(
+      this.#record.subscribe(() => {
+        const { draftCitations, pendingCitations, sharedCitations } = this.#exchange;
+        const cited = [draftCitations, pendingCitations, sharedCitations].flat();
+        void this.#pictures.load(cited.map(({ documentId }) => documentId));
       }),
     );
     this.own(app.library.approvals.subscribe(() => this.changed()));
@@ -204,15 +214,18 @@ export class ExchangeScreen extends Screen {
           time: at(story.askedAt),
           icon: iconOf(app, exchange.externalAgent),
         },
-        quoted("audit-question", exchange.question),
-        labelled("audit-caller", [
-          ["Assistant", exchange.externalAgent.displayName],
-          exchange.externalAgent.connectionName
-            ? ["Connection", exchange.externalAgent.connectionName]
-            : undefined,
-          ["Workflow", exchange.workflow?.name || "Unnamed workflow"],
-          ["Stated purpose", exchange.workflow?.purpose || "None given."],
-        ]),
+        quotedInside("audit-question", exchange.question),
+        ui.facts({
+          name: "audit-caller",
+          items: [
+            { label: "Assistant", value: exchange.externalAgent.displayName },
+            ...(exchange.externalAgent.connectionName
+              ? [{ label: "Connection", value: exchange.externalAgent.connectionName }]
+              : []),
+            { label: "Workflow", value: exchange.workflow?.name || "Unnamed workflow" },
+            { label: "Stated purpose", value: exchange.workflow?.purpose || "None given." },
+          ],
+        }),
       ),
       // Before the record is read, a missing step is not known to be missing.
       loaded && story.inside.map((step) => this.#step(step, at, shared)),
@@ -353,7 +366,7 @@ export class ExchangeScreen extends Screen {
     return [
       ui.text({ name: "audit-decision", text: decisionText(exchange) }),
       failed && this.#failure("check", exchange),
-      why && quoted("audit-reason", why),
+      why && quotedInside("audit-reason", why),
       findings.length > 0 &&
         ui.stack(
           { key: "findings", direction: "horizontal", gap: "tight", wrap: true },
@@ -520,7 +533,11 @@ export class ExchangeScreen extends Screen {
             [source.name, date && `${date}${mark("timestamp")}`].filter(Boolean).join(" · "),
             ...links,
           ].join("\n"),
-          icon: source.icon,
+          // The picture would say what a withheld title or citation no longer does.
+          icon:
+            removed || hidden.includes("title")
+              ? source.icon
+              : this.#pictures.icon(citation.documentId, source.icon),
           ...(removed || hidden.length > 0
             ? {
                 status: {
@@ -539,7 +556,7 @@ export class ExchangeScreen extends Screen {
 /** An answer as it was written, with the address behind each of its links. */
 const answerText = (name: string, answer: string): UiNode =>
   ui.card(
-    { key: name, padded: true },
+    { key: name, padded: true, tone: "secondary" },
     ui.richText({ name, blocks: revealLinks(markdownBlocks(answer)) }),
   );
 

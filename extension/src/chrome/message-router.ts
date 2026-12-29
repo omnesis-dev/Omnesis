@@ -6,7 +6,7 @@ import {
   normalizeCaptureDomain,
 } from "@omnesis/provider-web/capture-policy";
 import { MAX_CAPTURE_URL_CHARS } from "../capture/lifecycle.js";
-import { normalizeGatewayUrl } from "../push/pairing.js";
+import { normalizeGatewayUrl, PairingOutcomeUnknownError } from "../push/pairing.js";
 import { normalizeProfileLabel } from "./storage.js";
 import { isScreenshotInViewMessage } from "./screenshot-check.js";
 import {
@@ -38,8 +38,8 @@ export interface BackgroundMessageDeps {
   popupUrl: string;
   optionsUrl: string;
   /**
-   * `tab` is the tab that emitted the capture and the exact frame address it
-   * was sent from, which a page screenshot must still show.
+   * `tab` is the tab that emitted the capture and the address it showed then,
+   * which a page screenshot must still show.
    */
   handleCapture: (
     message: Extract<ContentToSwMessage, { type: "capture" }>,
@@ -83,7 +83,9 @@ export function routeBackgroundMessage(
       deps
         .handleCapture(message, {
           id: sender.tab.id,
-          frameUrl: sender.url ?? sender.tab.url ?? null,
+          // Chrome keeps `sender.url` at the address the document loaded with, so
+          // after an in-page navigation only the tab's address is the page's.
+          frameUrl: sender.tab.url ?? sender.url ?? null,
         })
         .then((ack) => {
           if (ack.ok && ack.accepted) runDetached(deps.drain());
@@ -211,7 +213,11 @@ function runDetached(task: Promise<unknown>): void {
 }
 
 function failureAck(error: unknown): PairingStateAck {
-  return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  return {
+    ok: false,
+    reason: error instanceof Error ? error.message : String(error),
+    ...(error instanceof PairingOutcomeUnknownError ? { unanswered: true } : {}),
+  };
 }
 
 function isObjectWithType(value: unknown, type: string): boolean {

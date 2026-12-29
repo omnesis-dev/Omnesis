@@ -198,6 +198,7 @@ describe("website docs", () => {
       "#realtime-voice",
       "#browser-extension",
       "#sign-in-anywhere",
+      "#image-understanding",
       "#recordings",
       "#brain",
       "#watch",

@@ -14,6 +14,7 @@
     "evals/brain-life/**/*.mts",
     "evals/brain-tasks/src/**/*.ts",
     "evals/briefs/src/**/*.ts",
+    "evals/image-captions/src/**/*.ts",
     "evals/search/src/**/*.ts",
     "evals/speakers/src/**/*.ts",
     "evals/watch/*.ts",

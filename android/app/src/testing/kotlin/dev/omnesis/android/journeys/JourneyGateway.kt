@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -79,6 +80,58 @@ class JourneyGateway private constructor(
         }
     }
 
+    /** Switches Image Understanding in Omnesis Lab, which only an experimental gateway has. */
+    fun setImageUnderstanding(on: Boolean) {
+        val body = buildJsonObject { put("enabled", on) }.toString().toRequestBody(JSON)
+        request(Request.Builder().url("$url/admin/lab/imageUnderstanding").put(body))
+    }
+
+    /** The documents the app's Photos source has on the gateway, by the photo's id in MediaStore. */
+    fun photoDocuments(): Map<String, PhotoDocument> {
+        val recent = request(Request.Builder().url("$url/sources/photos:local/recent?limit=100").get())["documents"]?.jsonArray
+        val ids = recent.orEmpty().map { it.jsonObject.string("id") }
+        if (ids.isEmpty()) return emptyMap()
+        val documents = post("/documents/bulk", buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) })["docs"]!!.jsonObject
+        return documents.values.map { it.jsonObject }.associate { document ->
+            document.string("external_id") to PhotoDocument(document.string("id"), hasCopy = "preview" in document)
+        }
+    }
+
+    /** The small copy of a photo, as the gateway serves it to every client. */
+    fun photoCopy(document: PhotoDocument): ByteArray =
+        http.newCall(authorized(Request.Builder().url("$url/documents/${document.id}/preview").get())).execute().use { response ->
+            check(response.isSuccessful) { "The gateway answered a photo's copy with HTTP ${response.code}" }
+            check(response.header("Content-Type") == "image/jpeg") { "The copy is ${response.header("Content-Type")}" }
+            response.body!!.bytes()
+        }
+
+    /**
+     * Deletes what the last library snapshots left out now, not at the sweep's own next turn.
+     * A sweep takes turns between documents and structured rows, so it runs twice.
+     */
+    fun sweepAbsentDocuments() = repeat(2) { post("/admin/background/run/absence.sweep", buildJsonObject {}) }
+
+    /** Deletes every agent conversation, so the app opens on an empty Ask screen. */
+    fun deleteAllConversations() {
+        val listed = request(Request.Builder().url("$url/agent/conversations").get())["conversations"]?.jsonArray.orEmpty()
+        listed.forEach { request(Request.Builder().url("$url/agent/conversations/${it.jsonObject.string("id")}").delete()) }
+    }
+
+    data class PhotoDocument(val id: String, val hasCopy: Boolean)
+
+    /** Removes a source and waits until nothing of it is left; one that is not there is fine. */
+    fun removeSource(id: String) {
+        val path = "$url/admin/sources"
+        fun JsonObject.lists(name: String) = this[name]?.jsonArray.orEmpty().any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
+        fun inventory() = request(Request.Builder().url(path).get())
+        if (inventory().lists("items")) request(Request.Builder().url("$path/${URLEncoder.encode(id, "UTF-8")}").delete())
+        val deadline = System.currentTimeMillis() + 60_000
+        while (inventory().let { it.lists("items") || it.lists("pendingRemovals") }) {
+            check(System.currentTimeMillis() < deadline) { "$id was not removed" }
+            Thread.sleep(500)
+        }
+    }
+
     fun notesWithAnnotation(text: String): List<String> =
         request(Request.Builder().url("$url/notes/history").get()).getValue("entries").jsonArray
             .map { it.jsonObject }.filter { it["text"]?.jsonPrimitive?.content == text }
@@ -100,18 +153,10 @@ class JourneyGateway private constructor(
         request(Request.Builder().url("$url/documents/search?q=$term").get()).getValue("results").jsonArray
             .firstOrNull { it.jsonObject.string("source_id") == "omnesis-notes" }?.jsonObject?.string("title")
 
-    /** Removes a source and waits until nothing of it is left; one that is not there is fine. */
-    fun removeSource(id: String) {
-        val path = "$url/admin/sources"
-        fun JsonObject.lists(name: String) = this[name]?.jsonArray.orEmpty().any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
-        fun inventory() = request(Request.Builder().url(path).get())
-        if (inventory().lists("items")) request(Request.Builder().url("$path/${URLEncoder.encode(id, "UTF-8")}").delete())
-        val deadline = System.currentTimeMillis() + 60_000
-        while (inventory().let { it.lists("items") || it.lists("pendingRemovals") }) {
-            check(System.currentTimeMillis() < deadline) { "$id was not removed" }
-            Thread.sleep(500)
-        }
-    }
+    /** Whether the gateway lists a source, which one being removed no longer is. */
+    fun hasSource(id: String): Boolean =
+        request(Request.Builder().url("$url/admin/sources").get())["items"]?.jsonArray.orEmpty()
+            .any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
 
     data class Pairing(val code: String, val payload: String)
 
@@ -119,13 +164,15 @@ class JourneyGateway private constructor(
         request(Request.Builder().url("$url$path").post(body.toString().toRequestBody(JSON)))
 
     private fun request(builder: Request.Builder): JsonObject {
-        val request = builder.header("Authorization", "Bearer $token").build()
+        val request = authorized(builder)
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             check(response.isSuccessful) { "The gateway answered ${request.url.encodedPath} with HTTP ${response.code}: $text" }
             return Json.parseToJsonElement(text).jsonObject
         }
     }
+
+    private fun authorized(builder: Request.Builder): Request = builder.header("Authorization", "Bearer $token").build()
 
     private fun JsonObject.string(key: String): String =
         checkNotNull(this[key]?.jsonPrimitive?.content) { "The gateway's answer has no $key" }

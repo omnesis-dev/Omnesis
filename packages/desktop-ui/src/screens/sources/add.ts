@@ -32,7 +32,15 @@ function addedLabel(app: App, added: readonly SourceRow[]): string {
 }
 
 /** One kind of source: to connect it, or to open what there is of it. */
-export function choiceTile(app: App, { id: type }: SourceDescriptor, name: string): UiNode {
+export function choiceTile(
+  app: App,
+  { id: type, provider }: SourceDescriptor,
+  name: string,
+  /** One of the few to start with, which says whose it is instead of whether it is there. */
+  first = false,
+  /** The page the choice is made on, when it is done with once the source is connected. */
+  catalogue?: Screen,
+): UiNode {
   const added = addedOf(app.library.sources ?? [], type);
   const named = { type, accountId: "" };
   return ui.tile({
@@ -40,12 +48,13 @@ export function choiceTile(app: App, { id: type }: SourceDescriptor, name: strin
     name,
     title: sourceName(app, named),
     icon: sourceIcon(app, named),
-    square: true,
-    detail: addedLabel(app, added),
+    ...(first
+      ? { detail: provider?.name === sourceName(app, named) ? undefined : provider?.name }
+      : { square: true, detail: addedLabel(app, added) }),
     onActivate: () =>
       app.nav.push(
         added.length === 0
-          ? new SourceSetupScreen(app, type)
+          ? new SourceSetupScreen(app, type, undefined, catalogue)
           : added.length === 1
             ? new SourceScreen(app, added[0]!.id)
             : new AddedSourcesScreen(app, type),
@@ -80,11 +89,11 @@ class AddedSourcesScreen extends Screen {
         addedOf(app.library.sources ?? [], this.#type).map((source) => this.#row(source)),
       ),
       next &&
-        ui.group(
-          {},
-          ui.row({
+        ui.stack(
+          { direction: "horizontal", justify: "start" },
+          ui.button({
             name: "added-sources-another",
-            icon: { symbol: "add" },
+            symbol: "add",
             title: nextSetupTitles[next],
             onActivate: () => app.nav.push(new SourceSetupScreen(app, this.#type)),
           }),
@@ -179,7 +188,9 @@ export class AddSourceScreen extends Screen {
             { key: id, title },
             ui.grid(
               { minTileWidth: TILE_WIDTH },
-              members.map((choice) => choiceTile(app, choice, `add-source-${choice.id}`)),
+              members.map((choice) =>
+                choiceTile(app, choice, `add-source-${choice.id}`, false, this),
+              ),
             ),
           )
         );

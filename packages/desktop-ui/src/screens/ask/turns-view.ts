@@ -11,9 +11,14 @@ import { citationsOf } from "./history.js";
 import { toolArgument, toolCard, toolLines, toolScope } from "./tools.js";
 import { latestThought } from "./transcript.js";
 import type { App } from "../../app/app.js";
+import type { DocumentPictures } from "../../library/document-pictures.js";
+import type { Icon } from "../../protocol/shapes.js";
 import type { ActivityCard, ResearcherPart, TextPart, ToolPart, Turn } from "./history.js";
 
 const COPIED_MS = 1_500;
+
+/** A symbol beside secondary text, readable on light and dark. */
+export const SECONDARY_ICON = "#7C8794";
 
 export const documents = (count: number): string =>
   count === 1 ? "1 document" : `${count} documents`;
@@ -52,6 +57,7 @@ export class TurnsView {
   readonly #app: App;
   readonly #actions: TurnActions;
   readonly #changed: () => void;
+  readonly #pictures: DocumentPictures;
   readonly #drawn = new Map<string, Drawn>();
   /** Failures whose details show, by the turn they belong to. */
   readonly #expanded = new Set<string>();
@@ -60,8 +66,9 @@ export class TurnsView {
   #copied: string | undefined;
   #copiedTimer: NodeJS.Timeout | undefined;
 
-  constructor(app: App, actions: TurnActions, changed: () => void) {
+  constructor(app: App, pictures: DocumentPictures, actions: TurnActions, changed: () => void) {
     this.#app = app;
+    this.#pictures = pictures;
     this.#actions = actions;
     this.#changed = changed;
   }
@@ -70,7 +77,7 @@ export class TurnsView {
     clearTimeout(this.#copiedTimer);
   }
 
-  /** The names or icons of sources changed, so every turn is drawn again. */
+  /** The names or icons of sources, or the pictures of documents, changed, so every turn is drawn again. */
   reset(): void {
     this.#drawn.clear();
   }
@@ -267,7 +274,7 @@ export class TurnsView {
       { key, padded: true },
       ui.stack(
         { direction: "horizontal" },
-        ui.icon({ icon: { symbol: "watch" } }),
+        ui.icon({ icon: { symbol: "watch", tint: "accent" }, size: 20 }),
         ui.stack(
           { gap: "tight" },
           ui.text({
@@ -288,6 +295,9 @@ export class TurnsView {
     const scope = toolScope(card.args);
     const failed = card.result?.kind === "error";
     const line = card.result && !failed ? toolLines(card.result)[card.line] : undefined;
+    const icon: Icon | undefined = line?.sourceId
+      ? sourceIdentity(this.#app, line.sourceId).icon
+      : line?.symbol && { symbol: line.symbol };
     return ui.toolActivity({
       name: `ask-tool-activity-${card.key}`,
       title: label,
@@ -298,10 +308,9 @@ export class TurnsView {
       fading: card.phase === "fading" || undefined,
       current: line?.text,
       currentIcon:
-        line &&
-        (line.sourceId
-          ? sourceIdentity(this.#app, line.sourceId).icon
-          : line.symbol && { symbol: line.symbol }),
+        line?.documentId === undefined || !this.#app.library.imageUnderstanding
+          ? icon
+          : this.#pictures.icon(line.documentId, icon ?? { symbol: "document" }),
     });
   }
 
@@ -314,7 +323,7 @@ export class TurnsView {
         icon: { symbol: "search" },
         state: part.status === undefined ? "running" : part.status === "failed" ? "failed" : "done",
       },
-      readDocuments(this.#app, part),
+      readDocuments(this.#app, part, this.#pictures),
     );
   }
 
@@ -349,7 +358,10 @@ export class TurnsView {
       ending &&
       ui.stack(
         { key: "ending", direction: "horizontal", gap: "tight", align: "center" },
-        ui.icon({ icon: { symbol: ending === "stopped" ? "stop" : "info" }, size: 16 }),
+        ui.icon({
+          icon: { symbol: ending === "stopped" ? "stop" : "info", color: SECONDARY_ICON },
+          size: 16,
+        }),
         ui.text({
           tone: "secondary",
           text:
@@ -373,30 +385,53 @@ export class TurnsView {
   }
 }
 
+/** The documents named by the steps that pass by under the last answer. */
+export function documentsPassing(turns: readonly Turn[]): string[] {
+  return (turns.at(-1)?.parts ?? []).flatMap((part) => {
+    if (part.kind === "researcher") return part.documents.map(({ id }) => id);
+    if (part.kind !== "tool") return [];
+    return part.cards.flatMap(({ result }) =>
+      result ? toolLines(result).flatMap(({ documentId }) => documentId ?? []) : [],
+    );
+  });
+}
+
 /** The documents a researcher read last, by name. */
-const readDocuments = (app: App, part: ResearcherPart): UiNode[] =>
+const readDocuments = (app: App, part: ResearcherPart, pictures: DocumentPictures): UiNode[] =>
   part.documents.slice(-3).map(({ id, title, sourceId }) =>
     ui.stack(
       { key: id, direction: "horizontal", gap: "tight", align: "center" },
       ui.icon({
-        icon: sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+        icon: pictures.icon(
+          id,
+          sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+        ),
         size: 16,
       }),
       ui.text({
         style: "caption",
         maxLines: 1,
-        spans: [{ text: title, link: id }],
+        spans: [{ text: title, link: id, tone: "secondary" }],
         onLink: () => openDocument(app, id, { title, sourceId }),
       }),
     ),
   );
 
 /** The researchers of a Deep Research question while they read. */
-export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode =>
-  ui.group(
-    { name: "chat-research", title: "Researching" },
+export const researchView = (
+  app: App,
+  parts: readonly ResearcherPart[],
+  pictures: DocumentPictures,
+): UiNode =>
+  ui.stack(
+    { name: "chat-research" },
+    ui.stack(
+      { direction: "horizontal", gap: "tight", align: "center" },
+      ui.icon({ icon: { symbol: "search", color: SECONDARY_ICON }, size: 16 }),
+      ui.text({ text: "Researching", tone: "secondary" }),
+    ),
     ui.grid(
-      { minTileWidth: 240 },
+      { minTileWidth: 200 },
       parts.map((part) =>
         ui.tile(
           {
@@ -412,7 +447,7 @@ export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode
                     : "attention",
             },
           },
-          readDocuments(app, part),
+          readDocuments(app, part, pictures),
         ),
       ),
     ),

@@ -28,7 +28,7 @@ describe("a sign-in started with the omnesis command", () => {
   let running: ChildProcess[] = [];
 
   beforeAll(async () => {
-    harness = new MultiCollectorHarness({ extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1" } });
+    harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
     await signInAnywhere(true);
     collectors = await startFixtureCollectors(harness.gatewayUrl, harness.bootstrapToken);
@@ -183,7 +183,9 @@ describe("a sign-in started with the omnesis command", () => {
     async () => {
       await signInAnywhere(false);
       try {
-        const { signIn, type, output, exit } = await startAtTerminal("Paste the full redirect URL");
+        const { signIn, type, output, exit } = await startAtTerminal(
+          "paste the address of the browser's last page",
+        );
         const back = await choose(signIn, "approve");
         expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
         await expect(fetch(back)).rejects.toThrow();
@@ -197,18 +199,29 @@ describe("a sign-in started with the omnesis command", () => {
     },
   );
 
-  atTerminal("typed at a terminal, `other` takes the next way", async () => {
-    const { signIn, type, output, exit } = await startAtTerminal();
-    expect(signIn).toContain("localhost%3A3103");
-    const before = output().length;
-    type("other\n");
-    const page = await printed(() => output().slice(before), exit);
-    const back = new URL(
-      await choose(new URLSearchParams(new URL(page).hash.slice(1)).get("next")!, "approve"),
-    );
-    // Pasted by hand: the address the browser would have stopped on.
-    type(`${back.toString()}\n`);
-    expect(await exit, output()).toBe(0);
-    expect(await sourceIds()).toContain(ADDED);
-  });
+  atTerminal(
+    "typed at a terminal, `other` lists the ways and takes the number of one",
+    async () => {
+      const { signIn, type, output, exit } = await startAtTerminal();
+      expect(signIn).toContain("localhost%3A3103");
+      const before = output().length;
+      type("other\n");
+      const listed = () => output().slice(before);
+      await waitForCondition(
+        () => Promise.resolve(listed().includes("Number of the way to use")),
+        10_000,
+        "the list of ways",
+      );
+      expect(listed()).toMatch(/This computer.*\(using this one\)/u);
+      type(`${/(\d) {2}Omnesis sign-in page/u.exec(listed())![1]}\n`);
+      const page = await printed(listed, exit);
+      const back = new URL(
+        await choose(new URLSearchParams(new URL(page).hash.slice(1)).get("next")!, "approve"),
+      );
+      // Pasted by hand: the address the browser would have stopped on.
+      type(`${back.toString()}\n`);
+      expect(await exit, output()).toBe(0);
+      expect(await sourceIds()).toContain(ADDED);
+    },
+  );
 });

@@ -33,7 +33,8 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getStatus, getTask, listTasks, openTaskConversation, taskAction, undoTask } from "../api.js";
 import { navigate } from "../lib/router.js";
-import { docHref, sourceIcon, sourceLabel } from "../lib/format.js";
+import { DocumentIcon } from "../components/document-icon.js";
+import { docHref, sourceLabel } from "../lib/format.js";
 import {
   TASK_VIEWS,
   actionAlreadyApplied,
@@ -255,13 +256,6 @@ ${countLabel(v.label, count)}</a>`;
         })}
       </p>`}
 
-      ${view === "today" && !error && html`<${AutomaticChanges}
-        changes=${data?.automaticChanges}
-        total=${data?.automaticChangeCount}
-        pending=${pending}
-        onUndo=${(item) => act(item, { action: "undo", seq: item.event.seq })}
-      />`}
-
       ${proposals > 0 && view !== "suggested" && html`
         <p class="tasks-proposals-note">
           ${proposals === 1 ? t("agent.tasks.proposalsOne") : t("agent.tasks.proposalsMany", { count: proposals })}
@@ -291,6 +285,13 @@ ${countLabel(v.label, count)}</a>`;
                       </ul>`}
                 </section>`)}
             </div>`}
+
+      ${view === "today" && !error && html`<${AutomaticChanges}
+        changes=${data?.automaticChanges}
+        total=${data?.automaticChangeCount}
+        pending=${pending}
+        onUndo=${(item) => act(item, { action: "undo", seq: item.event.seq })}
+      />`}
 
       ${toast && html`<div class="toast tasks-toast" role="status" aria-live="polite" key=${toast.id}>
         <span>${toast.text}</span>
@@ -394,7 +395,7 @@ function TaskRow({ task, view, today, experimental, chatAvailable = false, expan
   </li>`;
 }
 
-/** The documents a task refers to: the source's icon, then the title, linking to the document. */
+/** The documents a task refers to: the picture or the source's icon, then the title, linking to the document. */
 function TaskDocuments({ documents }) {
   const [showAll, setShowAll] = useState(false);
   const { shown, hidden } = taskDocumentsShown(documents, showAll);
@@ -412,7 +413,7 @@ function TaskDocuments({ documents }) {
             e.preventDefault();
             navigate(href);
           }}
-        ><span class="tasks-document-icon" aria-hidden="true">${sourceIcon(doc.sourceId, { size: 14 })}</span><span class="tasks-document-title">${doc.title || t("agent.tasks.untitledDoc")}</span></a>
+        ><span class="tasks-document-icon" aria-hidden="true"><${DocumentIcon} documentId=${doc.id} sourceId=${doc.sourceId} size=${14} /></span><span class="tasks-document-title">${doc.title || t("agent.tasks.untitledDoc")}</span></a>
       </li>`;
     })}
     ${hidden > 0 && html`<li class="tasks-document">

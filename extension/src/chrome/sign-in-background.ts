@@ -52,7 +52,10 @@ interface SignIn extends SignInTicket {
  * sign-in's own redirect address, the address goes to the portal and the tab
  * becomes a page saying how it ended.
  */
-export function installSignInBackground(): {
+export function installSignInBackground(
+  /** Every origin the paired gateway lists as its own, the paired one among them. */
+  gatewayOrigins: () => Promise<string[]>,
+): {
   sync(): Promise<void>;
   clear(): Promise<void>;
   alarm(name: string): void;
@@ -93,7 +96,8 @@ export function installSignInBackground(): {
   async function answer(message: PortalMessage, tabId: number, page: string): Promise<boolean> {
     const pairing = await loadPairing();
     if (!pairing || !hasExactWebScope(pairing) || !chrome.storage.session) return false;
-    if (!page.startsWith(`${pairing.gatewayUrl}/portal/`)) return false;
+    if (!(await gatewayOrigins()).some((origin) => page.startsWith(`${origin}/portal/`)))
+      return false;
     if (message.type === "hello") return true;
 
     const all = await load();
@@ -154,14 +158,16 @@ export function installSignInBackground(): {
   }, LOOPBACK_FILTER);
   return {
     /**
-     * Put the portal script on the paired gateway's address and nowhere else.
+     * Put the portal script on the paired gateway's own addresses and nowhere else.
      * Chrome drops the registration when the extension updates, so a portal
      * already open gets the script here in both cases.
      */
     sync: () =>
       serialize(async () => {
         const pairing = await loadPairing();
-        const matches = pairing ? [`${pairing.gatewayUrl}/portal/*`] : [];
+        const matches = pairing
+          ? (await gatewayOrigins()).map((origin) => `${origin}/portal/*`).sort()
+          : [];
         const wanted =
           pairing !== null &&
           hasExactWebScope(pairing) &&

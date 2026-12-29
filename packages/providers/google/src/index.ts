@@ -172,6 +172,8 @@ export default defineProvider<GoogleContext>({
       unitName: "emails",
       catalogRank: 10,
       readsAttachments: true,
+      pictureCopies: true,
+      contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -255,6 +257,7 @@ export default defineProvider<GoogleContext>({
         const source = new GmailSource(authFor(ctx, "gmail"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          pictures: host?.pictures,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
           indexDrafts: settings?.indexDrafts !== false,
           checkExistingExternalIds: host?.checkExistingExternalIds,
@@ -265,7 +268,11 @@ export default defineProvider<GoogleContext>({
           configDir: host?.configDir,
         });
         return withFilterLists(
-          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          {
+            supportsMembershipInventory: true,
+            sync: (cursor, opts) => source.sync(cursor, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
+          },
           { [GMAIL_LABELS_FIELD]: () => source.listLabels() },
         );
       },
@@ -276,7 +283,23 @@ export default defineProvider<GoogleContext>({
       description: "Events from your Google Calendar",
       unitName: "events",
       catalogRank: 50,
-      urlPatterns: [{ regex: "calendar\\.google\\.com/calendar/.*[?&]eid=([^&]+)" }],
+      urlPatterns: [{ regex: "(?:calendar|www)\\.google\\.com/calendar/[^#]*[?&]eid=([^&#]+)" }],
+      // One event is linked under many URLs: the invitation email's
+      // `calendar.google.com/calendar/event?action=…&eid=…&tok=…`, the web
+      // app's `/calendar/u/0/r?eid=…`, and the API's own `htmlLink`, which is
+      // what an event document stores as its `sourceUrl`. The `eid` alone
+      // names the event, so every form collapses onto the `htmlLink` one.
+      // Its base64 padding is optional and is dropped.
+      urlCanonicalizer: {
+        hosts: ["calendar.google.com", "www.google.com"],
+        rules: [
+          {
+            match:
+              "^https?://(?:calendar|www)\\.google\\.com/calendar/[^?#]*\\?(?:[^#]*&)?eid=([\\w-]+)(?:=|%3[Dd])*(?:[&#].*)?$",
+            replacement: "https://www.google.com/calendar/event?eid=$1",
+          },
+        ],
+      },
       // Google Calendar's web app — already ingested here, so the
       // browser-capture source skips the calendar UI.
       ownedWebDomains: ["calendar.google.com"],
@@ -325,6 +348,8 @@ export default defineProvider<GoogleContext>({
       unitName: "files",
       catalogRank: 70,
       readsAttachments: true,
+      pictureCopies: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },
@@ -380,10 +405,15 @@ export default defineProvider<GoogleContext>({
         const source = new GoogleDriveSource(authFor(ctx, "drive"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          pictures: host?.pictures,
           now: host ? () => host.now().getTime() : undefined,
         });
         return withFilterLists(
-          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          {
+            supportsMembershipInventory: true,
+            sync: (cursor, opts) => source.sync(cursor, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
+          },
           { [DRIVE_FOLDERS_FIELD]: ({ signal }) => source.listFolders(signal) },
         );
       },

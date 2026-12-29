@@ -70,6 +70,9 @@ export class PeopleScreen extends Screen {
   }
 
   get #subtitle(): string | undefined {
+    const { items, query } = this.#people;
+    // The list is newer than the count, and says so when there is nobody.
+    if (items?.length === 0 && query === "") return undefined;
     const total = this.#stats?.totalPeople ?? 0;
     if (total === 0) return undefined;
     return total === 1
@@ -86,7 +89,24 @@ export class PeopleScreen extends Screen {
         width: "wide",
         subtitle: this.#subtitle,
         onReachEnd: () => void list.more(),
-        actions: ui.menuButton({
+      },
+      ui.stack(
+        { key: "find", direction: "horizontal", justify: "fill", align: "center" },
+        ui.searchField({
+          name: "people-search",
+          value: list.query,
+          placeholder: "Search people",
+          compact: true,
+          onChange: (value) => list.type(value),
+        }),
+        this.#asksOwner &&
+          !this.#owner.showsCard &&
+          ui.button({
+            name: "people-choose-owner",
+            title: "Who Are You?",
+            onActivate: () => app.nav.push(new OwnerChooserScreen(app, this.#owner)),
+          }),
+        ui.menuButton({
           name: "people-merges",
           title: "Merges",
           items: [
@@ -96,22 +116,7 @@ export class PeopleScreen extends Screen {
           onChoose: (choice) =>
             app.nav.push(choice === "rules" ? new MergeRules(app) : new MergeCandidates(app)),
         }),
-      },
-      ui.searchField({
-        name: "people-search",
-        value: list.query,
-        placeholder: "Search people",
-        focus: true,
-        onChange: (value) => list.type(value),
-        trailing:
-          this.#asksOwner &&
-          !this.#owner.showsCard &&
-          ui.button({
-            name: "people-choose-owner",
-            title: "Who Are You?",
-            onActivate: () => app.nav.push(new OwnerChooserScreen(app, this.#owner)),
-          }),
-      }),
+      ),
       list.query === "" && [
         this.#asksOwner && ownerQuestionCard(app, this.#owner),
         this.#duplicates(),
@@ -135,6 +140,7 @@ export class PeopleScreen extends Screen {
       actions: ui.button({
         name: "people-review-duplicates",
         title: "Review",
+        style: "suggested",
         onActivate: () => this.#app.nav.push(new MergeCandidates(this.#app)),
       }),
     });
@@ -173,12 +179,17 @@ export class PeopleScreen extends Screen {
           }),
       );
     }
+    // The owner comes first, except among the matches of a search.
+    const own = list.query === "" ? list.items.filter(({ isSelf }) => isSelf) : [];
+    const listed = [...own, ...list.items.filter((person) => !own.includes(person))];
     return [
       failure,
       ui.group(
         { key: "people", name: "people-list" },
-        list.items.map((person) =>
-          personRow(app, person, `person-${person.id}`, () => openPerson(app, person.id)),
+        listed.map((person) =>
+          personRow(app, person, `person-${person.id}`, () =>
+            openPerson(app, person.id, person.canonicalName),
+          ),
         ),
       ),
       listEnd(list, "people"),

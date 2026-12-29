@@ -20,7 +20,7 @@
  * read with their metadata. The results are the same either way.
  */
 
-import { getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
+import { getActiveIndexVersion, getIndexVersion, LOW_SIGNAL_RELEVANCE } from "../indexer/db.js";
 import { scopedVectorCandidates } from "./scoped-vector.js";
 import { DEFAULT_VECTOR_CONFIG } from "./search-config.js";
 import { scopeSearchActive, scopeSearchSql, scopeSearchCheckpoint } from "./scope-authorization.js";
@@ -51,6 +51,13 @@ export interface HnswSearchOptions {
    * present, to feed the JS post-filter).
    */
   alwaysOverFetch?: boolean;
+  /**
+   * `documentIds` are one kind of document among all others, such as the
+   * pictures, so the nearest chunks may hold few of them: rank them all when
+   * they are few enough, and otherwise look further for them. Those whose
+   * text says too little to have a meaning take no place among them.
+   */
+  sparseDocuments?: boolean;
   /** Shares the candidates' reads with other threads. */
   readers?: RowReaders;
   /** Filled in as the search runs, for the stage report. */
@@ -65,6 +72,9 @@ export interface VectorSearchCost {
   /** Other threads that shared those reads, at most. */
   rowReaders: number;
 }
+
+/** The most sparse documents ranked one by one, which reads every vector they have. */
+const MAX_RANKED_DOCUMENTS = 10_000;
 
 export function hnswSearchCandidates(
   usearch: VectorReadSource,
@@ -110,6 +120,28 @@ export function hnswSearchCandidates(
     }
     return [];
   }
+  const { documentIds } = options;
+  if (options.sparseDocuments && documentIds) {
+    if (documentIds.length <= MAX_RANKED_DOCUMENTS)
+      return scopedVectorCandidates(
+        indexDb,
+        queryEmbedding,
+        filters,
+        limit,
+        documentIds,
+        undefined,
+        options.expectedModelId,
+        true,
+      );
+    const ceiling = Math.min(
+      usearch.size(),
+      options.filteredAnnMaxCandidates ?? DEFAULT_VECTOR_CONFIG.filteredAnnMaxCandidates,
+    );
+    for (let k = limit * (options.hnswOverFetch ?? 10); ; k *= 4) {
+      const candidates = rankHead(Math.min(k, ceiling));
+      if (candidates.length >= limit || k >= ceiling) return candidates;
+    }
+  }
   const overFetch = options.hnswOverFetch ?? 10;
   const hasDocIdFilter = options.documentIds !== undefined;
   const hasFilters =
@@ -150,7 +182,7 @@ function rankAnnHead(
   k: number,
   limit: number,
   filters: SearchFilters,
-  { documentIds, expectedModelId, readers, cost }: HnswSearchOptions,
+  { documentIds, expectedModelId, readers, cost, sparseDocuments }: HnswSearchOptions,
   judged: JudgedRows,
 ): SearchCandidate[] {
   const graphStart = performance.now();
@@ -247,6 +279,7 @@ function rankAnnHead(
       if (filters.dateFrom && row.source_created_at < filters.dateFrom) continue;
       if (dateTo && row.source_created_at > dateTo) continue;
       if (docIdSet && !docIdSet.has(row.document_id)) continue;
+      if (sparseDocuments && row.relevance_score === LOW_SIGNAL_RELEVANCE) continue;
 
       if (filterTags?.length) {
         const rowTags: string[] = row.tags ? JSON.parse(row.tags) : [];

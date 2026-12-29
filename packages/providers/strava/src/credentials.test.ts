@@ -113,7 +113,7 @@ describe("stravaCredentialsSpec", () => {
       "signin.omnesis.app",
       "localhost",
     ]);
-    expect(step.body).toMatch(/Domain\*\*: `signin\.omnesis\.app`/);
+    expect(step.body).toMatch(/Domain\*\*\n`signin\.omnesis\.app`/);
     expect(step.body).not.toMatch(/\{\w+\}/);
   });
 });

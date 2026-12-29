@@ -36,6 +36,8 @@ on:
       - "scripts/run-android-e2e.sh"
       - "scripts/ci/android-sign-in-e2e.sh"
       - "scripts/synth-gateway.sh"
+      - "packages/collector/src/e2e/picture-stage.ts"
+      - "packages/collector/src/e2e/native-live-pictures.ts"
       - "scripts/ci/xcodebuild-ui-tests.mjs"
       - "scripts/ci/wait-ios-destination.mjs"
       - "scripts/ci/macos-interactive-job.sh"
@@ -77,6 +79,10 @@ jobs:
       android: ${{ steps.paths.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -113,6 +119,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
 
@@ -213,6 +223,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
 
@@ -329,6 +343,10 @@ jobs:
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
 

@@ -47,7 +47,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
         start = new EdgeWatcher(() => events.HasReachStart && !opening, events.ReachStart, atStart: true);
         start.Watch(adjustment);
 
-        jump.SetIconName("go-bottom-symbolic");
+        jump.ShowIcon("go-bottom-symbolic");
         jump.SetTooltipText("Jump to the Latest Message");
         jump.AddCssClass("circular");
         jump.AddCssClass("omn-standard");
@@ -120,12 +120,12 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, and at its end while an
-    /// answer is still being written. It stays invisible for the frame it takes to find that place.
+    /// A conversation opens at its last question, where reading continues, or at its last answer when
+    /// Omnesis wrote first, and at its end while an answer is still being written. It stays invisible for the frame it takes to find that place.
     /// </summary>
     private void Settle()
     {
-        if (!opening || messages.Children.LastOrDefault(child => child is UserMessageView) is not { } question) return;
+        if (!opening || (messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
         messages.Box.SetOpacity(0);
         int frames = 0;
         messages.Box.AddTickCallback((_, _) =>
@@ -224,7 +224,7 @@ internal sealed class AttachmentChip : IDisposable
         Widget.AddCssClass("omn-attachment");
         Widget.Append(main);
         if (remove is null) return;
-        RemoveButton = Gtk.Button.NewFromIconName("window-close-symbolic");
+        RemoveButton = ThemeIcons.Button("window-close-symbolic");
         RemoveButton.OnClicked += (_, _) => remove(id);
         Widget.AddCssClass("removable");
         Widget.Append(RemoveButton);
@@ -434,7 +434,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     private readonly Gtk.Box current = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Stack currentText = Gtk.Stack.New();
     private string? currentShown;
-    private readonly Gtk.Image failed = Gtk.Image.NewFromIconName("dialog-error-symbolic");
+    private readonly Gtk.Image failed = ThemeIcons.Image("omnesis-failed-circle-symbolic");
     private readonly Gtk.Image arrow = Gtk.Image.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
     private readonly ListSlot children = new(6);
@@ -537,7 +537,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     {
         expanded = open;
         revealer.SetRevealChild(open);
-        arrow.SetFromIconName(open ? "pan-down-symbolic" : "pan-end-symbolic");
+        arrow.ShowIcon(open ? "pan-down-symbolic" : "pan-end-symbolic");
         button.SetAccessibleExpanded(open);
     }
 
@@ -558,13 +558,15 @@ internal sealed class ComposerView : GtkView<ComposerProps>
     private readonly Gtk.LevelBar level = Gtk.LevelBar.New();
     private readonly Gtk.Label recordingLabel = Gtk.Label.New(null);
     private readonly BusyMark transcribing = new();
-    private readonly Gtk.Button attach = Gtk.Button.NewFromIconName("mail-attachment-symbolic");
+    private readonly Gtk.Button attach = ThemeIcons.Button("mail-attachment-symbolic");
     private readonly BoxSlot options = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 4));
-    private readonly Gtk.Button record = Gtk.Button.NewFromIconName("audio-input-microphone-symbolic");
-    private readonly Gtk.Button send = Gtk.Button.NewFromIconName("omnesis-send-symbolic");
-    private readonly Gtk.Button stop = Gtk.Button.NewFromIconName("media-playback-stop-symbolic");
+    private readonly Gtk.Button record = ThemeIcons.Button("audio-input-microphone-symbolic");
+    private readonly Gtk.Button send = ThemeIcons.Button("omnesis-send-symbolic");
+    private readonly Gtk.Button stop = ThemeIcons.Button("media-playback-stop-symbolic");
+    private readonly Gtk.Box tools = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
     private ComposerProps? shown;
     private bool updating;
+    private bool landing;
 
     public ComposerView(ComposerEvents events, Kit kit)
     {
@@ -574,7 +576,6 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         AtEnd(attachments.Dispose);
         box.AddCssClass("omn-composer");
         box.Append(attachments.Widget);
-        box.Append(stack);
         stack.SetVhomogeneous(false);
         stack.AddNamed(NewTextArea(), "text");
         stack.AddNamed(NewRecordingArea(), "recording");
@@ -582,25 +583,30 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         attach.SetTooltipText("Attach Files");
         attach.OnClicked += (_, _) => events.Attach();
         record.OnClicked += (_, _) => events.Record();
+        // The whole box is the field: a press beside its text and its buttons starts writing.
+        Gtk.GestureClick press = Gtk.GestureClick.New();
+        press.OnReleased += (_, _) =>
+        {
+            if (stack.GetVisibleChildName() == "text") view.GrabFocus();
+        };
+        box.AddController(press);
         send.SetTooltipText("Send");
         send.AddCssClass("suggested-action");
         send.OnClicked += (_, _) => Submit();
         stop.SetTooltipText("Stop");
         stop.OnClicked += (_, _) => events.Stop();
-        Gtk.Box space = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
-        space.SetHexpand(true);
-        Gtk.Box tools = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
         foreach (Gtk.Button button in new[] { attach, record, send, stop })
         {
             button.AddCssClass("omn-composer-button");
-            button.SetValign(Gtk.Align.Center);
+            button.SetValign(Gtk.Align.End);
         }
 
-        attach.AddCssClass("flat");
-        record.AddCssClass("flat");
+        foreach (Gtk.Button quiet in new[] { attach, record, stop }) quiet.AddCssClass("flat");
+        options.Box.SetValign(Gtk.Align.End);
+        stack.SetHexpand(true);
         tools.Append(attach);
         tools.Append(options.Box);
-        tools.Append(space);
+        tools.Append(stack);
         tools.Append(record);
         tools.Append(send);
         tools.Append(stop);
@@ -628,6 +634,18 @@ internal sealed class ComposerView : GtkView<ComposerProps>
 
     public override Gtk.Widget Widget => box;
 
+    /// <summary>One line below a conversation. On the start page the text has a line above its commands.</summary>
+    public void OnLanding()
+    {
+        if (landing) return;
+        landing = true;
+        Gtk.Box space = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        space.SetHexpand(true);
+        tools.InsertChildAfter(space, stack);
+        tools.Remove(stack);
+        box.InsertChildAfter(stack, attachments.Widget);
+    }
+
     private bool TakesFiles => shown?.CanAttach == true && shown.Disabled != true && events.HasFiles;
 
     public override void Update(ComposerProps props, PropertyChanges changes)
@@ -650,7 +668,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         if (!recording) level.SetValue(0);
         record.SetVisible(props.CanRecord == true || recording);
         record.SetSensitive(!hearing);
-        record.SetIconName(recording ? "media-playback-stop-symbolic" : "audio-input-microphone-symbolic");
+        record.ShowIcon(recording ? "media-playback-stop-symbolic" : "audio-input-microphone-symbolic");
         record.SetTooltipText(recording ? "Finish Recording" : "Record a Question");
         record.SetClass("omn-recording", recording);
 

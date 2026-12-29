@@ -24,9 +24,10 @@ export const OUTLOOK_EMAIL_FILTER_REVISION = 2;
 /**
  * The source's version. Revision 2 writes what the filters compare; revision
  * 3 writes an attachment's text that is longer than one document carries as
- * further documents instead of cutting it.
+ * further documents instead of cutting it; revision 4 writes a document for a
+ * picture without text, saying what it is.
  */
-export const OUTLOOK_EMAIL_OUTPUT_REVISION = 3;
+export const OUTLOOK_EMAIL_OUTPUT_REVISION = 4;
 
 /** Profile path of the folder an Outlook message sits in. */
 export const OUTLOOK_EMAIL_FOLDER_FIELD = "extra.folderId";
@@ -36,7 +37,8 @@ export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
     "A reread covers the folders currently available to the account, excluding Deleted Items and Junk Email and their subfolders. Messages outside those folders or your configured history cutoff are not refreshed.",
   documentTypes: ["email", "attachment"],
   // The sender and every To, Cc and Bcc recipient by lowercased address;
-  // addresses and phone numbers in the body are mentions.
+  // addresses and phone numbers in the body are mentions, and so are the
+  // recipients on a picture without text.
   personRoles: ["sender", "recipient", "mentioned"],
   metadataFields: [
     {

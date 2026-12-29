@@ -31,7 +31,24 @@ export class DocumentChunker implements Chunker {
     private overlap = DEFAULT_OVERLAP,
   ) {}
 
+  /** The body's chunks, then the description of the picture the document is, if it has one. */
   chunk(doc: IndexableDocument): Chunk[] {
+    const chunks = this.chunkBody(doc);
+    if (doc.caption) {
+      const preamble = this.buildPreamble(doc);
+      for (const text of this.mergeSegments([doc.caption.text])) {
+        chunks.push({
+          index: chunks.length,
+          text,
+          embeddingInput: buildEmbeddingInput(preamble, text),
+          isCaption: true,
+        });
+      }
+    }
+    return chunks;
+  }
+
+  private chunkBody(doc: IndexableDocument): Chunk[] {
     const type = doc.metadata.documentType ?? "unknown";
     const preamble = this.buildPreamble(doc);
 

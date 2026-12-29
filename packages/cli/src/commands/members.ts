@@ -11,7 +11,13 @@
 import { defineCommand } from "citty";
 import { c, gatewayJson, withSpinner, formatTimeAgo, CliError, EXIT_USER_ERROR } from "../utils.js";
 import { matchDevice } from "../device-picker.js";
-import type { MultiDeviceMode, ResyncMode, SourceNotice, SyncRemediation } from "@omnesis/types";
+import type {
+  MultiDeviceMode,
+  ResyncContentSupport,
+  ResyncMode,
+  SourceNotice,
+  SyncRemediation,
+} from "@omnesis/types";
 
 /** One row of `GET /admin/sources`, with the fields the membership commands read. */
 export interface AdminSourceEntry {
@@ -42,6 +48,11 @@ export interface AdminSourceEntry {
    * resynced. Absent from a gateway that only resyncs from scratch.
    */
   resyncModes?: ResyncMode[];
+  /**
+   * What an in-place resync can be limited to. Absent when the source offers
+   * nothing of the kind, and from a gateway that cannot limit a resync.
+   */
+  resyncContents?: ResyncContentSupport[];
 }
 
 /** One row of `GET /admin/devices`. */

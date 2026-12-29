@@ -44,8 +44,24 @@ interface Step {
   readonly run: () => void;
 }
 
-const DONE: Status = { kind: "ready", label: "Done" };
+const DONE: Status = { kind: "ready" };
 const NEEDS_OWNER: Status = { kind: "attention", label: "Needs you" };
+
+/** The rows about this computer. A matter stays at its place, whatever its state. */
+const rows = [
+  "library",
+  "connection",
+  "startup",
+  "power",
+  "sleep",
+  "storage",
+  "route",
+  "access",
+  "sources",
+  "devices",
+  "collecting",
+] as const;
+type RowId = (typeof rows)[number];
 
 /** What this computer still needs, then what else the library can do. */
 export class ChecklistScreen extends Screen {
@@ -101,7 +117,7 @@ export class ChecklistScreen extends Screen {
 
   #hero(): UiNode {
     const { words } = this.#app;
-    const { state, requirements } = this.#readiness;
+    const { state, first } = this.#readiness;
     const name = "setup-hero";
     switch (state) {
       case "ready":
@@ -118,26 +134,20 @@ export class ChecklistScreen extends Screen {
           title: `Checking ${words.thisComputer}…`,
           message: "This takes a few seconds.",
         });
-      case "attention": {
-        const count = requirements.filter((one) => one.state === "attention").length;
-        if (count === 1 && this.#readiness.awaitsOtherComputer) {
-          return ui.statusCard({
-            name,
-            kind: "attention",
-            title: "Your library can’t be reached",
-            message: `It is kept on another computer. ${words.ThisComputer} connects again by itself.`,
-          });
-        }
-        return ui.statusCard({
-          name,
-          kind: "attention",
-          title:
-            count === 1
-              ? `One thing needs you on ${words.thisComputer}`
-              : `${this.#app.formats.number(count)} things need you on ${words.thisComputer}`,
-          message: `${count === 1 ? "Fix it below" : "Start with the first"}. Omnesis continues by itself.`,
-        });
-      }
+      case "attention":
+        return first?.id === "connection" && this.#readiness.awaitsOtherComputer
+          ? ui.statusCard({
+              name,
+              kind: "attention",
+              title: "Your library can’t be reached",
+              message: `It is kept on another computer. ${words.ThisComputer} connects again by itself.`,
+            })
+          : ui.statusCard({
+              name,
+              kind: "attention",
+              title: first?.title ?? `Review setup on ${words.thisComputer}`,
+              message: "Fix it below. Omnesis continues by itself.",
+            });
     }
   }
 
@@ -145,14 +155,24 @@ export class ChecklistScreen extends Screen {
     const { words, session } = this.#app;
     const { requirements, inPlace, first, pausesWhileAsleep } = this.#readiness;
     const useOnly = session.state !== undefined && usesLibraryOnly(session.state);
-    const signs = requirements.length + inPlace.length > 0;
-    if (!signs && !pausesWhileAsleep && !useOnly) return null;
-    return ui.group(
-      { name: "setup-readiness", title: words.ThisComputer },
-      requirements.map((requirement) =>
-        this.#requirement(requirement, requirement.id === first?.id),
+    const shown: (readonly [RowId, UiNode])[] = [
+      ...requirements.map((one) => [one.id, this.#requirement(one, one.id === first?.id)] as const),
+      ...inPlace.map(
+        ({ id, title }) =>
+          [
+            id,
+            ui.row({
+              name: `setup-ready-${id}`,
+              title,
+              status: { kind: "ready" },
+              statusLeads: true,
+            }),
+          ] as const,
       ),
-      pausesWhileAsleep &&
+    ];
+    if (pausesWhileAsleep) {
+      shown.push([
+        "sleep",
         ui.row({
           name: "setup-sleep",
           title: `Your library pauses while ${words.thisComputer} sleeps`,
@@ -165,15 +185,11 @@ export class ChecklistScreen extends Screen {
             onActivate: () => this.#app.nav.push(new KeepAwakeScreen(this.#app)),
           }),
         }),
-      inPlace.map(({ id, title }) =>
-        ui.row({
-          name: `setup-ready-${id}`,
-          title,
-          status: { kind: "ready" },
-          statusLeads: true,
-        }),
-      ),
-      useOnly &&
+      ]);
+    }
+    if (useOnly) {
+      shown.push([
+        "collecting",
         ui.row({
           name: "setup-library-only",
           title: `${words.ThisComputer} doesn’t collect`,
@@ -182,6 +198,12 @@ export class ChecklistScreen extends Screen {
           statusLeads: true,
           onActivate: () => openCollecting(this.#app),
         }),
+      ]);
+    }
+    if (shown.length === 0) return null;
+    return ui.group(
+      { name: "setup-readiness", title: words.ThisComputer },
+      rows.flatMap((row) => shown.filter(([id]) => id === row).map(([, node]) => node)),
     );
   }
 
@@ -198,7 +220,8 @@ export class ChecklistScreen extends Screen {
         ui.button({
           name: repair.name,
           title: repair.title,
-          style: first ? "suggested" : "normal",
+          // Reading how to do it repairs nothing yet, so that button stays plain.
+          style: first && id !== "power" ? "suggested" : "normal",
           onActivate: repair.run,
         }),
     });
@@ -253,13 +276,18 @@ export class ChecklistScreen extends Screen {
     }
   }
 
+  #chatGpt(): Children {
+    const app = this.#app;
+    return this.#invitesChatGpt && chatGptInvitation(app, this.#ai, () => showSettings(app, "ai"));
+  }
+
   #next(): UiNode {
     const app = this.#app;
     const { library } = app;
     const { browser } = this.#connections;
     return ui.group(
       { title: "Optional steps" },
-      this.#invitesChatGpt && chatGptInvitation(app, this.#ai, () => showSettings(app, "ai")),
+      this.#chatGpt(),
       ui.grid(
         { minTileWidth: 150 },
         this.#steps().map(({ name, title, detail, symbol, tint, status, run }) =>

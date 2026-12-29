@@ -193,9 +193,12 @@ with `fetch_many`. The extra round can save full reads and adds latency.
 The automatic batch skips a record above 128 KiB of stored text, metadata
 and title. An error in its slot names the large record for an explicit
 `fetch_many` read. The other records can still be delivered. No unread
-body receives a citation receipt. The batch omits generated memory overlays.
-If a selected record changes version
-or becomes unavailable during the read, the batch withholds both text and
+body receives a citation receipt. The batch omits generated memory overlays
+and image descriptions. When Image Understanding replaces a device description,
+previews and automatic reads use the same visible text as an explicit fetch.
+Only an explicit fetch can supply the new description alongside the body.
+If a selected record changes version or becomes unavailable during the read,
+the batch withholds both text and
 citation receipts. This preserves the session's citation checks, including
 the exact-quote requirement for partial reads. A quotation from a recalled
 record must match the version and passage read in this turn. Follow-up reads
@@ -2385,16 +2388,20 @@ transport matches each delivered item by position and document identity.
 An interrupted or detectably truncated continuation grants no read. A
 provider may truncate its input without supplying a signal.
 
-The main agent and Answer citation tools require a current authorized document
-snapshot returned by an explicit fetch in the same turn. A fetched wiki is
-directly citable; its source references do not count as reads of those originals.
-Any supplied quote must match the observed body. Whitespace-only differences are
-accepted only when they identify one unambiguous observed passage; the citation
-stores that original literal passage. Different words and omitted words are refused.
-A bounded body read can support a citation only from an observed span. Receipts contain snapshot hashes and character ranges, not source
-text, and are bounded in memory. Annotation rechecks privacy and snapshot
-identity. This establishes exposure at citation time, not entailment, latest
-real-world status, or a guarantee about text already streamed to the user.
+Background runs require a current authorized document read in the same turn.
+The owner chat rules above also require one for recalled originals and for
+a reply submitted together with its citations. Ordinary search citations can
+be recorded without an explicit fetch. A fetched wiki is directly citable.
+Its source references do not count as reads of those originals.
+
+For a required read, a quotation must match the observed body. Whitespace
+differences are accepted only for one unambiguous match. The citation keeps
+the original passage. A bounded read can supply a quotation only from the
+returned range. A separately delivered image description can support a note.
+If the agent quotes only that description, the citation drops the quote and
+author. A later description cannot satisfy an earlier read. The receipt
+keeps hashes and character ranges in bounded memory. The checks establish
+which version the agent received, without judging the truth of its answer.
 
 Registering an exact source quote also records that selected evidence reference's
 version for subsequent saves in the same maintenance run. Its version is captured

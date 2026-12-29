@@ -94,12 +94,13 @@ internal sealed class TranscriptView : WinView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, and at its end while an
-    /// answer is still being written.
+    /// A conversation opens at its last question, where reading continues, or at its last answer when
+    /// Omnesis wrote first, and at its end while an answer is still being written.
     /// </summary>
     private void Settle()
     {
-        if (!opening || !scroller.IsLoaded || messages.Children.LastOrDefault(child => child is UserMessageView) is not { } question) return;
+        if (!opening || !scroller.IsLoaded) return;
+        if ((messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
         scroller.UpdateLayout();
         opening = false;
         follows = messages.Children[^1] is AnswerView { Busy: true };
@@ -238,7 +239,7 @@ internal sealed class AttachmentStrip(Func<string, AttachmentChip> create)
 internal sealed class UserMessageView : WinView<UserMessageProps>
 {
     private readonly StackPanel panel = new() { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Border bubble = new() { CornerRadius = new CornerRadius(12, 12, 4, 12), Padding = new Thickness(14, 8, 14, 9), MaxWidth = 560 };
+    private readonly Border bubble = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 8, 14, 9), MaxWidth = 560 };
     private readonly TextBlock text = Look.NewText("BodyTextBlockStyle");
     private readonly TextBlock time = Look.NewText("CaptionTextBlockStyle", TextTone.Tertiary, wrap: false);
     private readonly AttachmentStrip attachments;
@@ -466,9 +467,10 @@ internal sealed class ComposerView : WinView<ComposerProps>
     private readonly Button attach = NewTool(Symbols.GlyphOf(SymbolName.Attach), "Attach Files", "SubtleButtonStyle");
     private readonly Button record = NewTool(Symbols.GlyphOf(SymbolName.Microphone), "Record a Question", "SubtleButtonStyle");
     private readonly Button send = NewTool(Symbols.Up, "Send", "AccentButtonStyle");
-    private readonly Button stop = NewTool(Symbols.GlyphOf(SymbolName.Stop), "Stop", "DefaultButtonStyle");
+    private readonly Button stop = NewTool(Symbols.GlyphOf(SymbolName.Stop), "Stop", "SubtleButtonStyle");
     private ComposerProps? shown;
     private readonly TypedText typed = new();
+    private readonly Grid lines = new() { ColumnSpacing = 4, RowSpacing = 4 };
     private bool focused;
     private bool dropping;
     private bool landing;
@@ -511,25 +513,18 @@ internal sealed class ComposerView : WinView<ComposerProps>
         record.Click += (_, _) => events.Record();
         send.Click += (_, _) => Submit();
         stop.Click += (_, _) => events.Stop();
-        Grid tools = new() { ColumnSpacing = 4 };
-        foreach (GridLength width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
+        foreach (GridLength width in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
         {
-            tools.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            lines.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         }
+
+        for (int row = 0; row < 3; row++) lines.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         options.Panel.HorizontalAlignment = HorizontalAlignment.Left;
-        FrameworkElement[] parts = [attach, options.Panel, record, send, stop];
-        for (int column = 0; column < parts.Length; column++)
-        {
-            Grid.SetColumn(parts[column], column);
-            tools.Children.Add(parts[column]);
-        }
-
-        StackPanel lines = new() { Spacing = 4 };
+        Grid.SetColumnSpan(attachments.Element, lines.ColumnDefinitions.Count);
         lines.Children.Add(attachments.Element);
-        lines.Children.Add(box);
-        lines.Children.Add(recordingLine);
-        lines.Children.Add(tools);
+        foreach (FrameworkElement part in new FrameworkElement[] { attach, options.Panel, box, recordingLine, record, send, stop }) lines.Children.Add(part);
+        Arrange();
         frame.Child = lines;
         frame.DragOver += (_, drag) =>
         {
@@ -614,10 +609,33 @@ internal sealed class ComposerView : WinView<ComposerProps>
         ToolTipService.SetToolTip(button, name);
     }
 
-    /// <summary>Gives the field the colours of the start page.</summary>
+    /// <summary>One line below a conversation. On the start page the text has a line above its commands.</summary>
+    private void Arrange()
+    {
+        FrameworkElement?[] line = [attach, options.Panel, landing ? null : box, record, send, stop];
+        for (int column = 0; column < line.Length; column++)
+        {
+            if (line[column] is not { } part) continue;
+            Grid.SetColumn(part, column);
+            Grid.SetRow(part, landing ? 2 : 1);
+            if (part != box) part.VerticalAlignment = VerticalAlignment.Bottom;
+        }
+
+        foreach (FrameworkElement text in new FrameworkElement[] { box, recordingLine })
+        {
+            Grid.SetRow(text, 1);
+            Grid.SetColumn(text, landing ? 0 : 2);
+            Grid.SetColumnSpan(text, landing ? lines.ColumnDefinitions.Count : 1);
+        }
+
+        foreach (Button tool in new[] { attach, record, send, stop }) tool.Margin = new Thickness(0, 0, 0, landing ? 0 : 2);
+    }
+
+    /// <summary>Gives the field the shape and the colours of the start page.</summary>
     public void OnLanding()
     {
         landing = true;
+        Arrange();
         Outline();
     }
 

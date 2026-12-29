@@ -53,6 +53,7 @@ describe("Chrome Web Store release contract", () => {
     expect(contract.gatewayRoutes).toEqual([
       { method: "GET", path: "/health", authenticated: false },
       { method: "POST", path: "/devices/pair", authenticated: false },
+      { method: "POST", path: "/devices/gateway-proof", authenticated: false },
       { method: "GET", path: "/devices/account/config", authenticated: false },
       { method: "POST", path: "/devices/account/challenge", authenticated: false },
       { method: "POST", path: "/devices/account/request", authenticated: false },

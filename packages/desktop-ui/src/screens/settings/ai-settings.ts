@@ -16,7 +16,9 @@ import {
   type ModelsOverview,
   type Preset,
 } from "./ai-schema.js";
-import { backendOf, type ModelChoice } from "./ai-choices.js";
+import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
+import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
+import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
@@ -24,12 +26,16 @@ import type { Icon, SymbolName } from "../../protocol/shapes.js";
 const IDLE_MS = 30_000;
 /** How long a model just chosen may take to load before it counts as not responding. */
 const START_MS = 60_000;
+/** How long a model may take over the test that decides whether it is used. */
+const CHECKED_MS = 150_000;
 
 export type ConnectOutcome = "connected" | "refused" | "unreachable";
 
 /** The library's AI models and services, and every change to them. */
 export class AiSettings extends Model {
   readonly #app: App;
+  readonly images: ImageSearch;
+  readonly descriptions: ImageDescriptions;
   readonly #logos = new Set<string>();
   #overview: ModelsOverview | undefined;
   #credentials: readonly ModelCredential[] = [];
@@ -43,6 +49,10 @@ export class AiSettings extends Model {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.descriptions = this.adopt(new ImageDescriptions(app));
+    this.images = this.adopt(new ImageSearch(app, () => void this.descriptions.load()));
+    // The library lists the work with pictures only while the owner has it on.
+    this.own(app.library.followImageUnderstanding(() => void this.load()));
     this.every(
       1000,
       paced(
@@ -115,7 +125,7 @@ export class AiSettings extends Model {
   }
 
   /** A provider's logo once it is here, and a plain symbol until then or without one. */
-  icon(brand: string, symbol: SymbolName = "model"): Icon {
+  icon(brand: string, symbol: SymbolName = "sparkle"): Icon {
     if (!this.#logos.has(brand)) {
       this.#logos.add(brand);
       // Drawing asks for a logo; reading it starts afterwards.
@@ -134,12 +144,20 @@ export class AiSettings extends Model {
     return !choice.onHost && this.#overview?.inference.allowRemoteInference !== true;
   }
 
-  async use(role: string, choice: ModelChoice): Promise<void> {
-    const allow = this.needsPermission(choice) ? { allowRemoteInference: true } : {};
+  /** `settings` go with the model in one change, so it never works without them. */
+  async use(role: string, choice: ModelChoice, settings: object = {}): Promise<void> {
+    const allow = {
+      ...(this.needsPermission(choice) ? { allowRemoteInference: true } : {}),
+      ...settings,
+    };
     if (choice.apply.type === "assign") {
-      await this.#configure({ ...allow, assignments: { [role]: choice.apply.value } });
+      await this.#configure(
+        { ...allow, assignments: { [role]: choice.apply.value } },
+        // The library shows the model a test picture before it answers.
+        role === CAPTION_ROLE ? CHECKED_MS : undefined,
+      );
     } else {
-      if (this.needsPermission(choice)) await this.#configure(allow);
+      if (Object.keys(allow).length > 0) await this.#configure(allow);
       await this.#api.send("POST", "/admin/models/activate", {
         body: {
           id: choice.apply.catalogId,
@@ -149,12 +167,35 @@ export class AiSettings extends Model {
       });
     }
     this.#chosen.set(role, Date.now());
-    await this.load();
+    await this.#reload(role);
+  }
+
+  /**
+   * The first service connected starts answering with the model it recommends, so nothing more has
+   * to be chosen. A model the owner chose is never replaced.
+   */
+  async answerWith(service: string): Promise<void> {
+    const overview = this.#overview;
+    if (!overview || overview.assignmentDisplays.agent?.configured) return;
+    const choices = servicesFor("agent", overview)
+      .find(({ key }) => key === service)
+      ?.choices.filter(({ suggested, refused }) => suggested && refused === undefined);
+    const choice = choices?.find(({ recommended }) => recommended) ?? choices?.[0];
+    // Reaching the service was agreed to as its key was saved. Anything further is asked elsewhere.
+    if (choice && !this.needsPermission(choice)) await this.use("agent", choice);
   }
 
   async useNone(role: string): Promise<void> {
     await this.#configure({ assignments: { [role]: null } });
-    await this.load();
+    await this.#reload(role);
+  }
+
+  async #reload(role: string): Promise<void> {
+    await Promise.all([
+      this.load(),
+      role === IMAGE_ROLE && this.images.load(),
+      role === CAPTION_ROLE && this.descriptions.load(),
+    ]);
   }
 
   async allowRemote(allow: boolean): Promise<void> {
@@ -199,6 +240,11 @@ export class AiSettings extends Model {
       this.#awaited.delete(role);
       this.#app.run(this.use(role, choice));
     }
+  }
+
+  /** Whether this work starts to use the model once its download is here. */
+  awaits(role: string, { model }: ModelChoice): boolean {
+    return this.#awaited.get(role)?.model === model;
   }
 
   /** Another choice for the same work replaces the one that still downloads. */
@@ -352,7 +398,10 @@ export class AiSettings extends Model {
     await this.load();
   }
 
-  #configure(inference: object): Promise<void> {
-    return this.#api.send("PATCH", "/admin/config", { body: { inference } });
+  #configure(inference: object, timeoutMs?: number): Promise<void> {
+    return this.#api.send("PATCH", "/admin/config", {
+      body: { inference },
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
   }
 }

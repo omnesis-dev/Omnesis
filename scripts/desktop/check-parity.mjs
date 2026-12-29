@@ -12,7 +12,7 @@ import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { git, isTest, matches, patterns, placeOf, readMap } from "../surfaces/surfaces.mjs";
 
 const repository = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const MACOS = "macos-experimental/Sources/";
+const MACOS = "desktop/src/Omnesis.Desktop.MacOS/Sources/";
 const PARITY = "desktop/parity/";
 
 const read = (root, path) => JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -136,7 +136,7 @@ export function checkDesktopParity({ root = repository } = {}) {
     for (const name of macosControls(readFileSync(join(root, path), "utf8"))) macos.set(name, path);
   }
   const shared = new Set(
-    present("packages/desktop-ui/src/screens", "packages/desktop-ui/src/app")
+    present(...["screens", "app", "library"].map((folder) => `packages/desktop-ui/src/${folder}`))
       .filter((path) => path.endsWith(".ts") && !isTest(path))
       .flatMap((path) => [...sharedNames(readFileSync(join(root, path), "utf8"))]),
   );

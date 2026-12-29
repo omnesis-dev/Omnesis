@@ -143,6 +143,7 @@ export class CollectingScreen extends Screen {
     return ui.group(
       { title: account.finished ? "Almost done" : `Approve collection from ${words.thisComputer}` },
       ui.steps({ name: "collecting-steps", items: account.steps(words) }),
+      signInCode(this.#app, account),
       ui.text({ text: account.detail(words), tone: "secondary" }),
       !account.finished &&
         ui.stack(
@@ -160,7 +161,6 @@ export class CollectingScreen extends Screen {
               onActivate: () => session.reopenAccountPage(),
             }),
         ),
-      signInCode(this.#app, account),
     );
   }
 
@@ -184,7 +184,7 @@ export class CollectingScreen extends Screen {
           })
         : ui.statusCard({
             name: "collecting-nothing",
-            kind: "info",
+            kind: "off",
             title: "Nothing to move",
             message: `${words.ThisComputer} doesn’t collect any sources right now.`,
           }),

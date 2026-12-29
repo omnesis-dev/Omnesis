@@ -48,6 +48,50 @@ describe("runtimes of the gateway's operating system", () => {
   });
 });
 
+describe("while the gateway offers models that read pictures", () => {
+  type Option = { kind: string; id?: string };
+  const pictures = { capabilities: [{ role: "agent" }, { role: "image-embedder" }, { role: "image-captioner" }] };
+  const backends = {
+    studio: { type: "http", status: "ok", modelRoles: { chat: ["agent"] } },
+    groq: { type: "http", status: "ok", modelRoles: { chat: ["agent"] } },
+  };
+  const speech = { id: "speech-example", name: "Speech Example", defaultUrl: "https://speech.example.com", transcription: { protocol: "assemblyai" } };
+  const order = (options: Option[]) => options.map((o) => o.id ?? o.kind);
+
+  it("puts what can be used now before what still needs a key or an address, and only then", () => {
+    expect(order(buildModelPickerOptions(overview({ ...pictures, inference: { backends } }), "agent"))).toEqual([
+      "local", "groq", "studio", "openai", "anthropic", "add-custom",
+    ]);
+    expect(order(buildModelPickerOptions(overview({ inference: { backends } }), "agent"))).toEqual([
+      "local", "openai", "groq", "studio", "anthropic", "add-custom",
+    ]);
+  });
+
+  it("offers a provider that only transcribes for transcription alone, and only then", () => {
+    const ids = (extra: object, role: string) =>
+      order(buildModelPickerOptions(overview({ ...extra, presets: [...PRESETS, speech] }), role));
+    expect(ids(pictures, "transcriber")).toContain("speech-example");
+    expect(ids(pictures, "image-captioner")).not.toContain("speech-example");
+    expect(ids(pictures, "agent")).not.toContain("speech-example");
+    expect(ids({}, "agent")).toContain("speech-example");
+  });
+
+  it("image descriptions: Anthropic, and never the bundled chat models, which read no pictures", () => {
+    const kinds = buildModelPickerOptions(overview(pictures), "image-captioner").map((o: Option) => o.kind);
+    expect(kinds).toEqual(["preset", "preset", "anthropic", "add-custom"]);
+  });
+
+  it("says a backend has models when none of them is known to serve the role, and only then", () => {
+    const summary = (extra: object) =>
+      httpBackendModelSummary(
+        buildModelPickerOptions(overview({ ...extra, inference: { backends: { studio: { ...backends.studio, modelRoles: { a: ["agent"], b: ["agent"] } } } } }), "embedder")
+          .find((o: Option) => o.kind === "custom"),
+      );
+    expect(summary(pictures)).toBe("2 models, none recognized");
+    expect(summary({})).toBe("0 models");
+  });
+});
+
 describe("buildModelPickerOptions", () => {
   it("keeps a custom backend key for selection while using its catalog serving-provider logo", () => {
     const data = overview({

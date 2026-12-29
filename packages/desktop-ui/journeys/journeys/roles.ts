@@ -30,13 +30,8 @@ async function join(stage: Stage, elsewhere: Elsewhere, how: "collect" | "use"):
   await stage.click("join-sign-in");
   await elsewhere.signIn();
   await stage.click(await stage.first("runtime-prompt-choice-", WORK_MS));
-  await elsewhere.signIn();
+  // One sign-in and one code, also for a computer that collects.
   await compare(stage, elsewhere);
-  if (how === "collect") {
-    await elsewhere.signIn();
-    await stage.read(/^Step 2 of 2 · Check/u, WORK_MS);
-    await compare(stage, elsewhere);
-  }
   await stage.see("sidebar-place-search", WORK_MS);
 }
 
@@ -53,11 +48,20 @@ async function create(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.see("sidebar-place-search", WORK_MS);
 }
 
+/** A search answers from what the library has read so far, so one without the item is made again. */
 async function find(stage: Stage, wanted: { title: string; word: string }): Promise<void> {
+  const deadline = Date.now() + WORK_MS;
   await stage.click("sidebar-place-search");
-  await stage.fill("library-search-input", wanted.word);
-  await stage.press("Return");
-  await stage.titled("search-document-", wanted.title);
+  for (;;) {
+    await stage.fill("library-search-input", wanted.word);
+    await stage.press("Return");
+    try {
+      await stage.titled("search-document-", wanted.title, 5_000);
+      return;
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+    }
+  }
 }
 
 /** Names the folder of notes on the page that adds it. */
@@ -73,7 +77,7 @@ async function chooseNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.picture("folder");
 }
 
-/** Adds the folder of notes and waits for its note to be in the library. */
+/** Adds the folder of notes and waits for it to be among the sources. */
 async function addNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await chooseNotes(stage, elsewhere);
   await stage.click("source-setup-continue");
@@ -160,17 +164,15 @@ export const rolesJourneys: readonly AccountJourney[] = [
     async run(stage, elsewhere) {
       await create(stage, elsewhere);
       const newcomer = await elsewhere.arrive();
-      // It asks twice: to use the library, then to collect for it.
-      for (const purpose of ["use", "collect"]) {
-        const code = await newcomer.code();
-        await stage.click("sidebar-approvals");
-        const { props } = await stage.see("device-code");
-        if (props?.["text"] !== code)
-          throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
-        await stage.picture(`asks-to-${purpose}`);
-        await stage.click("device-request-approve");
-        await stage.gone("device-code");
-      }
+      // It asks once: to use the library and to collect for it.
+      const code = await newcomer.code();
+      await stage.click("sidebar-approvals");
+      const { props } = await stage.see("device-code");
+      if (props?.["text"] !== code)
+        throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
+      await stage.picture("asks-to-join");
+      await stage.click("device-request-approve");
+      await stage.gone("device-code");
       await newcomer.joined();
       await stage.click("sidebar-place-devices");
       await stage.titled("device-row-", newcomer.name);

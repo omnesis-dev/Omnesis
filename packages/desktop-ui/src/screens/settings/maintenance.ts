@@ -31,52 +31,64 @@ export class Maintenance extends Panel {
     });
   }
 
-  /** The group of them, with what a page adds after the updates. */
-  render(extra?: Children): UiNode {
+  updates(): UiNode {
+    return ui.row({
+      name: "settings-updates",
+      title: "Updates",
+      subtitle: "Look for a new version, and install it when you choose.",
+      icon: { symbol: "update" },
+      onActivate: () => this.#app.nav.push(updatesScreen(this.#app)),
+    });
+  }
+
+  /** The group of them, after what a page adds. */
+  render(first?: Children): UiNode {
     const { words, session } = this.#app;
     const { state } = session;
     const home = keepsLibraryHere(this.#app);
     const installed = state?.mode !== undefined && state.retired !== true;
     return ui.group(
       { title: "Maintenance" },
-      ui.row({
-        name: "settings-updates",
-        title: "Updates",
-        subtitle: "Look for a new version, and install it when you choose.",
-        icon: { symbol: "update" },
-        onActivate: () => this.#app.nav.push(updatesScreen(this.#app)),
-      }),
-      extra,
+      first,
       installed &&
         state.stopped !== true &&
         ui.row({
-          name: "settings-stop",
-          title: "Stop Omnesis",
-          subtitle: `Omnesis stops on ${words.thisComputer} until you start it again.`,
+          title: `Stop Omnesis on ${words.thisComputer}`,
+          subtitle: "Nothing is collected until you start it again. Your information stays.",
           icon: { symbol: "stop" },
-          busy: session.running === "stop",
-          disabled: session.busy && session.running !== "stop",
-          onActivate: () => void this.#stop(home),
+          trailing: ui.button({
+            name: "settings-stop",
+            title: "Stop…",
+            busy: session.running === "stop",
+            disabled: session.busy && session.running !== "stop",
+            onActivate: () => void this.#stop(home),
+          }),
         }),
       installed &&
         ui.row({
-          name: "settings-reset",
           title: `Reset ${words.thisComputer}`,
           subtitle: home
             ? `Erase the library on ${words.thisComputer} and set up Omnesis again. Save a backup elsewhere first.`
             : "Disconnect from your library and set up Omnesis again.",
           icon: { symbol: "reset" },
-          busy: this.#work.is("reset"),
-          disabled: session.busy && !this.#work.is("reset"),
-          onActivate: () => void this.#reset(),
+          trailing: ui.button({
+            name: "settings-reset",
+            title: "Reset…",
+            busy: this.#work.is("reset"),
+            disabled: session.busy && !this.#work.is("reset"),
+            onActivate: () => void this.#reset(),
+          }),
         }),
       state?.mode !== undefined &&
         ui.row({
-          name: "settings-remove",
           title: `Remove Omnesis from ${words.thisComputer}`,
           subtitle: "Choose what to keep before anything is removed.",
           icon: { symbol: "delete" },
-          onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+          trailing: ui.button({
+            name: "settings-remove",
+            title: "Remove…",
+            onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+          }),
         }),
     );
   }

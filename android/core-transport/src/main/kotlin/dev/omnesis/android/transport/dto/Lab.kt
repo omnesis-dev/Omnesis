@@ -15,7 +15,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
-data class LabFlags(val brain: Boolean = false, val tasks: Boolean = false, val watches: Boolean = false)
+data class LabFlags(
+    val brain: Boolean = false,
+    val tasks: Boolean = false,
+    val watches: Boolean = false,
+    /** Finding, describing and showing the pictures in documents. */
+    val imageUnderstanding: Boolean = false,
+)
 
 @Serializable
 data class LabFeature(val id: String, val name: String, val description: String, val enabled: Boolean, val iconSvg: String = "")

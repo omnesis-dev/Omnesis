@@ -6,7 +6,8 @@ import { needsReconnecting } from "../devices/kinds.js";
 import { openReconnect } from "../devices/reconnect.js";
 import { copyable } from "../copyable.js";
 import { sourceProblems, type SourceProblem } from "./health.js";
-import { accountLabel, deviceInSentence, deviceName, sourceName } from "./identity.js";
+import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
+import { sourcePolicy } from "./policy.js";
 import { SourceSetupScreen } from "./setup.js";
 import type { SourceActions } from "./actions.js";
 import type { App } from "../../app/app.js";
@@ -37,6 +38,12 @@ export function problemGroups(app: App, sources: readonly SourceRow[]): ProblemG
       const device = app.library.devices?.find((row) => row.id === deviceId);
       const reconnects = device && needsReconnecting(device) ? device : undefined;
       const signsIn = kind === "signIn" || kind === "expiring";
+      if (
+        signsIn &&
+        !reconnects &&
+        !sourcePolicy(source, app.library.devices ?? []).eligible.includes(deviceId)
+      )
+        continue;
       const cause = signsIn ? (signIn ?? source.id) : JSON.stringify([summary, steps]);
       const id = JSON.stringify(reconnects ? ["reconnect", deviceId] : [kind, deviceId, cause]);
       const group = groups.get(id);
@@ -104,6 +111,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
       key: group.id,
       name: options.name,
       kind: "attention",
+      icon: sourceIcon(app, source),
       title: `Reconnect ${where}`,
       message: `Omnesis can’t collect ${name} there until you do.`,
       actions: ui.button({
@@ -121,6 +129,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
       key: group.id,
       name: options.name,
       kind: "attention",
+      icon: sourceIcon(app, source),
       title: kind === "signIn" ? `Sign in to ${name} again` : `Sign in to ${name} again soon`,
       message:
         kind === "signIn"
@@ -155,13 +164,28 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
     });
   // One source is its own row or page; several need a way to each.
   const links = open && sources.length > 1 && detailLinks(app, sources, open);
-  const shown = !access && guidance;
-  const details = technical || (shown || links ? [shown, links] : undefined);
+  const shown = access
+    ? open && [ui.text({ text: problem.summary, tone: "secondary" }), instructions(app, problem)]
+    : guidance;
+  const retry =
+    tries &&
+    ui.button({
+      name: options.fixName,
+      title: "Try Now",
+      symbol: "refresh",
+      ...(access && !open ? { style: "suggested" as const } : {}),
+      busy: sources.some(({ id }) => options.actions.progress(id)?.busy),
+      onActivate: () => sources.forEach((row) => options.actions.sync(row)),
+    });
+  // In a list a card is one line until it is opened. With nothing to open, the command stays on it.
+  const folds = open !== undefined && Boolean(shown);
+  const details = technical || (shown || links ? [shown, links, folds && retry] : undefined);
   return ui.statusCard(
     {
       key: group.id,
       name: options.name,
       kind: access ? "attention" : "failed",
+      icon: sourceIcon(app, source),
       title: access
         ? `Omnesis needs permission to read ${name}`
         : guides
@@ -178,7 +202,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
               ? "Technical details"
               : !shown
                 ? "Sources"
-                : guides
+                : guides || access
                   ? "What to do"
                   : "Details",
             expanded: options.expanded,
@@ -186,22 +210,14 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
             details,
           }
         : {}),
-      actions:
-        tries &&
-        ui.button({
-          name: options.fixName,
-          title: "Try Now",
-          symbol: "refresh",
-          ...(access ? { style: "suggested" as const } : {}),
-          busy: sources.some(({ id }) => options.actions.progress(id)?.busy),
-          onActivate: () => sources.forEach((row) => options.actions.sync(row)),
-        }),
+      actions: !folds && retry,
     },
     !access && technical && guidance,
-    access && [
-      !guides && ui.text({ text: problem.summary, tone: "secondary" }),
-      instructions(app, problem),
-    ],
+    access &&
+      !open && [
+        !guides && ui.text({ text: problem.summary, tone: "secondary" }),
+        instructions(app, problem),
+      ],
   );
 }
 
@@ -225,7 +241,7 @@ const detailLinks = (
 /** Where a source is collected, in a few words. */
 export const collectedBy = (app: App, source: SourceRow, members: readonly string[]): string =>
   members.length === 0
-    ? "No computer"
+    ? "None"
     : members.length === 1
       ? deviceName(app, members[0]!, source)
       : `${members.length} devices`;

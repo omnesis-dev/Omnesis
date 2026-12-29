@@ -111,7 +111,7 @@ internal sealed class MainWindow
         clamp.SetMaximumSize(560);
         clamp.SetChild(box);
         Adw.StatusPage page = Adw.StatusPage.New();
-        page.SetIconName("dialog-warning-symbolic");
+        page.ShowIcon("dialog-warning-symbolic");
         page.SetTitle("Omnesis Could Not Start");
         page.SetDescription("Your library is not affected.");
         page.SetChild(clamp);
@@ -162,13 +162,13 @@ internal sealed class MainWindow
     /// <returns>Whether the window stays.</returns>
     private bool Closing()
     {
-        if (Kit.Layout != WindowLayout.Library)
+        if (Kit.Layout != WindowLayout.Library && !Kit.KeepsWorking)
         {
             application.Leave(startAgain: false);
             return true;
         }
 
-        // Omnesis keeps collecting. Starting it again shows this window.
+        // Omnesis keeps collecting, or finishes what setup began. Starting it again shows this window.
         Leave();
         application.Send(app => app.Visibility(false));
         return true;

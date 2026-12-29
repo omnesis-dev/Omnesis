@@ -54,6 +54,7 @@ type Row = typeof request & {
   rememberByDefault?: boolean;
   otherGoogleAccount?: boolean;
   revokedDevice?: boolean;
+  companion?: { kind: string; name: string };
   createdAt?: number;
 };
 async function show(value: Row = request, onDecision = vi.fn(), more: Record<string, unknown> = {}) {
@@ -424,6 +425,18 @@ test("when approving here needs the passkey, the button says so and no extra not
   );
 });
 
+test("a computer that brings its collector says so before the code", async () => {
+  await show({ ...request, companion: { kind: "collector", name: "Fictional laptop" } });
+  const words = "Approving also lets it collect sources from that computer.";
+  expect(norm(host.textContent)).toContain(words);
+  await act(async () => button("Yes, approve").click());
+  expect(api.decideCloudPairing).toHaveBeenLastCalledWith(request.requestId, true, undefined, {
+    companion: true,
+  });
+  await show({ ...request, requestId: "00000000-0000-4000-8000-000000000007" });
+  expect(norm(host.textContent)).not.toContain(words);
+});
+
 test("a request from a device the owner revoked says so before the code", async () => {
   await show({ ...request, revokedDevice: true } as typeof request);
   const note = host.querySelector(".cloud-pairing-revoked");
@@ -587,4 +600,24 @@ test("the deny note fits a passkey sign-in too, and Done puts it away", async ()
   expect(host.querySelector(".cloud-pairing-denied")).not.toBeNull();
   await act(async () => button("Done").click());
   expect(host.textContent).toBe("");
+});
+
+test("a computer that also collects is approved as one on a page that asks for the passkey", async () => {
+  const collecting = { ...request, companion: { kind: "collector", name: "Fictional laptop" } };
+  await show(collecting, vi.fn(), { stepUpRequired: true });
+  await act(async () => button("Yes, approve with passkey").click());
+  expect(api.decideCloudPairing).toHaveBeenLastCalledWith(request.requestId, true, undefined, {
+    stepUpAnnounced: true,
+    companion: true,
+  });
+  const approve = vi.fn().mockResolvedValue(undefined);
+  await show({ ...collecting, requestId: "00000000-0000-4000-8000-000000000005" }, vi.fn(), {
+    passkey: true,
+    approve,
+  });
+  await act(async () => button("Approve with passkey").click());
+  expect(approve).toHaveBeenLastCalledWith({
+    requestId: "00000000-0000-4000-8000-000000000005",
+    companion: true,
+  });
 });

@@ -16,6 +16,7 @@ const featureId = z.enum([
   "recordings",
   "realtimeCalling",
   "signInAnywhere",
+  "imageUnderstanding",
 ]);
 const update = z.object({ enabled: z.boolean() }).strict();
 

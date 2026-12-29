@@ -37,6 +37,20 @@ canonical upstream source where the complete text lives.
 
 ---
 
+## Image description eval captions
+
+`evals/image-captions/set.json` contains captions from
+[Localized Narratives](https://google.github.io/localized-narratives/) by Jordi
+Pont-Tuset, Jasper Uijlings, Soravit Changpinyo, Radu Soricut and Vittorio
+Ferrari, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The
+captions are unchanged; the entries were selected, and grouping and scoring
+fields added. The photos they describe, from
+[Open Images](https://storage.googleapis.com/openimages/web/index.html) (listed
+as CC BY 2.0), are not included; each entry names its source. This developer
+tool is not part of the published packages.
+
+---
+
 ## Transcription vocabulary common-word evidence
 
 `packages/gateway/src/transcribe/vocabulary/common-words-data.ts` contains an
@@ -79,11 +93,11 @@ Omnesis's AGPL. The dependency distributions retain their upstream notices.
 
 ## Codex runtime
 
-The desktop runtime includes **OpenAI Codex 0.179.0**, under **Apache-2.0**.
+The desktop runtime includes **OpenAI Codex 0.180.0**, under **Apache-2.0**.
 Its audited source is commit
-[`def35dcf1e9d26e96d542cbe87d9db15d088cb6b`](https://github.com/openai/codex/tree/def35dcf1e9d26e96d542cbe87d9db15d088cb6b).
-The unmodified upstream [license](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/LICENSE)
-and [notice](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/NOTICE)
+[`cc8ab2ea5654c15673ca3095fee461c88429a0c3`](https://github.com/openai/codex/tree/cc8ab2ea5654c15673ca3095fee461c88429a0c3).
+The unmodified upstream [license](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/LICENSE)
+and [notice](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/NOTICE)
 are retained under `scripts/desktop/licenses/codex/` and copied to the bundled
 runtime's `licenses/codex/`. The notice includes the upstream Ratatui attribution.
 These third-party texts are not relicensed under Omnesis's AGPL.
@@ -574,13 +588,14 @@ own source-availability / notice obligations.
 
 **Weak / library copyleft (LGPL-3.0) — the `sharp` / libvips native binaries:**
 
-- Transitive via **`sharp@0.34.5`** (a dependency of
+- Via **`sharp@0.35.6`** (a dependency of `@omnesis/collector` and
   `@omnesis/provider-whatsapp`, used for image processing). `sharp`'s own
-  JavaScript is Apache-2.0, but its bundled **libvips** native binaries are
-  LGPL-3.0. The prebuilt binary packages are:
-  - `@img/sharp-libvips-{darwin-arm64,darwin-x64,linux-arm,linux-arm64,linux-ppc64,linux-riscv64,linux-s390x,linux-x64,linuxmusl-arm64,linuxmusl-x64}@1.2.4` — **LGPL-3.0-or-later** (10 packages)
-  - `@img/sharp-win32-{arm64,ia32,x64}@0.34.5` — **Apache-2.0 AND LGPL-3.0-or-later** (3 packages)
-  - `@img/sharp-wasm32@0.34.5` — **Apache-2.0 AND LGPL-3.0-or-later AND MIT** (1 package)
+  JavaScript and its `@img/sharp-{darwin,linux,linuxmusl}-*` bindings are
+  Apache-2.0, but the bundled **libvips** native binaries are LGPL-3.0. The
+  prebuilt binary packages are:
+  - `@img/sharp-libvips-{darwin-arm64,darwin-x64,linux-arm,linux-arm64,linux-ppc64,linux-riscv64,linux-s390x,linux-x64,linuxmusl-arm64,linuxmusl-x64}@1.3.5` — **LGPL-3.0-or-later** (10 packages)
+  - `@img/sharp-win32-{arm64,ia32,x64}@0.35.6` — **Apache-2.0 AND LGPL-3.0-or-later** (3 packages)
+  - `@img/sharp-wasm32@0.35.6` — **Apache-2.0 AND LGPL-3.0-or-later AND MIT** (1 package)
 
   These ship as separate native binaries; the LGPL-3.0 relinking rights apply to
   the libvips portion.

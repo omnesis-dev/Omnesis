@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, pathPart, query } from "../../library/api.js";
+import { Pictures, previewRef } from "../../library/pictures.js";
 import { Model } from "../../runtime/model.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -16,21 +17,29 @@ const FEW = 5;
 const MANY = 50;
 
 const recent = z.object({
-  documents: z.array(
-    z.looseObject({
-      id: z.string(),
-      title: z.string().nullish(),
-      sourceCreatedAt: z.string().nullish(),
-    }),
-  ),
+  // Absent for a source that keeps no documents.
+  documents: z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        title: z.string().nullish(),
+        sourceCreatedAt: z.string().nullish(),
+        sourceUpdatedAt: z.string().nullish(),
+        preview: previewRef.nullish().catch(undefined),
+      }),
+    )
+    .default([]),
 });
+
+type RecentItem = z.infer<typeof recent>["documents"][number];
 
 /** The newest items of a source, following along while it collects. */
 export class RecentItems extends Model {
   readonly #app: App;
   readonly #sourceId: string;
+  readonly #pictures: Pictures;
   #failed = false;
-  #items: z.infer<typeof recent>["documents"] | undefined;
+  #items: RecentItem[] | undefined;
   #all = false;
   #reads = 0;
 
@@ -38,6 +47,8 @@ export class RecentItems extends Model {
     super();
     this.#app = app;
     this.#sourceId = sourceId;
+    this.#pictures = this.adopt(new Pictures(app));
+    this.own(app.library.followImageUnderstanding(() => this.changed()));
     this.every(REFRESH_MS, () => this.#read());
   }
 
@@ -76,16 +87,19 @@ export class RecentItems extends Model {
             onActivate: () => this.showAll(),
           }),
       },
-      shown.map((item) =>
-        ui.row({
+      shown.map((item) => {
+        const { preview } = item;
+        const changed = item.sourceUpdatedAt ?? item.sourceCreatedAt;
+        return ui.row({
           name: `source-recent-${item.id}`,
           title: item.title?.trim() || "Untitled",
-          value: item.sourceCreatedAt
-            ? this.#app.formats.relative(item.sourceCreatedAt)
-            : undefined,
+          subtitle: changed ? this.#app.formats.relative(changed) : undefined,
           onActivate: () => openDocument(this.#app, item.id, item),
-        }),
-      ),
+          trailing: this.#app.library.imageUnderstanding
+            ? this.#pictures.thumbnail(preview, item.title)
+            : this.#pictures.whole(preview, "", 40),
+        });
+      }),
     );
   }
 
@@ -94,12 +108,13 @@ export class RecentItems extends Model {
     try {
       const { documents } = await this.#app.library.api.json(
         "GET",
-        `/documents/recent/${pathPart(this.#sourceId)}${query({ limit: this.#all ? MANY : FEW + 1 })}`,
+        `/sources/${pathPart(this.#sourceId)}/recent${query({ limit: this.#all ? MANY : FEW + 1 })}`,
         recent,
       );
       // An answer to an earlier question may hold fewer items than are asked for now.
       if (this.disposed || read !== this.#reads) return;
       this.#items = documents;
+      this.#pictures.load(documents.map(({ preview }) => preview));
       this.#failed = false;
       this.changed();
     } catch (error) {

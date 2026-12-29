@@ -67,6 +67,11 @@ export class SourceRegistry {
    */
   private pendingRestarts = new Set<string>();
   /**
+   * Sources a sync was asked for while one was in flight. That run read the
+   * source's sync state before the request, so it looks again before it ends.
+   */
+  private askedDuringSync = new Set<string>();
+  /**
    * Sources this collector is configured for but is not hosting, because
    * instantiating them threw — an unreadable local database, a provider whose
    * context cannot be built, a discovery pass that finds no account. Keyed by
@@ -390,6 +395,16 @@ export class SourceRegistry {
     if (!status || status.state === "disabled") return false;
     this.armSync(sourceId);
     return true;
+  }
+
+  /** A sync was asked for while the source's run is in flight. */
+  noteAskedDuringSync(sourceId: string): void {
+    this.askedDuringSync.add(sourceId);
+  }
+
+  /** Whether a sync was asked for since the run in flight last looked. */
+  takeAskedDuringSync(sourceId: string): boolean {
+    return this.askedDuringSync.delete(sourceId);
   }
 
   private removeSourceInstances(instances: ReadonlySet<RegisteredSource>): void {

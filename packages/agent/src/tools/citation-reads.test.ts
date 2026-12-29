@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
+import { CAPTION_LABEL } from "@omnesis/core";
 import { buildBuiltinTools } from "./registry.js";
 import { CitationReads } from "./citation-reads.js";
 import { createFetchManyTool } from "./fetch-many.js";
@@ -14,6 +15,7 @@ function fixture(
   limit = 512,
   content = "Prism assembly is complete. Calibration is planned.",
   requiresCitationRead = true,
+  caption?: { text: string; model: string; createdAt: string },
 ) {
   let version = "one";
   let visible = true;
@@ -27,6 +29,7 @@ function fixture(
         document: {
           id: documentId,
           content,
+          ...(caption ? { caption } : {}),
           references: ["original"],
         },
         readSnapshot: { documentId, version },
@@ -91,6 +94,18 @@ async function cite(
   if (result.kind !== "annotate.batch") throw Error("Unexpected result");
   return result.items[0];
 }
+
+it("keeps the picture exception live when owner citation guidance replaces the usual schema", () => {
+  let enabled = false;
+  const hints = ownerRecallCitations(() => enabled);
+  const quoteHelp = () => hints.schema.shape.annotations.element.shape.quote.description;
+  expect(quoteHelp()).not.toContain("caption");
+  enabled = true;
+  expect(quoteHelp()).toContain("caption");
+  expect(hints.schema.shape.annotations.element.shape.documentId.description).toContain("OPEN");
+  enabled = false;
+  expect(quoteHelp()).not.toContain("caption");
+});
 
 it("suppresses progress even if a protected request fails before obtaining any receipt", async () => {
   const { port, citationReads } = fixture(512, undefined, false);
@@ -676,6 +691,81 @@ it("requires an actual explicit read, not annotate's hidden fetch or a wiki's re
     kind: "error",
     code: "citation_read_required",
   });
+});
+it("cites a picture for its description, and never as the document's own words", async () => {
+  const f = fixture(512, "harbour.png", true, {
+    text: "A red kite over a harbour.",
+    model: "vision-1",
+    createdAt: "2026-03-05T10:00:00.000Z",
+  });
+  expect(await cite(f, "original", "A red kite over a harbour.")).toMatchObject({
+    code: "citation_read_required",
+  });
+  await f.fetch.invoke({ documents: [{ documentId: "original" }] }, ctx);
+  for (const quote of [
+    "red kite  over a harbour",
+    "a red kite, over a harbour",
+    `${CAPTION_LABEL} A red kite over a harbour.`,
+  ]) {
+    const result = await f.cite.invoke(
+      { annotations: [{ documentId: "original", quote, quoteAuthor: "You", note: "The kite" }] },
+      ctx,
+    );
+    if (result.kind !== "annotate.batch") throw Error("Unexpected result");
+    const [cited] = result.items;
+    expect(cited).toMatchObject({
+      kind: "annotate.recorded",
+      documentId: "original",
+      note: "The kite",
+    });
+    expect((cited as { quote?: string }).quote).toBeUndefined();
+    expect((cited as { quoteAuthor?: string }).quoteAuthor).toBeUndefined();
+    expect((cited as { quoteIsSelf?: boolean }).quoteIsSelf).toBeUndefined();
+  }
+  expect(await cite(f, "original", "harbour.png")).toMatchObject({ quote: "harbour.png" });
+  expect(await cite(f, "original", "A blue kite")).toMatchObject({ kind: "error" });
+});
+it("ties a partial read to the caption it saw, without treating that caption as source text", async () => {
+  const photo = { text: "Painted cliffs", model: "vision-1", createdAt: "2026-03-05T10:00:00Z" };
+  const f = fixture(512, "The coast at dusk.", true, photo);
+  const first = (await f.port.fetch("original"))!;
+  const span = { offset: 0, length: 9 };
+  const original = { ...first, document: { content: "The coast at dusk." } };
+  f.citationReads.record(ctx, original, false, span);
+  const missing = { code: "citation_read_required" };
+  expect(await cite(f, "original", photo.text)).toMatchObject(missing);
+  expect(await cite(f, "original", "The coast")).toMatchObject({ quote: "The coast" });
+  f.citationReads.record(ctx, first, false, span);
+  expect(await cite(f, "original", photo.text)).toMatchObject({
+    kind: "annotate.recorded",
+    quote: undefined,
+  });
+  photo.text = "A distant sail";
+  expect(await cite(f, "original", photo.text)).toMatchObject(missing);
+  expect(await cite(f, "original", "dusk")).toMatchObject(missing);
+});
+
+it("drops a quote of the description also where no read is required first", async () => {
+  const f = fixture(512, "A harbour.", true, {
+    text: "A red kite over a harbour.",
+    model: "vision-1",
+    createdAt: "2026-03-05T10:00:00.000Z",
+  });
+  const tool = createAnnotateManyTool({ port: { ...f.port, requiresCitationRead: false } });
+  const result = await tool.invoke(
+    {
+      annotations: [
+        { documentId: "original", quote: "A red kite" },
+        { documentId: "original", quote: "A harbour." },
+      ],
+    },
+    ctx,
+  );
+  if (result.kind !== "annotate.batch") throw Error("Unexpected result");
+  expect(result.items.map((item) => (item as { quote?: string }).quote)).toEqual([
+    undefined,
+    "A harbour.",
+  ]);
 });
 it("rechecks revision, privacy and turn isolation before recording", async () => {
   const f = fixture();

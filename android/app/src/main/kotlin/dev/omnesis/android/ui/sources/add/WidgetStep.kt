@@ -70,7 +70,6 @@ internal fun WidgetStep(signIn: SourceSignIn, widget: SignInStep.Widget, origins
     }
     LaunchedEffect(widget) { if (!isInspected) open() }
 
-    SetupHeading(widget.title, widget.instructions)
     when (delivered) {
         0 -> SetupLead(stringResource(R.string.add_source_widget_complete))
         1 -> SetupNote(NoteTone.SUCCESS, text = stringResource(R.string.add_source_widget_one))

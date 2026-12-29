@@ -79,7 +79,7 @@ test.skipIf(process.platform === "win32")(
   async () => {
     const f = await fixture();
     const actualSpec = await codexKeychainFixtureSpec("arm64");
-    expect(actualSpec.version).toBe("0.179.0");
+    expect(actualSpec.version).toBe("0.180.0");
     const distribution = join(f.root, "reviewed-layout");
     const executable = join(distribution, "package/vendor/aarch64-apple-darwin/bin/codex");
     await mkdir(join(distribution, "package/vendor/aarch64-apple-darwin/bin"), { recursive: true });
@@ -206,13 +206,13 @@ test("admitted preflight prepares the selected host architecture before native t
     f.root,
   );
   expect(prepareBackend).toHaveBeenCalledWith({
-    output: join(f.root, "macos-experimental/.codex-backend-fixture"),
+    output: join(f.root, "desktop/src/Omnesis.Desktop.MacOS/.codex-backend-fixture"),
   });
   expect(run).toHaveBeenCalledWith("ssh", ["fixture-build-host", "uname -sm"], expect.any(Object));
   expect(prepare).toHaveBeenCalledWith(
     expect.objectContaining({
       architecture: "x64",
-      output: join(f.root, "macos-experimental/.codex-keychain-fixture"),
+      output: join(f.root, "desktop/src/Omnesis.Desktop.MacOS/.codex-keychain-fixture"),
     }),
   );
 });

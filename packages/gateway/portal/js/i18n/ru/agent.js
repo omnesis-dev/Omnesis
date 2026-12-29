@@ -301,6 +301,7 @@ export const agent = {
   "agent.tasks.save": "Сохранить",
   "agent.tasks.loadingHistory": "Загрузка истории…",
   "agent.tasks.noHistory": "Истории пока нет.",
+  "agent.tasks.changeDetails": "Подробности изменения задачи «{title}»",
   "agent.tasks.automaticToday": "Изменения от Omnesis за сегодня ({count})",
   "agent.tasks.latestChanges": "Показаны последние изменения ({shown} из {total}).",
   "agent.tasks.automaticDone": "Omnesis отметил задачу как выполненную",

@@ -211,6 +211,7 @@ export const en = {
   "chrome.popup.hostExcluded": "{host} is excluded.",
   "chrome.popup.excludeHost": "Exclude {host}",
   "chrome.popup.excludeFailed": "Could not exclude {host}: {error}",
+  "chrome.popup.viaRelay": "through the Omnesis relay",
   "chrome.popup.stateUnpaired": "Not paired",
   "chrome.popup.statePaused": "Paused",
   "chrome.popup.stateNotSyncing": "Not syncing",

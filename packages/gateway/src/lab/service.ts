@@ -11,7 +11,7 @@ export class LabService {
   constructor(
     private readonly db: Database.Database,
     private readonly writes: Pick<WriteGate, "setLabFlag">,
-    private readonly changed?: () => Promise<void>,
+    private readonly changed?: (id: LabFeatureId) => Promise<void>,
   ) {}
 
   flags() {
@@ -29,10 +29,10 @@ export class LabService {
   async set(id: LabFeatureId, enabled: boolean) {
     await this.writes.setLabFlag(id, enabled);
     try {
-      await this.changed?.();
+      await this.changed?.(id);
     } catch (error) {
       createLogger("gateway:lab").warn(
-        `Agent feature refresh failed: ${error instanceof Error ? error.message : String(error)}`,
+        `A switched Lab feature was not applied everywhere: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     return this.snapshot();

@@ -12,6 +12,18 @@ export const sources = {
   "sources.resync.cancel": "取消",
   "sources.resync.confirmDelete": "删除并重新同步",
   "sources.resync.confirm": "重新同步",
+  "sources.resync.picturesTitle": "仅图片",
+  "sources.resync.picturesBody": "重新读取 {label} 中的图片，并添加缺少的图片。",
+  "sources.resync.pdfsTitle": "仅 PDF",
+  "sources.resync.pdfsBody": "重新读取 {label} 中的 PDF，并添加缺少的文字。",
+  "sources.resync.mayMiss": "服务不再保留的文件无法获取。",
+  "sources.pass.running": "已检查 {seen}，已添加 {added}",
+  "sources.pass.wholePictures": "正在为图片重新读取全部内容",
+  "sources.pass.wholePdfs": "正在为 PDF 重新读取全部内容",
+  "sources.pass.pdfsKept": "已获取的 PDF 会保留。",
+  "sources.pass.pdfsUnread": { other: "有 {failed} 个 PDF 无法获取。" },
+  "sources.pass.stopAria": "停止 {source} 的“{content}”",
+  "sources.pass.againAria": "重试 {source} 的“{content}”",
   "sources.notices.problem": {
     "other": "{count} 个问题"
   },
@@ -177,6 +189,7 @@ export const sources = {
   "sources.resyncNote.alreadySyncing": {
     "other": "{names} 已在同步中"
   },
+  "sources.resyncNote.afterSync": "当前同步结束后将在 {names} 上开始",
   "sources.resyncNote.paused": "该数据源在 {names} 上已暂停；恢复后会重新同步",
   "sources.resyncNote.headStarted": "重新同步：{verdicts}",
   "sources.resyncNote.headSkipped": "已跳过重新同步；{verdicts}",
@@ -312,7 +325,9 @@ export const sources = {
   "sources.add.alreadyConfiguredList": "已配置：{list}",
   "sources.add.connectDifferent": "+ 连接其他 {name} 账号",
   "sources.add.doneAddedTitle": "已添加 {name}。",
-  "sources.add.doneAddedTail": "将在下一周期同步。",
+  "sources.add.doneAddedTail": "Omnesis 正在读取。",
+  "sources.add.doneConnectedAs": "已连接为 {account}。",
+  "sources.add.doneRenewed": "{account} 之前已连接。登录已更新。",
   "sources.add.doneJoinedTitle": "{device} 已加入 {id}",
   "sources.add.doneJoinedMembers": "（{count} 个成员）。",
   "sources.add.doneJoinedReauth": "如果需要登录，请在数据源页面重新授权。",

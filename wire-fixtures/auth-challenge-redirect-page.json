@@ -9,7 +9,35 @@
     "via": "page",
     "page": "https://signin.example.com/return",
     "otherWay": [
-      "page"
+      "https://signin.example.com/return"
+    ],
+    "ways": [
+      {
+        "via": "gateway",
+        "address": "https://omnesis.example.com/oauth/callback",
+        "skip": [
+          "https://signin.example.com/return",
+          "localhost"
+        ],
+        "passedOver": true
+      },
+      {
+        "via": "page",
+        "address": "https://signin.example.com/return",
+        "skip": [
+          "https://omnesis.example.com/oauth/callback",
+          "localhost"
+        ],
+        "current": true
+      },
+      {
+        "via": "loopback",
+        "address": "http://localhost:3000/oauth2callback",
+        "skip": [
+          "https://omnesis.example.com/oauth/callback",
+          "https://signin.example.com/return"
+        ]
+      }
     ],
     "catchable": true
   },

@@ -11,6 +11,8 @@ struct SourceDepartureConfirmation: View {
     @Environment(\.dismiss) private var dismiss
     var sourceName: String
     var wholeSource = false
+    /// What this source adds to the explanation.
+    var note: String?
     var onConfirm: () -> Void
 
     var body: some View {
@@ -27,7 +29,8 @@ struct SourceDepartureConfirmation: View {
         ) {
             PageHeader(
                 title: sourceName,
-                detail: wholeSource ? SourceDepartureCopy.removeBody : SourceDepartureCopy.leaveBody
+                detail: [wholeSource ? SourceDepartureCopy.removeBody : SourceDepartureCopy.leaveBody, note]
+                    .compactMap(\.self).joined(separator: "\n\n")
             )
             ConsequenceDetails(text: wholeSource ? SourceDepartureCopy.removeDetails : SourceDepartureCopy.leaveDetails)
         }

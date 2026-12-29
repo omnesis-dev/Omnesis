@@ -60,7 +60,7 @@ final class AdminCoordinatorInternalSourcesTests: XCTestCase {
         let actions: [() async throws -> Void] = [
             { try await coord.triggerSync(sourceId: "example-internal") },
             { try await coord.setEnabled(sourceId: "example-internal", enabled: false) },
-            { try await coord.resync(sourceId: "example-internal", mode: .fromScratch) },
+            { try await coord.resync(sourceId: "example-internal", SourceResyncRequest(mode: .fromScratch)) },
             { try await coord.removeSource(sourceId: "example-internal") },
         ]
         for action in actions {
@@ -83,5 +83,27 @@ final class AdminCoordinatorInternalSourcesTests: XCTestCase {
         XCTAssertEqual(record.type, "example-internal")
         XCTAssertEqual(record.accountId, "example-internal")
         XCTAssertTrue(record.enabled)
+    }
+
+    /// What the app does outside its screens for a gateway feature follows the
+    /// status as it is read, and ends when the pairing does.
+    func testEachStatusIsAnnouncedAndItsLossToo() async throws {
+        let coord = AdminCoordinator()
+        var announced: [Bool?] = []
+        coord.setOnStatusChanged { announced.append($0?.imageUnderstandingEnabled) }
+        let session = MockSession()
+        session.responder = { request in
+            let body = request.url?.path == "/status"
+                ? #"{"documents":{"total":0,"bySource":{}},"lab":{"imageUnderstanding":true}}"# : "{}"
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        try coord.injectSearchClientForTesting(SearchClient(
+            baseURL: XCTUnwrap(URL(string: "https://gateway.example.com")),
+            token: "token",
+            session: session
+        ))
+        await coord.refreshGatewayStats()
+        coord.stopAdmin()
+        XCTAssertEqual(announced, [true, nil])
     }
 }

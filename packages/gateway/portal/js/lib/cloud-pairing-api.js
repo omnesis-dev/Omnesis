@@ -19,14 +19,23 @@ export async function cloudPairingRequests() {
   return response.json();
 }
 
-/** `stepUpAnnounced`: the button already said the passkey comes next, so no note before it. */
-export async function decideCloudPairing(requestId, approve, trustSignIn, { stepUpAnnounced } = {}) {
+/**
+ * `stepUpAnnounced`: the button already said the passkey comes next, so no note before it.
+ * `companion`: the page said that the request's collector joins as well.
+ */
+export async function decideCloudPairing(
+  requestId,
+  approve,
+  trustSignIn,
+  { stepUpAnnounced, companion } = {},
+) {
   const response = await apiFetch("/admin/cloud-pairing/decision", {
     method: "POST",
     body: JSON.stringify({
       requestId,
       approve,
       ...(trustSignIn === undefined ? {} : { trustSignIn }),
+      ...(companion ? { companion: true } : {}),
     }),
     ...(stepUpAnnounced ? { stepUpAnnounced: true } : {}),
   });

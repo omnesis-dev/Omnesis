@@ -41,7 +41,7 @@ posixTest.each(["api-context-fixture.mjs", "scripted-agent.mjs"])(
     const preload = join(home, "pause-write.cjs");
     await writeFile(preload, shim, { mode: 0o600 });
     const script = fileURLToPath(
-      new URL(`../../macos-experimental/Tests/Support/${name}`, import.meta.url),
+      new URL(`../../desktop/src/Omnesis.Desktop.MacOS/Tests/Support/${name}`, import.meta.url),
     );
     const child = spawn(process.execPath, ["--require", preload, script], {
       cwd: home,

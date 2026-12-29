@@ -32,8 +32,8 @@
         "evals/brain-life/awareness/{index,budget,passive,arrival-run,arrival-replay,return-run,pressure,links}.mts",
         "evals/universes/*/_build/*.mjs",
         "evals/universes/*/agent-demos/_build/*.mjs",
-        "macos-experimental/Tests/Support/scripted-agent.mjs",
-        "macos-experimental/Tests/Support/api-context-fixture.mjs",
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/Support/scripted-agent.mjs",
+        "desktop/src/Omnesis.Desktop.MacOS/Tests/Support/api-context-fixture.mjs",
         "scripts/desktop/codex-backend-test-program.mjs",
         "scripts/desktop/private-key-test-program.mjs",
         "scripts/desktop/test-account-container.mjs",
@@ -117,6 +117,7 @@
         "src/**/*.test.ts",
         "src/e2e/brain-bench/codex-fixture.mjs",
         "src/e2e/native-live-fixture.ts",
+        "src/e2e/picture-stage.ts",
         "src/e2e/fixtures/transcript-publication-entry.ts",
         "src/e2e/fixtures/disk-space-entry.ts"
       ],

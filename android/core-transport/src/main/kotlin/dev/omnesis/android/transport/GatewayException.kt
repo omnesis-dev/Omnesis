@@ -30,7 +30,8 @@ sealed class GatewayException(message: String? = null, cause: Throwable? = null)
      * structured `detail`, when it carried one (a step-up refusal names the
      * request to confirm there), and [userMessage] the envelope's `message`, a
      * sentence the gateway wrote for the person when a refusal carries one (a
-     * refused access level save names why it was refused).
+     * refused access level save names why it was refused). [retryAfterSeconds] is the
+     * response's `Retry-After`, when it gave one in seconds.
      */
     class ServerError(
         val status: Int,
@@ -38,6 +39,7 @@ sealed class GatewayException(message: String? = null, cause: Throwable? = null)
         val code: String? = null,
         val detail: JsonElement? = null,
         val userMessage: String? = null,
+        val retryAfterSeconds: Long? = null,
     ) : GatewayException("server error $status")
     class InvalidResponse(detail: String) : GatewayException(detail)
     class Decoding(detail: String, cause: Throwable? = null) : GatewayException(detail, cause)

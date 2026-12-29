@@ -15,6 +15,7 @@ import { sourceRow, type DeviceRow, type Library, type SourceRow } from "../../l
 import { Model } from "../../runtime/model.js";
 import { AccessCheck } from "./access.js";
 import { CredentialsStep, publicOrigin, type CredentialValues } from "./credentials.js";
+import { spokenError } from "./health.js";
 import { canCollect, deviceName, thisCollector } from "./identity.js";
 import { sourcePolicy } from "./policy.js";
 import { matches, settingProblem } from "./settings-editing.js";
@@ -28,7 +29,17 @@ export interface SetupTarget {
   readonly deviceId: string;
 }
 
-export type Recovery = "retry" | "finish" | "credentials" | "account";
+export type Recovery = "retry" | "finish" | "credentials" | "reenter" | "account";
+
+/** What came of a setup, by the accounts it was about. */
+export interface Outcome {
+  /** New in the library. */
+  readonly added: readonly string[];
+  /** In the library before, and collected with a new sign-in from here on. */
+  readonly renewed: readonly string[];
+  /** Something set up stays paused. */
+  readonly paused: boolean;
+}
 
 export type SetupStage =
   | { readonly kind: "form" }
@@ -38,7 +49,9 @@ export type SetupStage =
   | { readonly kind: "signIn"; readonly step: SignIn }
   | { readonly kind: "accounts"; readonly accounts: readonly string[] }
   | { readonly kind: "move"; readonly source: SourceRow }
-  | { readonly kind: "done"; readonly paused: boolean }
+  | { readonly kind: "done"; readonly outcome: Outcome }
+  /** The owner turned the request down at the provider. */
+  | { readonly kind: "cancelled"; readonly message: string }
   | {
       readonly kind: "failed";
       readonly title: string;
@@ -76,6 +89,14 @@ interface SignedIn {
   readonly descriptor: SourceDescriptor;
   readonly accounts: readonly string[];
 }
+
+/** What the owner typed before leaving, kept while the library is open. Never a secret. */
+interface Draft {
+  readonly shared: ReadonlyMap<string, string>;
+  readonly own: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly settings: ReadonlyMap<string, string | boolean>;
+}
+const drafts = new WeakMap<Library, Map<string, Draft>>();
 
 type Values = Readonly<Record<string, string>>;
 /** What the owner decided on a page that stopped the setup. */
@@ -125,6 +146,7 @@ export class SetupFlow extends Model {
     this.type = type;
     this.target = target;
     this.#deviceId = target?.deviceId;
+    if (!target) this.#resume();
     this.own(() => this.#abandon());
     if (target?.purpose === "signIn") void this.#run({});
     else this.follow();
@@ -254,7 +276,7 @@ export class SetupFlow extends Model {
     }
     void this.#run({
       another: how === "account",
-      credentials: how === "credentials",
+      credentials: how === "credentials" || how === "reenter",
       ...(how === "finish" ? { signedIn: this.#signedIn } : {}),
     });
   }
@@ -278,6 +300,38 @@ export class SetupFlow extends Model {
     let own = this.#own.get(device);
     if (!own) this.#own.set(device, (own = new Map()));
     return own;
+  }
+
+  /** Takes up the form as its owner left it. */
+  #resume(): void {
+    const draft = drafts.get(this.#library)?.get(this.type);
+    if (draft) {
+      for (const [name, value] of draft.shared) this.#shared.set(name, value);
+      for (const [device, values] of draft.own) this.#own.set(device, new Map(values));
+      for (const [name, value] of draft.settings) this.#settings.set(name, value);
+    }
+    this.own(() => this.#keep());
+  }
+
+  #keep(): void {
+    const kept = drafts.get(this.#library) ?? new Map<string, Draft>();
+    drafts.set(this.#library, kept);
+    kept.delete(this.type);
+    const { descriptor } = this;
+    if (this.#stage.kind === "done" || !descriptor) return;
+    const secret = new Set([
+      ...(descriptor.params ?? []).filter(({ type }) => type === "secret").map(({ name }) => name),
+      ...(descriptor.settings ?? [])
+        .filter(({ kind }) => kind === "secret")
+        .map(({ name }) => name),
+    ]);
+    const plain = <T>(values: ReadonlyMap<string, T>): Map<string, T> =>
+      new Map([...values].filter(([name]) => !secret.has(name)));
+    kept.set(this.type, {
+      shared: plain(this.#shared),
+      own: new Map([...this.#own].map(([device, values]) => [device, plain(values)])),
+      settings: plain(this.#settings),
+    });
   }
 
   #abandon(): void {
@@ -346,14 +400,16 @@ export class SetupFlow extends Model {
         } else ready = { descriptor, accounts: [await this.#onlyAccount(descriptor, signal)] };
       }
       const { descriptor, accounts } = ready;
-      const paused = repairs
+      const outcome = repairs
         ? await this.#finishRepair(descriptor, accounts, signal)
         : await this.#add(descriptor, accounts, signal);
       this.#accountKey = undefined;
       this.#signedIn = undefined;
+      // The library names the accounts it has.
+      await this.#library.refresh();
+      signal.throwIfAborted();
       this.#busy = false;
-      this.#show({ kind: "done", paused });
-      void this.#library.refresh();
+      this.#show({ kind: "done", outcome });
       void this.#library.health.refresh();
     } catch (error) {
       if (isAbort(error) || signal.aborted || this.disposed) return;
@@ -364,19 +420,27 @@ export class SetupFlow extends Model {
 
   #fail(error: unknown): void {
     const name = this.descriptor?.name ?? "this source";
-    const message = plainFailure(error, FALLBACK);
+    const message = spokenError(plainFailure(error, FALLBACK));
     const authenticates = this.descriptor?.hasAuthFlow === true;
     if (error instanceof SignInFailure) {
+      this.#retryAt = 0;
+      if (error.cancelled) {
+        this.#show({ kind: "cancelled", message });
+        return;
+      }
       this.#retryAt = error.retryAt ?? 0;
+      const reenters = error.keyRefused && this.descriptor?.credentials;
       this.#show({
         kind: "failed",
         title: "Sign-in didn’t finish",
         message,
-        offers: [
-          ...(error.final ? [] : (["retry"] as const)),
-          ...(this.descriptor?.credentials ? (["credentials"] as const) : []),
-          ...(this.target ? [] : (["account"] as const)),
-        ],
+        offers: reenters
+          ? ["reenter"]
+          : [
+              ...(error.final ? [] : (["retry"] as const)),
+              ...(this.descriptor?.credentials ? (["credentials"] as const) : []),
+              ...(this.target ? [] : (["account"] as const)),
+            ],
       });
       return;
     }
@@ -407,6 +471,20 @@ export class SetupFlow extends Model {
       throw new OwnerError(
         "The chosen computer can’t collect this source right now. Make sure it’s on and connected.",
       );
+    }
+    if (this.target?.purpose === "signIn") {
+      const row = library.sources?.find(({ id }) => id === this.target?.source.id);
+      if (
+        library.failure ||
+        !row ||
+        row.type !== this.type ||
+        row.accountId !== this.target.source.accountId ||
+        !sourcePolicy(row, library.devices ?? []).eligible.includes(id)
+      ) {
+        throw new OwnerError(
+          "Omnesis couldn’t confirm which computer collects this account. Check Sources and try again.",
+        );
+      }
     }
     const descriptor = await library.descriptors.forDevice(id, this.type);
     signal.throwIfAborted();
@@ -685,21 +763,20 @@ export class SetupFlow extends Model {
     descriptor: SourceDescriptor,
     accounts: readonly string[],
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<Outcome> {
     const { source } = this.target!;
     if (!accounts.includes(source.accountId)) {
       throw new SignInAgain(OTHER_ACCOUNT);
     }
     await this.#loadSignIn(descriptor, source.accountId, signal);
-    return !source.enabled;
+    return { added: [], renewed: [source.accountId], paused: !source.enabled };
   }
 
-  /** Resolves to whether what was set up stays paused. */
   async #add(
     before: SourceDescriptor,
     accounts: readonly string[],
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<Outcome> {
     if (this.#stage.kind !== "working") {
       this.#show({ kind: "working", label: ADDING });
     }
@@ -710,6 +787,8 @@ export class SetupFlow extends Model {
       );
     }
     const { target } = this;
+    const added: string[] = [];
+    const renewed: string[] = [];
     let paused = false;
     for (const account of accounts) {
       if (target && account !== target.source.accountId) {
@@ -725,12 +804,18 @@ export class SetupFlow extends Model {
       // A computer that does not collect the source yet is checked for what was chosen on it here.
       const collected = source && this.#collectsHere(source) ? source.id : undefined;
       await this.#access(descriptor, signal, account, collected);
-      if (source) paused = (await this.#reuse(descriptor, source, signal)) || paused;
-      else if (target) {
+      if (source) {
+        const now = await this.#reuse(descriptor, source, signal);
+        if (now === "renewed") renewed.push(account);
+        if (now === "paused") paused = true;
+      } else if (target) {
         throw new OwnerError("This source was removed in the meantime. Add it again from Sources.");
-      } else await this.#create(descriptor, account, signal);
+      } else {
+        await this.#create(descriptor, account, signal);
+        added.push(account);
+      }
     }
-    return paused;
+    return { added, renewed, paused };
   }
 
   async #create(descriptor: SourceDescriptor, account: string, signal: AbortSignal) {
@@ -762,14 +847,17 @@ export class SetupFlow extends Model {
     descriptor: SourceDescriptor,
     source: SourceRow,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<"collecting" | "renewed" | "paused"> {
     const { api } = this.#library;
     const path = `/admin/sources/${pathPart(source.id)}`;
     if (this.#collectsHere(source)) {
       if (!source.enabled) await api.send("PATCH", path, { signal, body: { enabled: true } });
-      // The computer keeps collecting with the sign-in it had until it is told of the new one.
-      else if (this.#signedIn) await this.#loadSignIn(descriptor, source.accountId, signal);
-      return false;
+      else if (this.#signedIn) {
+        // The computer keeps collecting with the sign-in it had until it is told of the new one.
+        await this.#loadSignIn(descriptor, source.accountId, signal);
+        return "renewed";
+      }
+      return "collecting";
     }
     const { historical } = sourcePolicy(source, this.#library.devices ?? []);
     const names = memberParamNames(descriptor);
@@ -780,9 +868,9 @@ export class SetupFlow extends Model {
         signal,
         body: { deviceId: this.#deviceId, ...(memberConfig ? { memberConfig } : {}) },
       });
-      if (!historical) return !source.enabled;
+      if (!historical) return source.enabled ? "collecting" : "paused";
       if (!source.enabled) await api.send("PATCH", path, { signal, body: { enabled: true } });
-      return false;
+      return "collecting";
     }
     if (!historical) {
       if (this.target?.purpose !== "move") {
@@ -800,6 +888,6 @@ export class SetupFlow extends Model {
         ...(memberConfig ? { memberConfig } : {}),
       },
     });
-    return !historical && !current.source.enabled;
+    return historical || current.source.enabled ? "collecting" : "paused";
   }
 }

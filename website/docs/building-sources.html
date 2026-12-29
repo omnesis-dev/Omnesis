@@ -890,8 +890,11 @@ export default defineSource({
           not an opportunity to connect a different account. Report failure with a typed
           <code>AuthFailure</code> — <code>credential-rejected</code>, <code>denied</code>,
           <code>unavailable</code>, <code>identity-mismatch</code> and the rest — with a
-          <code>remedy</code> the operator can act on, and keep secrets out of notices and logs. The
-          older <code>authFlow</code> and boolean auth hooks remain only as compatibility paths.
+          <code>remedy</code> the operator can act on, and keep secrets out of notices and logs. Use
+          <code>credential-rejected</code> only for credentials the user can enter again: the
+          clients answer it by reopening the credentials form. Use <code>denied</code> when the user
+          declined on the provider's page, which the clients show as a cancelled sign-in. The older
+          <code>authFlow</code> and boolean auth hooks remain only as compatibility paths.
         </p>
         <p>
           <code>credentialState()</code> describes locally stored credential state without a network
@@ -1128,6 +1131,18 @@ const { content, items } = out.finish();</pre>
           <code>host.previews</code> and so makes none; the previews it saved before stay. When the
           setting is turned back on, the source is lent the sink again, and one that wants the
           documents written meanwhile to get their previews offers them on its own schedule.
+        </p>
+
+        <h3 id="content-state">When a reading says less than the stored one</h3>
+        <p>
+          A file or a message read again can come back with less than was read before: a download
+          fails, OCR stops halfway, a body is not fetched yet. The source says so in
+          <code>metadata.contentState</code>: <code>pending</code> when the content was not fetched,
+          <code>description</code> when the text only describes the file, <code>partial</code> when
+          some of it is missing; a document that holds everything leaves it out. While the item
+          itself is unchanged, the gateway keeps the stored content when the new reading says less,
+          so a source declares the state and never has to compare. The item's title, link, folder
+          and other details still follow the latest read. The SDK's attachment helpers set it.
         </p>
 
         <h3 id="describing-records">Describing your records</h3>

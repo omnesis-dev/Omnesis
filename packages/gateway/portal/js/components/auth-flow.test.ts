@@ -5,12 +5,14 @@ import { describe, test, expect } from "vitest";
 import {
   canUseSignInPage,
   completedAccountIds,
+  declinedText,
   extensionSignIn,
   offersAuthCodePaste,
   pageSignInUrl,
   parseAuthCodeInput,
   reduceAuthEvent,
   redirectsToLoopback,
+  returnWays,
   // @ts-expect-error — sibling .js module, no .d.ts in the portal tree.
 } from "./auth-flow.js";
 
@@ -265,24 +267,24 @@ describe("parseAuthCodeInput", () => {
 
   test("URL without a code param throws", () => {
     expect(() => parseAuthCodeInput("https://example.com/?state=flow-1")).toThrow(
-      /No `code` query parameter/,
+      /not the last page’s address/,
     );
   });
 
   test("empty input throws", () => {
-    expect(() => parseAuthCodeInput("   ")).toThrow(/Empty input/);
+    expect(() => parseAuthCodeInput("   ")).toThrow(/Paste the address/);
   });
 
   test("input with internal whitespace throws", () => {
-    expect(() => parseAuthCodeInput("not a code")).toThrow(/doesn't look like/);
+    expect(() => parseAuthCodeInput("not a code")).toThrow(/does not look right/);
   });
 
   test("malformed percent-encoding throws", () => {
-    expect(() => parseAuthCodeInput("abc%zz")).toThrow(/could not be decoded/);
+    expect(() => parseAuthCodeInput("abc%zz")).toThrow(/is damaged/);
   });
 
   test("unparseable https:// prefix throws the URL guidance", () => {
-    expect(() => parseAuthCodeInput("https://")).toThrow(/could not be parsed/);
+    expect(() => parseAuthCodeInput("https://")).toThrow(/is not complete/);
   });
 });
 
@@ -536,6 +538,50 @@ describe("a sign-in that resolves several accounts", () => {
     expect(completedAccountIds({ accountId: "a", accountIds: [] })).toEqual(["a"]);
     expect(completedAccountIds({ accountId: "a" })).toEqual(["a"]);
     expect(completedAccountIds({})).toBeNull();
+  });
+});
+
+describe("how a sign-in that connected nothing ended", () => {
+  const ended = (payload: Record<string, unknown>) =>
+    reduceAuthEvent({ flowId: "f" }, { type: "complete", ok: false, ...payload }, "f").next;
+
+  test("keeps the code that says what to offer next", () => {
+    expect(ended({ code: "denied", error: "Nothing was connected." }).code).toBe("denied");
+    expect(ended({ code: "credential-rejected", error: "Wrong." }).code).toBe("credential-rejected");
+    expect(ended({ error: "Broken." })).not.toHaveProperty("code");
+  });
+});
+
+describe("a declined sign-in", () => {
+  test("says so, and keeps the reason and the remedy a source gave", () => {
+    const nothing = "Nothing was connected.";
+    expect(declinedText({ code: "denied", error: nothing })).toEqual({
+      title: "Sign-in cancelled",
+      body: nothing,
+    });
+    expect(declinedText({ code: "denied" }).title).toBe("Sign-in cancelled");
+    expect(declinedText({ code: "denied", error: "The token was refused." })).toEqual({
+      title: nothing,
+      body: "The token was refused.",
+    });
+  });
+});
+
+describe("the ways a sign-in could come back", () => {
+  const gateway = { via: "gateway", address: "https://omnesis.example.com/oauth/callback", skip: ["localhost"] };
+
+  test("are those this client can name and start over on", () => {
+    expect(
+      returnWays({
+        ways: [gateway, { ...gateway, via: "carrier-pigeon" }, { via: "page", skip: [] }, null, { ...gateway, skip: null }],
+      }),
+    ).toEqual([gateway]);
+  });
+
+  test("are none when the collector lists none", () => {
+    expect(returnWays({ otherWay: ["localhost"] })).toEqual([]);
+    expect(returnWays({ ways: null })).toEqual([]);
+    expect(returnWays(null)).toEqual([]);
   });
 });
 

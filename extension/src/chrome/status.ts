@@ -35,6 +35,8 @@ import type {
 export interface CaptureStatus {
   paired: boolean;
   gatewayUrl: string | null;
+  /** Requests go through the Omnesis relay because the paired address does not answer. */
+  viaRelay: boolean;
   /** The gateway's product version as last read from its health check, or null. */
   gatewayVersion: string | null;
   /** This extension build's product version (from its manifest), or null when unknown. */
@@ -90,6 +92,8 @@ export interface ComposeStatusDeps {
   hostPermissionOk: boolean;
   store: DurableStore;
   now: number;
+  /** Whether the address in use is the Omnesis relay's rather than the paired one. */
+  viaRelay?: boolean;
   /** This extension build's product version; the popup compares it with the gateway's. */
   extensionVersion?: string;
 }
@@ -109,6 +113,7 @@ export async function composeStatus(deps: ComposeStatusDeps): Promise<CaptureSta
     return {
       paired,
       gatewayUrl: config?.gatewayUrl ?? null,
+      viaRelay: false,
       gatewayVersion: config?.gatewayVersion ?? null,
       extensionVersion,
       pairedAt: config?.pairedAt ?? null,
@@ -179,6 +184,7 @@ export async function composeStatus(deps: ComposeStatusDeps): Promise<CaptureSta
   return {
     paired: true,
     gatewayUrl: config.gatewayUrl,
+    viaRelay: deps.viaRelay ?? false,
     gatewayVersion: config.gatewayVersion ?? null,
     extensionVersion,
     pairedAt: config.pairedAt,

@@ -27,6 +27,7 @@ import { GraphTimelinePanel } from "../components/graph-card.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { DocumentPreview } from "../components/document-preview.js";
 import { AttachmentStrip } from "../components/attachment-strip.js";
+import { ImageCaption } from "../components/image-caption.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
@@ -291,6 +292,7 @@ export function DocumentView({ id, itemId = null }) {
       <div class="doc-layout">
         <div class="doc-main">
           <${DocumentPreview} preview=${doc.preview} title=${doc.title} />
+          <${ImageCaption} caption=${doc.caption} />
           <${AttachmentStrip} attachments=${attachmentChildren} attachmentInfos=${meta.extra?.attachments} />
           <${ContinuationNav} continuation=${doc.continuation} />
           <${ItemElsewhere} doc=${doc} itemId=${itemId} />

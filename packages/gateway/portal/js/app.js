@@ -31,6 +31,7 @@ import {
   getStatus,
   getTaskCounts,
 } from "./api.js";
+import { imageUnderstandingUnreadable, setImageUnderstanding } from "./lib/image-understanding.js";
 import { clearOmnesisStorage } from "./lib/storage.js";
 import { clearCaptureDraft } from "./lib/capture-draft.js";
 import { getTheme, getThemePreference, applyTheme, observeThemePreference, toggleTheme } from "./lib/theme.js";
@@ -471,6 +472,7 @@ function App() {
         recordings: status?.lab?.recordings === true,
       });
       setTailscaleEmbed(status?.tailscaleEmbed === true);
+      setImageUnderstanding(status?.lab?.imageUnderstanding === true);
       setManagedInstallation(status?.managed ?? null);
       setDeveloper(status?.developer === true);
       setDemo(status?.demo === true);
@@ -491,6 +493,7 @@ function App() {
       }
     } catch {
       // Best-effort — retain the last successful status snapshot.
+      imageUnderstandingUnreadable();
     }
   }
 
@@ -975,7 +978,7 @@ function App() {
           ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} />`
           : route.view === "agent"
           ? html`<${AgentView} convoId=${route.convoId} experimental=${experimental} developer=${developer} />`
-          : html`<${SearchView} initialQuery=${route.query || ""} />`
+          : html`<${SearchView} initialQuery=${route.query || ""} initialImagesOnly=${route.imagesOnly === true} />`
         }
       </main>
       <${DevAnnotationButton} route=${route} developer=${developer} activeConvoId=${activeConvoId} />

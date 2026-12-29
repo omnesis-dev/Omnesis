@@ -604,6 +604,93 @@ describe("the ways a sign-in can come back", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
+  const localhost = "http://localhost:3999/callback";
+  const threeWays = [
+    { via: "gateway", address: viaGateway.url, skip: ["page", "localhost"], current: true },
+    { via: "page", address: PAGE, skip: ["gateway", "localhost"], passedOver: true },
+    { via: "loopback", address: localhost, skip: ["gateway", "page"] },
+    { via: "carrier-pigeon", address: "https://example.com/coop", skip: [] },
+  ];
+
+  test("`other` lists every way by number, and a number starts that one", async () => {
+    const { started, show, finish } = gateway(2);
+    const run = begin();
+    show(0, { ...viaGateway, otherWay: ["gateway"], ways: threeWays });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await waitFor(() => rlHolder.createCount === 2);
+    expect(printed()).toMatch(/1 {2}Your gateway .*using this one/);
+    expect(printed()).toMatch(/2 {2}Omnesis sign-in page .*skipped last time/);
+    expect(printed()).toMatch(/3 {2}This computer .*localhost:3999/);
+    expect(printed()).not.toContain("coop");
+    rlHolder.callbacks[1]!("3");
+    await waitFor(() => started.length === 2);
+    expect(started[1]!.returns).toMatchObject({ skip: ["gateway", "page"] });
+    show(1, viaPage);
+    await waitFor(() => rlHolder.createCount === 3);
+    finish(1);
+    await run;
+  });
+
+  test("Enter, or the way in use, keeps the sign-in as it is", async () => {
+    const { started, posts, show, finish } = gateway(1);
+    const run = begin();
+    show(0, { ...viaGateway, ways: threeWays });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await waitFor(() => rlHolder.createCount === 2);
+    rlHolder.callbacks[1]!("1");
+    await waitFor(() => rlHolder.createCount === 3);
+    rlHolder.callbacks[2]!("other");
+    await waitFor(() => rlHolder.createCount === 4);
+    rlHolder.callbacks[3]!("");
+    await waitFor(() => rlHolder.createCount === 5);
+    // Outside the list a number is an ordinary answer.
+    rlHolder.callbacks[4]!("2");
+    await waitFor(() => posts.length === 1);
+    expect(posts[0]!.body).toEqual({ code: "2" });
+    expect(started).toHaveLength(1);
+    finish(0);
+    await run;
+  });
+
+  test("a number that is not on the list asks again and sends nothing", async () => {
+    const { started, posts, show, finish } = gateway(2);
+    const run = begin();
+    show(0, { ...viaGateway, ways: threeWays });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await waitFor(() => rlHolder.createCount === 2);
+    rlHolder.callbacks[1]!("7");
+    await waitFor(() => rlHolder.createCount === 3);
+    expect(posts).toEqual([]);
+    rlHolder.callbacks[2]!("2");
+    await waitFor(() => started.length === 2);
+    expect(started[1]!.returns).toMatchObject({ skip: ["gateway", "localhost"] });
+    show(1, viaPage);
+    finish(1);
+    await run;
+  });
+
+  test("a declined sign-in is said as such, not as an error", async () => {
+    const sse = sseChannel();
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-1" });
+    utilsMocks.gatewayFetch.mockResolvedValue(sse.response);
+    const run = begin();
+    sse.push("auth", {
+      type: "complete",
+      ok: false,
+      error: "The sign-in was declined.",
+      code: "denied",
+      remedy: "Start again.",
+    });
+    await expect(run).resolves.toEqual({ errorMessage: "The sign-in was declined." });
+    const said = errorSpy.mock.calls.flat().join("\n");
+    expect(said).toContain("Nothing was connected. The sign-in was declined.");
+    expect(said).toContain("Start again.");
+    expect(said).not.toContain("error");
+  });
+
   test("a sign-in that succeeds as it is left for another way is kept", async () => {
     const { started, show } = gateway(1, undefined, { ok: true, accountId: "maya@example.com" });
     const run = begin();
@@ -816,7 +903,10 @@ describe("a failed flow says why", () => {
         remedy: { summary: "Paste a current app password" },
       });
       expect(printed).toContain("IMAP credentials were rejected");
-      expect(result).toEqual({ errorMessage: "IMAP credentials were rejected" });
+      expect(result).toEqual({
+        errorMessage: "IMAP credentials were rejected",
+        credentialRejected: true,
+      });
     },
   );
 
@@ -899,7 +989,10 @@ describe("a dropped event stream is not a failed flow", () => {
     const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
     await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
     sse.close();
-    expect(await run).toEqual({ errorMessage: "Quo rejected this API key" });
+    expect(await run).toEqual({
+      errorMessage: "Quo rejected this API key",
+      credentialRejected: true,
+    });
     const printed = errorSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
     expect(printed).toContain("Quo rejected this API key");
     expect(printed).toContain("Generate a new key in Quo");

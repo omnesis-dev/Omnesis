@@ -57,6 +57,8 @@ internal fun ShareComposer(
     onCancel: () -> Unit,
     onEdit: (ShareDraft) -> Unit,
     onSave: () -> Unit,
+    /** The gateway keeps a small copy of each image, as it does while Image Understanding is on. */
+    keepsImageCopies: Boolean = false,
 ) {
     val c = OmTheme.colors
     Scaffold(containerColor = c.bgPrimary) { padding ->
@@ -101,7 +103,7 @@ internal fun ShareComposer(
                     if (sensitiveContent(draft.note)) Text(stringResource(R.string.share_secret), color = c.warning)
                     Text(stringResource(R.string.share_shared), style = MaterialTheme.typography.titleMedium)
                     draft.items.forEachIndexed { index, draftItem ->
-                        key(draftItem.file, index) { SharedItemCard(draft, index, onEdit) }
+                        key(draftItem.file, index) { SharedItemCard(draft, index, keepsImageCopies, onEdit) }
                     }
                 } else if (!draft.loading && draft.error == null) Text(stringResource(R.string.share_empty))
                 Spacer(Modifier.height(12.dp))
@@ -111,7 +113,7 @@ internal fun ShareComposer(
 }
 
 @Composable
-private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -> Unit) {
+private fun SharedItemCard(draft: ShareDraft, index: Int, keepsImageCopies: Boolean, onEdit: (ShareDraft) -> Unit) {
     val data = draft.items[index]
     val item = data.payload
     val c = OmTheme.colors
@@ -188,7 +190,7 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
                     }
                 }
                 if (item.mimeType.startsWith("image/")) {
-                    Caption(stringResource(R.string.share_image_only))
+                    Caption(stringResource(if (keepsImageCopies) R.string.share_image_only_with_copy else R.string.share_image_only))
                 } else {
                     ShareCheck(stringResource(if (data.contacts.isEmpty()) R.string.share_keep else R.string.share_keep_contact),
                         item.keepOriginal, !draft.saving) {

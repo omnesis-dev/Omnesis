@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "notNeeded": {
+    "linux-windows": "DesktopStore.swift only renames the call that lets the Mac keep its open window when a joined Mac learns its library's direct addresses. The shared application already keeps its library and pages through that change (#follow in packages/desktop-ui/src/app/session.ts)."
+  }
+}

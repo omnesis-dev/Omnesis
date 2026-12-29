@@ -186,15 +186,14 @@ describe("a redirect challenge", () => {
       collectorName: "workshop-mini",
       hostname: "gateway.example.org",
     });
-    expect(text).toContain("Finish this sign-in on workshop-mini");
-    expect(text).toContain("https://example.org/authorize?client_id=x");
+    expect(text).toContain("Finish on workshop-mini");
     expect(text).toContain("Copy link");
-    expect(text).toContain("Continue here anyway");
+    expect(text).toContain("Finish in this browser");
   });
 
   it("keeps quiet when this browser is on that machine", async () => {
     const { text } = await renderChallenge(loopback, undefined, { hostname: "localhost" });
-    expect(text).not.toContain("Finish this sign-in");
+    expect(text).not.toContain("Finish on");
   });
 
   it("does not warn when the host itself catches the redirect", async () => {
@@ -203,7 +202,7 @@ describe("a redirect challenge", () => {
       undefined,
       { hostname: "gateway.example.org" },
     );
-    expect(text).not.toContain("Finish this sign-in");
+    expect(text).not.toContain("Finish on");
   });
 
   it("offers a way to answer only when an answer is wanted", async () => {
@@ -212,11 +211,11 @@ describe("a redirect challenge", () => {
     // that is not listening, and it hangs until it expires.
     const shown = await renderChallenge({ ...loopback, expectsAnswer: false });
     expect(shown.text).not.toContain("paste");
-    expect(shown.text).toContain("copy its address and open it in a browser on");
+    expect(shown.text).toContain("Copy its address and open it in a browser on");
     expect(shown.inputs).toEqual([]);
 
     const asked = await renderChallenge({ ...loopback, expectsAnswer: true });
-    expect(asked.text.toLowerCase()).toContain("paste the redirect url");
+    expect(asked.text.toLowerCase()).toContain("address of the last page");
     expect(asked.inputs).toEqual(["text"]);
   });
 
@@ -237,7 +236,7 @@ describe("a sign-in URL from a collector without typed challenges", () => {
       { ...descriptor, acceptsAuthCode: true },
       state("http://localhost:3000/oauth2callback"),
     );
-    expect(text).toContain("Finish this sign-in on workshop-mini");
+    expect(text).toContain("Finish on workshop-mini");
     expect(inputs).toEqual(["text"]);
   });
 
@@ -246,7 +245,7 @@ describe("a sign-in URL from a collector without typed challenges", () => {
       descriptor,
       state("http://localhost:3000/oauth2callback"),
     );
-    expect(text).toContain("Continue here anyway");
+    expect(text).toContain("Finish in this browser");
     expect(inputs).toEqual([]);
   });
 
@@ -255,7 +254,7 @@ describe("a sign-in URL from a collector without typed challenges", () => {
       descriptor,
       state("https://gateway.example.org/oauth/callback"),
     );
-    expect(text).not.toContain("Finish this sign-in");
+    expect(text).not.toContain("Finish on");
   });
 });
 

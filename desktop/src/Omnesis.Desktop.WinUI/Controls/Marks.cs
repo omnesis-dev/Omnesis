@@ -28,19 +28,31 @@ internal sealed class BusyMark
 internal sealed class StatusMark
 {
     private readonly FontIcon icon;
+    private readonly FontIcon sign;
+    private readonly double size;
     private readonly BusyMark busy;
     private readonly TextBlock label = Look.NewText("CaptionTextBlockStyle", wrap: false);
     private readonly bool showsLabel;
 
-    public StatusMark(bool showsLabel = true)
+    /// <param name="size">The side of a sign that stands without words.</param>
+    public StatusMark(bool showsLabel = true, double size = 16)
     {
-        double size = showsLabel ? 14 : 16;
+        if (showsLabel) size = 14;
+        this.size = size;
         this.showsLabel = showsLabel;
         icon = Symbols.NewIcon("", size);
+        sign = Symbols.NewIcon("", size);
+        AutomationProperties.SetAccessibilityView(sign, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        sign.HorizontalAlignment = HorizontalAlignment.Center;
+        sign.VerticalAlignment = VerticalAlignment.Center;
+        sign.Wear(null, ("Foreground", "CardBackgroundFillColorDefaultBrush"));
+        Grid mark = new();
+        mark.Children.Add(icon);
+        mark.Children.Add(sign);
         busy = new BusyMark(size);
         label.VerticalAlignment = VerticalAlignment.Center;
         StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-        content.Children.Add(icon);
+        content.Children.Add(mark);
         content.Children.Add(busy.Element);
         content.Children.Add(label);
         Element.Child = content;
@@ -56,6 +68,7 @@ internal sealed class StatusMark
         busy.Show(false);
         label.Show(false);
         icon.Show(true);
+        sign.Show(false);
         icon.Glyph = Symbols.GlyphOf(symbol);
         icon.Wear(null, ("Foreground", Look.ColorOf(TextTone.Accent)!));
         AutomationProperties.SetName(icon, "");
@@ -71,15 +84,20 @@ internal sealed class StatusMark
             return;
         }
 
-        string? glyph = Symbols.GlyphOf(status.Kind);
+        (string Glyph, string? Sign)? drawn = Symbols.GlyphOf(status.Kind);
+        string? glyph = drawn?.Glyph;
         icon.Show(glyph is not null && signed);
         if (glyph is not null) icon.Glyph = glyph;
+        sign.Show(drawn?.Sign is not null && signed);
+        sign.Glyph = drawn?.Sign ?? "";
+        sign.FontSize = size * Symbols.ScaleOf(status.Kind);
         icon.Wear(null, ("Foreground", Look.ColorOf(Symbols.ToneOf(status.Kind))!));
         busy.Show(glyph is null && signed);
         string words = status.Label ?? Symbols.Describe(status.Kind);
         bool written = showsLabel && status.Label is not null;
         label.Show(written ? words : null);
-        // The word keeps the colour of text: in the colour of the state it would be hard to read on its tint.
+        label.Wear("CaptionTextBlockStyle", ("Foreground", Symbols.WordsOf(status.Kind)));
+        label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         if (written) Element.Wear(null, ("Background", Symbols.TileOf(status.Kind)));
         else Element.ClearValue(FrameworkElement.StyleProperty);
         Element.CornerRadius = new CornerRadius(written ? 12 : 0);
@@ -112,11 +130,11 @@ internal sealed class BadgeLabel
         BorderThickness = new Thickness(1),
     };
 
-    /// <summary>The tone colors the surface only. Words in the same color would be hard to read on it.</summary>
     public void Show(string? text, TextTone? tone = null)
     {
         Element.Show(text is not null);
         label.Text = text ?? "";
-        Element.Wear(null, ("Background", tone is null or TextTone.Normal ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        label.Wear("CaptionTextBlockStyle", ("Foreground", Look.WordsOf(tone ?? TextTone.Normal)));
+        Element.Wear(null, ("Background", tone is null or TextTone.Normal or TextTone.Secondary or TextTone.Tertiary ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 }

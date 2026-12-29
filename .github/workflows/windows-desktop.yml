@@ -20,13 +20,13 @@ concurrency:
 jobs:
   # The application itself: its tests, then the journeys an owner makes, with a real pointer and
   # keyboard on the runner's own desktop: those of its first start and its controls beside the tests,
-  # and those against a library with invented records.
+  # those against a library with invented records, and those against one with nothing but pictures.
   application:
     name: application (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [start, library]
+        part: [start, library, pictures]
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -37,6 +37,10 @@ jobs:
       DOTNET_NOLOGO: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
           ref: ${{ inputs.target_sha || github.sha }}
@@ -74,6 +78,10 @@ jobs:
           OMNESIS_DEV_MODE: "1"
         # A library refuses a folder that other accounts can write to, as they can the runner's own.
         run: OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh start
+      - name: Start a library with nothing but invented pictures
+        if: ${{ matrix.part == 'pictures' }}
+        shell: bash
+        run: scripts/picture-gateway.sh start "$LOCALAPPDATA/pictures"
       - name: Clear the desktop
         # The runner's own console would cover the application.
         run: (New-Object -ComObject Shell.Application).MinimizeAll()
@@ -102,14 +110,25 @@ jobs:
           eval "$(OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh info | grep '^export')"
           node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys" \
             --starts library
+      - name: Play the journeys against the pictures
+        if: ${{ matrix.part == 'pictures' }}
+        shell: bash
+        run: |
+          export OMNESIS_PICTURES="$(cygpath -ml "$LOCALAPPDATA")/pictures"
+          source "$OMNESIS_PICTURES/env"
+          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys" \
+            --starts pictures
       - name: Keep the library's logs
         # Only the logs folder: the library's token and keys stay out of the artifact.
         if: ${{ failure() }}
         shell: bash
         run: |
-          logs="$(cygpath -u "$LOCALAPPDATA")/library/logs"
           kept="$(cygpath -u "$RUNNER_TEMP")/journeys/library-logs"
-          if [[ -d "$logs" ]]; then mkdir -p "$kept" && cp -R "$logs/." "$kept/"; fi
+          for logs in "$(cygpath -u "$LOCALAPPDATA")"/{library,pictures/gateway}/logs; do
+            if [[ -d "$logs" ]]; then mkdir -p "$kept" && cp -R "$logs/." "$kept/"; fi
+          done
+          stage="$(cygpath -u "$LOCALAPPDATA")/pictures/stage.log"
+          if [[ -f "$stage" ]]; then mkdir -p "$kept" && cp "$stage" "$kept/"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
@@ -137,6 +156,10 @@ jobs:
       DOTNET_NOLOGO: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
           ref: ${{ inputs.target_sha || github.sha }}
@@ -224,6 +247,10 @@ jobs:
       OMNESIS_SCENES_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
           ref: ${{ inputs.target_sha || github.sha }}
@@ -304,6 +331,10 @@ jobs:
       DOTNET_NOLOGO: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           persist-credentials: false
           ref: ${{ inputs.target_sha || github.sha }}

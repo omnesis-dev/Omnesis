@@ -150,6 +150,12 @@ struct GatewayPairingApprovalView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("pairingApproval.revoked")
         }
+        if request.companion != nil {
+            Text(PairingApprovalPresentation.alsoCollects)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("pairingApproval.alsoCollects")
+        }
         Text(PairingApprovalPresentation.question(name: request.name))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)

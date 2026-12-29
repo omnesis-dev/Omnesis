@@ -30,7 +30,9 @@ import Database from "better-sqlite3";
 import { ENCRYPTED_ARTIFACT_SUFFIX, produceEncryptedArtifact } from "@omnesis/core";
 type Db = Database.Database;
 
+import { withCaptionsOnRows } from "../data/caption-view.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
+import type { DocumentCaption } from "@omnesis/types";
 import type { ExportWorkerInput, ExportWorkerMessage } from "./export-protocol.js";
 
 if (!parentPort) {
@@ -94,7 +96,7 @@ function csvRow(row: DocRow): string {
 /** One JSONL line: the full document, including the content blob and parsed
  * metadata object. `metadata` is stored as a JSON string; parse it so the
  * line is a single well-formed object rather than a string-in-a-string. */
-function jsonlLine(row: DocRow): string {
+function jsonlLine(row: DocRow & { caption?: DocumentCaption }): string {
   let metadata: unknown;
   try {
     metadata = JSON.parse(row.metadata);
@@ -109,6 +111,7 @@ function jsonlLine(row: DocRow): string {
       externalId: row.external_id,
       title: row.title,
       content: row.content,
+      ...(row.caption ? { caption: row.caption } : {}),
       sourceUrl: row.source_url,
       sourceCreatedAt: row.source_created_at,
       sourceUpdatedAt: row.source_updated_at,
@@ -167,10 +170,9 @@ async function run(input: ExportWorkerInput): Promise<void> {
       if (rows.length === 0) break;
 
       let chunk = "";
-      for (const row of rows) {
-        chunk += input.format === "csv" ? csvRow(row) : jsonlLine(row);
-        perSource[row.source_id] = (perSource[row.source_id] ?? 0) + 1;
-      }
+      if (input.format === "csv") for (const row of rows) chunk += csvRow(row);
+      else for (const row of withCaptionsOnRows(db, rows)) chunk += jsonlLine(row);
+      for (const row of rows) perSource[row.source_id] = (perSource[row.source_id] ?? 0) + 1;
       await write(stream, chunk);
 
       total += rows.length;

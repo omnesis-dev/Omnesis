@@ -56,11 +56,11 @@ export class ConnectDeviceScreen extends DeviceScreen {
         name: "connect-device",
         title: this.#phones ? "Connect your phone" : "Connect a device",
         subtitle: this.#phones ? "Which phone do you use?" : "Choose what you want to connect.",
-        width: "reading",
+        width: this.#phones ? "reading" : "wide",
       },
       this.waiting(),
       ui.grid(
-        { minTileWidth: 168, maxColumns: this.#phones ? 2 : 3 },
+        { minTileWidth: 168, maxColumns: this.#phones ? 2 : offered.length },
         offered
           .filter(([kind]) => !this.#phones || isPhone(kind))
           .map(([kind, detail]) =>

@@ -19,6 +19,15 @@ its tray icon and its notifications (`panel.py`, which needs `python3-gi`):
     eval "$(scripts/dev-instance.sh info | grep '^export')"
     scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys [journey…]
 
+The `pictures` journeys need a library of their own, with invented pictures and scripted models. They
+are one journey in steps: each starts where the last one left the library, so play all of them, on a
+new library each time. The first one turns Image Understanding on in Omnesis Lab, which the others need:
+
+    scripts/picture-gateway.sh start /tmp/pictures
+    OMNESIS_PICTURES=/tmp/pictures scripts/desktop/linux/session.sh \
+      packages/desktop-ui/journeys/local.sh /tmp/journeys --starts pictures
+    scripts/picture-gateway.sh stop /tmp/pictures
+
 `--starts library` plays every journey with that start instead of named ones, and can be repeated. A
 journey asked for in either way fails when this computer cannot play it; without a choice it is skipped.
 
@@ -37,6 +46,9 @@ on a computer that is thrown away afterwards:
     node scripts/ci/build-windows-usearch.mjs
     cd desktop; dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true; cd ..
     node --import tsx packages/desktop-ui/journeys/local-windows.ts C:\journeys [journey…]
+
+For the `pictures` journeys, start their library from Git's bash in a folder below `%LOCALAPPDATA%`, set
+`OMNESIS_PICTURES` to it and read its `env` file before the last command.
 
 The `account` journeys change whom the computer trusts, which program opens links, and need the resolver
 of `scripts/ci/production-network.sh`, so `OMNESIS_JOURNEYS_ROLES=1` offers them on a hosted runner only.
@@ -65,9 +77,11 @@ A target file says how to reach one application:
 - `input` is `qmp` for a QEMU virtual machine, `x` for the X display in `DISPLAY` (needs `xdotool`
   and ImageMagick), or `windows` for the Windows desktop the runner itself runs in.
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
-  Omnesis; `library` has an open library with invented records; `gallery` runs
+  Omnesis; `library` has an open library with invented records; `pictures` has the open library of
+  `scripts/picture-gateway.sh`, whose folder `OMNESIS_PICTURES` also tells the runner; `gallery` runs
   `packages/desktop-ui/scripts/gallery.ts` as the interface's process; `account` is a new computer
-  whose owner has an account and other computers. A start that is missing skips its journeys. Never use a library someone relies on. Journeys in which an
+  whose owner has an account and other computers. A start that is missing skips its journeys. Never use a
+  library someone relies on. Journeys in which an
   assistant asks for access also reach it themselves, so the runner needs its `OMNESIS_GATEWAY_URL` and
   `NODE_EXTRA_CA_CERTS`.
 - `elsewhere` is the module that plays everything around the computer of an `account` journey.
@@ -105,7 +119,7 @@ runner itself. A question for one of Omnesis's own services fails the journey, o
 `role-keep` is not played on Windows: its second computer is `DesktopRuntimeFixture`, which stands in for
 the credential commands of macOS and Linux with shell programs.
 
-The Mac application is not one of these: its own XCUITests in `macos-experimental/Journeys` use
+The Mac application is not one of these: its own XCUITests in `desktop/src/Omnesis.Desktop.MacOS/Journeys` use
 `roles-world.mts` directly.
 
 Each journey starts over with a new account and new computers. Its folder also keeps the logs of the

@@ -8,6 +8,7 @@
  */
 
 import type { ListedDocument } from "@omnesis/source-sdk";
+import type { DocumentCaption } from "@omnesis/types";
 
 // ---------------------------------------------------------------------------
 // Document source — where documents come from
@@ -32,6 +33,11 @@ export type IndexableDocument = ListedDocument & {
    * chunker then never cuts a chunk inside an item.
    */
   itemStarts?: number[];
+  /**
+   * The description of the picture this document is, indexed as a chunk of its
+   * own after the body.
+   */
+  caption?: DocumentCaption;
 };
 
 /**
@@ -68,6 +74,9 @@ export interface ItemLayoutCursor {
 export interface ItemLayoutChange extends ItemLayoutCursor {
   contentHash: string;
 }
+
+/** A description written or hidden. */
+export type CaptionChange = ItemLayoutCursor;
 
 export interface DocumentSource {
   /**
@@ -144,6 +153,13 @@ export interface DocumentSource {
     after: ItemLayoutCursor | null,
     limit: number,
   ): Promise<ItemLayoutChange[]>;
+
+  /**
+   * Picture descriptions written or hidden after `after`, oldest change first.
+   * Neither touches the document, so this is how the indexer learns that its
+   * chunks are out of date. A source without descriptions omits the method.
+   */
+  listCaptionChanges?(after: ItemLayoutCursor | null, limit: number): Promise<CaptionChange[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -157,6 +173,8 @@ export interface Chunk {
   text: string;
   /** Text with metadata preamble for embedding (not stored) */
   embeddingInput: string;
+  /** The text is an AI model's description of the document's picture, not the document's own. */
+  isCaption?: true;
 }
 
 export interface Chunker {

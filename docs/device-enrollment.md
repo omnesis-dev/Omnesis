@@ -78,6 +78,46 @@ for a held request. `POST /devices/account/poll` (`{ requestId, secret }`)
 returns the same shape. The rest of the flow, including `POST /devices/pair`, is
 unchanged.
 
+### A computer that also collects
+
+A desktop app that will collect from its computer needs two devices on the gateway:
+the app (`cli`) and the collector, each with its own key and token. A gateway that
+can admit both at once says `companion: true` in its `/devices/account/challenge`
+response, and the app's request then carries the collector:
+
+```json
+{
+  "kind": "cli",
+  "companion": { "name": "…", "publicKey": "…", "signature": "…", "endorsement": "…" }
+}
+```
+
+Both keys sign `companionEnrollmentTranscript(requestId, SPKI hash of the proposed
+cert, challenge, K.public, companion name, companion public key)`: `signature` is the
+collector's, which proves it holds its key, and `endorsement` is the app's, which
+proves the app brought it. One missing or wrong refuses the whole request.
+
+A request with a companion is always held for a person, whatever the policy and the
+sign-in: a sign-in commits to one device key, so only the approval covers the second.
+The request lists `companion: { kind, name }`, and every approval screen says that
+approving also lets the computer collect. The comparison code covers the challenge
+and the app's key as always; the endorsement ties the collector to that key.
+The approver answers with `companion: true` in `/admin/cloud-pairing/decision` (or in
+the passkey approval) when it showed that. Once approved, the poll response carries
+`pairingCode` for the app and `companionPairingCode` for the collector, and each device pairs, is listed and is
+revoked on its own.
+
+A gateway that does not say `companion: true` refuses unknown fields, so the app
+never sends it one: it joins alone, and the collector signs in and is approved by
+itself. An approver from before companions shows the request as the app's alone and
+does not send `companion: true`, so its approval lets in the app alone, and the
+collector signs in and is approved by itself as well. A gateway refuses fields it does
+not know, so an approver sends the field only for a request that lists a companion.
+
+A desktop app also signs in once to find the owner's gateways. That sign-in already
+commits to the app's request, so the app uses it to join the gateway the owner
+picks, unless it is about to end.
+
 A device sets `requireApproval` when it cannot tell, without the relay, that the
 gateway is the owner's, so a person's comparison takes the place of that check.
 The iOS and Android apps set it for every gateway except one whose key they already

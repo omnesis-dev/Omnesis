@@ -43,6 +43,15 @@ extension PreviewSnapshotTests {
         snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
     }
 
+    /// The page of a source the person just removed from it.
+    func testSourceRemovedHere() {
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: "notes:removed", removedName: "Notes") }
+                .environment(AppStore.preview()),
+            name: "source-removed-here"
+        )
+    }
+
     /// What setting the type up again adds, from the page of the source there is.
     func testSourceSetsUpAnother() {
         let source = SourceAdminPreviewData.exclusive
@@ -128,7 +137,7 @@ extension PreviewSnapshotTests {
             members: ResyncMembers(devices: options.members, modes: options.memberModes),
             initialMode: .fromScratch,
             initialDeviceId: "dev_travel",
-            onConfirm: { _, _ in }
+            onConfirm: { _ in }
         )
         snapshot(sheet, name: "source-resync-one-device", size: CGSize(width: 393, height: 680))
     }

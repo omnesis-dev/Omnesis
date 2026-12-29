@@ -20,11 +20,22 @@ public struct DeviceEnrollmentInfo: Decodable, Equatable, Sendable {
 
 extension AdminClient {
     public func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool) async throws {
+        try await decidePairingApproval(requestId: requestId, approve: approve, trustSignIn: trustSignIn, companion: false)
+    }
+
+    /// The gateway refuses fields it does not know, so each choice is sent only when it was made.
+    public func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool, companion: Bool) async throws {
         struct Decision: Encodable { let requestId: String
             let approve: Bool
-            let trustSignIn: Bool
+            let trustSignIn: Bool?
+            let companion: Bool?
         }
-        let body = try encoder.encode(Decision(requestId: requestId, approve: approve, trustSignIn: trustSignIn))
+        let body = try encoder.encode(Decision(
+            requestId: requestId,
+            approve: approve,
+            trustSignIn: trustSignIn ? true : nil,
+            companion: companion ? true : nil
+        ))
         _ = try await dispatch(method: "POST", path: "/admin/cloud-pairing/decision", body: body)
     }
 

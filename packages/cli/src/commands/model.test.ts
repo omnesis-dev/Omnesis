@@ -15,7 +15,13 @@ vi.mock("../utils.js", async (importOriginal) => {
 });
 
 import { gatewayFetch, gatewayJson } from "../utils.js";
-import { buildCatalogListing, modelCommand, modelReadyHint, readAssignedModelId } from "./model.js";
+import {
+  buildCatalogListing,
+  modelCommand,
+  modelReadyHint,
+  pictureRecipient,
+  readAssignedModelId,
+} from "./model.js";
 import type { ResolvedAssignment } from "@omnesis/core";
 
 describe("buildCatalogListing", () => {
@@ -396,5 +402,56 @@ describe("model assign default", () => {
       assign.run({ args: { role: "background-agent", value: "default" } }),
     ).rejects.toThrow(/does not offer/);
     expect(gatewayFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("assigning image-captioner", () => {
+  const backends = {
+    home: { url: "http://127.0.0.1:9001/v1" },
+    studio: { url: "https://models.example.com/v1" },
+  };
+  const events: string[] = [];
+
+  beforeEach(() => {
+    events.length = 0;
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      events.push(stripVTControlCharacters(String(line)));
+    });
+    (gatewayJson as Mock).mockResolvedValue({
+      capabilities: [{ role: "image-captioner", section: "core" }],
+      inference: { assignments: {}, backends },
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function assign(value: string, captions: object): Promise<void> {
+    (gatewayFetch as Mock).mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") events.push("SENT");
+      return Response.json(path === "/admin/image-captions" ? captions : {});
+    });
+    await subCommand("assign").run({ args: { role: "image-captioner", value } });
+  }
+
+  it("names the recipient and the number of pictures before the change is sent", async () => {
+    await assign("studio/sees", { images: 1240, describeExisting: true });
+    const sent = events.indexOf("SENT");
+    expect(sent).toBeGreaterThan(0);
+    const before = events.slice(0, sent).join("\n");
+    expect(before).toContain("1240 kept pictures");
+    expect(before).toContain("models.example.com");
+    expect(events.slice(sent).join("\n")).not.toContain("models.example.com");
+  });
+
+  it("names nobody for a model on this machine, and says when only new pictures count", async () => {
+    await assign("home/sees", { images: 1240, describeExisting: false });
+    expect(events.join("\n")).toContain("Pictures that arrive from now on");
+    expect(events.join("\n")).not.toContain("Originals are not sent");
+  });
+
+  it("knows who runs a cloud account", () => {
+    expect(pictureRecipient("anthropic/claude-example", {})).toBe("Anthropic");
+    expect(pictureRecipient("claude-code/claude-example", {})).toBe("Anthropic");
+    expect(pictureRecipient("codex/gpt-example", {})).toBe("OpenAI");
+    expect(pictureRecipient("missing/model", backends)).toBeNull();
   });
 });

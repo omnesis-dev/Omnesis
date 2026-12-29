@@ -7,13 +7,14 @@ import { agent, NoLongerWaiting, type WaitingFor } from "../../library/approvals
 import { sourceIdentity } from "../../library/catalog.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
-import { iconOf, nameOf } from "./agents.js";
+import { nameOf } from "./agents.js";
 import { reviewSchema } from "./audit.js";
 import { findingLabels, modelText, watchCheckText } from "./audit-wording.js";
 import { openPolicy } from "./policy-page.js";
-import { facts, Loaded, OwnerMessage, quoted } from "./shared.js";
+import { Loaded, OwnerMessage, quoted } from "./shared.js";
 import { RequestScreen } from "./waiting.js";
 import type { App } from "../../app/app.js";
 import type { StatusKind } from "../../protocol/shapes.js";
@@ -152,8 +153,16 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
     ),
   );
 
+  readonly #pictures = this.adopt(new DocumentPictures(this.app));
+
   constructor(app: App, item: WaitingFor<"watchRequest">) {
     super(app, item);
+    this.own(
+      this.#detail.subscribe(() => {
+        const samples = this.#detail.value?.firingEstimate?.samples ?? [];
+        void this.#pictures.load(samples.flatMap(({ docId }) => docId ?? []));
+      }),
+    );
     void this.#detail.load();
     void this.#readPasskey();
   }
@@ -260,7 +269,6 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
               ? `Approve watch revision ${value.revision}?`
               : "Approve this watch?",
         subtitle: `${nameOf(by)} ${pending ? "wants" : "asked for"} a watch on your private library.`,
-        icon: iconOf(this.app, by),
         width: "reading",
       },
       this.trouble.render(),
@@ -274,13 +282,31 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
     const { app } = this;
     const push = value.interpretedCondition.pushDetail;
     const taskWaits = value.status === "approved" && value.deliverTo?.awaitingOwner === true;
+    const request = [
+      { label: "Workflow", value: value.workflowHandle },
+      { label: "Revision", value: app.formats.number(value.revision) },
+      { label: "Notification detail", value: push || "existence" },
+      {
+        label: pending ? "Expires" : "Request expiry",
+        value: app.formats.dateTime(value.expiresAt),
+      },
+      value.resolvedAt != null && {
+        label: "Decided",
+        value: app.formats.dateTime(value.resolvedAt),
+      },
+      value.categories.length > 0 && {
+        label: "Privacy categories",
+        value: value.categories.join(", "),
+      },
+    ].filter((fact) => fact !== false);
     return [
-      taskWaits &&
+      !pending &&
         ui.statusCard({
           name: "watch-request-outcome",
-          kind: "attention",
-          title:
-            "The watch is approved, but its Claude task is not confirmed. Confirm it on the watch’s page.",
+          ...standing(value),
+          message: taskWaits
+            ? "Its Claude task is not confirmed yet. Confirm it on the watch’s page."
+            : undefined,
         }),
       ui.group(
         { title: "It watches for" },
@@ -300,11 +326,12 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
             value.firingEstimate.samples.map((sample, index) => {
               const source = sample.sourceId ? sourceIdentity(app, sample.sourceId) : undefined;
               const { docId } = sample;
+              const icon = source?.icon ?? { symbol: "document" };
               return ui.row({
                 name: `watch-example-${index}`,
                 title: sample.title || (docId ? "Untitled" : "Example unavailable"),
                 subtitle: source?.name,
-                icon: source?.icon ?? { symbol: "document" },
+                icon: docId ? this.#pictures.icon(docId, icon) : icon,
                 onActivate: docId ? () => openDocument(app, docId) : undefined,
               });
             }),
@@ -313,9 +340,9 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
       value.deliverTo &&
         ui.group(
           { title: "Delivers to a Claude scheduled task" },
-          ui.text({
-            name: "watch-request-task",
-            text: [
+          quoted(
+            "watch-request-task",
+            [
               `The assistant asks for each firing to fire the Claude task ${value.deliverTo.triggerId}. The task is told the watch and firing ids only, and asks Omnesis about the firing through ${value.deliverTo.askConnectionName ?? "this watch’s connection"}.`,
               !value.deliverTo.awaitingOwner
                 ? "Confirmed."
@@ -323,14 +350,10 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
                   ? "Approving the watch confirms the task. Until then it receives nothing."
                   : "Not confirmed yet: it receives nothing until you confirm it on the watch.",
             ].join("\n\n"),
-          }),
+          ),
         ),
       ui.group(
-        {
-          title: "When it fires",
-          description:
-            "What the assistant says it will do is its own text, quoted exactly. Omnesis adds nothing to it.",
-        },
+        { title: "When it fires" },
         quoted(
           "watch-request-reaction",
           describeInstructions(value.instructions) || value.reaction.instruction,
@@ -338,16 +361,15 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
       ),
       ui.group({ title: "Why" }, quoted("watch-request-purpose", value.workflow.purpose)),
       this.#check(value),
-      facts("watch-request-facts", "Request", [
-        ["Workflow", value.workflowHandle],
-        ["Revision", app.formats.number(value.revision)],
-        ["Notification detail", push || "existence"],
-        [pending ? "Expires" : "Request expiry", app.formats.dateTime(value.expiresAt)],
-        value.resolvedAt ? ["Decided", app.formats.dateTime(value.resolvedAt)] : undefined,
-        value.categories.length > 0
-          ? ["Privacy categories", value.categories.join(", ")]
-          : undefined,
-      ]),
+      ui.group(
+        { title: "Request" },
+        ui.card({ padded: true }, ui.facts({ name: "watch-request-facts", items: request })),
+      ),
+      ui.text({
+        style: "caption",
+        tone: "secondary",
+        text: "What the assistant says it will do is its own text, quoted exactly. Omnesis adds nothing to it.",
+      }),
       pending &&
         this.buttons({
           deny: { name: "watch-request-deny", title: "Don’t Allow" },
@@ -474,7 +496,6 @@ export class WatchChangeScreen extends RequestScreen<"watchChange"> {
         title: `Change “${name}”?`,
         subtitle:
           "Its assistant asked to change what this watch does when it fires. Until you approve, it keeps doing what it does now.",
-        icon: { symbol: "watch" },
         width: "reading",
       },
       this.trouble.render(),

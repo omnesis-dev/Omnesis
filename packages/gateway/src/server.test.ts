@@ -7651,13 +7651,12 @@ describe("POST /documents with cutoff", () => {
 
   test("hot-reloads from configStore: edit takes effect on next request", async () => {
     // Stub a minimal ConfigStore — only `get()` is called by the ingest
-    // filter; the rest of the interface stays unused here.
+    // filter, and `onChange()` once by the server; the rest of the interface stays unused here.
     let liveConfig: { dataRetention?: { maxAge?: string } } = {};
-    const stubStore = { get: () => liveConfig as never } as unknown as Parameters<
-      typeof createServer
-    >[2] extends infer O
-      ? O
-      : never;
+    const stubStore = {
+      get: () => liveConfig as never,
+      onChange: () => () => {},
+    } as unknown as Parameters<typeof createServer>[2] extends infer O ? O : never;
     const liveApp = createServer(db, undefined, {
       // configStore takes precedence over `config`. The fallback path
       // (without configStore) still works for plain tests above.
@@ -8352,7 +8351,10 @@ describe("portal session cookies and cross-site writes", () => {
   test("an origin the operator allowed for credentialed CORS may write with the cookie", async () => {
     const cors = { allowedOrigins: ["https://app.example.test"], allowCredentials: true };
     const corsApp = createServer(db, undefined, {
-      configStore: { get: () => ({ gateway: { cors } }) } as unknown as ConfigStore,
+      configStore: {
+        get: () => ({ gateway: { cors } }),
+        onChange: () => () => {},
+      } as unknown as ConfigStore,
     });
     await seed();
     const { cookie } = adminSession();

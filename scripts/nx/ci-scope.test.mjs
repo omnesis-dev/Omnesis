@@ -230,7 +230,7 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
   test.each([
     ["ios/Sources/Omnesis/App.swift", ["apple", "desktop", "swift_lint"]],
     ["scripts/ios-logic.sh", ["apple", "swift_lint"]],
-    ["macos-experimental/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
+    ["desktop/src/Omnesis.Desktop.MacOS/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
     ["scripts/macos-logic.sh", ["desktop"]],
     ["packages/desktop-ui/src/app.ts", ["linux_desktop", "windows_desktop"]],
     ["packages/desktop-ui/journeys/elsewhere.ts", ["desktop", "linux_desktop", "windows_desktop"]],

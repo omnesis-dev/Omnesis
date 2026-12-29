@@ -10,7 +10,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "../../errors.js";
-import { friendlyOauthError, renderOauthCallbackPage } from "../../oauth-callback.js";
+import { friendlyOauthError, isDenial, renderOauthCallbackPage } from "../../oauth-callback.js";
 import { gt, resolveRequestLocale } from "../../../i18n/index.js";
 import {
   authAnswerBody,
@@ -83,8 +83,11 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       throw new ServiceUnavailableError("auth orchestration unavailable");
 
     const fromAnyDevice = signInAnywhere?.() === true;
+    // A client that says nothing about its browser could not switch to another
+    // way back either, so its sign-in ends where the provider always ended it.
+    const { returns } = body;
     const gateways =
-      fromAnyDevice && (await registersReturns(deviceId, body.sourceType))
+      fromAnyDevice && returns && (await registersReturns(deviceId, body.sourceType))
         ? await signInAddresses?.forClient(c.req.header("host"))
         : undefined;
 
@@ -114,18 +117,18 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           credentials: body.credentials,
           publicBaseUrl: publicBaseUrl?.(),
           renders: body.renders,
-          ...(gateways
+          ...(gateways && returns
             ? {
                 returns: {
                   // A client on the gateway's computer says "here", which is
                   // the collector's computer only when the two are the same.
                   localhost:
-                    body.returns?.localhost === "here" && isOnThisComputer?.(deviceId) === false
+                    returns.localhost === "here" && isOnThisComputer?.(deviceId) === false
                       ? "paste"
-                      : (body.returns?.localhost ?? "paste"),
-                  page: body.returns?.page ?? false,
+                      : returns.localhost,
+                  page: returns.page,
                   gateways,
-                  skip: body.returns?.skip ?? [],
+                  skip: returns.skip ?? [],
                 },
               }
             : {}),
@@ -411,7 +414,9 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       type: "complete",
       ok: false,
       error: detail ?? "cancelled",
-      code: refused ? "denied" : "user-cancelled",
+      // Only a refusal is the person's own doing; a provider's error keeps its
+      // message in front of them.
+      code: reason === "denied" ? "denied" : reason === "failed" ? "unknown" : "user-cancelled",
     });
     try {
       await wsServer.sendCommand(
@@ -439,12 +444,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     const scope = c.req.query("scope");
     if (!flowId) {
       return c.html(
-        renderOauthCallbackPage(
-          "error",
-          gt(locale, "oauth.callback.missingState"),
-          undefined,
-          locale,
-        ),
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.missingState"), locale),
         400,
       );
     }
@@ -466,7 +466,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           type: "complete",
           ok: false,
           error: safe,
-          code: "denied",
+          code: isDenial(error) ? "denied" : "unknown",
         });
         if (wsServer) {
           try {
@@ -487,18 +487,21 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           }
         }
       }
-      return c.html(renderOauthCallbackPage("error", safe, flowId, locale), 400);
+      return c.html(
+        renderOauthCallbackPage(isDenial(error) ? "cancelled" : "error", safe, locale),
+        400,
+      );
     }
     if (!code) {
       return c.html(
-        renderOauthCallbackPage("error", gt(locale, "oauth.callback.missingCode"), flowId, locale),
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.missingCode"), locale),
         400,
       );
     }
 
     if (!authFlows || !wsServer) {
       return c.html(
-        renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), flowId, locale),
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), locale),
         404,
       );
     }
@@ -510,29 +513,25 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!latch.ok) {
       if (latch.reason === "not-found") {
         return c.html(
-          renderOauthCallbackPage(
-            "error",
-            gt(locale, "oauth.callback.flowNotFound"),
-            flowId,
-            locale,
-          ),
+          renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), locale),
           404,
         );
       }
-      return c.html(
-        renderOauthCallbackPage(
-          "error",
-          gt(
-            locale,
-            latch.reason === "not-a-question"
-              ? "oauth.callback.answeredOnCollector"
-              : "oauth.callback.alreadyUsed",
-          ),
-          flowId,
-          locale,
-        ),
-        409,
-      );
+      if (latch.reason === "wrong-state" && latch.state === "error") {
+        return c.html(
+          renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), locale),
+          409,
+        );
+      }
+      const page =
+        latch.reason === "not-a-question"
+          ? renderOauthCallbackPage(
+              "error",
+              gt(locale, "oauth.callback.answeredOnCollector"),
+              locale,
+            )
+          : renderOauthCallbackPage("success", gt(locale, "oauth.callback.alreadyUsed"), locale);
+      return c.html(page, 409);
     }
 
     try {
@@ -543,7 +542,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         30_000,
       );
       return c.html(
-        renderOauthCallbackPage("success", gt(locale, "oauth.callback.success"), flowId, locale),
+        renderOauthCallbackPage("success", gt(locale, "oauth.callback.success"), locale),
       );
     } catch (err) {
       // Don't echo the inner error — it can carry collector / WS
@@ -554,12 +553,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       log.warn(`OAuth callback delivery failed for flow=${flowId}: ${detail}`);
       authFlows?.update(flowId, { state: "error", errorMessage: detail });
       return c.html(
-        renderOauthCallbackPage(
-          "error",
-          gt(locale, "oauth.callback.deliveryFailed"),
-          flowId,
-          locale,
-        ),
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.deliveryFailed"), locale),
         502,
       );
     }

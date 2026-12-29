@@ -35,6 +35,7 @@ import {
   createRelayClientProxy,
   certificateFingerprint,
   pairAccountDevice,
+  signInAccountDevice,
   signDeviceTranscript,
   tlsSpkiFingerprint,
   tokenRotationTranscript,
@@ -650,6 +651,128 @@ describe.skipIf(!browserReady)("devices join a gateway by signing in", () => {
       ws.disconnect();
       await adapter.close();
     }
+  }, 240_000);
+
+  /** A desktop app that will collect: it signs in to find the library, then joins it with that. */
+  async function joinAsCollectingComputer(
+    name: string,
+    gatewayJson: typeof devicePinnedJson = devicePinnedJson,
+    /** Whether the owner approves in an app that shows the request's collector. */
+    showsCollector = true,
+  ) {
+    await gateway.pace(2);
+    await waitForPublicTlsHealth(gateway);
+    const signal = AbortSignal.timeout(120_000);
+    let signIns = 0;
+    const authorize: typeof authorizeAccountDesktop = (input, dependencies) =>
+      authorizeAccountDesktop(input, {
+        ...dependencies,
+        openBrowser: async (url) => {
+          signIns++;
+          void signInOnThisMachine(first, url);
+        },
+      });
+    const computer = join(directory, name.toLowerCase().replaceAll(" ", "-"));
+    const signIn = await signInAccountDevice(
+      { relayUrl: world.relayOrigin, kind: "cli", name, signal },
+      { authorize },
+    );
+    const requests: string[] = [];
+    const pair = (
+      kind: "cli" | "collector",
+      more: Partial<Parameters<typeof pairAccountDevice>[0]> = {},
+    ) =>
+      pairAccountDevice(
+        {
+          kind,
+          name,
+          relayUrl: world.relayOrigin,
+          deviceKeyFile: join(computer, `${kind}.key`),
+          signal,
+          selectGateway: async () => {
+            throw new Error("One linked gateway needs no chooser");
+          },
+          confirm: async ({ verificationCode }) => {
+            const held = await waitFor(
+              async () =>
+                (await gateway.pendingRequests()).find(
+                  (request) =>
+                    request.status === "pending" && request.verificationCode === verificationCode,
+                ),
+              `the held request of ${name}`,
+            );
+            requests.push(held.requestId);
+            companions.push(held.companion);
+            await gateway.decide(
+              held.requestId,
+              true,
+              undefined,
+              showsCollector && !!held.companion,
+            );
+            return true;
+          },
+          ...more,
+        },
+        { authorize, gatewayJson },
+      );
+    const companions: unknown[] = [];
+    const app = await pair("cli", {
+      signIn,
+      collector: { name, deviceKeyFile: join(computer, "collector.key") },
+    });
+    // A second sign-in calls the gateway again, so it waits for room again.
+    if (!app.companion) await gateway.pace(2);
+    const collector = app.companion ?? (await pair("collector"));
+    return { app, collector, companions, signIns, approvals: requests.length };
+  }
+
+  async function expectBothRoles(joined: Awaited<ReturnType<typeof joinAsCollectingComputer>>) {
+    const { app, collector } = joined;
+    expect(collector.deviceId).not.toBe(app.deviceId);
+    expect(collector.token).not.toBe(app.token);
+    expect(await deviceRow(app.deviceId)).toMatchObject({ kind: "cli" });
+    expect(await deviceRow(collector.deviceId)).toMatchObject({ kind: "collector" });
+    expect((await asDevice(app.token, "/admin/devices")).status).toBe(200);
+    // Each credential does only what its own kind may do.
+    expect((await asDevice(collector.token, "/admin/devices")).status).toBe(403);
+    expect((await asDevice(collector.token, "/config")).status).toBe(200);
+  }
+
+  test("a computer that collects finds the library, connects and collects with one sign-in and one approval", async () => {
+    await gateway.setPolicy("automatic");
+    const joined = await joinAsCollectingComputer("Fictional studio");
+    expect(joined).toMatchObject({
+      signIns: 1,
+      approvals: 1,
+      companions: [{ kind: "collector", name: "Fictional studio" }],
+    });
+    await expectBothRoles(joined);
+    // The two are separate devices from here on: one can go without the other.
+    await gateway.json(`/admin/devices/${joined.collector.deviceId}`, { method: "DELETE" });
+    expect((await asDevice(joined.collector.token, "/config")).status).toBe(401);
+    expect((await asDevice(joined.app.token, "/admin/devices")).status).toBe(200);
+  }, 240_000);
+
+  test("a computer that collects signs in a second time when an app that shows no collector approved it", async () => {
+    const joined = await joinAsCollectingComputer("Fictional porch", undefined, false);
+    expect(joined).toMatchObject({ signIns: 2, approvals: 2 });
+    await expectBothRoles(joined);
+  }, 240_000);
+
+  test("a computer that collects joins a library that takes one device at a time with a second sign-in", async () => {
+    const joined = await joinAsCollectingComputer(
+      "Fictional attic",
+      async (...input: Parameters<typeof devicePinnedJson>) => {
+        const reply = await devicePinnedJson(...input);
+        // What a gateway from before this answers: it never offers to take the collector as well.
+        if (reply !== null && typeof reply === "object" && "companion" in reply)
+          delete reply.companion;
+        return reply;
+      },
+    );
+    expect(joined).toMatchObject({ signIns: 2, approvals: 2 });
+    expect(joined.companions).toEqual([undefined, undefined]);
+    await expectBothRoles(joined);
   }, 240_000);
 
   test("trusted at once: a CLI that signs in with the confirmed passkey on the gateway's page joins with no comparison, the admin phone hears it joined, and the device removes another device, changes the policy to ask, mints a pairing code after the owner's step-up and reads the corpus right away, and an older device can still remove it", async () => {

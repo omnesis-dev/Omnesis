@@ -4,9 +4,11 @@
 import { stepBody, stepChoice } from "@omnesis/core/credentials-tokens";
 import { z } from "zod";
 import { isSecureUrl } from "../../app/lifecycle.js";
+import { inlineSpans } from "../../app/markdown.js";
 import { OwnerError } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
-import { ui, type Children } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { copyable } from "../copyable.js";
 import { deviceInSentence } from "./identity.js";
 import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
@@ -36,6 +38,36 @@ function hint({ patternHint }: Field): string | undefined {
   return text && !/[.!?…]$/.test(text) ? `${text}.` : text || undefined;
 }
 
+/** The text of a step. Each value to enter at the provider has a line of its own to copy it from. */
+function guidance(app: App, text: string): Children {
+  const parts: UiNode[] = [];
+  const copies = (value: string) =>
+    copyable(app, {
+      key: `value-${parts.length}`,
+      name: "source-credentials-value",
+      text: value,
+      wrap: true,
+    });
+  let lines: string[] = [];
+  const endText = (): void => {
+    const paragraph = lines.join("\n").replace(/^\n+|\n+$/g, "");
+    lines = [];
+    if (!paragraph) return;
+    parts.push(prose(app, paragraph));
+    for (const { text: value, code } of inlineSpans(paragraph)) if (code) parts.push(copies(value));
+  };
+  for (const line of text.split("\n")) {
+    // A line that is nothing but a value needs no text to repeat it.
+    const spans = inlineSpans(line.replace(/^[\s•*-]+/, "").trimEnd());
+    if (spans.length === 1 && spans[0]!.code) {
+      endText();
+      parts.push(copies(spans[0]!.text));
+    } else lines.push(line);
+  }
+  endText();
+  return parts;
+}
+
 /** Walks the owner through getting an access key from a provider, then takes it. */
 export class CredentialsStep extends Model {
   readonly #app: App;
@@ -50,6 +82,8 @@ export class CredentialsStep extends Model {
   /** Problems show once the owner tried to go on, not while they paste. */
   #tried = false;
   #sent = false;
+  /** The steps are where the owner registers what a hidden field holds. */
+  #sawSteps: boolean;
 
   constructor(
     app: App,
@@ -71,6 +105,7 @@ export class CredentialsStep extends Model {
     this.#origin = options.origin;
     this.#onDone = options.onDone;
     if (options.fieldsOnly) this.#step = this.#steps.length;
+    this.#sawSteps = this.#steps.length === 0;
     for (const field of this.#spec.fields) {
       if (field.default) this.#values.set(field.name, this.#expand(field.default));
     }
@@ -117,34 +152,42 @@ export class CredentialsStep extends Model {
         }),
         ui.text({ text: this.#expand(step.title), style: "heading" }),
         this.#choice(step),
-        prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
+        guidance(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        { direction: "horizontal", gap: "normal", justify: index > 0 ? "fill" : "end" },
         index > 0 &&
           ui.button({
             name: "source-credentials-back",
             title: "Previous Step",
             onActivate: () => this.#go(index - 1),
           }),
-        link !== undefined &&
+        ui.stack(
+          { direction: "horizontal", gap: "normal" },
+          link !== undefined &&
+            ui.button({
+              name: "source-credentials-open",
+              title: waits
+                ? `Open ${new URL(link).hostname.replace(/^www\./, "")}`
+                : "Open It Again",
+              symbol: "external",
+              ...(waits ? { style: "suggested" as const } : {}),
+              onActivate: () => {
+                this.#opened.add(index);
+                this.changed();
+                this.#app.run(this.#app.call("openUrl", { url: link }));
+              },
+            }),
           ui.button({
-            name: "source-credentials-open",
-            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open It Again",
-            symbol: "external",
-            ...(waits ? { style: "suggested" as const } : {}),
+            name: "source-credentials-next",
+            title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
+            ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
             onActivate: () => {
-              this.#opened.add(index);
-              this.changed();
-              this.#app.run(this.#app.call("openUrl", { url: link }));
+              this.#sawSteps ||= last;
+              this.#go(index + 1);
             },
           }),
-        ui.button({
-          name: "source-credentials-next",
-          title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
-          ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
-          onActivate: () => this.#go(index + 1),
-        }),
+        ),
       ),
     ];
   }
@@ -179,11 +222,13 @@ export class CredentialsStep extends Model {
     const from = wizard ? `the window ${provider} showed when you created it` : provider;
     const them = fields.length === 1 ? "it" : "them";
     return [
-      ui.group(
-        {
-          title: `Paste your ${fieldNames(fields)}`,
-          description: `Copy ${them} from ${from}. Omnesis keeps ${them} on ${where}.`,
-        },
+      ui.card(
+        { name: "source-credentials-form", padded: true },
+        ui.text({ style: "heading", text: `Paste your ${fieldNames(fields)}` }),
+        ui.text({
+          tone: "secondary",
+          text: `Copy ${them} from ${from}. Omnesis keeps ${them} on ${where}.`,
+        }),
         fields.map((field) =>
           ui.textRow({
             name: `source-credentials-${field.name}`,
@@ -203,7 +248,11 @@ export class CredentialsStep extends Model {
         ),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        {
+          direction: "horizontal",
+          gap: "normal",
+          justify: this.#steps.length > 0 ? "fill" : "end",
+        },
         this.#steps.length > 0 &&
           ui.button({
             name: "source-credentials-steps",
@@ -246,7 +295,7 @@ export class CredentialsStep extends Model {
               ({ name, hidden }) => [name, this.#values.get(name)?.trim() ?? "", hidden] as const,
             )
             // A hidden field has a default or nothing to say.
-            .filter(([, value, hidden]) => value !== "" || !hidden)
+            .filter(([, value, hidden]) => !hidden || (value !== "" && this.#sawSteps))
             .map(([name, value]) => [name, value]),
         ),
       );

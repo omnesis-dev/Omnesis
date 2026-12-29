@@ -20,9 +20,11 @@ import { qrModules } from "../../library/qr.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { paramShape, settingShape, sourceField, type FieldShape } from "./fields.js";
+import { spokenError } from "./health.js";
 import { deviceName, thisCollector } from "./identity.js";
 import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
+import type { ReturnWay } from "@omnesis/core";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
 
@@ -30,6 +32,8 @@ const POLL_MS = 1_000;
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 10_000];
 /** A sign-in that is still open after this long may have ended on a page that did not load. */
 const STUCK_MS = 60_000;
+
+const CHOOSE_A_WAY = "Choose another way for the sign-in to come back.";
 
 /** What the browser shows once it is back on this computer. */
 const PAGES = {
@@ -54,10 +58,29 @@ const PAGES = {
  */
 type Return = "starting" | "listening" | "caught" | "open";
 
+const returnWay: z.ZodType<ReturnWay> = z.object({
+  via: z.enum(["loopback", "gateway", "page"]),
+  address: z.string(),
+  skip: z.array(z.string()),
+  current: z.boolean().optional().catch(undefined),
+  passedOver: z.boolean().optional().catch(undefined),
+});
+
+/** The ways this version can offer. One it cannot read is left out. */
+const returnWays = z
+  .array(z.unknown())
+  .catch([])
+  .transform((ways) =>
+    ways.flatMap((way) => {
+      const read = returnWay.safeParse(way);
+      return read.success ? [read.data] : [];
+    }),
+  );
+
 const challenge = z.looseObject({
   kind: z.string(),
-  title: z.string(),
-  instructions: z.string().nullish(),
+  title: z.string().transform(spokenError),
+  instructions: z.string().transform(spokenError).nullish(),
   url: z.string().nullish(),
   data: z.string().nullish(),
   fields: z.array(sourceParam).nullish(),
@@ -71,6 +94,8 @@ const challenge = z.looseObject({
   page: z.string().nullish(),
   /** What `returns.skip` takes to start over on the next way, when there is one. */
   otherWay: z.array(z.string()).nullish(),
+  /** Every way the sign-in can come back, in the order they are tried. */
+  ways: returnWays,
   /** This computer may take a sign-in that ends on `localhost` itself. */
   catchable: z.boolean().nullish(),
   expiresAt: z.string().nullish(),
@@ -106,15 +131,25 @@ type Flow = z.infer<typeof flow>;
 export class SignInFailure extends OwnerError {
   constructor(
     message: string,
-    readonly code: string | undefined,
-    readonly retryAt: number | undefined,
+    readonly code?: string,
+    readonly retryAt?: number,
   ) {
     super(message);
   }
 
+  /** The owner turned the request down at the provider. */
+  get cancelled(): boolean {
+    return this.code === "denied";
+  }
+
+  /** The provider does not know the access key the owner entered. */
+  get keyRefused(): boolean {
+    return this.code === "credential-rejected";
+  }
+
   /** Asking the provider again in the same way would end the same way. */
   get final(): boolean {
-    return ["denied", "unsupported", "insecure-connection", "identity-mismatch", "duplicate"].some(
+    return ["unsupported", "insecure-connection", "identity-mismatch", "duplicate"].some(
       (code) => code === this.code,
     );
   }
@@ -123,6 +158,27 @@ export class SignInFailure extends OwnerError {
 export interface SignInResult {
   readonly accounts: readonly string[];
   readonly notices: readonly { title: string; detail?: string | null | undefined }[];
+}
+
+const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+export const NOTHING_CONNECTED = "Nothing was connected.";
+
+/** What the owner reads about a sign-in that ended with an error. */
+function endedWith({ errorMessage, errorDetail }: Flow): string {
+  const said = errorMessage?.trim();
+  const remedy = errorDetail?.remedy?.trim();
+  if (errorDetail?.code === "denied" && !said && !remedy) return NOTHING_CONNECTED;
+  if (errorDetail?.code === "credential-rejected" || errorDetail?.code === "denied") {
+    // The source names what was refused, which its remedy may leave out. It
+    // also says "denied" when a platform turns the account down.
+    const parts = [said, said?.includes(remedy ?? "") ? undefined : remedy].filter(Boolean);
+    return (
+      parts.map((part) => sentence(part!)).join(" ") ||
+      "The provider didn’t accept the details you entered."
+    );
+  }
+  return remedy || "The sign-in didn’t finish. Try again.";
 }
 
 /** The owner took another way for the sign-in to come back than the ones in `skip`. */
@@ -165,7 +221,10 @@ export class SignIn extends Model {
   #catcher: SignInCatcher | undefined;
   #switch: (other: OtherWay) => void = () => {};
   readonly #refused = Promise.withResolvers<never>();
-  #helping = false;
+  /** Until the owner says otherwise, help shows once nothing here waits for the browser. */
+  #helping: boolean | undefined;
+  /** The owner chose to paste the address of the last page. */
+  #pasting = false;
   #sending = false;
   #answered: string | undefined;
   #failure: string | undefined;
@@ -262,9 +321,9 @@ export class SignIn extends Model {
       }
       if (next.state === "error") {
         this.#flowId = undefined;
-        const { code, remedy, retryAfterMs } = next.errorDetail ?? {};
+        const { code, retryAfterMs } = next.errorDetail ?? {};
         throw new SignInFailure(
-          remedy ?? "The sign-in didn’t finish. Try again.",
+          endedWith(next),
           code ?? undefined,
           retryAfterMs ? Date.now() + retryAfterMs : undefined,
         );
@@ -340,7 +399,7 @@ export class SignIn extends Model {
     }
     // Another program holds the address, so this sign-in could not come back to it.
     if (!catcher && this.#otherWay) {
-      this.#takeOtherWay(this.#otherWay);
+      this.#startOver(this.#otherWay);
       return;
     }
     this.#catcher = catcher ?? undefined;
@@ -370,11 +429,12 @@ export class SignIn extends Model {
   /** The provider sent the browser back without an account. */
   #refuse(denied: boolean): void {
     this.#cancel({ reason: denied ? "denied" : "failed" });
-    const message = denied
-      ? "You declined it, so nothing was connected."
-      : "The provider ended the sign-in. Try again.";
-    // Without a code: the owner may have declined by mistake and can try again.
-    this.#refused.reject(new SignInFailure(message, undefined, undefined));
+    this.#refused.reject(
+      new SignInFailure(
+        denied ? NOTHING_CONNECTED : "The provider ended the sign-in. Try again.",
+        denied ? "denied" : undefined,
+      ),
+    );
   }
 
   /** The provider gives a code once, so it is kept until the library has it. */
@@ -412,14 +472,19 @@ export class SignIn extends Model {
     return otherWay?.length ? otherWay : undefined;
   }
 
-  /** Leaves this attempt and starts over on the next way. */
-  #takeOtherWay(skip: string[]): void {
+  get #ways(): readonly ReturnWay[] {
+    return this.#flow?.pendingChallenge?.challenge.ways ?? [];
+  }
+
+  /** Leaves this attempt and starts over on the way that is left without those in `skip`. */
+  #startOver(skip: string[]): void {
     this.#stopListening();
     this.#cancel();
     this.#flow = undefined;
     this.#page = undefined;
     this.#return = undefined;
-    this.#helping = false;
+    this.#helping = undefined;
+    this.#pasting = false;
     this.#failure = undefined;
     this.changed();
     this.#switch({ skip });
@@ -468,7 +533,7 @@ export class SignIn extends Model {
     if (this.#flow?.widget != null) return this.#elsewhere();
     if (this.#flow?.qrData) return this.#qr(this.#flow.qrData, undefined);
     if (this.#url !== undefined) return this.#redirect(undefined, undefined);
-    return this.#waiting(this.#flow?.message ?? "Getting the sign-in ready…");
+    return this.#waiting(spokenError(this.#flow?.message ?? "Getting the sign-in ready…"));
   }
 
   #challenge(asked: Challenge, expectsAnswer: boolean): Children {
@@ -476,7 +541,7 @@ export class SignIn extends Model {
     if (left !== undefined && left < 0 && expectsAnswer) {
       return ui.statusCard({
         name: "source-auth-expired",
-        kind: "info",
+        kind: "attention",
         title: "This step expired",
         message: "Go back and start again to get a new one.",
       });
@@ -496,7 +561,7 @@ export class SignIn extends Model {
       default:
         return ui.statusCard({
           name: "source-auth-unsupported",
-          kind: "info",
+          kind: "attention",
           title: "Update Omnesis to finish this sign-in",
         });
     }
@@ -508,11 +573,12 @@ export class SignIn extends Model {
 
   /** A step that goes on by itself once the owner did what it says, somewhere else. */
   #notice(asked: Challenge): Children {
-    return [
-      this.#waiting(asked.title),
+    return ui.card(
+      { key: "waiting", padded: true },
       asked.instructions && prose(this.#app, asked.instructions),
+      this.#waiting(asked.title),
       this.#browserButton(asked, "suggested"),
-    ];
+    );
   }
 
   /** The page a step refers to. Unlike a redirect, it opens only when the owner asks. */
@@ -535,7 +601,7 @@ export class SignIn extends Model {
     const { again, descriptor } = this.#request;
     return ui.statusCard({
       name: "source-auth-browser",
-      kind: "info",
+      kind: "off",
       title: "Finish this sign-in in your browser",
       message: again
         ? "This provider signs you in with a window of its own. Sign in again on your library’s page, and collection resumes by itself."
@@ -580,106 +646,148 @@ export class SignIn extends Model {
     if (this.#return === undefined && this.#endsElsewhere(url)) {
       return this.#handOver(url, instructions, accepts);
     }
-    const helps = this.#return === "listening" || this.#comesBackAlone || !!this.#otherWay;
+    const helps =
+      this.#return === "listening" ||
+      this.#comesBackAlone ||
+      !!this.#otherWay ||
+      this.#ways.length > 0;
+    const helping = helps && (this.#helping ?? this.#return === "open");
     return [
       ui.card(
         { key: "waiting", padded: true },
-        ui.progress({
-          name: "source-auth-waiting",
-          label: title ?? `Allow Omnesis to read ${this.#request.descriptor.name}`,
-          detail: instructions ?? "Sign in and approve the access Omnesis asks for.",
-        }),
         ui.text({
-          tone: "secondary",
-          text: "This happens in your browser. Omnesis goes on by itself once you have.",
+          name: "source-auth-title",
+          style: "heading",
+          text: title ?? `Allow Omnesis to read ${this.#request.descriptor.name}`,
         }),
-        ui.button({
-          name: "source-auth-reopen",
-          title: "Open the Sign-In Page Again",
-          style: "link",
-          onActivate: () => this.#open(url),
-        }),
+        ui.text({ text: instructions ?? "Sign in and approve the access Omnesis asks for." }),
+        this.#waiting("Waiting for your browser. Omnesis goes on by itself…"),
+        !(helping && this.#pasting) &&
+          ui.button({
+            name: "source-auth-reopen",
+            title: "Open the Sign-In Page Again",
+            style: "link",
+            onActivate: () => this.#open(url),
+          }),
       ),
-      helps && this.#help(),
+      helps && this.#help(url, helping, accepts),
       accepts &&
         !helps &&
         (this.#return === "open" ||
-          (this.#return === undefined && Date.now() - this.#openedAt > STUCK_MS)) && [
-          ui.group(
-            {
-              title: "Did your browser show an error page?",
-              description:
-                "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.",
-            },
-            this.#addressRow(),
-          ),
+          (this.#return === undefined && Date.now() - this.#openedAt > STUCK_MS)) &&
+        ui.card(
+          { key: "address", padded: true },
+          ui.text({ style: "heading", text: "Did your browser show an error page?" }),
+          ui.text({
+            tone: "secondary",
+            text: "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.",
+          }),
+          this.#addressRow(),
           this.#sendAddress(),
-        ],
+        ),
     ];
   }
 
   /** For a browser that did not reach this computer, such as one on another computer. */
-  #help(): UiNode {
+  #help(url: string, helping: boolean, accepts: boolean): UiNode {
+    const { words } = this.#app;
+    const caught = this.#flow?.pendingChallenge?.challenge.catchable === true;
+    const here = caught ? words.ThisComputer : deviceName(this.#app, this.#request.deviceId);
     return ui.group(
       { key: "help" },
       ui.expander(
         {
           name: "source-auth-help",
           title: "It did not come back?",
-          expanded: this.#helping,
+          expanded: helping,
           onToggle: (open) => {
             this.#helping = open;
             this.changed();
           },
         },
-        this.#helping && [
-          ui.text({
-            text: "Copy the address of the last page the sign-in showed and paste it here.",
-            tone: "secondary",
-          }),
-          this.#addressRow(),
-          this.#sendAddress(),
-          this.#otherWayButton(),
+        helping && [
+          ui.text({ text: CHOOSE_A_WAY, tone: "secondary" }),
+          this.#choices(url, here, accepts),
         ],
       ),
     );
   }
 
-  /** Starts over on another address the provider can send the browser back to. */
-  #otherWayButton(): Children {
-    const skip = this.#otherWay;
-    if (!skip) return undefined;
+  /** The ways for the sign-in to come back, one a row. `localhost` names the computer that is. */
+  #choices(url: string, localhost: string, accepts: boolean): Children {
+    const names = {
+      gateway: "Your gateway",
+      page: "Omnesis sign-in page",
+      loopback: localhost,
+    };
+    const ways = this.#ways;
+    const next = ways.length === 0 ? this.#otherWay : undefined;
     return [
-      ui.text({
-        text: "If the page does not open, or the provider refuses the sign-in, try another way.",
-        tone: "secondary",
-      }),
-      ui.button({
-        name: "source-auth-other-way",
-        title: "Sign in another way",
-        style: "link",
-        onActivate: () => this.#takeOtherWay(skip),
-      }),
+      ways.map(({ via, address, skip, current, passedOver }, index) =>
+        ui.row({
+          name: `source-auth-way-${index + 1}`,
+          title: names[via],
+          subtitle: address,
+          value: current
+            ? this.#pasting
+              ? undefined
+              : "Using this one"
+            : passedOver
+              ? "Skipped last time"
+              : undefined,
+          onActivate: current ? undefined : () => this.#startOver(skip),
+        }),
+      ),
+      next &&
+        ui.row({
+          name: "source-auth-other-way",
+          title: "Try another way",
+          onActivate: () => this.#startOver(next),
+        }),
+      accepts && [
+        ui.row({
+          name: "source-auth-paste",
+          title: "Paste it yourself",
+          subtitle: "Finish in any browser, then paste the last page’s address.",
+          expanded: this.#pasting,
+          onActivate: () => {
+            this.#pasting = !this.#pasting;
+            this.changed();
+          },
+        }),
+        this.#pasting && [
+          ui.button({
+            name: "source-auth-open",
+            title: "Open the Sign-In Page",
+            symbol: "external",
+            onActivate: () => this.#open(url),
+          }),
+          this.#addressRow(),
+          this.#sendAddress(),
+        ],
+      ],
     ];
   }
 
   /**
    * A sign-in whose last page only loads on the computer that collects: the link goes there, and this
-   * step moves on by itself once it is done. The owner can still go on here and carry the address of
-   * that last page over.
+   * step moves on by itself once it is done. The owner can also carry the address of that last page
+   * over, or choose another way back.
    */
   #handOver(url: string, instructions: string | null | undefined, accepts: boolean): Children {
     const app = this.#app;
     const computer = deviceName(app, this.#request.deviceId);
+    const choices = accepts || this.#ways.length > 0 || !!this.#otherWay;
     return [
       ui.statusCard({
         name: "source-auth-elsewhere",
         kind: "attention",
-        title: `Finish this sign-in on ${computer}`,
+        title: `Sign in on ${computer}`,
         message: `The last page of this sign-in only loads on ${computer}. Open this link in any browser there.`,
         actions: ui.button({
           name: "source-auth-copy-link",
           title: "Copy Link",
+          symbol: "copy",
           style: "suggested",
           onActivate: () =>
             app.run(
@@ -689,27 +797,15 @@ export class SignIn extends Model {
       }),
       instructions && prose(app, instructions),
       this.#waiting(`Waiting for the sign-in to finish on ${computer}…`),
-      ui.group(
-        {
-          title: "Continue here anyway",
-          description: `The last page won’t load in ${app.words.thisComputer}’s browser. When you reach it, copy its address${accepts ? ", then paste it here or open it" : " and open it"} in a browser on ${computer}.`,
-        },
-        ui.button({
-          name: "source-auth-open",
-          title: `Open the Sign-In Page on ${app.words.thisComputerTitle}`,
-          style: "link",
-          onActivate: () => this.#open(url),
-        }),
-        accepts && this.#addressRow(),
-      ),
-      accepts && this.#sendAddress(),
+      choices &&
+        ui.group({ key: "ways", title: CHOOSE_A_WAY }, this.#choices(url, computer, accepts)),
     ];
   }
 
   #addressRow(): UiNode {
     return ui.textRow({
       name: "source-auth-answer",
-      label: "Address of the page",
+      label: "Address of the last page",
       value: this.#answers.get("url") ?? "",
       input: "url",
       disabled: this.#sending,
@@ -746,8 +842,10 @@ export class SignIn extends Model {
       ({ name, shape }) => shape.required !== false && !this.#answers.get(name)?.trim(),
     );
     return [
-      ui.group(
-        { title: asked.title, description: asked.instructions ?? undefined },
+      ui.card(
+        { key: "questions", padded: true },
+        ui.text({ style: "heading", text: asked.title }),
+        asked.instructions && prose(this.#app, asked.instructions, "secondary"),
         questions.map(({ name, shape }) =>
           sourceField(this.#app, {
             name: name === "code" ? "source-auth-answer" : `source-auth-answer-${name}`,
@@ -760,9 +858,9 @@ export class SignIn extends Model {
             onSubmit: () => void this.#send(),
           }),
         ),
+        this.#browserButton(asked, "normal"),
+        this.#sendButton(blank),
       ),
-      this.#browserButton(asked, "normal"),
-      this.#sendButton(blank),
     ];
   }
 

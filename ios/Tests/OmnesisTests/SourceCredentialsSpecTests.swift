@@ -30,9 +30,11 @@ final class SourceCredentialsSpecTests: XCTestCase {
         XCTAssertEqual(Array(spec.problems(in: values).keys), ["client_id"])
         values["client_id"] = " abc "
         XCTAssertTrue(spec.problems(in: values).isEmpty)
-        XCTAssertEqual(spec.answers(from: values), [
+        XCTAssertEqual(spec.answers(from: values, sawSteps: true), [
             "client_id": "abc", "addresses": " https://a.example.com/cb ", "address": "https://a.example.com/cb",
         ])
+        // Nobody who skipped the guide was told to register them.
+        XCTAssertEqual(spec.answers(from: values, sawSteps: false), ["client_id": "abc"])
     }
 
     func testTheChosenValueIsShownAndSent() throws {
@@ -43,7 +45,7 @@ final class SourceCredentialsSpecTests: XCTestCase {
         XCTAssertEqual(spec.text(of: step, with: values), "Paste `https://a.example.com/cb`.")
         values["address"] = "https://b.example.com/cb"
         XCTAssertEqual(spec.text(of: step, with: values), "Paste `https://b.example.com/cb`.")
-        XCTAssertEqual(spec.answers(from: values)["address"], "https://b.example.com/cb")
+        XCTAssertEqual(spec.answers(from: values, sawSteps: true)["address"], "https://b.example.com/cb")
     }
 
     func testThereIsNothingToChooseFromOneValueOrOnAnotherStep() throws {
@@ -58,5 +60,24 @@ final class SourceCredentialsSpecTests: XCTestCase {
             XCTAssertNil(spec.choice(on: spec.wizard.steps[0]))
             XCTAssertEqual(spec.text(of: spec.wizard.steps[0], with: spec.defaults), "Paste `https://a.example.com/cb`.")
         }
+    }
+
+    func testValuesOnTheirOwnLinesAreTakenOutOfTheProse() {
+        let text = "Add every address:\n`https://a.example.com/cb`\n`https://b.example.com/cb`\n\nThen **Save**, as `Example`."
+        XCTAssertEqual(SourceCredentialsSpec.parts(of: text), [
+            .prose("Add every address:"),
+            .values(["https://a.example.com/cb", "https://b.example.com/cb"]),
+            .prose("Then **Save**, as `Example`."),
+        ])
+        for prose in ["Paste `a` and `b`.", "`a` and `b`", "```\na\n```", "``"] {
+            XCTAssertEqual(SourceCredentialsSpec.parts(of: prose), [.prose(prose)], prose)
+        }
+        XCTAssertEqual(SourceCredentialsSpec.parts(of: "\n"), [])
+    }
+
+    func testAnAddressToCopyIsNeverALink() {
+        let sentence = "Paste `http://localhost:3999/callback` under **Return addresses**."
+        XCTAssertEqual(MarkdownCopyContent.values(in: sentence), ["http://localhost:3999/callback"])
+        XCTAssertTrue(MarkdownCopyContent.inline(sentence).runs.allSatisfy { $0.link == nil })
     }
 }

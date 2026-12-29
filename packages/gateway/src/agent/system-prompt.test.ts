@@ -7,13 +7,42 @@ import {
   renderReadOnlyRetrievalPlaybook,
   renderTemporalRetrievalGuidance,
 } from "@omnesis/agent";
-import { CITATION_GROUNDING } from "./citation-grounding.js";
+import { citationGrounding } from "./citation-grounding.js";
 import { planRecall, reconcileRecall } from "./recall-guidance.js";
 import {
   buildSystemPrompt,
   renderSourceRestrictedAnswerSection,
   rendersTimeline,
 } from "./system-prompt.js";
+
+describe("buildSystemPrompt — showing a picture", () => {
+  test("a picture is cited with a note and no quote, also when its document has no text", () => {
+    const rule = buildSystemPrompt({ imageUnderstanding: true })
+      .split("\n")
+      .find((line) => line.startsWith("- A picture you tell the user about"));
+    expect(rule).toContain("with a `note` and no `quote`");
+    expect(rule).toContain("little or no text");
+    expect(citationGrounding(true)).toContain(
+      "A picture offered as a possible match is the exception",
+    );
+  });
+
+  test("preserves picture guidance in the concise owner prompt only when enabled", () => {
+    const owner = { brainEnabled: true, memoryWrites: true, ownerRecall: true };
+    const prompt = buildSystemPrompt({ ...owner, imageUnderstanding: true });
+    expect(prompt).toContain(citationGrounding(true));
+    expect(prompt).toContain("A picture you tell the user about");
+    expect(buildSystemPrompt(owner)).not.toContain("A picture you tell the user about");
+  });
+
+  test("without the experiment no surface's prompt mentions a picture match", () => {
+    for (const audience of ["interactive", "subagent"] as const)
+      expect(buildSystemPrompt({ audience })).not.toMatch(
+        /imagesOnly|a picture you|picture match/i,
+      );
+    expect(citationGrounding()).not.toMatch(/picture/i);
+  });
+});
 
 describe("buildSystemPrompt — canonical retrieval composition", () => {
   test.each(["interactive", "subagent"] as const)(
@@ -144,7 +173,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
       section(ordinary, "**Use only exact returned qualified support"),
     );
     expect(owner).toContain(context.operatorInstructions);
-    expect(owner).toContain(CITATION_GROUNDING);
+    expect(owner).toContain(citationGrounding());
     for (const term of [
       "quoteAuthor",
       "up to 25 words",

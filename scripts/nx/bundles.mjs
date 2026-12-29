@@ -30,6 +30,8 @@ export const bundles = {
       "*lifecycle*.e2e.test.ts",
       "multi-*.e2e.test.ts",
       "source-*.e2e.test.ts",
+      "older-pictures-described.e2e.test.ts",
+      "older-pictures-interrupted.e2e.test.ts",
       "*lease*.e2e.test.ts",
       "*replica*.e2e.test.ts",
       "*replicated*.e2e.test.ts",
@@ -58,6 +60,12 @@ export const bundles = {
     kind: "e2e",
     tests: [
       "*search*.e2e.test.ts",
+      "image-captions.e2e.test.ts",
+      "image-captions-bad-server.e2e.test.ts",
+      "image-understanding-lab.e2e.test.ts",
+      "image-captions-interrupted.e2e.test.ts",
+      "shared-pictures.e2e.test.ts",
+      "older-pictures-described.e2e.test.ts",
       "golden-corpus.e2e.test.ts",
       "adjacency-retrieval.e2e.test.ts",
       "*graph*.e2e.test.ts",
@@ -129,6 +137,7 @@ export const bundles = {
       "transcription-vocabulary.e2e.test.ts",
       "voice-notes.e2e.test.ts",
       "share-notes.e2e.test.ts",
+      "shared-pictures.e2e.test.ts",
       "recordings.e2e.test.ts",
       "mobile-source-modes.e2e.test.ts",
       "local-transcripts-multi-device.e2e.test.ts",
@@ -392,7 +401,10 @@ const areas = [
       (p.startsWith("packages/desktop-ui/src/") && !p.endsWith(".test.ts")) || isNativeWire(p),
     bundles: ["desktop-pages"],
   },
-  { test: (p) => p.startsWith("macos-experimental/"), bundles: ["macos-logic", "macos-test"] },
+  {
+    test: (p) => p.startsWith("desktop/src/Omnesis.Desktop.MacOS/"),
+    bundles: ["macos-logic", "macos-test"],
+  },
   { test: isDesktopNativeContract, bundles: ["macos-logic", "macos-test"] },
   {
     test: (p) =>
@@ -465,7 +477,7 @@ const areas = [
     test: (p) =>
       p.startsWith("packages/") &&
       !isTailscaleEmbed(p) &&
-      /(?:search|embed|indexer|search-index|ranking|people|identity|graph|link|temporal|near-dup)/.test(
+      /(?:search|embed|indexer|search-index|ranking|people|identity|graph|link|temporal|near-dup|caption|previews)/.test(
         p,
       ),
     bundles: ["search-graph"],

@@ -1047,6 +1047,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     discoveryFailsAt,
     xcodebuild,
     screens = 0,
+    share = 0,
   } = {}) {
     const fixture = mkdtempSync(join(tmpdir(), "ios-e2e-startup-"));
     try {
@@ -1082,12 +1083,24 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           exit 0
         fi
         if [[ "$1" == */xcodebuild-ui-tests.mjs ]]; then
+          if [[ "$*" == *" -scheme ShareSender "* ]]; then
+            [[ "$*" == *" -- test-without-building "* ]]
+            [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
+          fi
           while [[ "$1" != -scheme ]]; do shift; done
           echo "screens:$2" >> "$TEST_CALLS"
+          if [[ "$2" == ShareSender ]]; then exit "\${TEST_SHARE_STATUS:-0}"; fi
           exit "\${TEST_SCREENS_STATUS:-0}"
         fi
         echo "prepare:$*" >> "$TEST_CALLS"
         ${simulatorFails ? "exit 70" : 'echo "00000000-0000-0000-0000-000000000017"'}
+      `,
+      );
+      executable(
+        join(bin, "sqlite3"),
+        `
+        [[ "$1" == /simulator/Library/TCC/TCC.db && "$2" == *"client = 'dev.omnesis.sharefixture'" ]]
+        echo "full-access" >> "$TEST_CALLS"
       `,
       );
       executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
@@ -1120,6 +1133,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         fi
       `,
       );
+      executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
       executable(
         join(bin, "curl"),
         `
@@ -1131,7 +1145,6 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         echo '{"items":[{"id":"person"}]}'
       `,
       );
-      executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
       executable(
         join(bin, "xcodebuild"),
         `
@@ -1140,10 +1153,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
             echo "sender:build" >> "$TEST_CALLS"
             exit 0
           fi
-          [[ "$1" == test-without-building ]]
-          [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
-          echo "sender" >> "$TEST_CALLS"
-          exit 0
+          exit 1
         fi
         [[ "$1" == test ]]
         [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
@@ -1174,6 +1184,17 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       executable(
         join(bin, "xcrun"),
         `
+        if [[ "$1 $2" == "simctl bootstatus" ]]; then exit 0; fi
+        if [[ "$1 $2" == "simctl privacy" ]]; then
+          echo "$4-$5:$3:$6" >> "$TEST_CALLS"
+          exit 0
+        fi
+        if [[ "$1 $2" == "simctl getenv" ]]; then echo "/simulator"; exit 0; fi
+        if [[ "$1 $2" == "simctl spawn" ]]; then
+          [[ "$*" == *"category == \\"share\\""* ]]
+          echo "share-log:$3" >> "$TEST_CALLS"
+          exit 0
+        fi
         [[ "$1 $2" == "xcresulttool get" ]]
         echo "results" >> "$TEST_CALLS"
         echo '{"testNodes":[]}'
@@ -1186,6 +1207,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         OMNESIS_SYNTH_READY_TIMEOUT: "300",
         TEST_CALLS: calls,
         TEST_SCREENS_STATUS: String(screens),
+        TEST_SHARE_STATUS: String(share),
       };
       delete env.OMNESIS_E2E_DEST;
       delete env.OMNESIS_E2E_DISABLE_ICON_FETCH;
@@ -1276,6 +1298,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     discovered,
     "fixture:start",
     "start:300",
+    "grant-photos:00000000-0000-0000-0000-000000000017:dev.omnesis.sharefixture",
+    "full-access",
     // The live tests use a genuinely paired owner phone, which pins the certificate.
     "pair:ios:abcd12",
     "fixture:seed",
@@ -1293,7 +1317,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "watches:off",
       "sender:build",
       "history",
-      "sender",
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
@@ -1319,7 +1344,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "watches:off",
       "sender:build",
       "history",
-      "sender",
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
@@ -1349,6 +1375,17 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     const result = runWrapper({ xcodebuild: ["failed", "passed"] });
     expect(result.status).toBe(65);
     expect(result.calls).toEqual([...beforeTests, "test:failed", "stop:300", "fixture:stop"]);
+  });
+
+  it("prints the share extension's log and fails when the share journey fails", () => {
+    const result = runWrapper({ xcodebuild: ["passed"], share: 65 });
+    expect(result.status).toBe(65);
+    expect(result.calls.slice(-4)).toEqual([
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
+      "stop:300",
+      "fixture:stop",
+    ]);
   });
 
   it("fails when the app's screens fail", () => {
@@ -1465,6 +1502,11 @@ function bootstrap(failedFeature = "") {
       fi
     `,
     );
+    executable(
+      join(bin, "xcrun"),
+      'if [[ "$2" == privacy ]]; then echo "$4-$5:$3:$6" >> "$TEST_CALLS"; fi',
+    );
+    executable(join(bin, "sqlite3"), "exit 0");
     executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
     executable(join(bin, "xcodebuild"), 'echo xcodebuild >> "$TEST_CALLS"; exit 59');
     const result = spawnSync("bash", [join(scripts, "run-ios-e2e.sh")], {
@@ -1501,6 +1543,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       "lab:tasks",
       "lab:watches",
       "people",
+      "grant-photos:Fixture phone:dev.omnesis.sharefixture",
       "pair",
       "fixture:seed",
       "xcodebuild",

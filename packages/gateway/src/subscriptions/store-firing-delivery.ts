@@ -13,10 +13,10 @@ import type { Db } from "../data/types.js";
  * it from Omnesis (`handled_at`). A firing nobody handled within
  * {@link UNHANDLED_AFTER_MS}, one that went nowhere, one Omnesis gave up
  * delivering, and one that waited on a closed push stream for
- * {@link STREAM_CLOSED_AFTER_MS} while its keeper does not poll either are
- * each taken off the follow-up worklist once
- * (`followed_up_at`), and recorded as told (`owner_told_at`, with an audit
- * event) only once the owner's notification was sent.
+ * {@link STREAM_CLOSED_AFTER_MS} while its keeper does not poll are each taken
+ * off the follow-up worklist once (`followed_up_at`). The owner is told about
+ * each, except an unhandled one whose keeper polls, and it is recorded as told
+ * (`owner_told_at`, with an audit event) only once the notification was sent.
  *
  * The writers run on the writer and touch one firing, or a bounded batch. Each
  * change is written to the watch's audit trail as it happens.
@@ -143,6 +143,24 @@ export function recordConnectionEventSettled(
   if (open === 0) recordFiringGaveUp(db, firing.firing_id, input.now);
 }
 
+/**
+ * Whether firing `f`, with its log event `ev` and subscription `s`, is one its
+ * keeper collects by polling: the keeper polled for the watch's firings within
+ * {@link POLL_ROUTE_WINDOW_MS} before the firing was routed, or since. Measured
+ * from the routing, not from now, so a keeper that checks once a day is not
+ * taken for one that is away.
+ */
+const KEEPER_POLLS = `EXISTS (
+  SELECT 1 FROM mcp_event_polls p
+   WHERE p.access_grant_id = ev.access_grant_id
+     AND (p.watch_id IS NULL OR p.watch_id = ev.watch_id)
+     AND p.host_issuer IS s.host_issuer AND p.host_person IS s.host_person
+     AND p.host_agent IS s.host_agent
+     AND p.last_polled_at > f.routed_at - ${POLL_ROUTE_WINDOW_MS}
+     AND (p.ticket_id IS NULL OR EXISTS (
+       SELECT 1 FROM mcp_event_tickets t
+        WHERE t.id = p.ticket_id AND t.revoked_at IS NULL)))`;
+
 /** Why the owner is told about a firing. */
 export type FiringFollowUpReason = "no_route" | "gave_up" | "unhandled" | "session_closed";
 
@@ -167,8 +185,9 @@ export interface FiringFollowUp {
  * ({@link STREAM_CLOSED_AFTER_MS} unless a test names less): one opened
  * since, or one closed less than that long ago, keeps it waiting. A keeper
  * that polls for the watch's firings ({@link POLL_ROUTE_WINDOW_MS}) is not
- * away either: its firing waits for the next poll, and the owner hears of it
- * only once it goes {@link UNHANDLED_AFTER_MS} unhandled, like any other.
+ * away either: its firing waits for the next poll, however long that takes,
+ * and is closed without a word after {@link UNHANDLED_AFTER_MS}. Only the
+ * follow-up closes; the keeper's polls still return the firing.
  */
 export function claimFiringFollowUps(
   db: Db,
@@ -180,7 +199,7 @@ export function claimFiringFollowUps(
     // the agent whose streams receive the firing.
     const waiting = db
       .prepare<
-        [number, number, number, number],
+        [number, number, number],
         {
           id: string;
           subscription_id: string;
@@ -203,20 +222,11 @@ export function claimFiringFollowUps(
                  AND st.host_issuer IS s.host_issuer AND st.host_person IS s.host_person
                  AND st.host_agent IS s.host_agent
                  AND (st.closed_at IS NULL OR st.closed_at > ?))
-            AND NOT EXISTS (
-              SELECT 1 FROM mcp_event_polls p
-               WHERE p.access_grant_id = ev.access_grant_id
-                 AND (p.watch_id IS NULL OR p.watch_id = ev.watch_id)
-                 AND p.host_issuer IS s.host_issuer AND p.host_person IS s.host_person
-                 AND p.host_agent IS s.host_agent
-                 AND p.last_polled_at > ?
-                 AND (p.ticket_id IS NULL OR EXISTS (
-                   SELECT 1 FROM mcp_event_tickets t
-                    WHERE t.id = p.ticket_id AND t.revoked_at IS NULL)))
+            AND NOT ${KEEPER_POLLS}
           ORDER BY f.routed_at, f.id
           LIMIT ?`,
       )
-      .all(closedCutoff, closedCutoff, input.now - POLL_ROUTE_WINDOW_MS, input.limit);
+      .all(closedCutoff, closedCutoff, input.limit);
     const rows = db
       .prepare<
         [number, number],
@@ -229,14 +239,19 @@ export function claimFiringFollowUps(
           delivery_route: FiringDeliveryRoute | null;
           gave_up_at: number | null;
           fired_at: number;
+          polled: 0 | 1;
         }
       >(
-        `SELECT id, subscription_id, revision, index_event_key, status, delivery_route, gave_up_at, fired_at
-           FROM subscription_firings
-          WHERE handled_at IS NULL AND followed_up_at IS NULL
-            AND (status IN ('blocked', 'failed') OR delivery_route = 'none'
-                 OR gave_up_at IS NOT NULL OR routed_at <= ?)
-          ORDER BY routed_at, id
+        `SELECT f.id, f.subscription_id, f.revision, f.index_event_key, f.status,
+                f.delivery_route, f.gave_up_at, f.fired_at,
+                f.delivery_route IS 'plugin' AND EXISTS (
+                  SELECT 1 FROM mcp_events ev JOIN subscriptions s ON s.id = f.subscription_id
+                   WHERE ev.firing_id = f.id AND ${KEEPER_POLLS}) AS polled
+           FROM subscription_firings f
+          WHERE f.handled_at IS NULL AND f.followed_up_at IS NULL
+            AND (f.status IN ('blocked', 'failed') OR f.delivery_route = 'none'
+                 OR f.gave_up_at IS NOT NULL OR f.routed_at <= ?)
+          ORDER BY f.routed_at, f.id
           LIMIT ?`,
       )
       .all(input.now - UNHANDLED_AFTER_MS, input.limit);
@@ -263,6 +278,7 @@ export function claimFiringFollowUps(
           : row.gave_up_at !== null || row.status === "failed"
             ? "gave_up"
             : "unhandled";
+      if (reason === "unhandled" && row.polled) continue;
       followUps.push({
         firingId: row.id,
         subscriptionId: row.subscription_id,

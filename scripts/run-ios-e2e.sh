@@ -153,9 +153,22 @@ LIVE_SUITES=(
   GatewayLiveE2ESettingsTests
   GatewayLiveE2EShareTests
   GatewayLiveE2EFindingTests
+  GatewayLiveE2EPhotosTests
+  GatewayLiveE2EPicturesTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
 )
+# The photo suite reads the simulator's own library, and nobody is there to
+# answer the permission prompt. `simctl` records the grant in the form that
+# predates limited access, for which iOS still prompts; version 2 is the one
+# an owner's "Allow Full Access" leaves.
+SIMULATOR="$(sed -nE 's/.*(^|,)(id|name)=([^,]+).*/\3/p' <<<"$DEST")"
+xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
+# The live suites run under an identity of their own, so a share never reaches an installed app.
+BUNDLE_ID=dev.omnesis.sharefixture
+xcrun simctl privacy "$SIMULATOR" grant photos "$BUNDLE_ID"
+sqlite3 "$(xcrun simctl getenv "$SIMULATOR" HOME)/Library/TCC/TCC.db" \
+  "UPDATE access SET auth_version = 2 WHERE service = 'kTCCServicePhotos' AND client = '$BUNDLE_ID'"
 # The same gateway, driven through the app's screens. Screenshots stay in
 # /tmp/omnesis-snapshots.
 LIVE_UI_SUITE=UITests/OmnesisLiveUITests/SignInOnThisPhoneUITests.swift
@@ -190,7 +203,7 @@ for attempt in 1 2; do
   status=0
   xcodebuild test \
     -project Omnesis.xcodeproj \
-    -scheme Omnesis OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture \
+    -scheme Omnesis OMNESIS_BUNDLE_ID="$BUNDLE_ID" \
     OMNESIS_APP_DISPLAY_NAME=NotesQA OMNESIS_SHARE_DISPLAY_NAME=NotesQA -parallel-testing-enabled NO \
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \
@@ -233,20 +246,39 @@ SENDER=(-project Omnesis.xcodeproj -scheme ShareSender -destination "$DEST"
 xcodebuild build-for-testing "${SENDER[@]}"
 curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
   -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
-xcodebuild test-without-building "${SENDER[@]}" \
+share_status=0
+# The wrapper starts the run again once when the UI test runner never loaded.
+node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-share.log" -- \
+  test-without-building "${SENDER[@]}" \
   -resultBundlePath "$RESULT_DIR/share.xcresult" \
-  -only-testing:ShareJourneyTests/ShareJourneyTests
+  -only-testing:ShareJourneyTests/ShareJourneyTests || share_status=$?
+# The share extension logs each save step to the simulator's log, which
+# xcodebuild does not show. Print them, and keep them with the failure logs, so
+# a slow save says whether preparing, sending or closing took the time (#2355).
+SIMULATOR=booted
+if [[ "$DEST" =~ id=([0-9A-Fa-f-]+) ]]; then SIMULATOR="${BASH_REMATCH[1]}"; fi
+xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
+  --predicate 'subsystem == "dev.omnesis.ios" AND category == "share"' 2>&1 |
+  tee "$OMNESIS_CONFIG_DIR/logs/share-extension.log" || true
+if [[ "$share_status" -ne 0 ]]; then exit "$share_status"; fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
   >"$RESULT_DIR/share.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 
 echo "→ Running the app's screens against the gateway…"
+ui_status=0
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
   -project Omnesis.xcodeproj \
   -scheme OmnesisLiveUITests \
   -destination "$DEST" \
   "${PACKAGE_FLAGS[@]}" \
-  -resultBundlePath "$RESULT_DIR/live-ui.xcresult"
+  -resultBundlePath "$RESULT_DIR/live-ui.xcresult" || ui_status=$?
+# What the app logged of each sign-in: its page, the code that came back and
+# the gateway's answer, without codes or addresses (#2389).
+xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
+  --predicate 'subsystem == "dev.omnesis.ios" AND category BEGINSWITH "signin"' 2>&1 |
+  tee "$OMNESIS_CONFIG_DIR/logs/sign-in.log" || true
+if [[ "$ui_status" -ne 0 ]]; then exit "$ui_status"; fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
   >"$RESULT_DIR/ui-tests.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/ui-tests.json" "$LIVE_UI_SUITE"

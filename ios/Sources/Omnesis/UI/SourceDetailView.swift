@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The rows of a source's page that act on it, each with its own progress and its own result.
 enum SourceDetailAction {
-    case sync, pause, resync, hosts, remove
+    case sync, pause, resync, contentPass, hosts, remove
 }
 
 @available(iOS 17.0, *)
@@ -33,13 +33,21 @@ struct SourceDetailView: View {
     @State private var admin: SourceAdminModel
     @State private var running: SourceDetailAction?
     @State private var outcomes: [SourceDetailAction: ActionOutcome]
+    /// How the source was called when the person removed it here. Its page then confirms the removal.
+    @State private var removedName: String?
 
     /// `admin` fills what the devices and the source's type declare without a request, and `outcomes` what actions
-    /// left behind; previews and snapshots pass them.
-    init(sourceId: String, admin: SourceAdminModel? = nil, outcomes: [SourceDetailAction: ActionOutcome] = [:]) {
+    /// left behind; previews and snapshots pass them, and `removedName` for a source removed from its page.
+    init(
+        sourceId: String,
+        admin: SourceAdminModel? = nil,
+        outcomes: [SourceDetailAction: ActionOutcome] = [:],
+        removedName: String? = nil
+    ) {
         self.sourceId = sourceId
         _admin = State(initialValue: admin ?? SourceAdminModel())
         _outcomes = State(initialValue: outcomes)
+        _removedName = State(initialValue: removedName)
     }
 
     var body: some View {
@@ -48,20 +56,24 @@ struct SourceDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showRemoveConfirm) {
                 SourceDepartureConfirmation(sourceName: sourceTitle, wholeSource: true) {
+                    // Taken now: the source leaves the store before the request returns.
+                    removedName = sourceTitle
                     Task {
                         await run(.remove) {
                             try await store.removeSource(sourceId: sourceId)
                             return nil
                         }
-                        if outcomes[.remove]?.failed != true { dismiss() }
+                        if outcomes[.remove]?.failed == true, source != nil { removedName = nil }
                     }
                 }
             }
-            .sourceResyncConfirmation(isPresented: $showResyncConfirm, prompt: resyncPrompt) { mode, deviceId in
+            .sourceResyncConfirmation(isPresented: $showResyncConfirm, prompt: resyncPrompt) { request in
                 Task {
                     await run(.resync) {
-                        try await store.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
-                            .map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
+                        let answer = try await store.resync(sourceId: sourceId, request)
+                        // The pass over what was asked for is under way.
+                        if store.imageUnderstandingEnabled { await store.refreshSources() }
+                        return answer.map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
                     }
                 }
             }
@@ -80,6 +92,14 @@ struct SourceDetailView: View {
                 guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
                 await admin.load(sourceType: sourceType, client: client)
             }
+            // Nothing announces how far a pass gets.
+            .task(id: source?.contentPasses.contains { $0.state.underway }) {
+                while source?.contentPasses.contains(where: \.state.underway) == true {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    await store.refreshSources()
+                }
+            }
             .omnesisColorScheme()
     }
 
@@ -90,6 +110,16 @@ struct SourceDetailView: View {
                 SourceDetailHeader(source: source)
                 SourceProblemSection(source: source, onSignIn: problemSignIn(source).map { group in { signingIn = group } })
                     .groupedRows()
+                if !source.archived {
+                    SourceContentPassSection(
+                        source: source,
+                        name: sourceTitle,
+                        busy: running != nil,
+                        outcome: outcomes[.contentPass],
+                        onStop: { content in contentPass { try await $0.stopContentPass(sourceId: sourceId, content: content) } },
+                        onRetry: { content in contentPass { try await $0.resyncSource(sourceId: sourceId, content: content) } }
+                    )
+                }
                 everyday(source)
                 if !store.isInternalSource(source.id) {
                     // Data nothing reads any more has nothing to change, and an empty section still takes its space.
@@ -107,6 +137,22 @@ struct SourceDetailView: View {
             }
             .groupedPage()
             .disabled(running == .remove)
+        } else if let removedName {
+            ContentUnavailableView {
+                Label {
+                    Text(SourceDetailCopy.removed(removedName))
+                } icon: {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.success)
+                }
+            } description: {
+                Text(SourceDetailCopy.removedBody)
+            } actions: {
+                Button(SourceDetailCopy.backToSources) { dismiss() }
+                    .tint(Theme.accent)
+                    .accessibilityIdentifier("source.removed.back")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bgPrimary.ignoresSafeArea())
         } else {
             ContentUnavailableView(SourceDetailCopy.gone, systemImage: "square.grid.2x2")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -280,7 +326,8 @@ extension SourceDetailView {
     }
 
     private var sourceTitle: String {
-        store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceType)
+        if source == nil, let removedName { return removedName }
+        return store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceType)
     }
 
     private var adminOptions: SourceAdminOptions? {
@@ -322,6 +369,7 @@ extension SourceDetailView {
             offer: resyncOffer,
             sourceName: sourceTitle,
             brainNote: sourceResyncBrainNote(status: store.statusSnapshot),
+            contents: source?.resyncContents ?? [],
             members: ResyncMembers(devices: adminOptions?.members ?? [], modes: adminOptions?.memberModes ?? [])
         )
     }
@@ -329,6 +377,17 @@ extension SourceDetailView {
     /// One action runs at a time; the row of the running one shows it.
     private func isBusy(but action: SourceDetailAction? = nil) -> Bool {
         running != nil && running != action
+    }
+
+    private func contentPass(_ request: @escaping (AdminClient) async throws -> Void) {
+        Task {
+            await run(.contentPass) {
+                guard let client = store.admin else { throw GatewayClient.Error.invalidResponse }
+                try await request(client)
+                await store.refreshSources()
+                return nil
+            }
+        }
     }
 
     private func changeHost(_ change: HostChange, to device: DeviceChoice) async throws -> ActionOutcome? {

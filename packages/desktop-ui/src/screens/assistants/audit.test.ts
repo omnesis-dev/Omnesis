@@ -199,10 +199,12 @@ describe("the list", () => {
     ]);
     expect(ui.get("audit-exchange-t1").props).toMatchObject({
       title: "When does the ferry leave?",
-      subtitle: "Desk helper",
+      subtitle: `Answer · Desk helper · ${app.formats.time(NOON)}`,
       status: { kind: "ready", label: "Shared, details removed" },
     });
-    expect(ui.get("audit-direct-s1").props.subtitle).toBe("Grouped by time · 2 calls");
+    expect(ui.get("audit-direct-s1").props.subtitle).toBe(
+      `Direct · Grouped by time · 2 calls · ${app.formats.time(NOON - 30_000)}`,
+    );
     expect(ui.get("audit-review-w1").props.status).toMatchObject({
       label: "Refused by your privacy policy",
     });
@@ -222,9 +224,12 @@ describe("the list", () => {
     );
     await open();
     const subtitle = (id: string) => ui.get(`audit-exchange-${id}`).props.subtitle;
-    expect(subtitle("t1")).toBe("Desk helper · Laptop");
-    expect(subtitle("t2")).toBe("Desk helper · Studio · About a watch that fired");
-    expect(subtitle("t3")).toBe("Desk helper");
+    const time = app.formats.time(NOON);
+    expect(subtitle("t1")).toBe(`Answer · Desk helper · Laptop · ${time}`);
+    expect(subtitle("t2")).toBe(
+      `Answer · Desk helper · Studio · About a watch that fired · ${time}`,
+    );
+    expect(subtitle("t3")).toBe(`Answer · Desk helper · ${time}`);
   });
 
   it("narrows by kind, outcome and assistant at once, without asking the library", async () => {
@@ -233,14 +238,17 @@ describe("the list", () => {
     const asked = library.requests.length;
     await ui.act("audit-kind", "select", "answer");
     expect(activityRows()).toEqual(["audit-exchange-t1", "audit-exchange-t2"]);
+    expect(ui.get("audit-exchange-t1").props.subtitle).toMatch(/^Desk helper · /);
     await ui.act("audit-outcome", "select", "failed");
     expect(activityRows()).toEqual(["audit-exchange-t2"]);
     await ui.act("audit-outcome", "select", "waiting");
     expect(ui.get("audit-none").props.title).toBe("No matching activity loaded");
     await ui.act("audit-kind", "select", "all");
-    await ui.act("audit-agent", "select", "Shell helper");
+    expect(ui.get("audit-agent").props.title).toBe("All assistants");
+    await ui.act("audit-agent", "choose", "Shell helper");
+    expect(ui.get("audit-agent").props.title).toBe("Shell helper");
     expect(activityRows()).toEqual(["audit-direct-s1"]);
-    await ui.act("audit-agent", "select", "Shell helper");
+    await ui.act("audit-agent", "choose", "");
     expect(activityRows()).toHaveLength(5);
     expect(library.requests).toHaveLength(asked);
   });
@@ -350,6 +358,43 @@ describe("the list", () => {
 });
 
 describe("one question", () => {
+  it("shows the picture of what was shared, and none for what was withheld", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ d1: {}, d2: {} });
+    await open();
+    await ui.act("audit-exchange-t1");
+    const icon = (name: string): unknown => ui.get(name).props.icon;
+    expect(icon("audit-citation-shared-0")).toMatchObject({
+      asset: expect.stringContaining("/documents/d1/preview"),
+    });
+    expect(icon("audit-citation-shared-1")).not.toHaveProperty(
+      "asset",
+      expect.stringContaining("preview"),
+    );
+
+    record({ ...exchange, sharedCitations: [{ ...citations[0], title: null }] });
+    app.nav.back();
+    await ui.settle();
+    await ui.act("audit-exchange-t1");
+    expect(ui.get("audit-citation-shared-0").props.title).toContain("(withheld)");
+    expect(icon("audit-citation-shared-0")).not.toHaveProperty(
+      "asset",
+      expect.stringContaining("preview"),
+    );
+  });
+
+  it.each([false, undefined])(
+    "looks no picture up without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ d1: {} });
+      await open();
+      await ui.act("audit-exchange-t1");
+      expect(ui.get("audit-citation-shared-0").props.icon).toMatchObject({ symbol: "source" });
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
   const steps = () =>
     ui
       .all()
@@ -625,7 +670,7 @@ describe("a direct session", () => {
       subtitle: "tides",
       status: { kind: "off", label: "Refused" },
     });
-    expect(ui.get("direct-delete").props.style).toBe("flat");
+    expect(ui.get("direct-delete").props.style).toBe("removal");
   });
 
   it("says when a record was too large to keep", async () => {

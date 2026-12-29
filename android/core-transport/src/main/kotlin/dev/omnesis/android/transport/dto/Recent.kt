@@ -72,4 +72,6 @@ data class RecentDocument(
     val relevanceScore: Double? = null,
     val sourceCreatedAt: String,
     val sourceUpdatedAt: String? = null,
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
 )

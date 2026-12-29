@@ -25,6 +25,7 @@ import {
   exitStoppedProcess,
   experimentalEnabled,
   GATEWAY_PREVIEW_STORE_FILE,
+  isImageRole,
   loadManifest,
   primeSecretFileKeyCache,
   readInstallRootKey,
@@ -159,7 +160,7 @@ import { deviceToolCaller } from "./agent/device-caller.js";
 import { TemporalQueryService } from "./enrichment/temporal/temporal-query-service.js";
 import { sendAgentAnswerPush } from "./agent/answer-push.js";
 import { ConfigChangeOrchestrator } from "./http/services/ConfigChangeOrchestrator.js";
-import { InferenceRegistry } from "./inference/registry.js";
+import { InferenceRegistry, VISION_PROBE_TIMEOUT_MS } from "./inference/registry.js";
 import { ModelsDevCatalog } from "./models/models-dev-catalog.js";
 import { EntailmentVerifierService } from "./inference/entailment-service.js";
 import { withSpendRecording } from "./inference/spend-recording-completer.js";
@@ -178,6 +179,11 @@ import {
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
+import { IMAGE_CAPTIONS_SPEND_MECHANISM, CAPTION_TIMEOUT_MS } from "./image-captions/prompt.js";
+import { ImageCaptionService } from "./image-captions/service.js";
+import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
+import { ImageSearchService } from "./image-search/service.js";
+import { createImageIndexClient } from "./image-search/image-index-client.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
@@ -393,7 +399,9 @@ import { createStartupShutdown } from "./startup/shutdown.js";
 import { initializeGatewayDatabase, initializeGatewayIndex } from "./startup/storage.js";
 import { telemetryInstallMethod } from "./telemetry/install-method.js";
 import { runtimeInstallationTelemetry } from "./telemetry/service.js";
+import type { ResolvedAssignment } from "@omnesis/core";
 import type { WatchDefinition } from "@omnesis/watch";
+import type { InferenceHealth } from "./inference/model-health.js";
 import type { SourceDocCount } from "./search/source-isf-prior.js";
 import type { WriteGate } from "./write-gate.js";
 import type { AddressInfo } from "node:net";
@@ -589,7 +597,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     credentialSource: () => resolveAnthropicCredential(configDir)?.source,
   });
   anthropicCatalogService.start();
+  // Answered from the database once it is open; nothing uses the roles before.
+  let imageUnderstanding = () => false;
   const inferenceRegistry = new InferenceRegistry({
+    imageRolesEnabled: () => imageUnderstanding(),
     modelHealthPath: join(configDir, "model-health.json"),
     lifetimeSignal: boot.signal,
     getExternalCredential: (backend) =>
@@ -767,6 +778,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     encryptionKey: storageEncryption.mainDbKey,
     cacheSizeBytes: runtime.readCacheSizeBytes,
   });
+  imageUnderstanding = () => labFeatureEnabled(db, "imageUnderstanding");
 
   // Bootstrap device + admin token on first startup. Token is written to
   // <configDir>/token (mode 0600) so CLIs can pick it up, and is used to pair
@@ -1270,6 +1282,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     linkRefSource: searchLinkRefSource,
     usearchRead: usearchReadHandle,
     getSourceDocCounts,
+    imageUnderstanding,
     // Phase-0 instrumentation. Slow-search log lines emit the
     // scheduler's inflight task set so we can correlate stalls with
     // concurrent writer / background work. Cheap — one Map walk per
@@ -1286,6 +1299,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   searchPipeline.setResultLinkReads(ioGate);
   // A filtered search checks its results against the corpus on the io worker.
   searchPipeline.setFilterRecheckReads(ioGate);
+  searchPipeline.setPictureDocumentReads(ioGate);
 
   // Dedicated search-worker pool (Slice 3B): relocate the heavy
   // candidate-generation block (BM25 + usearch + fusion/boost/diversity + hydrate)
@@ -2135,6 +2149,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const modelManager = new ModelManager({
     realtimeCallingEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     watchesEnabled: () => labFeatureEnabled(db, "watches"),
+    imageUnderstandingEnabled: imageUnderstanding,
     assertStorageCanGrow: (additionalBytes) => {
       if (!storagePressureHandle)
         throw new InsufficientStorageError(
@@ -2483,6 +2498,63 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       getRequestTimeoutSeconds: () => configStore.get().inference?.ocr?.requestTimeoutSeconds,
     },
   });
+
+  // Image search: embeds the kept previews and finds those a query describes.
+  const imageSearch = previewStore
+    ? new ImageSearchService({
+        store: previewStore,
+        client: createImageIndexClient({
+          path: previewDbPath,
+          backgroundWorkerNice: runtime.backgroundWorkerNice,
+          ...(storageEncryption.previewDbKeyHex
+            ? { keyHex: storageEncryption.previewDbKeyHex }
+            : {}),
+        }),
+        resolveAssigned: () => inferenceRegistry.resolve("image-embedder"),
+        resolveValue: (value) => inferenceRegistry.resolveValue("image-embedder", value),
+        getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
+        health: inferenceRegistry.health,
+        assertDiskSpace: () => storagePressure.assertCanGrow(),
+      })
+    : undefined;
+  if (imageSearch) searchPipeline.setImageSearch(imageSearch);
+
+  // Image descriptions: has the assigned model describe the kept pictures.
+  const loadImageCaptioner = (
+    resolved: ResolvedAssignment,
+    opts: { timeoutMs: number; health?: InferenceHealth },
+  ) => {
+    const provider = loadCompletionFromResolved(resolved, {
+      ...opts,
+      configDir,
+      codexRuntimeService,
+      claudeCodeService,
+      getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
+    });
+    return provider
+      ? withSpendRecording(provider, recordCompleterSpend(IMAGE_CAPTIONS_SPEND_MECHANISM))
+      : null;
+  };
+  const imageCaptions = previewStore
+    ? new ImageCaptionService({
+        db,
+        store: previewStore,
+        writeGate,
+        resolveAssigned: () => inferenceRegistry.resolve("image-captioner"),
+        shown: imageUnderstanding,
+        assignmentValue: () => inferenceRegistry.assignmentValue("image-captioner") ?? null,
+        // A local vision model on a small machine can take minutes over one picture.
+        load: (resolved) =>
+          loadImageCaptioner(resolved, {
+            timeoutMs: CAPTION_TIMEOUT_MS,
+            health: inferenceRegistry.health,
+          }),
+        getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
+        describeExisting: () =>
+          configStore.get().inference?.imageCaptions?.describeExisting ?? true,
+        assertDiskSpace: () => storagePressure.assertCanGrow(),
+      })
+    : undefined;
 
   // Entailment verifier — the annotation write gate's entailment firewall.
   // Resolves through the InferenceRegistry and self-heals on assignment change
@@ -3244,6 +3316,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   });
   const storagePressure: StoragePressureManager = storageRuntime.pressure;
   storagePressureHandle = storagePressure;
+  imageSearch?.start();
+  imageCaptions?.start();
   // The first capacity measurement runs alongside the rest of startup; the
   // listener waits for it, within a bound, before opening (see below).
   void storageRuntime.start();
@@ -3300,6 +3374,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     storageProtection,
     sqlQueryRunner,
     previewStore,
+    ...(imageSearch ? { imageSearch } : {}),
+    ...(imageCaptions ? { imageCaptions } : {}),
     localMcp: () => localMcp.state(),
     portalSignals,
     onDoctorCleanupOwner: (owner) => {
@@ -3619,7 +3695,19 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     verifyModel: (key, model, role, vopts) =>
       inferenceRegistry.verifyModel(key, model, role, vopts),
     vetAssignment: async (role, value, body) => {
-      const verdict = await inferenceRegistry.vetAssignment(role, value);
+      const verdict = await inferenceRegistry.vetAssignment(
+        role,
+        value,
+        isImageRole(role) && allowsRemoteModels(body) ? { allowRemoteInference: true } : {},
+      );
+      if (verdict.ok && role === "image-captioner") {
+        const signal = AbortSignal.timeout(VISION_PROBE_TIMEOUT_MS);
+        return vetCloudCaptioner(inferenceRegistry.resolveValue(role, value), {
+          load: (resolved) => loadImageCaptioner(resolved, { timeoutMs: VISION_PROBE_TIMEOUT_MS }),
+          body,
+          signal,
+        });
+      }
       if (!verdict.ok || role !== "decision") return verdict;
       return decisionClients.vetAssignment(value, {
         current: inferenceRegistry.assignmentValue("decision"),
@@ -3651,6 +3739,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         watchJudgeAnthropicCredentialRevision += 1;
         await anthropicCatalogService.refresh();
         await agentLifecycle.applyAgentSwap();
+        imageCaptions?.configChanged();
       }
     },
     tlsFingerprintSha256: () => tlsLifecycle.fingerprintSha256(),
@@ -3994,6 +4083,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // always reflects the latest assignments and backends.
   configStore.onChange((_before, after) => {
     inferenceRegistry.loadConfig(after);
+    imageSearch?.configChanged();
+    imageCaptions?.configChanged();
   });
 
   // An installed model or native OCR can be assigned immediately. Start
@@ -4676,7 +4767,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
     displayName: "Watch firing follow-up",
     description:
-      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one nobody asked about within 30 minutes.",
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one sent to an app that did not ask about it within 30 minutes. A firing waiting for an app that checks for them itself is not one.",
     category: "watches",
     tracker: new StatelessTracker(),
   });
@@ -5063,6 +5154,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       );
     });
     try {
+      // Before the writer it hands its descriptions to.
+      await imageCaptions?.close();
+    } catch (err) {
+      log.error(`imageCaptions.close threw: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
       await scheduler.dispose();
     } catch (err) {
       log.error(
@@ -5111,6 +5208,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
     try {
       stopOrphanPreviewSweep?.();
+      await imageSearch?.close();
       previewStore?.close();
     } catch (err) {
       log.error(`previewStore.close threw: ${err instanceof Error ? err.message : String(err)}`);

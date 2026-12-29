@@ -94,15 +94,17 @@ describe("the list of sources", () => {
       "mail:team@example.com",
       "notes:local",
     ]);
-    expect(rows().map(({ id }) => state(id))).toEqual(["Collecting 25%", "Paused", "Up to date"]);
+    expect(rows().map(({ id }) => state(id))).toEqual(["Collecting", "Paused", "Up to date"]);
     const mail = row("mail:maya@example.com").cells;
-    expect(mail[0]).toMatchObject({ text: "Mail", detail: "maya@example.com" });
-    expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
+    expect(mail[0]).toMatchObject({
+      text: "Mail",
+      detail: "maya@example.com\nReading messages · 100 of 400",
+    });
     expect(mail[2]).toMatchObject({ text: "1 email" });
     expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
     expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,305 documents");
     expect(ui.get("sources-status").props).toMatchObject({
-      text: "Collecting 25%",
+      text: "Collecting",
       status: "working",
     });
   });
@@ -222,12 +224,18 @@ describe("the list of sources", () => {
       mime: "image/svg+xml",
       data: Buffer.from("<svg/>"),
     });
+    library.on("GET", "/model-logos/openai.svg", () => {
+      throw refusal(404);
+    });
     await open();
     await ui.settle();
-    const logos = ui.all().filter(({ kind: type }) => type === "icon");
-    expect(logos.map(({ props }) => props.icon)).toMatchObject([
-      { asset: "/portal/img/agents/claude.svg" },
-    ]);
+    const logos = ui
+      .all()
+      .filter(({ kind: type }) => type === "icon")
+      .map(({ props }) => (props.icon as { asset?: string }).asset);
+    expect(logos).toContain("/portal/img/agents/claude.svg");
+    expect(logos).not.toContain("/model-logos/openai.svg");
+    expect(logos).not.toContain(undefined);
   });
 
   it("offers no assistant without an address for one, and no phone after one collected", async () => {
@@ -286,7 +294,7 @@ describe("an empty library on a computer that only uses it", () => {
 
   it("opens the newest items of a source on a page of their own", async () => {
     library.sources = [source("notes", { deviceId: THERE })];
-    library.on("GET", "/documents/recent/notes:local", {
+    library.on("GET", "/sources/notes:local/recent", {
       documents: [
         { id: "d1", title: "Trail notes", sourceCreatedAt: "2026-01-02T09:00:00Z" },
         { id: "d2", title: "Q4 budget review", sourceCreatedAt: "2026-01-01T09:00:00Z" },
@@ -337,6 +345,18 @@ describe("a source that needs its owner", () => {
     library.health = report("resync");
     await open();
     expect(ui.find(`source-reauth-mail:local-${HERE}`)).toBeUndefined();
+    expect(ui.text()).not.toContain("omnesis sources");
+  });
+
+  it("never guesses the sign-in computer from an ambiguous or unrelated report", async () => {
+    library.devices.push(computer(THERE, "Desk two"));
+    library.sources = [source("mail", { members: [HERE, THERE] }), source("notes")];
+    library.health = [
+      { sourceId: "mail:local", state: "needs-auth" },
+      { sourceId: "notes:local", state: "needs-auth", deviceId: THERE },
+    ];
+    await open();
+    expect(ui.all().some(({ name }) => name?.startsWith("source-reauth-"))).toBe(false);
   });
 
   it("offers to reconnect a computer once, whatever each of its sources reports", async () => {
@@ -623,6 +643,70 @@ describe("the commands of a source", () => {
     expect(library.to("POST", "/admin/sources/notes:local/resync").map(({ body }) => body)).toEqual(
       [{ mode: "in-place" }, { mode: "from-scratch" }],
     );
+  });
+
+  it("says when pictures inside a message can be missed", async () => {
+    library.sources = [
+      source("notes", {
+        resyncContents: [{ content: "pictures", narrow: true, note: "may-miss-inline" }],
+      }),
+    ];
+    await open();
+    await choose("notes:local", "read-again");
+    const options = ui.get("source-read-again-choice").props.options as { detail: string }[];
+    expect(options[1]!.detail).toMatch(
+      /Pictures placed inside the text of a message can be missed\.$/,
+    );
+  });
+
+  it("reads only the pictures or PDFs again, for a source that can", async () => {
+    const path = "/admin/sources/notes:local/resync";
+    library.sources = [
+      source("notes", {
+        resyncContents: [
+          { content: "pictures", narrow: true, note: "may-miss-expired" },
+          { content: "pdfs", narrow: false },
+          { content: "songs", narrow: true },
+        ],
+      }),
+    ];
+    library.on("POST", path, {});
+    await open();
+    await choose("notes:local", "read-again");
+    const options = ui.get("source-read-again-choice").props.options as {
+      value: string;
+      detail: string;
+    }[];
+    expect(options.map(({ value }) => value)).toEqual([
+      "in-place",
+      "pictures",
+      "pdfs",
+      "from-scratch",
+    ]);
+    expect(options[1]!.detail).toBe(
+      "Reads pictures in Notes again and adds the ones that are missing. Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it. Files the service no longer keeps cannot be fetched.",
+    );
+    expect(options[2]!.detail).toContain(
+      "The whole source is read again. This can take long and cannot be stopped, only paused in Sources.",
+    );
+    await ui.act("source-read-again-cancel");
+    expect(library.to("POST", path)).toEqual([]);
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again-choice", "change", "pictures");
+    await ui.act("source-read-again-start");
+    expect(ui.find("source-read-again")).toBeUndefined();
+    await pass(ui, 5_000);
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again-choice", "change", "from-scratch");
+    expect(ui.get("source-read-again-start").props).toMatchObject({
+      title: "Delete and Start Over",
+      style: "destructive",
+    });
+    await ui.act("source-read-again-start");
+    expect(library.to("POST", path).map(({ body }) => body)).toEqual([
+      { mode: "in-place", content: "pictures" },
+      { mode: "from-scratch" },
+    ]);
   });
 
   it.each([undefined, []])(

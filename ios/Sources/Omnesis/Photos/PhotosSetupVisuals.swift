@@ -10,7 +10,7 @@ import SwiftUI
 
 extension PhotosSetupStep: PhoneSetupStepVisuals {
     func illustration() -> AnyView? {
-        AnyView(PhotosSetupIllustration())
+        AnyView(PhotosSetupIllustration(mayKeepCopies: host.imageUnderstandingEnabled))
     }
 
     func outcomeAction(for outcome: PhoneSetupOutcome) -> PhoneSetupOutcomeAction? {
@@ -24,6 +24,8 @@ extension PhotosSetupStep: PhoneSetupStepVisuals {
 /// A photo that stays behind a lock while only what was read from it crosses
 /// to the gateway. The example is invented.
 struct PhotosSetupIllustration: View {
+    /// The gateway can also keep small copies, once Photos is on.
+    let mayKeepCopies: Bool
     private let tint = PhoneSetupTint(hex: PhotosSetupStep.copy.tint)
 
     var body: some View {
@@ -42,7 +44,13 @@ struct PhotosSetupIllustration: View {
         }
         .phoneSetupCard(padding: 12)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The photo stays on this iPhone. Only the text, labels, date and place found in it are sent.")
+        .accessibilityLabel(label)
+    }
+
+    private var label: LocalizedStringKey {
+        mayKeepCopies
+            ? "The original photo stays on this iPhone. The text, labels, date and place found in it are sent."
+            : "The photo stays on this iPhone. Only the text, labels, date and place found in it are sent."
     }
 
     private var photo: some View {

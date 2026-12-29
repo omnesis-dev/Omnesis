@@ -12,9 +12,12 @@ using Omnesis.Desktop.WinUI.Automation;
 
 namespace Omnesis.Desktop.WinUI.Views;
 
-/// <summary>A row of settings. Inside an expander or a step of a timeline it loses the surface of its own.</summary>
+/// <summary>A row of settings. Inside an expander, a step of a timeline or a card it has no surface of its own.</summary>
 internal abstract class CardRowView<TProps>(Kit kit) : WinView<TProps>
 {
+    private bool nested;
+    private bool bare;
+
     protected RowCard Card { get; } = new(kit.Assets);
 
     public override FrameworkElement Element => Card;
@@ -23,7 +26,34 @@ internal abstract class CardRowView<TProps>(Kit kit) : WinView<TProps>
 
     public override bool Grows => true;
 
-    protected override void Placed() => Card.Stand(nested: Parent is ExpanderView or TimelineItemView);
+    public override bool Joins => !nested;
+
+    public override void Join(bool first, bool last)
+    {
+        if (bare) Card.BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0);
+        else Card.CornerRadius = Corners.Of(first, last);
+    }
+
+    protected override void Placed()
+    {
+        nested = Parent is ExpanderView or TimelineItemView;
+        bare = !nested && Ancestor<CardView>() is not null;
+        if (bare) Card.StandInCard();
+        else Card.Stand(nested);
+    }
+}
+
+/// <summary>The corners of a card and of the rows it is made of.</summary>
+internal static class Corners
+{
+    private const double Radius = 12;
+
+    public static CornerRadius Of(bool first = true, bool last = true)
+    {
+        double top = first ? Radius : 0;
+        double bottom = last ? Radius : 0;
+        return new CornerRadius(top, top, bottom, bottom);
+    }
 }
 
 /// <summary>What stands at the end of a row: its state, its value and its commands.</summary>
@@ -147,6 +177,7 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
     private readonly CustomSlot children;
     private readonly CheckBox check = new() { MinWidth = 0, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private bool expanded;
+    private bool bare;
 
     public ExpanderView(ExpanderEvents events, Kit kit)
     {
@@ -186,6 +217,13 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
 
     public override bool IsRow => true;
 
+    public override bool Joins => true;
+
+    public override void Join(bool first, bool last)
+    {
+        if (!bare) expander.CornerRadius = Corners.Of(first, last);
+    }
+
     public override bool Grows => true;
 
     public override void Update(ExpanderProps props, PropertyChanges changes)
@@ -208,6 +246,27 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
         _ => base.Slot(name),
     };
 
+    /// <summary>On a card it has no surface of its own, as the rows there have none.</summary>
+    protected override void Placed()
+    {
+        bare = Ancestor<CardView>() is not null;
+        if (!bare) return;
+        SolidColorBrush clear = new(Microsoft.UI.Colors.Transparent);
+        expander.Background = clear;
+        expander.BorderBrush = clear;
+        expander.BorderThickness = new Thickness(0);
+        expander.CornerRadius = new CornerRadius(0);
+        foreach (string brush in (string[])["ExpanderHeaderBorderBrush", "ExpanderHeaderBorderPointerOverBrush", "ExpanderHeaderBorderPressedBrush", "ExpanderContentBackground", "ExpanderContentBorderBrush"])
+        {
+            expander.Resources[brush] = clear;
+        }
+
+        expander.Resources["ExpanderHeaderBorderThickness"] = new Thickness(0);
+        expander.Resources["ExpanderContentDownBorderThickness"] = new Thickness(0);
+        header.Padding = new Thickness(0, 12, 4, 12);
+        check.Margin = new Thickness(0, 0, 12, 0);
+    }
+
     private void Report(bool open)
     {
         if (open == expanded) return;
@@ -222,9 +281,10 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
         [.. Stage.Part(header, "toggle", null, expanded), .. Stage.Part(check, "check", null, check.IsChecked == true)];
 #endif
 
-    private static FrameworkElement AsRow(WinView child)
+    private FrameworkElement AsRow(WinView child)
     {
         if (child.IsRow) return child.Element;
+        if (bare) return new Border { Child = child.Element, Padding = new Thickness(0, 0, 0, 12) };
         Border holder = new() { Child = child.Element, Padding = new Thickness(16, 12, 16, 16), BorderThickness = new Thickness(0, 1, 0, 0) };
         holder.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"));
         return holder;
@@ -271,6 +331,7 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
 {
     private readonly CheckBox check = new() { MinWidth = 0, Padding = new Thickness(0) };
     private bool value;
+    private bool plain;
 
     public CheckRowView(CheckRowEvents events, Kit kit)
         : base(kit)
@@ -288,8 +349,41 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
         }
     }
 
+    public override FrameworkElement Element => plain ? check : Card;
+
+    public override bool IsRow => !plain;
+
+    public override bool Joins => !plain && base.Joins;
+
+    protected override void Placed()
+    {
+        if (!plain) base.Placed();
+    }
+
     public override void Update(CheckRowProps props, PropertyChanges changes)
     {
+        // Said once, before the row is placed.
+        if (props.Plain == true && !plain)
+        {
+            plain = true;
+            Card.Lead(null);
+            check.Padding = new Thickness(8, 5, 0, 0);
+            check.VerticalAlignment = VerticalAlignment.Center;
+        }
+
+        if (plain)
+        {
+            StackPanel words = new();
+            TextBlock title = Look.NewText("BodyTextBlockStyle");
+            title.Text = props.Title;
+            TextBlock subtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
+            subtitle.Show(props.Subtitle);
+            words.Children.Add(title);
+            words.Children.Add(subtitle);
+            check.Content = words;
+            check.IsEnabled = props.Disabled != true;
+        }
+
         Card.Show(props.Title, props.Subtitle, props.Icon);
         AutomationProperties.SetName(check, props.Title);
         AutomationProperties.SetHelpText(check, props.Subtitle ?? "");
@@ -508,7 +602,9 @@ internal static class OptionContent
         IconImage icon = chosen is null ? new(kit.Assets, 14, 28, tile: true) : new(kit.Assets, 16, 20);
         icon.Show(option.Icon);
         StackPanel words = new() { VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(new TextBlock { Text = option.Title, TextWrapping = TextWrapping.Wrap });
+        TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
+        title.Text = option.Title;
+        words.Children.Add(title);
         if (option.Detail is not null)
         {
             TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
@@ -547,6 +643,7 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
     private readonly StackPanel panel = new() { Spacing = 8 };
     private readonly ContentControl holder;
     private readonly List<(Option Option, RadioButton Button)> choices = [];
+    private RadioStyle style;
     private readonly string group = Guid.NewGuid().ToString("n");
     private string? value;
 
@@ -566,7 +663,14 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
         AutomationProperties.SetName(panel, props.Label);
         holder.IsEnabled = props.Disabled != true;
         value = props.Value;
-        if (changes.Has(nameof(RadioGroupProps.Options)) && !props.Options.SequenceEqual(choices.Select(choice => choice.Option))) Build(props.Options);
+        RadioStyle wanted = props.Style ?? RadioStyle.Rows;
+        if (style != wanted || !props.Options.SequenceEqual(choices.Select(choice => choice.Option)))
+        {
+            style = wanted;
+            if (wanted == RadioStyle.Cards) BuildCards(props.Options);
+            else Build(props.Options);
+        }
+
         foreach ((Option option, RadioButton button) in choices)
         {
             bool chosen = option.Value == props.Value;
@@ -574,9 +678,77 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
         }
     }
 
+    private RadioButton NewButton(Option option, UIElement content)
+    {
+        RadioButton button = new()
+        {
+            Content = content,
+            GroupName = group,
+            IsEnabled = option.Disabled != true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 0,
+        };
+        AutomationProperties.SetName(button, option.Detail is null ? option.Title : $"{option.Title}, {option.Detail}");
+        button.Checked += (_, _) =>
+        {
+            if (option.Value == value) return;
+            value = option.Value;
+            events.Change(option.Value);
+        };
+        choices.Add((option, button));
+        return button;
+    }
+
+    private static void ChooseOnTap(Border surface, RadioButton button) => surface.Tapped += (_, _) =>
+    {
+        if (button.IsEnabled) button.IsChecked = true;
+    };
+
+    /// <summary>A card for each option, side by side, with a large icon above its words.</summary>
+    private void BuildCards(IReadOnlyList<Option> options)
+    {
+        choices.Clear();
+        panel.Children.Clear();
+        TilePanel cards = new() { MinimumTileWidth = 240, MaximumColumns = options.Count };
+        foreach (Option option in options)
+        {
+            IconImage icon = new(kit.Assets, 24, 48, tile: true);
+            icon.Show(option.Icon);
+            icon.Element.HorizontalAlignment = HorizontalAlignment.Left;
+            icon.Element.Margin = new Thickness(0, 0, 0, 12);
+            TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
+            title.Text = option.Title;
+            TextBlock detail = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
+            detail.Show(option.Detail);
+            StackPanel words = new() { Spacing = 4 };
+            foreach (UIElement part in new UIElement[] { icon.Element, title, detail }) words.Children.Add(part);
+            // The button is the ring in the corner; the words belong to the whole card.
+            RadioButton button = NewButton(option, new Grid());
+            button.MinWidth = 0;
+            button.Width = 20;
+            button.Padding = new Thickness(0);
+            button.HorizontalAlignment = HorizontalAlignment.Right;
+            button.VerticalAlignment = VerticalAlignment.Top;
+            Grid content = new();
+            content.Children.Add(words);
+            content.Children.Add(button);
+            Border card = new() { Child = content, CornerRadius = Corners.Of(), BorderThickness = new Thickness(2), Padding = new Thickness(18), Opacity = option.Disabled == true ? 0.5 : 1 };
+            Outline(chosen: false);
+            button.Checked += (_, _) => Outline(chosen: true);
+            button.Unchecked += (_, _) => Outline(chosen: false);
+            ChooseOnTap(card, button);
+            cards.Children.Add(card);
+
+            void Outline(bool chosen) => card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", chosen ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"));
+        }
+
+        panel.Children.Add(cards);
+    }
+
     /// <summary>What leads to a loss says so once it is the choice.</summary>
     private static void Warn(RadioButton button, bool chosen) =>
-        OptionContent.TitleOf((Grid)button.Content).Type("BodyTextBlockStyle", chosen ? TextTone.Danger : null);
+        OptionContent.TitleOf((Grid)button.Content).Type("BodyStrongTextBlockStyle", chosen ? TextTone.Danger : null);
 
     private void Build(IReadOnlyList<Option> options)
     {
@@ -597,43 +769,29 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
                 }
 
                 rows = new StackPanel();
-                Border card = new() { Child = rows, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
-                card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
-                panel.Children.Add(card);
+                if (style == RadioStyle.Plain) panel.Children.Add(rows);
+                else
+                {
+                    Border card = new() { Child = rows, CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
+                    card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+                    panel.Children.Add(card);
+                }
             }
 
-            RadioButton button = new()
-            {
-                Content = OptionContent.New(option, kit),
-                GroupName = group,
-                IsEnabled = option.Disabled != true,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                MinHeight = 0,
-                Padding = new Thickness(12, 5, 0, 5),
-                Margin = new Thickness(16, 8, 16, 8),
-            };
-            AutomationProperties.SetName(button, option.Detail is null ? option.Title : $"{option.Title}, {option.Detail}");
-            button.Checked += (_, _) =>
-            {
-                if (option.Value == value) return;
-                value = option.Value;
-                events.Change(option.Value);
-            };
+            bool plain = style == RadioStyle.Plain;
+            RadioButton button = NewButton(option, OptionContent.New(option, kit));
+            button.VerticalContentAlignment = VerticalAlignment.Center;
+            button.Padding = new Thickness(12, 5, 0, 5);
+            button.Margin = plain ? new Thickness(0, 2, 0, 2) : new Thickness(16, 8, 16, 8);
             if (option.Destructive == true)
             {
                 button.Checked += (_, _) => Warn(button, chosen: true);
                 button.Unchecked += (_, _) => Warn(button, chosen: false);
             }
 
-            choices.Add((option, button));
-            Border row = new() { Child = button, BorderThickness = new Thickness(0, rows.Children.Count == 0 ? 0 : 1, 0, 0) };
+            Border row = new() { Child = button, BorderThickness = new Thickness(0, plain || rows.Children.Count == 0 ? 0 : 1, 0, 0) };
             row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"), ("Background", "SubtleFillColorTransparentBrush"));
-            row.Tapped += (_, _) =>
-            {
-                if (button.IsEnabled) button.IsChecked = true;
-            };
+            ChooseOnTap(row, button);
             rows.Children.Add(row);
         }
     }

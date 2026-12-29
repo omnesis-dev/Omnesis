@@ -54,7 +54,7 @@ import { withLabTools, type LabEnabled } from "./lab-tools.js";
 import { withTodaysTasks } from "./temporal-with-tasks.js";
 import { normalizeAnswerProse } from "./answer-prose.js";
 import { boundedTraceValue, sanitizeAnswerTraceMessages } from "./answer-trace.js";
-import { CITATION_GROUNDING } from "./citation-grounding.js";
+import { citationGrounding } from "./citation-grounding.js";
 import {
   buildConversationMemoryEvidenceTool,
   type ConversationMemoryEvidence,
@@ -648,11 +648,11 @@ This conversation is running through a read-only answer API. The write exception
 /** Joins the answer text written on either side of a citation call. */
 const ANSWER_SEGMENT_SEPARATOR = "\n\n";
 
-const ANSWER_CITATIONS_PROMPT = `
+const answerCitationsPrompt = (imageUnderstanding: boolean): string => `
 
 # Citations on the answer surface
 
-After privacy review, the documents you cite leave Omnesis beside your text as structured citations: each carries the document's title, date, source and the links the user can open. The external agent uses them to point the user at the source, so cite with \`annotate_many\`, one \`{ documentId }\` item per document your answer relies on, all in one call, before you write the answer. Write the answer itself as your final text, after your last tool call other than \`annotate_many\`. Anything you write before any other tool call is not part of the answer, but everything you write on either side of \`annotate_many\` is, so write nothing there that you would not send as the answer. Copy each \`documentId\` from a \`search_many\`, \`fetch_many\` or \`lookup_document_by_url\` result. ${CITATION_GROUNDING} Cite every document a claim rests on and nothing else: a citation discloses that its document exists. Quotes and notes on a citation are not released. Omit notes. You may cite a synthesis page directly without opening every underlying source.
+After privacy review, the documents you cite leave Omnesis beside your text as structured citations: each carries the document's title, date, source and the links the user can open. The external agent uses them to point the user at the source, so cite with \`annotate_many\`, one \`{ documentId }\` item per document your answer relies on, all in one call, before you write the answer. Write the answer itself as your final text, after your last tool call other than \`annotate_many\`. Anything you write before any other tool call is not part of the answer, but everything you write on either side of \`annotate_many\` is, so write nothing there that you would not send as the answer. Copy each \`documentId\` from a \`search_many\`, \`fetch_many\` or \`lookup_document_by_url\` result. ${citationGrounding(imageUnderstanding)} Cite every document a claim rests on and nothing else: a citation discloses that its document exists. Quotes and notes on a citation are not released. Omit notes. You may cite a synthesis page directly without opening every underlying source.
 
 Use returned structured citations only; do not invent inline citation markers or search-result identifiers. Never write a URL or a document id in your text, even when the question asks for links. The caller receives each cited document's real links through its citation; a link you compose yourself is a guess, and a wrong one. When links are asked for, cite the documents and say in words which ones they are.`;
 
@@ -1065,6 +1065,11 @@ export class AgentService {
     return withLabTools(this.tools, this.labEnabled);
   }
 
+  /** Whether documents can be described pictures and a search can ask for pictures. */
+  imageUnderstandingEnabled(): boolean {
+    return this.labEnabled("imageUnderstanding");
+  }
+
   private taskContext: TaskContextProvider | null = null;
 
   setTaskContextProvider(provider: TaskContextProvider | null): void {
@@ -1197,6 +1202,7 @@ export class AgentService {
       ports: { ...deps.ports, ...(subagentPort ? { subagent: subagentPort } : {}) },
       planStore: this.planStore,
       experimental: experimentalVisible(),
+      imageUnderstanding: () => this.imageUnderstandingEnabled(),
     });
     this.tools = this.knowledgeReads ? tools : withoutKnowledgeReadTools(tools);
     this.documentPort = deps.ports.document;
@@ -1923,9 +1929,13 @@ export class AgentService {
       const citations = base.findIndex((t) => t.name === "annotate_many");
       const recheck = this.recallSearch.originalsCurrent;
       if (profile === "interactive" && originKind !== "watch_firing" && citations >= 0 && recheck) {
+        const hints = ownerRecallCitations(() => this.imageUnderstandingEnabled());
         base[citations] = {
           ...base[citations]!,
-          ...ownerRecallCitations(),
+          description: hints.description,
+          get schema() {
+            return hints.schema;
+          },
           canFinishWithCitations: (turn, originals) =>
             this.offersRecall(caller) &&
             !this.voiceMutationBatches.has(sessionId) &&
@@ -3365,14 +3375,15 @@ export class AgentService {
           question,
         ].join("\n")
       : question;
+    const citationsPrompt = answerCitationsPrompt(this.imageUnderstandingEnabled());
     const sessionId = this.sessionIdGen();
     const session = new AgentSession({
       sessionId,
       backend,
       tools,
       systemPrompt: privateEvidence
-        ? `${basePrompt}${FIRING_EVIDENCE_ANSWER_PROMPT}${ANSWER_CITATIONS_PROMPT}`
-        : `${basePrompt}${READ_ONLY_ANSWER_PROMPT}${ANSWER_CITATIONS_PROMPT}`,
+        ? `${basePrompt}${FIRING_EVIDENCE_ANSWER_PROMPT}${citationsPrompt}`
+        : `${basePrompt}${READ_ONLY_ANSWER_PROMPT}${citationsPrompt}`,
       initialHistory,
       // The prompt's default zone: tool results then carry each instant's
       // local time beside it, so the model reads clock times instead of

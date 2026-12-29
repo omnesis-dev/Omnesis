@@ -13,8 +13,9 @@ import {
 import { FIND_TOKEN_KEY } from "./find-credential.js";
 import { findOpenTab } from "./find-tabs.js";
 import { browserUrl } from "./find-results.js";
+import type { GatewayRoute } from "./gateway-route.js";
 
-export function installFindBackground(): {
+export function installFindBackground(gatewayFetch: GatewayRoute["fetch"]): {
   clear(): Promise<void>;
   ensureRead(): Promise<FindView>;
   suggest(query: string, signal?: AbortSignal): Promise<FindResult[]>;
@@ -55,7 +56,7 @@ export function installFindBackground(): {
       )
         await chrome.storage.local.set(next);
     },
-    fetch: (input, init) => fetch(input, init),
+    fetch: gatewayFetch,
   });
   const detached = (task: Promise<unknown>): void => {
     void task.catch(() => undefined);
@@ -130,6 +131,8 @@ export function installFindBackground(): {
       msg.progressId.length <= 128
     )
       task = service.flushProgress(msg.toolCallId, msg.progressId).then(() => viewWithTabs());
+    else if (msg.type === "find-thumbnail" && typeof msg.resultId === "string")
+      task = service.thumbnail(msg.resultId, runId).then((image) => ({ image }));
     else if (findPage && msg.type === "find-cancel")
       task = service.cancel().then(() => viewWithTabs());
     else if (findPage && msg.type === "find-result" && typeof msg.resultId === "string")
