@@ -129,7 +129,10 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     try {
       expect(attached).toBeUndefined();
       const top = `${letter}:\\`,
-        directory = join(top, "library");
+        library = join(top, "library"),
+        directory = join(library, "data");
+      // Only a folder inside the library counts as private: anyone may add to the top of the drive.
+      prepareWindowsPrivateStorageDirectorySync(library);
       prepareWindowsPrivateStorageDirectorySync(directory);
       expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
       mkdirSync(join(top, "shared"));
