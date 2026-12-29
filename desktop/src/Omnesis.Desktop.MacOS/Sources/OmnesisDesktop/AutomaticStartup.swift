@@ -19,6 +19,8 @@ final class DesktopAutomaticStartup {
     private let forget: (String) -> Void
     /// Opening at login was on when a removal turned it off.
     private var turnedOffForRemoval = false
+    /// The library being removed, when opening at login was on for it.
+    private var removing: String?
     private var installation: String?
     private var generation = UUID()
     init(
@@ -81,18 +83,27 @@ final class DesktopAutomaticStartup {
         refresh() // Registration acknowledgment is not evidence of approval.
     }
 
-    /// Turns off starting at sign-in before Omnesis is removed or moved to the Trash. When it was on, the
-    /// next setup of this library may turn it on again; a person who had turned it off is not overridden.
+    /// Turns off starting at sign-in before Omnesis is removed or moved to the Trash. Until the removal
+    /// ends, the library still counts as set up, so a state that arrives meanwhile does not turn it on again.
     func turnOffForRemoval() throws {
         defer { refresh() }
         let wasOn = [.enabled, .approvalRequired].contains(read())
         try unregister()
         turnedOffForRemoval = wasOn
-        if wasOn, let installation { forget(installation) }
+        removing = wasOn ? installation : nil
+    }
+
+    /// Omnesis was removed. When opening at login was on, the next setup of this library may turn it on
+    /// again; a person who had turned it off is not overridden.
+    func removalFinished() {
+        if let removing { forget(removing) }
+        removing = nil
+        turnedOffForRemoval = false
     }
 
     /// The removal did not go ahead, so Omnesis opens at login as it did before.
     func restoreAfterFailedRemoval() async {
+        removing = nil
         guard turnedOffForRemoval else { return }
         turnedOffForRemoval = false
         await enable()

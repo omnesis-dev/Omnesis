@@ -7,6 +7,24 @@ import DesktopCore
 import SwiftUI
 import XCTest
 
+/// Opening at login for a library that is set up and turned it on.
+@MainActor
+private final class LoginItem {
+    static let library = "desktop-0000000000000001"
+    var status = DesktopAutomaticStartup.Status.enabled
+    private var attempted: Set<String> = [library]
+    private(set) lazy var startup = DesktopAutomaticStartup(
+        read: { [unowned self] in self.status },
+        register: { [unowned self] in self.status = .enabled },
+        unregister: { [unowned self] in self.status = .disabled },
+        attempted: { [unowned self] in self.attempted.contains($0) },
+        remember: { [unowned self] in self.attempted.insert($0) },
+        forget: { [unowned self] in self.attempted.remove($0) }
+    )
+
+    init() { startup.bindInstallation(Self.library) }
+}
+
 /// Stopping, going back and trying again: each leaves the person where they can choose, says why
 /// something was refused, and loses nothing they entered.
 @MainActor
@@ -148,24 +166,35 @@ final class DesktopChangeOfMindTests: XCTestCase {
     }
 
     func testARemovalThatDoesNotGoAheadOpensOmnesisAtLoginAgain() async throws {
-        var status = DesktopAutomaticStartup.Status.enabled
-        var forgotten: [String] = []
-        let startup = DesktopAutomaticStartup(
-            read: { status }, register: { status = .enabled }, unregister: { status = .disabled }, forget: { forgotten.append($0) }
-        )
-        startup.bindInstallation("desktop-0000000000000001")
-        try startup.turnOffForRemoval()
-        XCTAssertEqual(status, .disabled)
-        XCTAssertEqual(forgotten, ["desktop-0000000000000001"], "The next setup of this library may turn it on again")
-        await startup.restoreAfterFailedRemoval()
-        XCTAssertEqual(status, .enabled)
+        let login = LoginItem()
+        try login.startup.turnOffForRemoval()
+        XCTAssertEqual(login.status, .disabled)
+        await login.startup.restoreAfterFailedRemoval()
+        XCTAssertEqual(login.status, .enabled)
 
-        status = .disabled
-        forgotten = []
-        try startup.turnOffForRemoval()
-        await startup.restoreAfterFailedRemoval()
-        XCTAssertEqual(status, .disabled, "A person who had turned it off is not overridden")
-        XCTAssertEqual(forgotten, [])
+        login.status = .disabled
+        try login.startup.turnOffForRemoval()
+        await login.startup.restoreAfterFailedRemoval()
+        XCTAssertEqual(login.status, .disabled, "A person who had turned it off is not overridden")
+    }
+
+    func testAStateThatArrivesDuringARemovalLeavesOpeningAtLoginOff() async throws {
+        let login = LoginItem()
+        try login.startup.turnOffForRemoval()
+        await login.startup.ensureForExplicitSetup(installationId: LoginItem.library)
+        XCTAssertEqual(login.status, .disabled, "Omnesis would open again after it was removed")
+
+        login.startup.bindInstallation(nil)
+        login.startup.removalFinished()
+        login.startup.bindInstallation(LoginItem.library)
+        await login.startup.ensureForExplicitSetup(installationId: LoginItem.library)
+        XCTAssertEqual(login.status, .enabled, "The next setup of this library turns it on again")
+
+        login.status = .disabled
+        try login.startup.turnOffForRemoval()
+        login.startup.removalFinished()
+        await login.startup.ensureForExplicitSetup(installationId: LoginItem.library)
+        XCTAssertEqual(login.status, .disabled, "A person who had turned it off is not overridden")
     }
 
     func testALostBackgroundServiceIsOpenedAgainFromItsStrip() async throws {
