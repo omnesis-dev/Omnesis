@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants/approvals"],
-  "notNeeded": {
-    "ios": "Only the approval of a new device changed. These show it on the devices screens, which say the same in this change.",
-    "android": "Only the approval of a new device changed. These show it on the devices screens, which say the same in this change.",
-    "macos": "Only the approval of a new device changed. These show it on the devices screens, which say the same in this change."
-  }
-}

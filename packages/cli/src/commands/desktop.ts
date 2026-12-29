@@ -175,7 +175,7 @@ export const desktopCommand = defineCommand({
         );
         if (args.keep) {
           const { runDesktopKeeperEntry } = await import("../desktop/background-keeper.js");
-          return runDesktopKeeperEntry(desktopProfile, restoreActivation);
+          return runDesktopKeeperEntry(desktopProfile(), restoreActivation);
         }
         const outcome = await runDesktopDaemonEntry(desktopProfile(), {
           backgroundOwner: args["background-owner"] === true,

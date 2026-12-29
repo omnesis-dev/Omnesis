@@ -15,7 +15,7 @@ if (!runsUntilStopped(args)) compileOnMainThread();
 if (args[0] === "desktop") {
   // This module imports only Node builtins. The managed directory and key
   // namespace must be selected before configuration defaults or dotenv load.
-  const { initializeDesktopEnvironment, initializeDesktopInterface } =
+  const { desktopProfile, initializeDesktopEnvironment, initializeDesktopInterface } =
     await import("./desktop/environment.js");
   try {
     initializeDesktopEnvironment();
@@ -41,6 +41,10 @@ if (args[0] === "desktop") {
         },
       });
       process.exit(0);
+    } else if (args[1] === "daemon" && args.includes("--keep")) {
+      const { awaitDesktopLibrary } = await import("./desktop/library-wait.js");
+      if (!(await awaitDesktopLibrary(error, desktopProfile))) process.exit(0);
+      initializeDesktopEnvironment();
     } else throw error;
   }
 }
