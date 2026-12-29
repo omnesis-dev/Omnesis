@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "The shared application already keeps the open library for 45 seconds and its drafts, and cannot cancel its own start."
-  }
-}

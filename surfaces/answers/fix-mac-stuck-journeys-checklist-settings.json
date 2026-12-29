@@ -1,8 +1,0 @@
-{
-  "journeys": ["checklist", "settings"],
-  "notNeeded": {
-    "portal": "Only the Mac app’s word for a library that is cancelled or cannot start changed. The others have no such state on these pages.",
-    "phones": "Only the Mac app’s word for a library that is cancelled or cannot start changed. The others have no such state on these pages.",
-    "linux-windows": "Only the Mac app’s word for a library that is cancelled or cannot start changed. The others have no such state on these pages."
-  }
-}
