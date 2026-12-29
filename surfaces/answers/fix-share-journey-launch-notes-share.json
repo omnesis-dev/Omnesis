@@ -1,6 +1,0 @@
-{
-  "journeys": ["notes/share"],
-  "notNeeded": {
-    "android": "The iPhone change only adds log lines with timings for opening the share extension, to diagnose a slow launch seen in the iOS simulator test. Nothing a person sees changes, and Android's share screen has no such launch to time."
-  }
-}
