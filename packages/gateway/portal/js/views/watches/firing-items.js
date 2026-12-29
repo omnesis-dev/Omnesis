@@ -13,7 +13,7 @@
 
 import { html } from "htm/preact";
 
-import { sourceIcon } from "../../lib/format.js";
+import { DocumentIcon } from "../../components/document-icon.js";
 import { t } from "../../lib/i18n.js";
 import { plainNavigation } from "../../lib/navigation.js";
 import { sourceTypeOf } from "../../lib/source-id.js";
@@ -22,8 +22,8 @@ import { formatPrivacyDate, privacyDateTimeAttribute } from "../shared/privacy-v
 import { watchInstant } from "./vocabulary.js";
 
 /**
- * One item as a link, drawn like the chip a document gets: the source's icon
- * and the title of the document the item sits in.
+ * One item as a link, drawn like the chip a document gets: its picture or its
+ * source's icon, and the title of the document the item sits in.
  *
  * `document` is what the caller knows about that document (`title`,
  * `sourceId`), or null: the link works either way, since it is built from the
@@ -42,7 +42,7 @@ export function WatchItemLink({ item, document = null }) {
     onClick=${plainNavigation(href)}
     title=${title ? t("watches.firingItem.openIn", { title }) : t("watches.firingItem.open")}
   >
-    ${sourceId ? html`<span class="doc-chip-icon">${sourceIcon(sourceId, { size: 13 })}</span>` : null}
+    ${sourceId ? html`<span class="doc-chip-icon"><${DocumentIcon} documentId=${item.docId} sourceId=${sourceId} /></span>` : null}
     <span class="doc-chip-title">${title ?? t("watches.firingItem.untitled")}</span>
   </a>`;
 }

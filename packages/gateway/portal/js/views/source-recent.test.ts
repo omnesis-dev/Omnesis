@@ -10,6 +10,8 @@ import { describe, expect, test, vi } from "vitest";
 import { completePeopleEnrichment, DocumentList } from "./source-recent.js";
 // @ts-expect-error — portal modules are plain JS.
 import { notesDayForDocument } from "../lib/notes.js";
+// @ts-expect-error — portal modules are plain JS.
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function collectText(vnode: any): string {
@@ -135,6 +137,40 @@ describe("DocumentList read-only Notes rows", () => {
 });
 
 describe("DocumentList previews", () => {
+  test("text that only repeats the title is left out with Image Understanding on, and kept with it off", async () => {
+    const dom = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("document", dom.document);
+    vi.stubGlobal("window", dom.window);
+    const host = dom.document.querySelector("main") as any;
+    const snippets = () =>
+      [...host.querySelectorAll(".source-recent-item-preview")].map((item: any) => item.textContent);
+    const row = { sourceCreatedAt: "2026-08-01T00:00:00.000Z" };
+    try {
+      await act(() =>
+        render(
+          h(DocumentList, {
+            documents: [
+              { ...row, id: "doc-photo", title: "IMG_3001", contentPreview: "IMG_3001" },
+              { ...row, id: "doc-mail", title: "Budget", contentPreview: "The draft is attached." },
+            ],
+            peopleByDoc: {},
+            onRequestDelete: () => {},
+          }),
+          host,
+        ),
+      );
+      expect(snippets()).toEqual(["IMG_3001", "The draft is attached."]);
+      await act(() => setImageUnderstanding(true));
+      expect(snippets()).toEqual(["The draft is attached."]);
+      await act(() => setImageUnderstanding(false));
+      expect(snippets()).toEqual(["IMG_3001", "The draft is attached."]);
+    } finally {
+      await act(() => render(null, host));
+      resetImageUnderstanding();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("a list with no previews reserves no thumbnail slot", async () => {
     const dom = parseHTML("<html><body><main></main></body></html>");
     vi.stubGlobal("document", dom.document);

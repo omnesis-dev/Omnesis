@@ -163,6 +163,7 @@ final class PortalFixture: @unchecked Sendable {
     enum Reply {
         case login(cookie: String, csrf: String)
         case json(String)
+        case picture(Data)
         case status(Int, String = "{}")
     }
 
@@ -241,22 +242,23 @@ private final class PortalFixtureProtocol: URLProtocol {
         var recorded = request
         recorded.httpBody = PortalFixture.body(request)
         fixture.record(recorded)
-        let (status, body, headers): (Int, String, [String: String]) = switch fixture.reply(recorded) {
+        let (status, body, headers): (Int, Data, [String: String]) = switch fixture.reply(recorded) {
         case .login(let cookie, let csrf):
             (
                 200,
-                #"{"ok":true,"scopes":["admin"],"csrfToken":"\#(csrf)"}"#,
+                Data(#"{"ok":true,"scopes":["admin"],"csrfToken":"\#(csrf)"}"#.utf8),
                 ["Set-Cookie": "__omnesis_session=\(cookie); Path=/; HttpOnly; Secure; SameSite=Lax"]
             )
-        case .json(let body): (200, body, [:])
-        case .status(let status, let body): (status, body, [:])
+        case .json(let body): (200, Data(body.utf8), [:])
+        case .picture(let png): (200, png, ["Content-Type": "image/png"])
+        case .status(let status, let body): (status, Data(body.utf8), [:])
         }
         let response = HTTPURLResponse(
             url: url, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: headers.merging(["Content-Type": "application/json"]) { first, _ in first }
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
 

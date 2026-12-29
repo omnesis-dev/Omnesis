@@ -60,6 +60,7 @@ import type {
   WsEventPayload,
 } from "@omnesis/core";
 import type { DoctorReport } from "@omnesis/core/doctor";
+import type { LabFeature } from "./synth-harness.js";
 import type { DocumentPreviewUpload, DocumentPreviewUploadResult } from "@omnesis/source-sdk";
 import type { DeviceCapability } from "@omnesis/types";
 
@@ -129,6 +130,8 @@ export interface MultiCollectorHarnessOptions {
   extraGatewayEnv?: NodeJS.ProcessEnv;
   /** Optional isolated `omnesis.json` content written before gateway boot. */
   gatewayConfig?: Record<string, unknown>;
+  /** Experiments switched on once the gateway is up, which runs in experimental mode for them. */
+  labFeatures?: readonly LabFeature[];
 }
 
 export class MultiCollectorHarness {
@@ -167,6 +170,15 @@ export class MultiCollectorHarness {
     this.gatewayPort = await getFreePort();
     this.gatewayUrl = `https://localhost:${this.gatewayPort}`;
     await this.startGateway();
+    for (const feature of this.options.labFeatures ?? []) await this.setLabFeature(feature, true);
+  }
+
+  /** Switch an experiment as the owner does in Omnesis Lab. */
+  async setLabFeature(feature: LabFeature, enabled: boolean): Promise<void> {
+    await this.json(`/admin/lab/${feature}`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    });
   }
 
   /** Isolated SQLite path for read-only E2E assertions. */
@@ -673,6 +685,7 @@ export class MultiCollectorHarness {
   get gatewayLaunchEnv(): NodeJS.ProcessEnv {
     return {
       ...e2eGatewayEnv(),
+      ...(this.options.labFeatures ? { OMNESIS_EXPERIMENTAL: "1" } : {}),
       ...(this.options.extraGatewayEnv ?? {}),
       OMNESIS_DB_PATH: this.dbPath,
       OMNESIS_GATEWAY_PORT: String(this.gatewayPort),

@@ -59,7 +59,10 @@ export async function buildBrowserFindRuntime(input: {
   query: string;
   agent: Pick<
     AgentService,
-    "buildReadOnlySearchSession" | "readOnlySearchEvidencePorts" | "recordReadOnlySearchSpend"
+    | "buildReadOnlySearchSession"
+    | "readOnlySearchEvidencePorts"
+    | "recordReadOnlySearchSpend"
+    | "imageUnderstandingEnabled"
   >;
   timeZone?: string;
   limit?: number;
@@ -78,6 +81,7 @@ export async function buildBrowserFindRuntime(input: {
   const tool = createBrowserResultsTool({
     evidence,
     ports: input.agent.readOnlySearchEvidencePorts(),
+    imageUnderstanding: input.agent.imageUnderstandingEnabled(),
     limit,
     onResults: (results) => {
       presented = true;

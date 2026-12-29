@@ -10,7 +10,7 @@ export type LabFlags = Record<LabFeatureId, boolean>;
 
 export function createLabTable(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS lab_features (
-    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling', 'sourceFilters', 'signInAnywhere')),
+    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling', 'sourceFilters', 'signInAnywhere', 'imageUnderstanding')),
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
   )`);
 }
@@ -25,6 +25,10 @@ export function addSourceFiltersLabFeature(db: Database.Database): void {
 
 export function addSignInAnywhereLabFeature(db: Database.Database): void {
   addLabFeatureId(db, "signInAnywhere");
+}
+
+export function addImageUnderstandingLabFeature(db: Database.Database): void {
+  addLabFeatureId(db, "imageUnderstanding");
 }
 
 /**
@@ -128,6 +132,7 @@ export function labOptIns(db: Database.Database): LabFlags {
     recordings: false,
     realtimeCalling: false,
     signInAnywhere: false,
+    imageUnderstanding: false,
   };
   for (const row of db
     .prepare<[], { id: LabFeatureId; enabled: number }>("SELECT id, enabled FROM lab_features")
@@ -156,5 +161,6 @@ export function labFlags(db: Database.Database): LabFlags {
     recordings: enabled && flags.recordings,
     realtimeCalling: enabled && flags.realtimeCalling,
     signInAnywhere: enabled && flags.signInAnywhere,
+    imageUnderstanding: enabled && flags.imageUnderstanding,
   };
 }

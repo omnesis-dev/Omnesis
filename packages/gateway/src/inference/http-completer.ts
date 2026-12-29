@@ -5,9 +5,12 @@ import {
   createLogger,
   fetchWithInferenceUrlPolicy,
   normalizeApiPathPrefix,
+  rateLimitRetryDelayMs,
   retryRateLimitedRequest,
   stripThinkTags,
   type CompleteCapability,
+  type CompletionImage,
+  type CompletionOptions,
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 import {
@@ -16,6 +19,7 @@ import {
   preferredReasoningWireProtocol,
   type ReasoningWireProtocol,
 } from "@omnesis/agent";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import type { ModelBehaviorValues, ModelControls } from "@omnesis/core/models";
 
 const log = createLogger("inference:http-completer");
@@ -46,6 +50,8 @@ interface ResponsesCompletionResponse {
   output_text?: string;
   output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
   usage?: { input_tokens?: number; output_tokens?: number };
+  /** `incomplete` when the output budget ran out. */
+  status?: string;
 }
 
 /** Decoded token usage of one (possibly retried) completion call. */
@@ -61,6 +67,60 @@ interface HttpCompletionUsage {
 export interface HttpCompletion {
   text: string;
   usage: HttpCompletionUsage | null;
+  /** The output budget ran out before the model was done. */
+  truncated?: boolean;
+}
+
+/** The most of one reply that is read; the longest completion asked for here is a small part of it. */
+const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+
+/** The server answered a completion request with an error status. */
+export class HttpCompletionError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** How long the server asked to be left alone, when it said. */
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+    this.name = "HttpCompletionError";
+  }
+}
+
+/** The server answered with success and something other than a completion. */
+export class UnreadableReplyError extends Error {
+  constructor(what: string) {
+    super(`HTTP completer: ${what}`);
+    this.name = "UnreadableReplyError";
+  }
+}
+
+/** A picture as the data URL both OpenAI-compatible request shapes take. */
+export function imageDataUrl(image: CompletionImage): string {
+  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
+}
+
+/** The user turn of a chat completion: plain text, or pictures followed by the text about them. */
+function chatContent(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    ...images.map((image) => ({ type: "image_url", image_url: { url: imageDataUrl(image) } })),
+    { type: "text", text: prompt },
+  ];
+}
+
+/** The same turn as the Responses API's `input`. */
+function responsesInput(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    {
+      role: "user",
+      content: [
+        ...images.map((image) => ({ type: "input_image", image_url: imageDataUrl(image) })),
+        { type: "input_text", text: prompt },
+      ],
+    },
+  ];
 }
 
 /**
@@ -80,6 +140,8 @@ export class HttpCompleter implements CompleteCapability {
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
   private readonly protocol: ReasoningWireProtocol;
+  /** Whether the server takes a request that asks for no thinking, once one has told. */
+  private takesWithoutThinking: boolean | undefined;
 
   constructor(opts: {
     baseUrl: string;
@@ -109,15 +171,7 @@ export class HttpCompleter implements CompleteCapability {
       "chat-completions";
   }
 
-  async complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<string> {
+  async complete(prompt: string, opts?: CompletionOptions): Promise<string> {
     return (await this.completeWithUsage(prompt, opts)).text;
   }
 
@@ -128,30 +182,33 @@ export class HttpCompleter implements CompleteCapability {
    * reports none. Cost-accounted consumers (the entailment verifier) use
    * this; plain-text consumers keep calling `complete`.
    */
-  async completeWithUsage(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<HttpCompletion> {
+  async completeWithUsage(prompt: string, opts?: CompletionOptions): Promise<HttpCompletion> {
     opts?.signal?.throwIfAborted();
-    const messages = [{ role: "user", content: prompt }];
+    const images = opts?.images ?? [];
+    const messages = [{ role: "user", content: chatContent(prompt, images) }];
     const maxTokens = outputBudgetForSelectedReasoning(
       opts?.maxTokens ?? 150,
       undefined,
       this.modelBehavior?.reasoningBudgetTokens,
     );
     if (this.protocol === "responses") {
-      return this.completeViaResponses(prompt, maxTokens, opts?.signal);
+      return this.completeViaResponses(
+        responsesInput(prompt, images),
+        maxTokens,
+        images.length > 0,
+        opts?.signal,
+      );
     }
-    const reasoningFields = modelReasoningRequestFields(
+    let reasoningFields = modelReasoningRequestFields(
       this.modelControls,
       this.modelBehavior,
       "chat-completions",
     );
+    const withoutThinking =
+      opts?.withoutThinking === true &&
+      this.takesWithoutThinking !== false &&
+      Object.keys(reasoningFields).length === 0;
+    if (withoutThinking) reasoningFields = { reasoning_effort: "none" };
 
     // Preferred shape — accepted by the vast majority of chat models.
     const primary: Record<string, unknown> = {
@@ -169,6 +226,22 @@ export class HttpCompleter implements CompleteCapability {
     const reasoningBudget = Math.max(maxTokens, REASONING_RETRY_TOKENS);
 
     let res = await this.post(primary, opts?.signal);
+
+    // Servers that do not know the field, and models that always think, refuse it.
+    // From one that took it before, a refusal is about something else.
+    if (withoutThinking && res.ok) {
+      this.takesWithoutThinking = true;
+    } else if (
+      withoutThinking &&
+      this.takesWithoutThinking === undefined &&
+      (res.status === 400 || res.status === 422)
+    ) {
+      reasoningFields = {};
+      delete primary.reasoning_effort;
+      await res.body?.cancel().catch(() => {});
+      res = await this.post(primary, opts?.signal);
+      if (res.ok) this.takesWithoutThinking = false;
+    }
 
     // Reasoning models (OpenAI o-series, GPT-5, …) reject `max_tokens` and a
     // non-default `temperature` with a 400. Retry once with the shape they
@@ -208,9 +281,12 @@ export class HttpCompleter implements CompleteCapability {
       };
     };
 
-    let json = (await res.json()) as ChatCompletionResponse;
+    // A reply about pictures must be a completion: an empty text would be kept
+    // as the picture's description. Elsewhere such a reply is no text.
+    const strict = images.length > 0;
+    let json = await this.readReply<ChatCompletionResponse>(res, strict);
+    let content = chatText(json, strict);
     addUsage(json);
-    let content = json.choices?.[0]?.message?.content ?? "";
 
     // Some reasoning models accept the request (HTTP 200) but spend the whole
     // budget on hidden chain-of-thought (or an inline <think> block), returning
@@ -232,22 +308,24 @@ export class HttpCompleter implements CompleteCapability {
         opts?.signal,
       );
       if (retry.ok) {
-        json = (await retry.json()) as ChatCompletionResponse;
+        json = await this.readReply<ChatCompletionResponse>(retry, strict);
+        content = chatText(json, strict);
         addUsage(json);
-        content = json.choices?.[0]?.message?.content ?? "";
       }
     }
 
+    const truncated = json.choices?.[0]?.finish_reason === "length";
     // Strip inline <think>…</think> reasoning so it never reaches the expansion
     // parser (it has no labels and would just be discarded as noise anyway).
     content = stripThinkTags(content);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(truncated ? { truncated } : {}) };
   }
 
   private async completeViaResponses(
-    prompt: string,
+    input: unknown,
     maxTokens: number,
+    strict: boolean,
     signal?: AbortSignal,
   ): Promise<HttpCompletion> {
     const reasoningFields = modelReasoningRequestFields(
@@ -259,7 +337,7 @@ export class HttpCompleter implements CompleteCapability {
       "responses",
       {
         model: this.modelId,
-        input: prompt,
+        input,
         max_output_tokens:
           Object.keys(reasoningFields).length > 0
             ? Math.max(maxTokens, REASONING_RETRY_TOKENS)
@@ -270,7 +348,10 @@ export class HttpCompleter implements CompleteCapability {
     );
     if (!res.ok) await this.throwHttpError(res);
 
-    const json = (await res.json()) as ResponsesCompletionResponse;
+    const json = await this.readReply<ResponsesCompletionResponse>(res, strict);
+    if (strict && typeof json.output_text !== "string" && !Array.isArray(json.output)) {
+      throw new UnreadableReplyError("the reply holds no completion");
+    }
     const text =
       json.output_text ??
       json.output
@@ -287,7 +368,7 @@ export class HttpCompleter implements CompleteCapability {
       : null;
     const content = stripThinkTags(text);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(json.status === "incomplete" ? { truncated: true } : {}) };
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -327,13 +408,54 @@ export class HttpCompleter implements CompleteCapability {
     );
   }
 
+  /**
+   * The object a successful reply holds. An error some gateways send with a
+   * success status is thrown as the error it is when `strict`.
+   */
+  private async readReply<T>(res: Response, strict: boolean): Promise<T> {
+    if (!strict) return (await res.json()) as T;
+    const bytes = await readBoundedResponseBytes(res, MAX_REPLY_BYTES);
+    if (!bytes) throw new UnreadableReplyError(`the reply is over ${MAX_REPLY_BYTES} bytes`);
+    let json: unknown;
+    try {
+      json = JSON.parse(Buffer.from(bytes).toString("utf8"));
+    } catch {
+      throw new UnreadableReplyError("the reply is not JSON");
+    }
+    if (typeof json !== "object" || json === null || Array.isArray(json)) {
+      throw new UnreadableReplyError("the reply is not an object");
+    }
+    const code = (json as { error?: { code?: unknown } | null }).error?.code;
+    if (typeof code === "number" && code >= 400 && code < 600) {
+      throw new HttpCompletionError(
+        code,
+        `HTTP completer ${code} in a ${res.status} reply (model=${this.modelId})`,
+        rateLimitRetryDelayMs(res.headers),
+      );
+    }
+    return json as T;
+  }
+
   private async throwHttpError(res: Response): Promise<never> {
-    const text = await res.text().catch(() => "");
+    const bytes = await readBoundedResponseBytes(res, MAX_REPLY_BYTES).catch(() => null);
     const contentType = res.headers.get("content-type") ?? "?";
-    throw new Error(
-      `HTTP completer ${res.status} (model=${this.modelId}, ${text.length} bytes, ${contentType})`,
+    throw new HttpCompletionError(
+      res.status,
+      `HTTP completer ${res.status} (model=${this.modelId}, ${bytes?.length ?? "unread"} bytes, ${contentType})`,
+      rateLimitRetryDelayMs(res.headers),
     );
   }
 
   async dispose(): Promise<void> {}
+}
+
+/** The text of a chat completion, '' when the model gave none. */
+function chatText(json: ChatCompletionResponse, strict: boolean): string {
+  if (!strict) return json.choices?.[0]?.message?.content ?? "";
+  if (!Array.isArray(json.choices)) {
+    throw new UnreadableReplyError("the reply holds no completion");
+  }
+  const content: unknown = json.choices[0]?.message?.content ?? "";
+  if (typeof content !== "string") throw new UnreadableReplyError("the reply's text is not text");
+  return content;
 }

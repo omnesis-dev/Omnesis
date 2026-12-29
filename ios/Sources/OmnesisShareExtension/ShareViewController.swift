@@ -43,6 +43,7 @@ final class ShareViewController: UIViewController {
         }
         owner = credential.shareOwner
         draft.destination = destination
+        draft.keepsSmallCopies = access.keepsSmallCopies()
         do {
             let selected = try await ShareProviderLoader(folder: folder).read(inputs)
             try Task.checkCancellation()

@@ -259,6 +259,8 @@ struct ShareReceipt: Decodable, Equatable, Sendable {
         var enrich: String?
         var size: Int?
         var refreshState: String?
+        /// The small copy the gateway keeps of a shared picture.
+        var preview: DocumentPreview?
     }
 
     let id: String

@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "macos": "Recent items already show each item's picture (SourceRowPages.swift, SourceSettingsView.swift), with a title and a date and no text that could repeat the title."
+  }
+}

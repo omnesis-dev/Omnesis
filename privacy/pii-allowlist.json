@@ -14866,6 +14866,39 @@
       "value": "Set Up",
       "paths": ["packages/desktop-ui/src/screens/sources/source.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Image Understanding",
+      "paths": [
+        "packages/cli/src/commands/resync.test.ts",
+        "packages/collector/src/e2e/image-understanding-lab.e2e.test.ts",
+        "packages/collector/src/source-host-builder.test.ts",
+        "packages/desktop-ui/src/screens/ask/ask.test.ts",
+        "packages/desktop-ui/src/screens/assistants/access.test.ts",
+        "packages/desktop-ui/src/screens/assistants/approvals.test.ts",
+        "packages/desktop-ui/src/screens/assistants/audit.test.ts",
+        "packages/desktop-ui/src/screens/assistants/watches.test.ts",
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/library/search.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts",
+        "packages/desktop-ui/src/screens/sources/source.test.ts",
+        "packages/gateway/portal/js/app-layout.test.ts",
+        "packages/gateway/portal/js/components/document-icon.test.ts",
+        "packages/gateway/portal/js/components/document-preview.test.ts",
+        "packages/gateway/portal/js/components/result-card.test.ts",
+        "packages/gateway/portal/js/views/search-url.test.ts",
+        "packages/gateway/portal/js/views/source-recent.test.ts",
+        "packages/gateway/src/http/routes/admin/source-content-passes.test.ts",
+        "packages/gateway/src/http/routes/document-previews.test.ts",
+        "packages/gateway/src/http/routes/documents.captions.test.ts",
+        "packages/gateway/src/http/services/ExportService.test.ts",
+        "packages/gateway/src/image-captions/service.test.ts",
+        "packages/gateway/src/inference/registry.test.ts",
+        "packages/gateway/src/lab/lab.test.ts",
+        "packages/gateway/src/models/manager.test.ts",
+        "packages/gateway/src/search/image-pipeline.test.ts"
+      ],
+      "reason": "Name of an Omnesis Lab feature, not a person."
     }
   ],
   "secretFixtures": [

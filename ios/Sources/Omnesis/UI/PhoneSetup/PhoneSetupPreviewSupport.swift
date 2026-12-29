@@ -22,6 +22,7 @@ final class PhoneSetupPreviewHost: PhoneSetupHosting {
     var locationVisitsPermission = LocationVisitsPermissionState.notDetermined
     var photosEnabled = false
     var photosAccess = PhotosAccessState.notDetermined
+    var imageUnderstandingEnabled = false
     var activitySegmentsEnabled = false
     var motionActivityPermission = ActivitySegmentsPermissionState.notDetermined
     var notificationPermission = PhoneSetupNotificationPermission.notDetermined

@@ -41,6 +41,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
   });
   test("feature choices persist independently; restart initialization preserves explicit opt-outs", () => {
@@ -51,6 +52,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: true,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
     setLabFlag(db, "tasks", false);
     setLabFlag(db, "recordings", false);
@@ -61,6 +63,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: true,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
     expect(labFlags(db)).toEqual({
       brain: true,
@@ -69,6 +72,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "1");
@@ -79,6 +83,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
     expect(labOptIns(db)).toEqual({
       brain: true,
@@ -87,6 +92,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
   });
   test.each([false, true])(
@@ -110,6 +116,7 @@ describe("Omnesis Lab opt-ins", () => {
         recordings: recorded,
         realtimeCalling: false,
         signInAnywhere: false,
+        imageUnderstanding: false,
       });
       setLabFlag(db, "recordings", !recorded);
       expect(labOptIns(db).recordings).toBe(!recorded);
@@ -150,6 +157,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: true,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
     setLabFlag(db, "realtimeCalling", true);
     migration.up(db);
@@ -160,6 +168,7 @@ describe("Omnesis Lab opt-ins", () => {
       recordings: true,
       realtimeCalling: true,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
   });
   test("upgrade admits sign-in from any device, off, and keeps the other choices", () => {
@@ -174,6 +183,25 @@ describe("Omnesis Lab opt-ins", () => {
     setLabFlag(db, "signInAnywhere", true);
     migration.up(db);
     expect(labOptIns(db)).toMatchObject({ tasks: true, watches: false, signInAnywhere: true });
+  });
+  test("upgrade admits Image Understanding, off, and keeps the other choices", () => {
+    db.exec(`DROP TABLE lab_features;
+      CREATE TABLE lab_features (
+        id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling', 'signInAnywhere')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+      ); INSERT INTO lab_features VALUES ('tasks', 1), ('signInAnywhere', 1);`);
+    const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-28-image-understanding-lab")!;
+    migration.up(db);
+    expect(labOptIns(db)).toMatchObject({
+      tasks: true,
+      signInAnywhere: true,
+      imageUnderstanding: false,
+    });
+    setLabFlag(db, "imageUnderstanding", true);
+    migration.up(db);
+    expect(labOptIns(db).imageUnderstanding).toBe(true);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
+    expect(labFlags(db).imageUnderstanding).toBe(false);
   });
   test("calling migration preserves columns, other feature IDs, indexes and triggers from another migration", () => {
     db.exec(`DROP TABLE lab_features;
@@ -285,6 +313,7 @@ describe("Omnesis Lab opt-ins", () => {
       ["recordings", false],
       ["realtimeCalling", false],
       ["signInAnywhere", false],
+      ["imageUnderstanding", false],
     ]);
     for (const feature of state.features) {
       expect(feature.description.length).toBeGreaterThan(30);
@@ -352,6 +381,7 @@ describe("Lab HTTP boundary", () => {
         recordings: false,
         realtimeCalling: false,
         signInAnywhere: false,
+        imageUnderstanding: false,
         [id]: enabled,
       });
     }
@@ -391,6 +421,7 @@ describe("Lab HTTP boundary", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     });
   });
   test("experimental env gates the complete surface, including previously saved choices", async () => {

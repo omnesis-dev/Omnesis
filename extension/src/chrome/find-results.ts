@@ -3,6 +3,7 @@
 
 import { browserUrlIdentity, type UrlCanonicalizerSpec } from "@omnesis/core/url-normalize";
 import { et } from "../i18n/index.js";
+import { previewPath } from "./find-thumbnail.js";
 
 export interface FindResult {
   id: string;
@@ -12,6 +13,8 @@ export interface FindResult {
   snippet: string;
   source: string;
   attribution?: string;
+  /** Where the gateway serves the picture of the result's document. */
+  preview?: string;
   evidence?: { documentId: string; title: string; url?: string }[];
 }
 export function browserUrl(value: unknown): string | null {
@@ -217,8 +220,10 @@ export function parseFindResults(
       sourceUrl?: unknown;
       sourceId?: unknown;
       chunkText?: unknown;
+      preview?: unknown;
       evidence?: unknown;
     };
+    const preview = previewPath(hit.preview);
     const url = browserUrl(hit.sourceUrl);
     if (!url || typeof hit.id !== "string" || !hit.id || hit.id.length > 1024) continue;
     const evidence: NonNullable<FindResult["evidence"]> = [];
@@ -245,6 +250,7 @@ export function parseFindResults(
       source: labelKey ? labels[labelKey]! : et("chrome.sourceFallback"),
       ...(attributionKey ? { attribution: attributions[attributionKey]! } : {}),
       snippet: typeof hit.chunkText === "string" ? findSnippet(hit.chunkText, query) : "",
+      ...(preview ? { preview } : {}),
       ...(evidence.length ? { evidence } : {}),
     });
   }

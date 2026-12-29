@@ -44,7 +44,10 @@ import { diversityIsEnabled, diversityReorder } from "./stages/diversity-stage.j
 import { hnswSearchCandidates, type VectorSearchCost } from "./vector-hnsw.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { temporalLaneCandidates, type TemporalLaneRequest } from "./temporal-lane.js";
+import { imageLaneCandidates, type ImageLaneRequest } from "./image-lane.js";
 import type { RowReaders } from "./row-job.js";
+import { unpackDocumentIds } from "../data/picture-documents.js";
+import { LOW_SIGNAL_RELEVANCE } from "../indexer/db.js";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
 import type { ResolvedDiversityConfig, ResolvedSearchSettings } from "./search-config.js";
 import type {
@@ -100,6 +103,11 @@ export interface CandidateGenRequest {
   scopeAuthorization?: ScopeSearchAuthorization;
   /** `browse` lists documents newest-first; `hybrid` runs bm25 + vector. */
   mode: "hybrid" | "browse";
+  /**
+   * The documents that are pictures, when the search is for pictures only
+   * (`packedPictureDocumentIds`): every lane is limited to them.
+   */
+  pictureDocumentIds?: string;
   /** MATCH text for BM25. */
   bm25Text: string;
   /** Escape literal terms and prefix-match the last one for typed previews. */
@@ -142,6 +150,14 @@ export interface CandidateGenRequest {
   commonTokenThreshold: number;
   /** The temporal lane, when the query named a time and the lane is enabled (hybrid only). */
   temporal?: TemporalLaneRequest;
+  /**
+   * Whether a document its source marked low-signal ranks below others, for
+   * its text says too little: part of Image Understanding. Without it the mark
+   * makes no difference.
+   */
+  demoteLowSignal?: boolean;
+  /** The pictures the query describes, when image search is on and found any (hybrid only). */
+  image?: ImageLaneRequest;
 }
 
 export interface CandidateGenResult {
@@ -156,6 +172,8 @@ export interface CandidateGenResult {
    * runs without touching `index.db`. Null-prototype object.
    */
   contentHashByDoc: Record<string, string>;
+  /** What the image lane found, for the caller to tell how many are pictures. */
+  imageDocumentIds?: string[];
   /** Reports for the stages this core ran (browse OR bm25/vector/fusion/boost/diversity). */
   stageReports: StageReports;
   /** Timings the caller merges into the response (SQL-only for vector). */
@@ -168,6 +186,8 @@ export interface CandidateGenResult {
     vectorCandidates?: number;
     temporalMs?: number;
     temporalCandidates?: number;
+    imageMs?: number;
+    imageCandidates?: number;
   };
   /** The vector lane degraded to BM25 via a dim/model mismatch. */
   vectorDegraded: boolean;
@@ -189,8 +209,27 @@ export function runCandidateGen(
   return withScopeSearchAuthorization(
     res.indexDb,
     req.scopeAuthorization,
-    () => runScopedCandidateGen(res, req, checkpoint),
+    () => runScopedCandidateGen(res, withPicturesOnly(req), checkpoint),
     checkpoint,
+  );
+}
+
+/** `req` with its picture restriction folded into the documents every lane may return. */
+function withPicturesOnly(req: CandidateGenRequest): CandidateGenRequest {
+  if (req.pictureDocumentIds === undefined) return req;
+  const pictures = unpackDocumentIds(req.pictureDocumentIds);
+  if (!req.allowedDocumentIds) return { ...req, allowedDocumentIds: pictures };
+  const isPicture = new Set(pictures);
+  return { ...req, allowedDocumentIds: req.allowedDocumentIds.filter((id) => isPicture.has(id)) };
+}
+
+/** `candidates` with the low-signal mark taken off, unless the search ranks by it. */
+function withLowSignal(req: CandidateGenRequest, candidates: SearchCandidate[]): SearchCandidate[] {
+  if (req.demoteLowSignal) return candidates;
+  return candidates.map((candidate) =>
+    candidate.relevanceScore === LOW_SIGNAL_RELEVANCE
+      ? { ...candidate, relevanceScore: null }
+      : candidate,
   );
 }
 
@@ -204,6 +243,7 @@ function runScopedCandidateGen(
   const notices: SearchNotice[] = [];
   const timing: CandidateGenResult["timing"] = {};
   let vectorDegraded = false;
+  let imageDocumentIds: string[] | undefined;
   let results: SearchResultItem[];
 
   if (req.mode === "browse") {
@@ -219,7 +259,7 @@ function runScopedCandidateGen(
       req.allowedDocumentIds,
       req.candidateLimit,
     );
-    results = singleStageFuse(candidates, req.candidateLimit);
+    results = singleStageFuse(withLowSignal(req, candidates), req.candidateLimit);
     stageReports.browse = {
       status: "ran",
       durationMs: Date.now() - start,
@@ -280,8 +320,21 @@ function runScopedCandidateGen(
         )
       : [];
 
+    checkpoint();
+    const imageCandidates = req.image ? runImage(res, req, req.image, stageReports, timing) : [];
+    if (req.image) imageDocumentIds = imageCandidates.map(({ documentId }) => documentId);
+
     // Fusion → Boost → Diversity, exactly as the post-fusion stages ran.
-    results = fuse(req, bm25Candidates, vectorCandidates, temporalCandidates, stageReports);
+    // A low-signal document ("Photo IMG_2041") says too little for its meaning
+    // to be near a query other than by chance; its words still find it.
+    results = fuse(
+      req,
+      withLowSignal(req, bm25Candidates),
+      withLowSignal(req, vectorCandidates).filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
+      withLowSignal(req, temporalCandidates),
+      imageCandidates,
+      stageReports,
+    );
 
     // Boost always runs (its stage's `isEnabled` was unconditionally true): even
     // without settings boosts it applies source priors + the mirror down-weight and
@@ -315,7 +368,15 @@ function runScopedCandidateGen(
     results.map((r) => r.documentId),
   );
 
-  return { results, contentHashByDoc, stageReports, timing, vectorDegraded, notices };
+  return {
+    results,
+    contentHashByDoc,
+    ...(imageDocumentIds ? { imageDocumentIds } : {}),
+    stageReports,
+    timing,
+    vectorDegraded,
+    notices,
+  };
 }
 
 /**
@@ -414,7 +475,8 @@ function runVector(
           alwaysOverFetch,
           readers: res.rowReaders,
           cost,
-          ...(req.scopeAuthorization
+          sparseDocuments: req.pictureDocumentIds !== undefined,
+          ...(req.scopeAuthorization || req.pictureDocumentIds !== undefined
             ? {
                 expectedModelId: req.queryModelId ?? activeModelId,
                 filteredAnnMaxCandidates: req.vectorConfig.filteredAnnMaxCandidates,
@@ -518,6 +580,43 @@ function runTemporal(
   return candidates;
 }
 
+/** Most pictures one search may add: enough to fill several pages without burying the text. */
+const MAX_IMAGE_CANDIDATES = 50;
+
+function runImage(
+  res: CandidateGenResources,
+  req: CandidateGenRequest,
+  image: ImageLaneRequest,
+  stageReports: StageReports,
+  timing: CandidateGenResult["timing"],
+): SearchCandidate[] {
+  const start = Date.now();
+  const candidates = imageLaneCandidates(
+    res.indexDb,
+    image.matches,
+    req.filters,
+    req.allowedDocumentIds,
+    Math.min(req.candidateLimit, MAX_IMAGE_CANDIDATES),
+  );
+  const sqlMs = Date.now() - start;
+  const durationMs = image.embedMs + image.searchMs + sqlMs;
+  timing.imageMs = durationMs;
+  timing.imageCandidates = candidates.length;
+  stageReports.image = {
+    status: "ran",
+    durationMs,
+    candidates: candidates.length,
+    embedMs: image.embedMs,
+    // The size of the whole library is not a restricted caller's to know.
+    ...(req.scopeAuthorization ? {} : { compared: image.compared }),
+  };
+  log.info(
+    `Image: ${candidates.length} candidates in ${durationMs}ms ` +
+      `(embed=${image.embedMs}ms compare=${image.searchMs}ms sql=${sqlMs}ms of ${image.compared} pictures)`,
+  );
+  return candidates;
+}
+
 /**
  * Fusion: relocated verbatim from the deleted `FusionStage`. Fuses up to
  * `candidateLimit` rows (headroom for the later content-hash dedupe), branching
@@ -528,6 +627,7 @@ function fuse(
   bm25Candidates: SearchCandidate[],
   vectorCandidates: SearchCandidate[],
   temporalCandidates: SearchCandidate[],
+  imageCandidates: SearchCandidate[],
   stageReports: StageReports,
 ): SearchResultItem[] {
   const poolLimit = req.candidateLimit;
@@ -549,8 +649,10 @@ function fuse(
       topRankBonus: req.settings.params.topRankBonus,
       nearTopRankBonus: req.settings.params.nearTopRankBonus,
       temporalWeight: req.temporal?.weight,
+      imageWeight: req.image?.weight,
     },
     temporalCandidates,
+    imageCandidates,
   );
   stageReports.fusion = req.embedderPresent
     ? {
@@ -560,12 +662,14 @@ function fuse(
         bm25Weight: req.settings.params.bm25Weight,
         vectorWeight: req.settings.params.vectorWeight,
         ...(req.temporal ? { temporalWeight: req.temporal.weight } : {}),
+        ...(req.image ? { imageWeight: req.image.weight } : {}),
         resultCount: fused.length,
       }
     : {
         status: "ran",
         method: "bm25-only",
         ...(req.temporal ? { temporalWeight: req.temporal.weight } : {}),
+        ...(req.image ? { imageWeight: req.image.weight } : {}),
         resultCount: fused.length,
       };
   return fused;

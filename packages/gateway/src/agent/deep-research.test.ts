@@ -246,6 +246,49 @@ const docPort: DocumentPort = {
 };
 
 describe("DeepResearchService.run", () => {
+  it("checks a quote against what a description says a picture shows", async () => {
+    const quote = "a red kite over a harbour";
+    const reader = (summary: string) => ({
+      "research-planner": {
+        subagentId: "p",
+        specialist: "research-planner",
+        status: "complete" as const,
+        summary: `\`\`\`json\n${JSON.stringify([
+          { specialist: "history-sweep", title: "Kite", task: "find the kite" },
+        ])}\n\`\`\``,
+        citations: [],
+      },
+      "history-sweep": {
+        subagentId: "h",
+        specialist: "history-sweep",
+        status: "complete" as const,
+        summary,
+        citations: [ref("photo")],
+      },
+    });
+    const pictures: DocumentPort = {
+      fetch: async (documentId) => ({
+        ref: ref(documentId),
+        document: {
+          content: "photo.png",
+          caption: { text: `It shows ${quote}.`, model: "vision-1", createdAt: "2026-03-05" },
+        },
+      }),
+    };
+    const run = (summary: string) =>
+      new DeepResearchService({
+        host: { subagent: scriptedPort(reader(summary)).port, document: pictures },
+      }).run("S", "where is the kite");
+    expect((await run(`Found it.\n> ${quote}`)).verification).toEqual({
+      quotesChecked: 0,
+      quotesVerified: 0,
+    });
+    expect((await run("Found it.\n> a blue boat at anchor")).verification).toEqual({
+      quotesChecked: 1,
+      quotesVerified: 0,
+    });
+  });
+
   it("returns verified evidence for the parent finalizer without synthesis", async () => {
     const { port, spawns } = scriptedPort({
       "research-planner": {

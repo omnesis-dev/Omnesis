@@ -31,8 +31,10 @@ class ShareComposerTest {
     private var draft by mutableStateOf(ShareDraft("Studio", false, listOf(DraftItem(link))))
     private var saved = 0
 
+    private var keepsImageCopies = false
+
     private fun launch() {
-        compose.setContent { OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved++ }) } }
+        compose.setContent { OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved++ }, keepsImageCopies = keepsImageCopies) } }
     }
 
     @Test fun firstSaveExplainsChoiceInlineWithoutInterrupting() {
@@ -77,6 +79,14 @@ class ShareComposerTest {
         launch()
         compose.onNodeWithText("Keep original on gateway").assertDoesNotExist()
         compose.onNodeWithText("discards the image.", substring = true).assertExists()
+        compose.onNodeWithText("small copy", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun whereSmallCopiesAreKeptAnImageSaysSo() {
+        keepsImageCopies = true
+        draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.png", "image/png"))))
+        launch()
+        compose.onNodeWithText("a small copy of the image, then discards the original.", substring = true).assertExists()
     }
 
     @Test fun audioMustHaveAProcessingOrRetentionChoice() {

@@ -36,7 +36,7 @@ export function desktopStartRefusal(error: unknown): DesktopFolderProblem | unde
  */
 export async function answerDesktopStartRefusal(
   refusal: DesktopFolderProblem,
-  options: { input: Readable; output: Writable; recovered: () => boolean },
+  options: { input: Readable; output: Writable; recovered: () => boolean | Promise<boolean> },
 ): Promise<void> {
   const { input, output, recovered } = options;
   const lines = createInterface({ input, crlfDelay: Infinity });
@@ -49,7 +49,7 @@ export async function answerDesktopStartRefusal(
       continue;
     }
     if (typeof request.id !== "string") continue;
-    if (!first && recovered()) break;
+    if (!first && (await recovered())) break;
     first = false;
     const answer =
       request.command === "status"

@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "phones": "The timeline is also drawn beside an answer in Ask, and only there is it given the pictures of the documents. Activity looks the same.",
+    "desktop": "The timeline is also drawn beside an answer in Ask, and only there is it given the pictures of the documents. Activity looks the same."
+  }
+}

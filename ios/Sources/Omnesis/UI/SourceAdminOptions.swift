@@ -209,7 +209,11 @@ private func resyncNote(_ outcome: SourceResyncOutcome, names: [String: String])
     }
     let sent = verdict(outcome.deviceIds, SourceAdminCopy.resyncSentTo)
     let restarting = verdict(outcome.restarting, SourceAdminCopy.resyncRestarting)
-    let skipped = verdict(outcome.skipped, SourceAdminCopy.resyncAlreadyOne, SourceAdminCopy.resyncAlreadyMany)
+    // One kind of content read on its own runs once the sync in progress ends.
+    let follows = outcome.content != nil && outcome.narrow == true
+    let skipped = follows
+        ? verdict(outcome.skipped, SourceAdminCopy.resyncAfterSync)
+        : verdict(outcome.skipped, SourceAdminCopy.resyncAlreadyOne, SourceAdminCopy.resyncAlreadyMany)
     let paused = verdict(outcome.disabled, SourceAdminCopy.resyncPaused)
     let verdicts = [sent, restarting, skipped, paused].compactMap { $0 }.joined(separator: "; ")
     // No device in any list means none was online to take the command; the
@@ -217,7 +221,7 @@ private func resyncNote(_ outcome: SourceResyncOutcome, names: [String: String])
     if verdicts.isEmpty { return SourceAdminCopy.resyncQueuedOffline }
     let head = if sent != nil || restarting != nil {
         SourceAdminCopy.resyncStarted(verdicts)
-    } else if skipped != nil {
+    } else if skipped != nil, !follows {
         SourceAdminCopy.resyncSkipped(verdicts)
     } else {
         SourceAdminCopy.resyncQueued(verdicts)

@@ -18,12 +18,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.dto.ShareItem
 import dev.omnesis.android.ui.settings.AppLocaleManager
 import dev.omnesis.android.ui.settings.AppearanceMode
@@ -44,6 +46,7 @@ import kotlinx.coroutines.withContext
 class ShareActivity : ComponentActivity() {
     private val vm: ShareViewModel by viewModels()
     @Inject lateinit var appearance: AppearanceStore
+    @Inject lateinit var sessions: SessionManager
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocaleManager.wrapBaseContext(newBase))
@@ -55,8 +58,10 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         vm.accept(intent, restored = savedInstanceState != null)
+        lifecycleScope.launch { sessions.refreshStatus() }
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            val lab by sessions.lab.collectAsStateWithLifecycle()
             val theme by appearance.mode.collectAsStateWithLifecycle()
             val dark = when (theme) {
                 AppearanceMode.LIGHT -> false
@@ -71,7 +76,7 @@ class ShareActivity : ComponentActivity() {
                 }
             }
             OmnesisTheme(darkTheme = dark) {
-                ShareComposer(state, onCancel = { finish() }, onEdit = vm::edit, onSave = vm::save)
+                ShareComposer(state, onCancel = { finish() }, onEdit = vm::edit, onSave = vm::save, keepsImageCopies = lab.imageUnderstanding)
             }
         }
     }

@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { basename } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import Sqlite from "better-sqlite3";
 import {
+  flagPath,
   deleteOmnesisChatConversation,
   listInterruptedOmnesisChatRetentionDocumentIds,
   retainOmnesisChatConversation,
 } from "./wiring.js";
 import type { IndexWriteGate } from "../../indexer/index-write-gate.js";
 import type { WriteGate } from "../../write-gate.js";
+
+test("the marker of a finished backfill has a name Windows accepts and keeps its name elsewhere", () => {
+  expect(basename(flagPath("chats", "win32"))).toBe(".omnesis-chat-backfill-complete-v2");
+  expect(basename(flagPath("chats", "linux"))).toBe(".omnesis-chat:backfill-complete:v2");
+});
 
 describe("deleteOmnesisChatConversation", () => {
   test("preserves the authoritative document when index cleanup fails", async () => {

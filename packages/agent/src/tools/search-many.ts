@@ -14,8 +14,9 @@ import { z } from "zod";
 
 import { runBatch, BATCH_MAX_ITEMS, type BatchChild } from "./batch.js";
 import {
-  buildSearchDocumentsArgsSchema,
+  IMAGE_SEARCH_HINT,
   createSearchDocumentsTool,
+  searchArgsSchemas,
   type SearchToolDeps,
 } from "./search.js";
 import type { ToolResult } from "@omnesis/core";
@@ -24,27 +25,34 @@ import type { ToolContext, ToolHandle } from "../backend.js";
 
 export function createSearchManyTool(deps: SearchToolDeps): ToolHandle {
   const singular = createSearchDocumentsTool(deps);
-  const itemSchema = buildSearchDocumentsArgsSchema();
-  const schema = z.object({
-    queries: z
-      .array(itemSchema)
-      .min(1)
-      .max(BATCH_MAX_ITEMS)
-      .describe(
-        "One or more independent searches to run concurrently. Batch every " +
-          "search you would otherwise issue one-by-one into a single call — the " +
-          "results come back together in one round-trip. Each entry takes the " +
-          "same fields as a single search (query, optional filters/limit).",
-      ),
-  });
+  const itemSchema = searchArgsSchemas(deps.imageUnderstanding);
+  const schema = () =>
+    z.object({
+      queries: z
+        .array(itemSchema())
+        .min(1)
+        .max(BATCH_MAX_ITEMS)
+        .describe(
+          "One or more independent searches to run concurrently. Batch every " +
+            "search you would otherwise issue one-by-one into a single call — the " +
+            "results come back together in one round-trip. Each entry takes the " +
+            "same fields as a single search (query, optional filters/limit).",
+        ),
+    });
   return {
     name: "search_many",
-    description:
-      "Search the user's indexed documents with SEVERAL queries at once, " +
-      "concurrently, in one round-trip. Put each distinct query in `queries`; " +
-      "prefer this over issuing separate searches. Returns one result per " +
-      "query in order. Use fetch_many to read full bodies of the hits.",
-    schema,
+    get description() {
+      return (
+        "Search the user's indexed documents with SEVERAL queries at once, " +
+        "concurrently, in one round-trip. Put each distinct query in `queries`; " +
+        "prefer this over issuing separate searches. Returns one result per " +
+        "query in order. Use fetch_many to read full bodies of the hits." +
+        (deps.imageUnderstanding?.() ? ` ${IMAGE_SEARCH_HINT}` : "")
+      );
+    },
+    get schema() {
+      return schema();
+    },
     summarize(args: unknown): string | undefined {
       const q = (args as { queries?: unknown[] } | null)?.queries;
       if (!Array.isArray(q) || q.length === 0) return undefined;
@@ -52,7 +60,7 @@ export function createSearchManyTool(deps: SearchToolDeps): ToolHandle {
       return q.length === 1 ? first : `${q.length} searches${first ? `: ${first}, …` : ""}`;
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-      const parsed = schema.safeParse(rawArgs);
+      const parsed = schema().safeParse(rawArgs);
       if (!parsed.success) {
         return {
           kind: "error",

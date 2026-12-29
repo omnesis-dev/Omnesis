@@ -37,6 +37,7 @@ struct TaskDocumentsList: View {
                         .accessibilityLabel("Show \(list.hidden) more documents")
                 }
             }
+            .padding(.top, store?.imageUnderstandingEnabled == true ? Theme.Spacing.xs : 0)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("tasks.documents")
         }
@@ -45,7 +46,7 @@ struct TaskDocumentsList: View {
     private func row(_ document: TaskDocument) -> some View {
         HStack(spacing: 6) {
             if let store {
-                SourceIconView(sourceId: document.sourceId, store: store, size: 14)
+                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 14, pictureSize: 22)
             }
             Text(document.title.isEmpty ? "Untitled document" : document.title)
                 .font(.footnote)

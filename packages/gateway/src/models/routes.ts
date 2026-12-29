@@ -152,6 +152,8 @@ interface RegisterOptions {
 
 const VERIFIABLE_ROLES = new Set<CapabilityRole>([
   "embedder",
+  "image-embedder",
+  "image-captioner",
   "agent",
   "privacy-reviewer",
   "background-agent",
@@ -268,10 +270,15 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
     const overview = modelManager.getOverview(inference);
     if (opts.decisionCatalog)
       Object.assign(overview, splitPresetViews(opts.decisionCatalog.presets()));
-    const behavior = opts.modelsDevCatalog?.overview(inference, configStore.get());
+    const behavior = opts.modelsDevCatalog?.overview(overview.inference, configStore.get());
     const getRecentModels = opts.getRecentModels;
     const recentModels = getRecentModels
-      ? Object.fromEntries(CAPABILITY_ROLES.map((role) => [role, getRecentModels(role).entries]))
+      ? Object.fromEntries(
+          CAPABILITY_ROLES.filter((role) => modelManager.offersRole(role)).map((role) => [
+            role,
+            getRecentModels(role).entries,
+          ]),
+        )
       : {};
     if (c.req.header("User-Agent") === PRE_CLAUDE_CODE_CLI_USER_AGENT) {
       overview.inference = inferenceForPreClaudeCodeCli(overview.inference);

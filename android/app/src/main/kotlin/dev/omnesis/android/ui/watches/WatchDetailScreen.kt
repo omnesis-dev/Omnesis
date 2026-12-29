@@ -32,6 +32,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
@@ -156,6 +157,7 @@ fun WatchDetailScreen(
                 WatchFiringContent(
                     row = row,
                     page = page,
+                    catalog = recordsVm.catalog,
                     ui = firing.takeIf { it.rowId == row.id } ?: WatchFiringUi(row.id, loading = row.sent != null),
                     onOpenDocument = onOpenDocument,
                     onOpenExchange = onOpenExchange,
@@ -190,6 +192,7 @@ fun WatchDetailScreen(
                         firingRow = id
                         subpage = WatchSubpage.FIRING
                     },
+                    catalog = recordsVm.catalog,
                     modifier = modifier,
                 )
             }
@@ -238,6 +241,8 @@ fun WatchDetailContent(
     /** Null for a watch that sends nothing to an app. */
     onAudit: (() -> Unit)? = null,
     onOpenFiring: (rowId: String) -> Unit = {},
+    /** Draws the source of what each firing was about. */
+    catalog: SourceCatalog = SourceCatalog(),
     /** A screenshot cannot tap, so it says what to render open. */
     technicalOpen: Boolean = false,
     modifier: Modifier = Modifier,
@@ -295,6 +300,7 @@ fun WatchDetailContent(
             unreadable = state.egressUnavailable,
             app = watchAppName(state.page?.externalAgent, state.disclosure),
             route = state.page?.delivery?.route,
+            catalog = catalog,
             onOpen = onOpenFiring,
         )
         WatchManageSection(state.page, state.disclosure, manageActions, onAudit)

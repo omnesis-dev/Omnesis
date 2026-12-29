@@ -17,6 +17,9 @@ describe("startFailure", () => {
     [coded("EACCES"), "forbidden"],
     [coded("SQLITE_READONLY_DIRECTORY"), "forbidden"],
     [new Error("Could not open the store", { cause: coded("EROFS") }), "forbidden"],
+    // A worker thread passes on the words of an error, not its code.
+    [new Error("EPERM: operation not permitted, open 'C:\\library\\omnesis.db'"), "forbidden"],
+    [new Error("ENOSPC: no space left on device, write"), "full"],
     [Object.assign(new Error("not valid JSON"), { name: "ConfigBootError" }), "settings"],
     [new Error("Could not open", { cause: new Error("the database's schema version 9") }), "newer"],
   ] as const)("reports %s to a supervisor", (error, reason) => {
@@ -35,6 +38,9 @@ describe("startFailure", () => {
   it("does not take a port or a program for the library's files", () => {
     for (const syscall of ["listen", "bind", "connect", "spawn node"])
       expect(startFailure(Object.assign(coded("EACCES"), { syscall }))).toBeUndefined();
+    expect(
+      startFailure(new Error("EACCES: permission denied, listen 127.0.0.1:443")),
+    ).toBeUndefined();
     expect(startFailure(Object.assign(coded("EACCES"), { syscall: "open" }))).toBe("forbidden");
   });
 

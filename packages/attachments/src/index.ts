@@ -2,3 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export { createAttachmentExtractor } from "./formats/extract.js";
+export {
+  PictureRenderer,
+  type PictureRendering,
+  type PictureShape,
+} from "./pictures/picture-renderer.js";

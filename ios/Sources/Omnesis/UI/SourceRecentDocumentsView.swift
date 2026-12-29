@@ -464,7 +464,7 @@ struct RecentDocumentRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let preview = doc.preview {
-                DocumentPreviewThumbnail(preview: preview)
+                DocumentPreviewThumbnail(preview: preview, subject: DocumentPreviewSubject(documentType: doc.documentType))
                     .padding(.top, 2)
             }
         }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
+import { CONTENT_PASS_RUN_MS } from "./content-pass-runner.js";
 import { SyncEngine } from "./sync-engine.js";
 import type { RegisteredSource, RegisteredProvider } from "./sync-engine.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
@@ -2553,6 +2554,8 @@ describe("SyncEngine restart", () => {
     const first = engine.syncSource(source);
     await vi.waitFor(() => expect(runs).toHaveLength(1));
     expect(engine.getStatuses()[0]!.state).toBe("syncing");
+    // The first run found no cursor, so the source was told it starts over.
+    expect(events.splice(0)).toEqual(["onResync"]);
 
     const result = engine.triggerSync("chat-synth:acct", { restart: true });
     expect(result.restarting).toEqual(["chat-synth:acct"]);
@@ -2650,5 +2653,178 @@ describe("SyncEngine restart", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(runs).toHaveLength(1);
     expect(engine.getStatuses()[0]!.state).toBe("disabled");
+  });
+});
+
+describe("SyncEngine content passes", () => {
+  const PASS = {
+    content: "pictures" as const,
+    requestedAt: "2026-03-02T08:00:00.000Z",
+    cursor: null,
+  };
+
+  /** A gateway that holds passes beside the sync state, as the real one does. */
+  class PassGateway extends MockGateway {
+    passes: Array<{
+      content: "pictures" | "pdfs";
+      requestedAt: string;
+      cursor: SyncCursor | null;
+    }> = [];
+    passDocuments: string[] = [];
+
+    override async getSyncState(sourceId: string): Promise<SyncState | null> {
+      const state = await super.getSyncState(sourceId);
+      return state && { ...state, contentPasses: this.passes.map((pass) => ({ ...pass })) };
+    }
+
+    async writeContentPassDocuments(args: { documents: DocumentInput[] }) {
+      const written = args.documents.map((document) => document.externalId);
+      this.passDocuments.push(...written);
+      return { written };
+    }
+
+    async commitContentPass(
+      _sourceId: string,
+      content: string,
+      page: { outcome: string; cursor?: SyncCursor },
+    ) {
+      const pass = this.passes.find((held) => held.content === content);
+      if (!pass) return false;
+      if (page.outcome === "done") this.passes = this.passes.filter((held) => held !== pass);
+      else pass.cursor = page.cursor ?? pass.cursor;
+      return true;
+    }
+  }
+
+  function passSource(order: string[], duringSync?: () => void) {
+    const source = makeSource("mail-synth:inbox", "test", async (cursor) => {
+      const page = Number(cursor?.page ?? 0) + 1;
+      order.push(`sync-${page}`);
+      duringSync?.();
+      return {
+        documents: [makeDoc(`message-${page}`)],
+        deletedExternalIds: [],
+        cursor: { page },
+        hasMore: page < 2,
+      };
+    });
+    source.narrowContents = ["pictures"];
+    source.instance.syncContent = async () => {
+      order.push("pass");
+      return { documents: [makeDoc("photo")], cursor: {}, hasMore: false, seen: 1 };
+    };
+    return source;
+  }
+
+  test("a pass runs after the source's own pages, and leaves its cursor alone", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order);
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-1", "sync-2", "pass"]);
+    expect(gateway.passDocuments).toEqual(["photo"]);
+    expect(gateway.documents.map((document) => document.externalId)).not.toContain("photo");
+    expect(gateway.syncStates.get(source.id)?.cursor).toEqual({ page: 2 });
+    expect(gateway.passes).toEqual([]);
+  });
+
+  test("a pass asked for while the source is syncing runs at the end of that sync", async () => {
+    const gateway = new PassGateway();
+    await gateway.setSyncState("mail-synth:inbox", { page: 1 });
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order, () => {
+      gateway.passes = [{ ...PASS }];
+      expect(engine.triggerSync(source.id).skipped).toEqual([source.id]);
+    });
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-2", "pass"]);
+  });
+
+  test("a pass that runs out of time goes on in another sync at once", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order);
+    let later = 0;
+    const realNow = Date.now;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + later);
+    source.instance.syncContent = async (cursor) => {
+      const at = Number(cursor?.at ?? 0) + 1;
+      order.push(`pass-${at}`);
+      if (at === 1) later = CONTENT_PASS_RUN_MS;
+      return { documents: [], cursor: { at }, hasMore: at < 2, seen: 1 };
+    };
+    try {
+      engine.registerProvider(makeProvider("test", true, [source]));
+      await engine.syncSource(source);
+      await vi.waitFor(() => expect(gateway.passes).toEqual([]));
+      expect(order).toEqual(["sync-1", "sync-2", "pass-1", "sync-3", "pass-2"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a member of a replicated source without the lease runs no pass", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    let granted = false;
+    const engine = new SyncEngine(
+      Object.assign(gateway, {
+        claimSyncLease: async () => (granted ? { granted } : { granted, reason: "held" }),
+        releaseSyncLease: async () => true,
+      }) as unknown as PassGateway,
+    );
+    const order: string[] = [];
+    const source = passSource(order);
+    source.multiDeviceMode = "replicated";
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-1", "sync-2"]);
+    granted = true;
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-1", "sync-2", "sync-3", "pass"]);
+  });
+
+  test("a pass asked for while another pass runs is read by a sync that follows at once", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order);
+    source.narrowContents = ["pictures", "pdfs"];
+    const read = source.instance.syncContent!;
+    source.instance.syncContent = async (...args) => {
+      const page = await read(...args);
+      if (order.filter((step) => step === "pass").length === 1) {
+        gateway.passes.push({ ...PASS, content: "pdfs" });
+        expect(engine.triggerSync(source.id).skipped).toEqual([source.id]);
+      }
+      return page;
+    };
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    await vi.waitFor(() => expect(order.filter((step) => step === "pass")).toHaveLength(2));
+  });
+
+  test("a failing pass does not fail the sync", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const source = passSource([]);
+    source.instance.syncContent = async () => {
+      throw new Error("the picture folder is garbled");
+    };
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    expect(engine.getStatuses().find((status) => status.sourceId === source.id)?.state).toBe(
+      "idle",
+    );
+    expect(gateway.passes).toHaveLength(1);
   });
 });

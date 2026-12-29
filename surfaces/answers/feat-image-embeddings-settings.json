@@ -1,0 +1,7 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "Only the Photos part of the phone's own settings changed: small copies, and what leaving Photos means for them. The photos are on the phone.",
+    "desktop": "Only the Photos part of the phone's own settings changed: small copies, and what leaving Photos means for them. The photos are on the phone."
+  }
+}

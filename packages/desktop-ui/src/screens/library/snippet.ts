@@ -122,3 +122,23 @@ export const snippetSpans = (chunk: string, query: string): Span[] => {
   const terms = searchTerms(query);
   return highlighted(excerpt(passage(chunk, terms), terms), terms);
 };
+
+const squeezed = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[#\s]+/g, " ")
+    .trim();
+
+/**
+ * Whether a result's text says nothing its title does not: an item with no text of its own is kept
+ * as its title, after the name of its type.
+ */
+export function repeatsTitle(result: {
+  title?: string | null;
+  documentType?: string | null;
+  chunkText?: string | null;
+}): boolean {
+  if (!result.title) return false;
+  const rest = squeezed(squeezed(result.chunkText ?? "").replace(squeezed(result.title), ""));
+  return rest === "" || rest === result.documentType?.toLowerCase();
+}

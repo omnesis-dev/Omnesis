@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -72,6 +73,7 @@ class PhotosSetupStepTest {
     private lateinit var settings: PhotosSettings
     private lateinit var step: PhotosSetupStep
     private var rejectRegistration = false
+    private val labFlag = MutableStateFlow(false)
     @Volatile private var registered = false
     @Volatile private var readLibrary = false
     @Volatile private var sessionGeneration = 1L
@@ -119,6 +121,7 @@ class PhotosSetupStepTest {
         val sessions = object : PhotosSessionProvider {
             override fun coordinator() = coordinator
             override fun deviceId() = "test-phone"
+            override val imageUnderstanding = labFlag
         }
         step = PhotosSetupStep(
             integration = integration,
@@ -178,6 +181,18 @@ class PhotosSetupStepTest {
         step.sequence.start()
         withContext(Dispatchers.Default) { withTimeout(5_000) { while (!settings.photosEnabled) delay(10) } }
         assertEquals("no prompt is asked for", null, step.sequence.launchRequest.value)
+    }
+
+    @Test fun `the page speaks of small copies only while Image Understanding is on`() {
+        fun follow(on: Boolean) {
+            labFlag.value = on
+            val deadline = System.currentTimeMillis() + 5_000
+            while (step.copy != photosSetupCopy(on) && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertEquals(photosSetupCopy(on), step.copy)
+        }
+        assertEquals(PhotosSetupCopy, step.copy)
+        follow(true)
+        follow(false)
     }
 
     @Test fun `a refused registration leaves Photos off and never reads the library`() = runBlocking {

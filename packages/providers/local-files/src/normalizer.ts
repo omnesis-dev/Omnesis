@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { dirname } from "node:path";
-import { computeContentHash, fileKindName } from "@omnesis/core";
+import { computeContentHash, extractionContentState, fileKindName } from "@omnesis/core";
 import { directoryFilterId } from "@omnesis/source-sdk";
 import { renderTextParts } from "@omnesis/types";
 import { FILE_PART_CHARS } from "./policy.js";
@@ -87,6 +87,7 @@ export function normalizeFile(
         // Your-own-data source: no platform identity, just authorship.
         people: [{ role: "author", isSelf: true }],
         ...(nonSpace < LOW_SIGNAL_TEXT_CHARS ? { lowSignal: true as const } : {}),
+        ...extractionContentState({ extra: extractedExtra }),
         extra: {
           ...(extractedExtra ?? {}),
           path: entry.displayPath,

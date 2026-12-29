@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "macos": "Only the Linux and Windows apps' shared lookup of document pictures and descriptions changed, and one more field they read from the source list. How the Mac app opens and keeps its session with the library is untouched."
+  }
+}

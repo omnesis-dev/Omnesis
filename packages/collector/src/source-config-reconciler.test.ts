@@ -344,7 +344,7 @@ describe("SourceConfigReconciler settings changed while a source is paused", () 
   test("resumes rebuilt after the retention cutoff changed while it was paused", async () => {
     const h = harness();
     await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, false));
-    await h.reconciler.rebuild(["sessions:local"]);
+    await h.reconciler.rebuild(["sessions:local"], "retention changed");
     expect(h.setupSources).not.toHaveBeenCalled();
     await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, true));
     expect(h.events).toEqual([

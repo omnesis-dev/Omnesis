@@ -23,6 +23,7 @@ const stage = z.looseObject({
   bm25Weight: count,
   vectorWeight: count,
   temporalWeight: count,
+  imageWeight: count,
   resultCount: count,
 });
 type Stage = z.infer<typeof stage>;
@@ -66,6 +67,7 @@ export const diagnosticsFields = {
       bm25: stage.nullish(),
       vector: stage.nullish(),
       temporal: stage.nullish(),
+      image: stage.nullish(),
       fusion: stage.nullish(),
     })
     .nullish(),
@@ -78,6 +80,8 @@ export const scoreBreakdown = z.looseObject({
   bm25Rank: count,
   vectorRank: count,
   temporalRank: count,
+  imageRank: count,
+  imageStrength: count,
   rrfScore: count,
   rankBonus: count,
   typeBoost: count,
@@ -143,6 +147,7 @@ function fusionLine(report: Stage, formats: Formats): string {
     report.bm25Weight != null && `bm25=${report.bm25Weight}`,
     report.vectorWeight != null && `vector=${report.vectorWeight}`,
     report.temporalWeight != null && `time=${report.temporalWeight}`,
+    report.imageWeight != null && `image=${report.imageWeight}`,
   ].filter(Boolean);
   return `RRF(${settings.join(", ")}) → ${results}`;
 }
@@ -165,6 +170,7 @@ export function searchDiagnostics(
     ["bm25", "BM25", bm25 && stageLine(bm25, formats)],
     ["vector", "Vector", vector && stageLine(vector, formats, models?.embedding)],
     ["temporal", "Time window", stages?.temporal && stageLine(stages.temporal, formats)],
+    ["image", "Image", stages?.image && stageLine(stages.image, formats)],
     ["fusion", "Fusion", fusion?.status === "ran" && fusionLine(fusion, formats)],
   ];
   const ran = lines.filter(([, , text]) => text);
@@ -205,6 +211,8 @@ export function scoreLine(score: z.infer<typeof scoreBreakdown> | null | undefin
     rank("BM25", score.bm25Rank),
     rank("Vec", score.vectorRank),
     rank("Time", score.temporalRank),
+    rank("Image", score.imageRank),
+    score.imageStrength != null && `Match strength: ${score.imageStrength.toFixed(2)}`,
     score.rrfScore != null && `RRF: ${score.rrfScore.toFixed(4)}`,
     score.rankBonus != null && `Rank bonus: +${score.rankBonus.toFixed(3)}`,
     boost("Type", score.typeBoost),

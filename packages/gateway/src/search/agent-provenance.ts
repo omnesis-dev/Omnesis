@@ -10,6 +10,7 @@ import {
   cognitionAuthoredSqlExclusion,
   isCognitionAuthoredDocument,
 } from "../brain/cognition-authored.js";
+import { readLabelledDescriptions } from "../data/document-captions.js";
 import { sourceMatchesAnyPrefix, sourcePrefixPredicate } from "../data/source-addressing.js";
 import { hiddenSourceIdsToExclude } from "./hidden-sources.js";
 import { provenanceModelContext } from "./provenance-model-context.js";
@@ -544,9 +545,20 @@ export function enrichAgentSearch(
           ...stoppedHubs,
         ]);
         const documents = new Map<string, ModelDocument>();
+        // The hit itself carries its whole description.
+        const descriptions = readLabelledDescriptions(
+          db,
+          [...ids].filter((id) => id !== seed.id),
+          "start",
+        );
         for (const id of ids) {
           const doc = get(id);
-          if (doc) documents.set(id, referenceOf(doc));
+          if (!doc) continue;
+          const imageDescription = descriptions.get(id);
+          documents.set(id, {
+            ...referenceOf(doc),
+            ...(imageDescription ? { imageDescription } : {}),
+          });
         }
         return provenanceModelContext(
           seed.id,

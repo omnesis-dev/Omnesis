@@ -38,7 +38,7 @@ describe("maildirStateSpec", () => {
 });
 
 describe("MaildirIndex", () => {
-  test("drops rows newer than the committed page, and all rows of another generation", () => {
+  test("drops rows newer than the committed page, and leaves another generation's to be emitted again", () => {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-maildir-index-"));
     try {
       const index = new MaildirIndex(join(dir, "index.sqlite"));
@@ -54,7 +54,9 @@ describe("MaildirIndex", () => {
       index.alignWithCursor("g1", 1);
       expect([...index.allEmitted().keys()]).toEqual(["a"]);
       index.alignWithCursor("g2", 5);
-      expect(index.allEmitted().size).toBe(0);
+      expect([...index.allEmitted().values()]).toEqual([
+        { key: "a", seq: 0, signature: "", contentFingerprint: "", attachments: [] },
+      ]);
       expect(() => index.recordEmissions("g1", [row("c", 6)], [])).toThrow(/restarted/);
       index.close();
     } finally {

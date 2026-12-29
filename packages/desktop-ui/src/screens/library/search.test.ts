@@ -28,10 +28,14 @@ const answer = (results: object[], extra: object = {}) => ({ results, ...extra }
 const many = (count: number) => Array.from({ length: count }, (_, index) => result(`d${index}`));
 
 /** Six coloured dots, which fill the room of a picture. */
-const PICTURE = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mPo33Fv37XX366tYojpyqtYULViVwsAf80L59puvBsAAAAASUVORK5CYII=",
-  "base64",
-);
+const PICTURE = {
+  mime: "image/png",
+  data: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mPo33Fv37XX366tYojpyqtYULViVwsAf80L59puvBsAAAAASUVORK5CYII=",
+    "base64",
+  ),
+  name: undefined,
+};
 
 let library: StubLibrary;
 let opened: App | undefined;
@@ -42,6 +46,13 @@ async function open() {
   harness.app.show("search");
   await harness.ui.settle();
   return harness;
+}
+
+async function searchFor(query: string) {
+  const { ui } = await open();
+  await ui.act("library-search-input", "change", query);
+  await ui.act("library-search-submit");
+  return ui;
 }
 
 const texts = (): string[] =>
@@ -232,7 +243,14 @@ describe("search", () => {
       answer(
         [
           result("a", {
-            scoreBreakdown: { bm25Rank: 4, vectorRank: 1, rrfScore: 0.0325, finalScore: 0.05 },
+            scoreBreakdown: {
+              bm25Rank: 4,
+              vectorRank: 1,
+              imageRank: 2,
+              imageStrength: 0.71,
+              rrfScore: 0.0325,
+              finalScore: 0.05,
+            },
           }),
         ],
         {
@@ -262,12 +280,14 @@ describe("search", () => {
             bm25: { status: "ran", candidates: 4, durationMs: 12 },
             vector: { status: "ran", candidates: 50, durationMs: 21, embedMs: 9, sqlMs: 11 },
             temporal: { status: "ran", candidates: 3, eventDocuments: 7, ranking: "time" },
+            image: { status: "ran", candidates: 9, durationMs: 5 },
             fusion: {
               status: "ran",
               method: "rrf",
               rrfK: 60,
               bm25Weight: 1,
               vectorWeight: 1,
+              imageWeight: 1,
               resultCount: 1,
             },
           },
@@ -288,9 +308,12 @@ describe("search", () => {
     expect(line("bm25")).toBe("4 candidates · 12ms");
     expect(line("vector")).toBe("example-embed · 50 candidates · 21ms · (embed=9ms, sql=11ms)");
     expect(line("temporal")).toBe("3 candidates · 7 about the window · listed by time");
-    expect(line("fusion")).toBe("RRF(k=60, bm25=1, vector=1) → 1 results");
+    expect(line("image")).toBe("9 candidates · 5ms");
+    expect(line("fusion")).toBe("RRF(k=60, bm25=1, vector=1, image=1) → 1 results");
     expect(ui.get("search-diagnostics-stages").props.description).toBe("1 result in 1774ms");
-    expect(ui.text()).toContain("BM25: #4 · Vec: #1 · RRF: 0.0325 · Final: 0.0500");
+    expect(ui.text()).toContain(
+      "BM25: #4 · Vec: #1 · Image: #2 · Match strength: 0.71 · RRF: 0.0325 · Final: 0.0500",
+    );
   });
 
   it("says why a stage of a search was left out", async () => {
@@ -315,19 +338,111 @@ describe("search", () => {
   });
 
   it("shows the pictures of results that have one", async () => {
+    library.imageUnderstanding = true;
     const preview = { url: "/documents/a/preview", width: 300, height: 200 };
-    library.on("POST", "/search", answer([result("a", { preview }), result("b")]));
+    library.on(
+      "POST",
+      "/search",
+      answer([result("a", { preview, imageMatch: true }), result("b")]),
+    );
     let send = (_: unknown): void => undefined;
     library.on("GET", "/documents/a/preview", () => new Promise((resolve) => (send = resolve)));
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
     const pictures = () => ui.all().filter((node) => node.kind === "image");
     expect(pictures()).toEqual([]);
-    send({ mime: "image/png", data: PICTURE, name: undefined });
+    send(PICTURE);
     await ui.settle();
     expect(pictures().map((node) => node.props)).toMatchObject([
-      { asset: expect.stringContaining("preview"), aspectRatio: 1.5 },
+      { asset: expect.stringContaining("preview"), aspectRatio: 4 / 3 },
     ]);
+    expect(ui.get("search-document-a").props.badge).toBe("Matched by image");
+    expect(ui.get("search-document-b").props.badge).toBeUndefined();
+  });
+
+  it("offers the pictures the top of the results leaves out, and shows only those", async () => {
+    library.imageUnderstanding = true;
+    const results = Array.from({ length: 12 }, (_, i) => result(`p${i}`, { imageMatch: i < 3 }));
+    library.on("POST", "/search", answer(results, { imageMatches: 18 }));
+    const ui = await searchFor("red car");
+    expect(ui.get("search-pictures").props.title).toBe("18 pictures match");
+    await ui.act("search-pictures-toggle");
+    expect(library.to("POST", "/search").at(-1)!.body).toMatchObject({
+      text: "red car",
+      imagesOnly: true,
+    });
+    expect(ui.get("search-pictures").props.title).toBe("Showing only pictures");
+    await ui.act("search-pictures-toggle");
+    expect(library.to("POST", "/search").at(-1)!.body).not.toHaveProperty("imagesOnly");
+  });
+
+  it.each([3, undefined])(
+    "says nothing of pictures already at the top (%s counted)",
+    async (imageMatches) => {
+      library.imageUnderstanding = true;
+      const results = ["a", "b", "c"].map((id) => result(id, { imageMatch: true }));
+      library.on("POST", "/search", answer(results, { imageMatches }));
+      expect((await searchFor("red car")).find("search-pictures")).toBeUndefined();
+    },
+  );
+
+  it("leaves out text that only repeats the title", async () => {
+    library.imageUnderstanding = true;
+    const photo = { documentType: "photo", title: "IMG_0042.HEIC" };
+    library.on(
+      "POST",
+      "/search",
+      answer([
+        result("bare", { ...photo, chunkText: "Photo IMG_0042.HEIC" }),
+        result("telling", { ...photo, chunkText: "Photo IMG_0042.HEIC in Lisbon" }),
+      ]),
+    );
+    const ui = await searchFor("lisbon");
+    const text = (id: string) =>
+      (ui.get(`search-document-${id}`).props.subtitleSpans as { text: string }[])
+        .map((span) => span.text)
+        .join("");
+    expect(text("bare")).not.toContain("IMG_0042");
+    expect(text("telling")).toContain("in Lisbon");
+  });
+
+  it.each([false, undefined])(
+    "shows a preview in its own shape and says nothing of pictures, without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      const preview = { url: "/documents/a/preview", width: 300, height: 200 };
+      const photo = { documentType: "photo", title: "IMG_0042.HEIC" };
+      const bare = { ...photo, chunkText: "Photo IMG_0042.HEIC", preview, imageMatch: true };
+      library.on("POST", "/search", answer([result("a", bare)], { imageMatches: 18 }));
+      library.on("GET", "/documents/a/preview", () => PICTURE);
+      const ui = await searchFor("harbour");
+      expect(ui.find("search-pictures")).toBeUndefined();
+      const { badge, subtitleSpans } = ui.get("search-document-a").props;
+      expect(badge).toBeUndefined();
+      expect(JSON.stringify(subtitleSpans)).toContain("Photo IMG_0042.HEIC");
+      const pictures = ui.all().filter((node) => node.kind === "image");
+      expect(pictures.map((node) => node.props)).toMatchObject([
+        { aspectRatio: 1.5, maxHeight: 64 },
+      ]);
+    },
+  );
+
+  it("searches again when Image Understanding is turned on or off", async () => {
+    const results = Array.from({ length: 12 }, (_, i) => result(`p${i}`, { imageMatch: i < 3 }));
+    library.on("POST", "/search", () =>
+      library.imageUnderstanding ? answer(results, { imageMatches: 18 }) : answer(results),
+    );
+    const { app, ui } = await open();
+    await ui.act("library-search-input", "submit", "red car");
+    expect(ui.find("search-pictures")).toBeUndefined();
+    await library.switchImageUnderstanding(app, true);
+    await ui.settle();
+    await ui.act("search-pictures-toggle");
+    expect(ui.get("search-pictures").props.title).toBe("Showing only pictures");
+    await library.switchImageUnderstanding(app, false);
+    await ui.settle();
+    expect(ui.find("search-pictures")).toBeUndefined();
+    expect(library.to("POST", "/search").at(-1)!.body).not.toHaveProperty("imagesOnly");
   });
 
   it("says that only exact words work while the library starts", async () => {
