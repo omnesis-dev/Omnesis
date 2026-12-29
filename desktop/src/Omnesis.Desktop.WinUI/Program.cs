@@ -24,6 +24,9 @@ internal static class Program
 
     private static readonly TimeSpan LongestQuit = TimeSpan.FromSeconds(20);
 
+    // An application that no longer reads what it is told has little left to do before its process ends.
+    private static readonly TimeSpan LongestEnd = TimeSpan.FromSeconds(2);
+
     [STAThread]
     private static int Main(string[] arguments)
     {
@@ -38,11 +41,13 @@ internal static class Program
         using Notifications notifications = Notifications.ForStart(arguments);
         AppActivationArguments activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         AppInstance first = AppInstance.FindOrRegisterForKey(AppId);
-        if (!first.IsCurrent)
+        for (System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew(); !first.IsCurrent; first = AppInstance.FindOrRegisterForKey(AppId))
         {
             Native.AllowSetForegroundWindow(first.ProcessId);
-            PassOn(activation, first);
-            return 0;
+            if (TakenOver(activation, first)) return 0;
+            if (waited.Elapsed > LongestQuit) return 1;
+            // Windows may still name the one that just ended.
+            Thread.Sleep(100);
         }
 
         DesktopApplication application = new(notifications, arguments.Contains(BackgroundArgument));
@@ -80,7 +85,7 @@ internal static class Program
             using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById((int)running.ProcessId);
             // Windows names no main window for a process whose windows are all hidden.
             bool shown = process.MainWindowHandle != 0;
-            PassOn(AppInstance.GetCurrent().GetActivatedEventArgs(), running);
+            PassOn(AppInstance.GetCurrent().GetActivatedEventArgs(), running).Wait();
             if (!process.WaitForExit(LongestQuit)) return QuitResult.StillRuns;
             return shown ? QuitResult.EndedWithWindow : QuitResult.EndedHidden;
         }
@@ -91,6 +96,30 @@ internal static class Program
         }
     }
 
-    private static void PassOn(AppActivationArguments activation, AppInstance running) =>
-        Task.Run(async () => await running.RedirectActivationToAsync(activation)).Wait();
+    /// <summary>
+    /// Whether the running application does what this start asked for. One that is about to end can
+    /// be told and never read it, and then this start has to open the application itself.
+    /// </summary>
+    private static bool TakenOver(AppActivationArguments activation, AppInstance running)
+    {
+        try
+        {
+            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById((int)running.ProcessId);
+            Task told = PassOn(activation, running);
+            return !process.WaitForExit(LongestEnd) && told.Wait(LongestQuit);
+        }
+        catch (Exception error) when (error is ArgumentException or AggregateException)
+        {
+            // It ended in the meantime.
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Windows lets nobody wait for an application that runs as an administrator.
+            return true;
+        }
+    }
+
+    private static Task PassOn(AppActivationArguments activation, AppInstance running) =>
+        Task.Run(async () => await running.RedirectActivationToAsync(activation));
 }
