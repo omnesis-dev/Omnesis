@@ -31,6 +31,7 @@
         "evals/brain-life/{bridges,interrupt,passages}.mts",
         "evals/brain-life/archive/{run,worker}.mts",
         "evals/brain-life/{sleep-run,consolidate-run,decision-read,decision-table}.mts",
+        "evals/brain-life/associative/run.mts",
         "evals/brain-life/{standing,selectors,route-growth}/trial.mts",
         "evals/brain-life/consequences/{index,visibility}.mts",
         "evals/brain-life/open/{pilot,stream,transfer}.mts",

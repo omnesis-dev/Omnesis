@@ -10,7 +10,7 @@ This study asks whether it is worth doing extra work before the owner has a ques
 4. [Read the originals](reader.mts) without any generated hints, ranks or labels. An identical request reuses one frozen response. A changed ordering or different wording is a different request.
 5. [Measure](score.mts) whether the reader received all necessary passages, made the correct decision and quoted the relevant originals exactly. Report answers that passed both versions of a history. A choice when the evidence was inconclusive is a separate error.
 
-The experiment adapts [sleep-time computation](https://arxiv.org/abs/2504.13171), [Auto-Dreamer](https://arxiv.org/abs/2605.20616) and [Hatchery’s information-scent argument](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory). Our synthetic timelines, limits and scoring rules are local to this study. The [consolidation extension](../consolidation/) tests whether the writer can also connect two episodes.
+The experiment adapts [sleep-time computation](https://arxiv.org/abs/2504.13171), [Auto-Dreamer](https://arxiv.org/abs/2605.20616) and [Hatchery’s information-scent argument](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory). Our synthetic timelines, limits and scoring rules are local to this study. The [consolidation extension](../consolidation/) tests whether the writer can also connect two episodes. The [associative experiment](../associative/) combines each record and its cues in a compact vector and follows links between originals.
 
 ## Deterministic checks
 
