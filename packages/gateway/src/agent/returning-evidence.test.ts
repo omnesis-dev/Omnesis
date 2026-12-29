@@ -198,6 +198,18 @@ it("retains no private text, scopes receipts by caller, and withholds competing 
   expect((await f.prepare()).sourcePassages).toBeUndefined();
 });
 
+it("counts equally ranked evidence groups once regardless of question or citation order", async () => {
+  const f = fixture();
+  await f.learn(f.ids, { query: question });
+  await f.learn([...f.ids].reverse(), { query: question + "!" });
+  expect((await f.prepare()).sourcePassages?.()?.section).toContain(content);
+  await f.learn([f.ids[0]!]);
+  // A repeat moves the duplicate group above the competing one.
+  await f.learn(f.ids, { query: question + "!" });
+  await f.learn(f.ids, { query: question });
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+});
+
 it("accepts paraphrases with shared substance and rejects incidental single terms", async () => {
   const f = fixture();
   await f.learn([f.ids[0]!], { query: "How do I fire the speckled clay?" });

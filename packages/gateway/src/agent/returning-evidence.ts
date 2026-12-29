@@ -13,7 +13,9 @@ import { rankingWord, words } from "../brain/knowledge/orientation-openings.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
 import { withoutOwnerContext } from "./optional-context.js";
 import { openOriginals } from "./open-originals.js";
+import { RecallTrace, type RecallExperience } from "./recall-lesson.js";
 import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
+import type { EarlierSearch } from "./recall-changes.js";
 import type { OriginalRead } from "./returning-store.js";
 import type { TurnContextReads } from "./turn-context.js";
 import type { CitationReads, DocumentPort, ToolContext } from "@omnesis/agent";
@@ -35,6 +37,9 @@ const MAX_QUESTION_CHARS = 1024;
 const MAX_QUESTION_TERMS = 32;
 const MAX_QUALIFIERS = 16;
 interface Route {
+  questionFingerprint: string;
+  links?: string;
+  recovery?: { fingerprint: string; since: number };
   scope: string;
   terms: Set<string>;
   anchors: Set<string>;
@@ -111,6 +116,16 @@ function normalizeLabels(text: string) {
     .replace(/(?<![\p{L}\p{Nd}])(\d+)(?:st|nd|rd|th)(?![\p{L}\p{Nd}])/gu, "$1");
 }
 
+// The same originals can be quoted in a different order. Groups are
+// bounded to three distinct documents by the citation observer below.
+function sameGroup(a: OriginalRead[], b: OriginalRead[], match: "ids" | "versions" = "versions") {
+  if (a.length !== b.length) return false;
+  return a.every((row) => {
+    const other = b.find((r) => r.documentId === row.documentId && r.sourceId === row.sourceId);
+    return !!other && (match === "ids" || row.revision === other.revision);
+  });
+}
+
 /** Only a matching question with at least one shared citation cue can reuse
  * the group. Never silently choose between equally good competing routes. */
 function select(
@@ -138,8 +153,17 @@ function select(
       return [{ route, score: (shared.length * 2) / (route.terms.size + terms.size) }];
     })
     .sort((a, b) => b.score - a.score || weight(b.route, now) - weight(a.route, now));
-  if (ranked[1] && ranked[0]!.score === ranked[1].score) return;
-  return ranked[0]?.route;
+  const best = ranked[0];
+  if (!best) return;
+  // Distinct questions can lead to the same group. Check every top tie
+  // in case a competing group ranks behind several identical answers.
+  if (
+    ranked.some(
+      ({ score, route }) => score === best.score && !sameGroup(route.rows, best.route.rows),
+    )
+  )
+    return;
+  return best.route;
 }
 
 /** Volatile routing hints only. The key and the bounded, per-caller hints
@@ -149,6 +173,10 @@ export class ReturningEvidence {
   private readonly key = randomBytes(32);
   private routes: Route[] = [];
   private generation = 0;
+
+  // The repository stamps ingestion in wall time, independently of the
+  // owner clock used for local dates and expiry.
+  constructor(private readonly ingestClock: () => number = () => Date.now()) {}
 
   clear() {
     this.generation++;
@@ -209,12 +237,13 @@ export class ReturningEvidence {
     const day = new Intl.DateTimeFormat("en-CA", {
       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
     });
-    const stamp = (rows: OriginalRead[]) => {
+    const stamp = (rows: OriginalRead[], earlier?: EarlierSearch) => {
       const generation = reads.contextErasureGeneration?.();
       if (!Number.isSafeInteger(generation) || generation! < 0 || !allowed()) return;
       const { excludedSources } = source.settings();
       if (rows.some((r) => isBrainExcludedSource(excludedSources, r.sourceId))) return;
-      const corpus = fence(rows);
+      if (earlier && excludedSources.length) return;
+      const corpus = fence(rows, earlier);
       if (!corpus) return;
       return key(
         JSON.stringify([
@@ -230,7 +259,13 @@ export class ReturningEvidence {
     };
     const scope = stamp([]);
     if (!scope) return;
-    const route = select(this.routes, scope, terms, refs, start);
+    const links = (rows: OriginalRead[]) => {
+      const edges = fence.links?.(rows);
+      return edges ? key(edges) : undefined;
+    };
+    const connected = (r: Route) => !r.links || links(r.rows) === r.links;
+    const candidate = select(this.routes, scope, terms, refs, start);
+    const route = candidate && connected(candidate) ? candidate : undefined;
     // A new group or place qualifies the question even if the old
     // citation omitted it. Exact repeats and groups keep the parallel read.
     const compare = route?.rows.length === 1 && [...terms].some((t) => !route.terms.has(t));
@@ -253,7 +288,7 @@ export class ReturningEvidence {
           generation === this.generation &&
           clock() >= start &&
           clock() - start < HOUR &&
-          (!route || clock() - route.at < 6 * HOUR) &&
+          (!route || (clock() - route.at < 6 * HOUR && connected(route))) &&
           // Even a continuation must recheck these exact source versions.
           // Only the *new* instructions and quotes also depend on all the
           // other sources having stayed still throughout the tool call.
@@ -266,11 +301,54 @@ export class ReturningEvidence {
     const anchors = new Set<string>();
     const cited = new Map<string, OriginalRead>();
     let invalid = false;
+    const trace = new RecallTrace(key, this.ingestClock);
+    const ownerQuestion = key(JSON.stringify([callerId, text]));
+    const competing = () => this.routes.filter((r) => r.questionFingerprint === ownerQuestion);
+    // The graph can change even when the documents and source counts do
+    // not. Recheck it after each wait and once more before carrying a hit.
+    let offered: Route | undefined;
+    const eligible = (match: Route) => {
+      const live = competing();
+      return (
+        !!match.recovery &&
+        live.length === 1 &&
+        live[0] === match &&
+        clock() >= match.at &&
+        clock() - match.at < 6 * HOUR &&
+        current(match.rows) &&
+        (route === match || connected(match)) &&
+        (scope === match.scope ||
+          stamp(match.rows, { since: match.recovery.since, question: text }) === match.scope)
+      );
+    };
+    const recall: RecallExperience = (...args) => {
+      try {
+        if (invalid || source.settings().excludedSources.length) return;
+        const observation = trace.search(...args);
+        if (!observation?.fingerprint) return observation;
+        const matches = competing();
+        const match = matches[0];
+        if (matches.length !== 1 || match?.recovery?.fingerprint !== observation.fingerprint)
+          return observation;
+        if (!eligible(match)) return observation;
+        offered = match;
+        return {
+          ...observation,
+          pair: {
+            ids: match.rows.map((r) => r.documentId),
+            valid: () => !invalid && eligible(match),
+          },
+        };
+      } catch {
+        return;
+      }
+    };
     const reopen = route
       ? (turn: Turn, signal: AbortSignal) =>
           openOriginals(turn, signal, documents, citations, current, route.rows)
       : undefined;
     return {
+      recall,
       prepare: compare ? undefined : reopen,
       excerpts:
         !route || compare
@@ -348,8 +426,11 @@ export class ReturningEvidence {
               return;
             }
             const evidence = (quote + " " + (ref.title ?? "")).slice(0, 4096);
-            for (const term of routingTerms(normalizeLabels(evidence)).map(cueKey))
-              if (terms.has(term)) anchors.add(term);
+            const shared = routingTerms(normalizeLabels(evidence))
+              .map(cueKey)
+              .filter((term) => terms.has(term));
+            for (const term of shared) anchors.add(term);
+            trace.citation(documentId, ref.title ?? "", quote, shared.length > 0);
           } else if (event.type === "agent.message.end") {
             invalid = true;
             const rows = [...cited.values()];
@@ -369,23 +450,54 @@ export class ReturningEvidence {
               )
             )
               return;
+            const learned = trace.result(rows, text);
+            if (learned === false) {
+              // An ungrounded recovery casts doubt on earlier answers
+              // to this exact question. Drop the shortcut.
+              this.routes = this.routes.filter((r) => r.questionFingerprint !== ownerQuestion);
+              return;
+            }
             const now = clock();
-            const prior = this.routes.find(
-              (r) =>
-                r.scope === scope &&
-                rows.length === r.rows.length &&
-                r.rows.every((row) => cited.get(row.documentId)?.revision === row.revision),
-            );
+            const same = (r: Route) => sameGroup(r.rows, rows);
+            const answers = competing();
+            const earlier = answers.find((r) => r.recovery && same(r));
+            // A cited direct hit can checkpoint an independent append.
+            // Keep its original deadline, first ranking and versions.
+            // Never promote a discarded result or resurrect an evicted one.
+            if (!learned && (earlier || (offered && same(offered)))) {
+              if (offered && offered === earlier && offered.recovery && scope !== offered.scope) {
+                const since = trace.repeat(rows, offered.recovery.fingerprint);
+                if (since !== undefined && eligible(offered)) {
+                  const advanced = { ...offered, scope, recovery: { ...offered.recovery, since } };
+                  this.routes = this.routes.map((r) => (r === offered ? advanced : r));
+                }
+              }
+              return;
+            }
+            const prior = answers.find((r) => r.scope === scope && same(r));
+            const paired = rows.length === 2 && !!fence.links;
+            const edges = paired ? links(rows) : undefined;
+            if ((paired || learned) && !edges) return;
             const entry = {
+              questionFingerprint: ownerQuestion,
+              links: edges,
+              recovery: learned,
               scope,
               terms,
               refs,
               anchors,
               rows,
-              at: now,
+              at: earlier?.at ?? now,
               uses: prior ? Math.min(8, 1 + weight(prior, now)) : 1,
             };
-            this.routes = [entry, ...this.routes.filter((r) => r !== prior)]
+            // Replace only this question's answer for these originals.
+            // Another question's identical group may still be a competitor.
+            this.routes = [
+              entry,
+              ...this.routes.filter(
+                (r) => r.questionFingerprint !== ownerQuestion || !sameGroup(r.rows, rows, "ids"),
+              ),
+            ]
               .sort((a, b) => weight(b, now) - weight(a, now))
               .slice(0, 32);
           }

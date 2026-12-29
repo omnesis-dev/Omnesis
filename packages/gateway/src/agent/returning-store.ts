@@ -4,6 +4,7 @@
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import { liveOriginals } from "../brain/knowledge/related-originals.js";
 import { revisionRowsSql } from "../brain/knowledge/reconciliation.js";
+import { beforeIndependentAppend, type EarlierSearch } from "./recall-changes.js";
 import type Database from "better-sqlite3";
 
 export interface OriginalRead {
@@ -12,7 +13,56 @@ export interface OriginalRead {
   revision: string;
 }
 
-export type OriginalFence = (reads: readonly OriginalRead[]) => string | undefined;
+export interface OriginalFence {
+  (reads: readonly OriginalRead[], earlier?: EarlierSearch): string | undefined;
+  links?: (reads: readonly OriginalRead[]) => string | undefined;
+}
+
+/** Link resolution can change either endpoint independently of the
+ * document counters. Sample both directions and reject dense graphs
+ * before comparing. Only an agent's own citations are irrelevant. */
+function originalLinks(db: Database.Database) {
+  type Edge = {
+    id: number;
+    fromId: string;
+    toId: string | null;
+    kind: string;
+    owner: string | null;
+  };
+  let list: Database.Statement<[string, string], { id: number }> | undefined;
+  let read: Database.Statement<[number], Edge> | undefined;
+  const sample = (reads: readonly OriginalRead[]) => {
+    if (reads.length !== 2) return;
+    list ??=
+      db.prepare(`SELECT id FROM document_links INDEXED BY idx_document_links_source WHERE source_doc_id=?
+      UNION ALL
+      SELECT id FROM document_links INDEXED BY idx_document_links_target WHERE target_doc_id=?
+      LIMIT 17`);
+    const ids = new Set<number>();
+    for (const { documentId } of reads) {
+      const found = list.all(documentId, documentId);
+      if (found.length > 16) return;
+      for (const { id } of found) ids.add(id);
+    }
+    // The target id follows two potentially large address fields. Check
+    // lengths before loading it, even on a very sparse graph.
+    read ??=
+      db.prepare(`SELECT l.id,l.source_doc_id fromId,l.target_doc_id toId,l.link_type kind,d.source_id owner
+      FROM document_links l LEFT JOIN documents d ON d.id=l.source_doc_id
+      WHERE l.id=? AND octet_length(l.raw_target)+octet_length(l.normalized_target)<=8192`);
+    const edges: Edge[] = [];
+    for (const id of ids) {
+      const row = read.get(id);
+      if (!row) return;
+      if (row.kind === "cited" && isCognitionAuthoredDocument(row.owner)) continue;
+      if (row.kind === "succeeds" && reads.some((r) => r.documentId === row.toId)) return;
+      edges.push(row);
+    }
+    return JSON.stringify(edges.sort((a, b) => a.id - b.id));
+  };
+  const run = db.transaction(sample);
+  return (rows: readonly OriginalRead[]) => (db.inTransaction ? sample(rows) : run(rows));
+}
 
 /** An unchanged old document does not imply that a later correction hasn't
  * arrived elsewhere. Compare the existing per-source ingest counters too.
@@ -21,7 +71,7 @@ export type OriginalFence = (reads: readonly OriginalRead[]) => string | undefin
 export function originalFence(db: Database.Database): OriginalFence {
   let list: Database.Statement<[], { id: string; version: number; count: number }> | undefined;
   let available: Database.Statement<[string]> | undefined;
-  const sample = (reads: readonly OriginalRead[]) => {
+  const sample = (reads: readonly OriginalRead[], earlier?: EarlierSearch) => {
     list ??= db.prepare(`SELECT source_id id, dirty_version version, doc_count count
        FROM source_stats ORDER BY source_id LIMIT 257`);
     const sources = list.all();
@@ -54,10 +104,13 @@ export function originalFence(db: Database.Database): OriginalFence {
           return;
       }
     }
-    return JSON.stringify(visible);
+    return JSON.stringify(earlier ? beforeIndependentAppend(db, reads, visible, earlier) : visible);
   };
   const run = db.transaction(sample);
-  return (reads) => (db.inTransaction ? sample(reads) : run(reads));
+  const fence: OriginalFence = (reads, earlier) =>
+    db.inTransaction ? sample(reads, earlier) : run(reads, earlier);
+  fence.links = originalLinks(db);
+  return fence;
 }
 
 /** data_version reflects other connections. A direct host can also write

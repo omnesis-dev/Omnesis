@@ -32,10 +32,12 @@ import {
   isRoutingReference,
 } from "../brain/knowledge/cue-index.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
+import { recallDelivery, type RecallExperience } from "./recall-lesson.js";
 
 import {
   chooseOriginals,
   completeBridge,
+  completeEarlierSearch,
   words,
   overlap,
   type Candidate,
@@ -368,7 +370,14 @@ export async function recallDocuments(
     const text = seen.get(id)?.ref.snippet;
     if (text) snippets.set(id, text.slice(0, 2048));
   }
-  return { ids: selected, coverage, snippets, previews, captured };
+  // Observe guided follow-ups, but only exchange a hit on the first search.
+  const exchange =
+    !showHits && !bridge && !leads.length && queries.length === 1
+      ? (pair: string[]) =>
+          !request.alreadyRead?.length &&
+          completeEarlierSearch(selected, pair, groups, seen, protectedIds, joint)
+      : undefined;
+  return { ids: selected, coverage, snippets, previews, captured, exchange };
 }
 
 // A missing or backlogged graph cannot hold up the original result.
@@ -404,6 +413,7 @@ export function recallTool(
   related?: RelatedOriginals,
   clock: () => number = Date.now,
   reads?: Pick<CitationReads, "deliveredSourceRevision" | "requireSurveyReads">,
+  experience?: (ctx: ToolContext) => RecallExperience | undefined,
 ): ToolHandle {
   return {
     name: "knowledge_recall",
@@ -428,7 +438,7 @@ export function recallTool(
       if (ctx.caller?.kind !== "operator" || !enabled()) return disabled;
       try {
         const start = performance.now();
-        const { ids, coverage, snippets, previews, captured } = await recallDocuments(
+        const { ids, coverage, snippets, previews, captured, exchange } = await recallDocuments(
           port,
           parsed.data,
           ctx,
@@ -482,10 +492,22 @@ export function recallTool(
           };
         }
         if (!ids.length) return { kind: "document.batch", items: [], ...scan };
-        // A child can finish while another is blocked on a read. Do not
-        // publish its body or a receipt until the complete batch is allowed.
+        // Keep every child receipt pending until the complete batch is allowed.
         const exposed = hitIds.length ? [...ids, ...hitIds] : ids;
-        const snapshot = port.originalSnapshot?.(exposed);
+        let snapshot = port.originalSnapshot?.(exposed);
+        const trial =
+          exchange && snapshot
+            ? experience?.(ctx)?.(
+                parsed.data.question,
+                ids,
+                snapshot,
+                (id) => !!reads?.deliveredSourceRevision(ctx, id, "whole"),
+                parsed.data.alreadyRead,
+              )
+            : undefined;
+        const adjusted = trial?.pair && exchange?.(trial.pair.ids) ? trial.pair : undefined;
+        if (adjusted) snapshot = port.originalSnapshot?.(exposed);
+        const delivery = recallDelivery(ctx.deliverDocumentRead, ids, trial?.delivered);
         if (snapshot === null || (hitIds.length && snapshot === undefined)) return disabled;
         const commits: Array<() => void> = [];
         const result = await fetchMany.invoke(
@@ -493,6 +515,7 @@ export function recallTool(
           {
             ...ctx,
             recallSnippets: snippets,
+            deliverDocumentRead: delivery.stage,
             deliverRecallRead: (commit) => commits.push(commit),
             onChildStart: undefined,
             onChildResult: undefined,
@@ -501,13 +524,11 @@ export function recallTool(
         ctx.abortSignal?.throwIfAborted();
         if (!enabled()) return disabled;
         if (result.kind !== "document.batch") return result;
-        if (!current()) return disabled;
-        // One final synchronous snapshot covers both the opened documents
-        // and all alternatives, even when the searches completed separately.
+        if (!current() || (adjusted && !adjusted.valid())) return disabled;
+        // Recheck the opened documents and alternatives together after the last await.
         if (snapshot !== undefined && port.originalSnapshot?.(exposed) !== snapshot)
           return disabled;
-        // Keep a failed automatic lookup actionable without embedding
-        // untracked document ids or exception detail in free-form text.
+        // Report a bounded retry target on an automatic lookup failure.
         const items = result.items.map((item, i) => {
           if (item.kind !== "error") return item;
           const retry = ids[i];
@@ -546,10 +567,17 @@ export function recallTool(
         );
         for (const hit of delivered.unopened ?? []) required.push(hit.documentId);
         if ((reads || hitIds.length) && !reads?.requireSurveyReads(ctx, required)) return disabled;
+        if (
+          delivery.accepted &&
+          delivered.items.length === ids.length &&
+          delivered.items.every((v, i) => v.kind === "document" && v.ref.documentId === ids[i])
+        )
+          commits.push(delivery.accepted);
         if (publication) {
           publication.check = () =>
             beforePublish(
               () =>
+                (!adjusted || adjusted.valid()) &&
                 (!hitIds.length || current()) &&
                 (snapshot === undefined || port.originalSnapshot?.(exposed) === snapshot),
               commits,
