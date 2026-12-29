@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTestApp, type TestApplication } from "../testing/harness.js";
-import { readyState } from "../testing/library-stub.js";
+import { readyState, refusal } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
 import { auditScreen } from "./assistants/index.js";
@@ -92,6 +92,24 @@ describe("the tray", () => {
     expect(library.to("POST", "/admin/sync-now").map(({ body }) => body)).toEqual([
       { sourceIds: ["notes", "mail"] },
     ]);
+  });
+
+  it("says when the library refused what was chosen, until it works", async () => {
+    await open({ hasTray: true });
+    library.on("POST", "/admin/sync-now", () => {
+      throw refusal(503);
+    });
+    await ui.act("tray", "choose", "sync");
+    expect(item("status")?.title).toBe("Your sources couldn’t sync");
+    library.on("POST", "/admin/sync-now", {});
+    await ui.act("tray", "choose", "sync");
+    expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
+    library.on("PATCH", "/admin/sources/mail", () => {
+      throw refusal(409);
+    });
+    library.on("PATCH", "/admin/sources/notes", {});
+    await ui.act("tray", "choose", "pause");
+    expect(item("status")?.title).toBe("Some sources couldn’t be paused");
   });
 
   it("names the source that needs the owner and leads to it", async () => {

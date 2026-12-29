@@ -49,8 +49,9 @@ export class CollectionPause extends Model {
     return installation !== undefined && this.#stillPaused(installation, sources).length > 0;
   }
 
-  async pause(installation: string, library: Library): Promise<void> {
-    if (this.#working) return;
+  /** Returns how many sources the library refused to pause. */
+  async pause(installation: string, library: Library): Promise<number> {
+    if (this.#working) return 0;
     const sources = library.sources ?? [];
     const before = this.#stillPaused(installation, sources);
     const targets = ownSources(sources, library.api.connection.collectorDeviceId)
@@ -61,17 +62,20 @@ export class CollectionPause extends Model {
     const { refused } = await this.#change(library, targets, false);
     this.#remember(installation, [...before, ...targets.filter((id) => !refused.has(id))]);
     await library.refresh();
+    return refused.size;
   }
 
-  async resume(installation: string, library: Library): Promise<void> {
-    if (this.#working) return;
+  /** Returns how many sources the library refused to turn on again. */
+  async resume(installation: string, library: Library): Promise<number> {
+    if (this.#working) return 0;
     const targets = this.#stillPaused(installation, library.sources ?? []);
-    const { changed } = await this.#change(library, targets, true);
+    const { changed, refused } = await this.#change(library, targets, true);
     this.#remember(
       installation,
       targets.filter((id) => !changed.has(id)),
     );
     await library.refresh();
+    return refused.size;
   }
 
   /** A source that was turned on again elsewhere no longer belongs to this pause. */
