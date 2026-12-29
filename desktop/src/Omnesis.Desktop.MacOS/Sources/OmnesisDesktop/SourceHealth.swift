@@ -28,8 +28,15 @@ struct DesktopSourceHealth: Decodable, Identifiable {
             return nil
         }
 
+        /// What the pass is doing, in the source's own words. A phone may write them as the message or the
+        /// phase; a collector's phase is a code such as "bootstrap".
+        private var stage: String? {
+            let words = [message, phase].map { $0?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+            if !words[0].isEmpty { return words[0] }
+            return words[1].first?.isUppercase == true ? words[1] : nil
+        }
+
         var label: String {
-            let stage = [phase, message].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
             let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
             let count: String?
             if let counts {
