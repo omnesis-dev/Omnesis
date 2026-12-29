@@ -69,6 +69,13 @@ public enum DesktopLibraryLocation {
         return wrapper
     }
 
+    /// Returns once no library is away: at once when there is none, or when its disk is back.
+    public static func waitWhileMissing(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser, checking interval: Duration = .seconds(2)
+    ) async throws {
+        while missing(home: home) != nil { try await Task.sleep(for: interval) }
+    }
+
     /// Lets go of a library whose disk is gone, so that Omnesis can be set up again here. The record of
     /// where it was is kept beside the new one: a disk that turns up again is as it was left.
     public static func leaveMissing(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {

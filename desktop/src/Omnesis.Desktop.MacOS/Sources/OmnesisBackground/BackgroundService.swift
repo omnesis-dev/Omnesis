@@ -55,6 +55,9 @@ final class BackgroundService {
     func prepare() async throws {
         let operation = try preparationGate.begin()
         let application = application
+        // Login can come before the library's disk.
+        try await DesktopLibraryLocation.waitWhileMissing()
+        guard !closing, preparationGate.accepts(operation) else { throw CancellationError() }
         let prepared = try await Task.detached(priority: .utility) {
             let runtime = try DesktopRuntimeBootstrap.prepare(appBundle: application)
             return try (runtime, DesktopRuntimeUsageLease.acquire(runtime: runtime), DesktopBackgroundManagedProfile.current())

@@ -64,6 +64,34 @@ final class LibraryLocationTests: XCTestCase {
         XCTAssertTrue(kept[0].hasPrefix("Omnesis Desktop.missing-"))
     }
 
+    func testALibraryThatIsAwayIsWaitedForUntilItsDiskIsBack() async throws {
+        let fm = FileManager.default
+        let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        try await DesktopLibraryLocation.waitWhileMissing(home: home)
+        try DesktopLibraryLocation.select(parent: home, home: home)
+        let wrapper = home.appendingPathComponent("Omnesis Library")
+        let detached = home.appendingPathComponent("Detached")
+        try fm.moveItem(at: wrapper, to: detached)
+
+        let stopped = Task { try await DesktopLibraryLocation.waitWhileMissing(home: home, checking: .milliseconds(5)) }
+        stopped.cancel()
+        do {
+            try await stopped.value
+            XCTFail("The wait ended while the library was away")
+        } catch { XCTAssertTrue(error is CancellationError) }
+
+        let waiting = Task {
+            try await DesktopLibraryLocation.waitWhileMissing(home: home, checking: .milliseconds(5))
+            return try DesktopLibraryLocation.selectedParent(home: home)
+        }
+        try fm.moveItem(at: detached, to: wrapper)
+        let found = try await waiting.value
+        XCTAssertEqual(found?.path, home.path)
+    }
+
     func testAFolderReachedThroughALinkIsTheOneItLeadsTo() throws {
         let fm = FileManager.default
         let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
