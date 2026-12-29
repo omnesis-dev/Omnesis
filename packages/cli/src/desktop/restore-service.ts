@@ -26,7 +26,10 @@ import {
 } from "./restore-protection.js";
 import { runDesktopRestoreOperation, runDesktopRestoreRecovery } from "./restore-operation.js";
 import { readDesktopRestoreIntent } from "./restore-intent.js";
+import { DesktopRestoreFailure } from "./restore-errors.js";
+import { desktopLibraryStartFailure } from "./library-start-failure.js";
 import { desktopText } from "./platform/index.js";
+import type { RestoreAuthority } from "@omnesis/gateway/restore";
 import type { DesktopBackupArchive } from "./restore-archive.js";
 import type { DesktopProfile } from "./environment.js";
 import type {
@@ -46,6 +49,7 @@ export interface DesktopRestoreServiceOperations {
       keys: DesktopRestoreStoreKeys;
       protection: DesktopRestoreProtectionIdentity;
       stagingRoot: string;
+      authority: RestoreAuthority;
     },
     signal: AbortSignal,
   ): Promise<{ operationId: string; sourcesPaused: number; watchesPaused: number }>;
@@ -63,7 +67,12 @@ interface Draft {
   entries?: DesktopRestoreEntries;
   keys?: DesktopRestoreStoreKeys;
   directory?: string;
-  confirmation?: { id: string; protection: DesktopRestoreProtectionIdentity; expires: number };
+  confirmation?: {
+    id: string;
+    protection: DesktopRestoreProtectionIdentity;
+    authority: RestoreAuthority;
+    expires: number;
+  };
 }
 /** A preview capability belongs to this private bridge and is consumed once. */
 export class DesktopBackupRestoreService {
@@ -72,10 +81,13 @@ export class DesktopBackupRestoreService {
   readonly #lifetime = new AbortController();
   readonly #prepares = new Set<Promise<unknown>>();
   #preparing = 0;
+  /** Set when a restore found damage that the library's own start had not reported. */
+  #damaged = false;
   #sessionLease: { release(): void } | undefined;
   constructor(
     private readonly profile: DesktopProfile,
     private readonly operations: DesktopRestoreServiceOperations = defaultOperations,
+    private readonly startFailure: typeof desktopLibraryStartFailure = desktopLibraryStartFailure,
   ) {
     this.#imports = new DesktopRestoreImports(profile, {
       readRootKey: async () => {
@@ -169,6 +181,10 @@ export class DesktopBackupRestoreService {
                 needsRecoveryCode: true,
                 hasRecoveryEnvelope,
               };
+            const failure = await this.startFailure(this.profile, activeSignal);
+            const damaged = this.#damaged || failure === "damaged";
+            if ((damaged || failure === "settings") && !entries.fromThisLibrary)
+              throw new DesktopRestoreFailure("RESTORE_LIBRARY_DAMAGED_ELSEWHERE");
             rejectUncheckpointedStores(draft.archive!);
             if (!draft.keys)
               draft.keys = await DesktopRestoreStoreKeys.prepare({
@@ -189,6 +205,7 @@ export class DesktopBackupRestoreService {
             draft.confirmation = {
               id: confirmationId,
               protection: protection.identity(),
+              authority: damaged ? "backup" : "library",
               expires: Date.now() + 10 * 60_000,
             };
             const manifest = draft.archive!.manifest;
@@ -219,9 +236,23 @@ export class DesktopBackupRestoreService {
                 desktopText(
                   "The backup replaces the library on this Mac. A protected copy of the current one is made first.",
                 ),
-                desktopText(
-                  "This Mac keeps its Omnesis account, connected devices, recovery key and AI model connections.",
-                ),
+                ...(damaged
+                  ? [
+                      desktopText(
+                        "This Mac keeps its Omnesis account, recovery key and AI model connections.",
+                      ),
+                      "The library is damaged, so connected devices, assistants and what they may do come back as they were in the backup. Remove again any you removed since.",
+                    ]
+                  : [
+                      desktopText(
+                        "This Mac keeps its Omnesis account, connected devices, recovery key and AI model connections.",
+                      ),
+                    ]),
+                ...(failure === "settings"
+                  ? [
+                      "The library's settings can't be read, so they come back as they were in the backup.",
+                    ]
+                  : []),
                 "Sources, watches and automatic deletion stay paused until you turn them on again.",
                 "You choose again in Settings which AI models do what.",
                 manifest.includesConversationHistory
@@ -279,11 +310,13 @@ export class DesktopBackupRestoreService {
               keys,
               protection: confirmation.protection,
               stagingRoot: directory,
+              authority: confirmation.authority,
             },
             activeSignal,
           ),
         ),
       );
+      this.#damaged = false;
       return {
         kind: "desktopRestoreResult",
         status: "committed",
@@ -294,6 +327,10 @@ export class DesktopBackupRestoreService {
         sourcesPaused: result.sourcesPaused,
         watchesPaused: result.watchesPaused,
       };
+    } catch (error) {
+      if (error instanceof DesktopRestoreFailure && error.code === "RESTORE_LIBRARY_DAMAGED")
+        this.#damaged = true;
+      throw error;
     } finally {
       await this.#imports.cancel(id);
     }

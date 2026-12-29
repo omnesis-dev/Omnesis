@@ -41,6 +41,7 @@ import { prepareDesktopBackgroundHandoff } from "./background-rebind.js";
 import { discoverDesktopHomes } from "./discovery.js";
 import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
 import { connectDesktopAccount } from "./account-connect.js";
+import { desktopLibraryStartFailure } from "./library-start-failure.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
@@ -104,6 +105,8 @@ export interface CoordinatorDependencies {
   protected(profile: DesktopProfile): Promise<boolean>;
   unlockKeyring: typeof unlockDesktopKeyring;
   keyringLocked: typeof desktopKeyringLocked;
+  /** Whether a protected library's key is gone from a secret store that answers. */
+  keyMissing(profile: DesktopProfile): Promise<boolean>;
   localCollectorDeviceId(profile: DesktopProfile): Promise<string | undefined>;
   /** Gives the app on a home library its own device; see `app-device.ts`. */
   appDevice(
@@ -119,6 +122,7 @@ export interface CoordinatorDependencies {
     signal?: AbortSignal,
   ): Promise<void>;
   daemonListening: typeof desktopDaemonListening;
+  libraryStartFailure: typeof desktopLibraryStartFailure;
   stopDaemon: typeof stopDesktopBackgroundDaemon;
   restartCollector: typeof restartDesktopCollector;
   readRetirement: typeof readDesktopRetirement;
@@ -136,6 +140,16 @@ export interface CoordinatorDependencies {
   name(): string;
   sleep(signal: AbortSignal): Promise<void>;
 }
+
+const protectionRequired = (profile: DesktopProfile): boolean =>
+  secretFileEncryptionRequired(profile.configDir) && storageEncryptionRequired(profile.configDir);
+const libraryKey = (profile: DesktopProfile) =>
+  inspectInstallRootKey({
+    configDir: profile.configDir,
+    service: profile.secretService,
+    backend: desktopSecretBackend,
+  });
+
 export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   adoptInstalled: adoptInstalledDesktopRuntime,
   backgroundHandoff: prepareDesktopBackgroundHandoff,
@@ -162,17 +176,14 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   saveToken: writeSecretTextFile,
   unlockKeyring: unlockDesktopKeyring,
   keyringLocked: desktopKeyringLocked,
+  keyMissing: async (profile) => {
+    if (!protectionRequired(profile)) return false;
+    const key = await libraryKey(profile);
+    return key.store.available && !key.present;
+  },
   protected: async (profile) => {
-    if (
-      !secretFileEncryptionRequired(profile.configDir) ||
-      !storageEncryptionRequired(profile.configDir)
-    )
-      return false;
-    const key = await inspectInstallRootKey({
-      configDir: profile.configDir,
-      service: profile.secretService,
-      backend: desktopSecretBackend,
-    });
+    if (!protectionRequired(profile)) return false;
+    const key = await libraryKey(profile);
     return key.valid && key.store.secure && key.store.backend === desktopSecretBackend;
   },
   localCollectorDeviceId: async (profile) => {
@@ -202,6 +213,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       defaultCollectorName: () => `${deviceNameHost()}-collector`,
     }),
   daemonListening: desktopDaemonListening,
+  libraryStartFailure: desktopLibraryStartFailure,
   stopDaemon: stopDesktopBackgroundDaemon,
   restartCollector: restartDesktopCollector,
   readRetirement: readDesktopRetirement,

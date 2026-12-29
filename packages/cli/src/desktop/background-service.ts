@@ -3,6 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -293,15 +294,33 @@ const RUN_KEY = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`;
 /** Windows ignores a longer `Run` entry. */
 const RUN_COMMAND_LIMIT = 260;
 
-/** The console host opens no window of its own, which starting `node.exe` directly would. */
-export function windowsLoginCommand(systemRoot: string, command: NodeCommandInvocation): string {
-  const quoted = [command.command, ...command.args].map((value) => {
-    if (/["\r\n]/u.test(value)) throw new Error("The application path cannot start at login");
-    return /[\s&()^;,]/u.test(value) ? `"${value}"` : value;
-  });
-  const line = [win32.join(systemRoot, "System32", "conhost.exe"), "--headless", ...quoted].join(
-    " ",
-  );
+/** Of an installed application: starts the bundled daemon command without a window. */
+const BACKGROUND_PROGRAM = "omnesis-background.exe";
+
+/**
+ * An installed application has a program of its own, so Windows lists the entry as Omnesis. A
+ * checkout goes through the console host, which opens no window, unlike `node.exe` itself.
+ */
+export function windowsLoginCommand(
+  systemRoot: string,
+  command: NodeCommandInvocation,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  const own = win32.join(win32.dirname(command.command), BACKGROUND_PROGRAM);
+  const words = exists(own)
+    ? [own]
+    : [
+        win32.join(systemRoot, "System32", "conhost.exe"),
+        "--headless",
+        command.command,
+        ...command.args,
+      ];
+  const line = words
+    .map((value) => {
+      if (/["\r\n]/u.test(value)) throw new Error("The application path cannot start at login");
+      return /[\s&()^;,]/u.test(value) ? `"${value}"` : value;
+    })
+    .join(" ");
   if (line.length > RUN_COMMAND_LIMIT)
     throw new Error("The application folder's path is too long to start Omnesis at login");
   return line;

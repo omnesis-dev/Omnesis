@@ -8,6 +8,7 @@ import { isAbort } from "../../library/api.js";
 import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { connectPhone, openCollecting, showAddSource, showSettings } from "../links.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { ownerQuestionCard } from "../owner-question.js";
 import { chatGptInvitation } from "../settings/ai-services.js";
 import { canOfferChatGpt } from "../settings/ai-choices.js";
@@ -236,6 +237,12 @@ export class ChecklistScreen extends Screen {
           title: "Show Steps",
           run: () => app.nav.push(new KeepAwakeScreen(app)),
         };
+      case "startup":
+        return {
+          name: "setup-startup",
+          title: "Turn On…",
+          run: () => app.run(app.call("openSystemSettings", { page: "startup" })),
+        };
       case "storage":
         return {
           name: "setup-review-storage",
@@ -268,6 +275,13 @@ export class ChecklistScreen extends Screen {
           run: () => app.show("sources"),
         };
       case "devices":
+        if (collectorRefused(app)) {
+          return {
+            name: "setup-reconnect",
+            title: "Reconnect…",
+            run: () => openCollecting(app),
+          };
+        }
         return {
           name: "setup-open-devices",
           title: "Open Devices",

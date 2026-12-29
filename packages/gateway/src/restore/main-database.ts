@@ -18,6 +18,7 @@ import { seedSourceStats } from "../data/repositories/DocumentRepository.js";
 import { endOpenAnswerTasks } from "../privacy/store-mutations.js";
 import { desktopRestoreReviewedTables, desktopRestoreTablePolicy } from "./authority-policy.js";
 
+import { classifyRestoreFailure, type RestoreFailureCode } from "./failure.js";
 import { reconcileRestoredRetirements } from "./retirement.js";
 import type { Db } from "../data/types.js";
 
@@ -76,7 +77,13 @@ export type RestoredMainDatabaseOptions = {
   destinationPath: string;
   targetKey: Buffer;
   destinationKey: Buffer;
+  /**
+   * Whose devices, sign-ins and permissions the restored library has. They are the replaced
+   * library's. With "backup", a backup of that same library supplies them when it is damaged.
+   */
+  authority?: RestoreAuthority;
 } & RestoredMainSource;
+export type RestoreAuthority = "library" | "backup";
 
 export function reconcileRestoredMainDatabase(
   options: RestoredMainDatabaseOptions,
@@ -94,7 +101,7 @@ export function reconcileRestoredMainDatabase(
   )
     throw new Error("This legacy database is not supported for an encrypted memory-only restore");
   const sourceIdentity = options.sourcePath ? privateRegularFile(options.sourcePath) : null;
-  const targetIdentity = privateRegularFile(options.targetPath);
+  let targetIdentity: string | null = privateRegularFile(options.targetPath);
   let source: EncryptedSqliteDatabase | undefined;
   let target: EncryptedSqliteDatabase | undefined;
   let output: EncryptedSqliteDatabase | undefined;
@@ -102,15 +109,15 @@ export function reconcileRestoredMainDatabase(
   let completed = false;
   try {
     source = openSource(options);
-    target = openEncryptedSqlite(options.targetPath, {
-      key: options.targetKey,
-      readonly: true,
-      fileMustExist: true,
-      migratePlaintext: false,
-    });
-    target.pragma("trusted_schema = OFF");
     validateInput(source);
-    validateInput(target);
+    try {
+      target = openLibrary(options);
+    } catch (error) {
+      if (options.authority !== "backup" || classifyRestoreFailure(error) !== "library-damaged")
+        throw error;
+      target = openSource(options);
+      targetIdentity = null;
+    }
     // This first adapter refuses older schemas before mutation. Migrations must
     // be added explicitly; opening the backup never invokes its SQL triggers.
     if (
@@ -250,7 +257,7 @@ export function reconcileRestoredMainDatabase(
           if (
             (options.sourcePath !== undefined &&
               sourceIdentity !== privateRegularFile(options.sourcePath)) ||
-            targetIdentity !== privateRegularFile(options.targetPath)
+            (targetIdentity !== null && targetIdentity !== privateRegularFile(options.targetPath))
           )
             throw new Error("The library changed while its restore was being prepared");
           const recordings = Number(
@@ -406,6 +413,35 @@ function privateRegularFile(path: string): string {
     throw new Error("The restore input must be a private owned regular file");
   return `${file.dev}:${file.ino}:${file.size}:${file.mtimeNs}:${file.ctimeNs}`;
 }
+
+/** Opens the library being replaced, and tells damage in it from damage in the backup. */
+function openLibrary({
+  targetPath,
+  targetKey,
+}: RestoredMainDatabaseOptions): EncryptedSqliteDatabase {
+  let library: EncryptedSqliteDatabase | undefined;
+  try {
+    library = openEncryptedSqlite(targetPath, {
+      key: targetKey,
+      readonly: true,
+      fileMustExist: true,
+      migratePlaintext: false,
+    });
+    library.pragma("trusted_schema = OFF");
+    validateInput(library);
+    return library;
+  } catch (cause) {
+    library?.close();
+    if (!UNREADABLE.has(classifyRestoreFailure(cause))) throw cause;
+    throw new Error("The library being replaced is damaged", { cause });
+  }
+}
+const UNREADABLE: ReadonlySet<RestoreFailureCode> = new Set([
+  "integrity",
+  "incomplete-schema",
+  "sqlite-corrupt",
+  "sqlite-notadb",
+]);
 
 function openSource(input: RestoredMainSource): EncryptedSqliteDatabase {
   if (

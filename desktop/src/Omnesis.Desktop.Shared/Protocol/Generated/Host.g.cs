@@ -122,9 +122,9 @@ public interface IHostCalls
     Task SetTheme(SetThemeParams parameters);
     /// <summary>Start the application in the background when the owner signs in.</summary>
     Task SetOpenAtLogin(SetOpenAtLoginParams parameters);
-    /// <summary>Read the power and sign-in settings that decide whether Omnesis keeps running.</summary>
+    /// <summary>Read the settings of the system that decide whether Omnesis keeps running and can reach its owner.</summary>
     Task<ComputerState> ReadComputer();
-    /// <summary>Open the system's own settings at the page for power and sleep, or for apps at sign-in.</summary>
+    /// <summary>Open the system's own settings at the page for power and sleep, for apps at sign-in, or for notifications.</summary>
     Task OpenSystemSettings(OpenSystemSettingsParams parameters);
     /// <summary>Record from the microphone.</summary>
     Task StartRecording();

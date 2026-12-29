@@ -13,10 +13,9 @@ assertNodeRuntimeSupported();
 const args = process.argv.slice(2).filter((argument) => argument !== "--");
 if (!runsUntilStopped(args)) compileOnMainThread();
 if (args[0] === "desktop") {
-  // This module imports only Node builtins. The managed directory and key
-  // namespace must be selected before configuration defaults or dotenv load.
-  const { initializeDesktopEnvironment } = await import("./desktop/environment.js");
-  initializeDesktopEnvironment();
+  // The managed directory and key namespace must be selected before configuration defaults load.
+  const { prepareDesktopEnvironment } = await import("./desktop/start-environment.js");
+  await prepareDesktopEnvironment(args);
 }
 await import("./load-env.js");
 await import("./main.js");

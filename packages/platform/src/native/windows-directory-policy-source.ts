@@ -14,6 +14,10 @@ public static partial class OmnesisPrivateFile {
   static void RequireSafeAncestor(SafeFileHandle handle,string path) {
     RawSecurityDescriptor descriptor=Security(handle);
     bool installer=SystemAncestor(path);
+    // Every account may usually "modify" the top folder of a second drive. Nobody
+    // can delete or rename that folder, and it cannot turn into a link while it
+    // holds the child, so DELETE and writable attributes give nothing away there.
+    uint substituting=String.Equals(path,Path.GetPathRoot(path),StringComparison.OrdinalIgnoreCase)?0x500C0040U:0x500D0150U;
     if(descriptor.Owner==null || (!Trusted(descriptor.Owner.Value) && !(installer && descriptor.Owner.Value==Installer)) || descriptor.DiscretionaryAcl==null) throw new UnauthorizedAccessException();
     foreach(GenericAce ace in descriptor.DiscretionaryAcl) {
       QualifiedAce rule=ace as QualifiedAce;
@@ -22,7 +26,7 @@ public static partial class OmnesisPrivateFile {
       string sid=rule.SecurityIdentifier.Value;
       // Create-file/subdirectory alone cannot substitute an existing pinned
       // child. Delete/rename, ACL/owner control and mutable metadata can.
-      if(!TrustedGrant(sid,descriptor.Owner) && !(installer && sid==Installer) && ((uint)rule.AccessMask&0x500D0150U)!=0) throw new UnauthorizedAccessException();
+      if(!TrustedGrant(sid,descriptor.Owner) && !(installer && sid==Installer) && ((uint)rule.AccessMask&substituting)!=0) throw new UnauthorizedAccessException();
     }
   }
 

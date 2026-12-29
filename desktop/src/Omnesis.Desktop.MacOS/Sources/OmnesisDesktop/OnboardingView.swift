@@ -120,7 +120,7 @@ struct DesktopOnboardingView: View {
             return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery:
-            if restoring { return "Omnesis is finishing a restore" }
+            if restoring { return "Your restore isn’t finished" }
             if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
@@ -162,7 +162,7 @@ struct DesktopOnboardingView: View {
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
-        case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
+        case .recovery: restoring ? "Your library is safe. Review the restore to open it again."
             : store.checkingHeldUpdate || store.applyingReplacement ? nil
             : store.update?.heldDetail ?? "Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."

@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants"],
+  "owed": {
+    "macos": "Say on the page with a pairing code that leaving it ends the code, as connect-page.ts does."
+  }
+}

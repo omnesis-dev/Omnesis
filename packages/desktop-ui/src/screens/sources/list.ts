@@ -143,7 +143,7 @@ export class SourcesScreen extends Screen {
       items === undefined
         ? ui.skeleton({ shape: "tiles", count: 8 })
         : waiting
-          ? findingSources("sources-finding")
+          ? findingSources(app, "sources-finding")
           : first.length > 0 &&
             ui.group(
               { title: "Pick one to start" },

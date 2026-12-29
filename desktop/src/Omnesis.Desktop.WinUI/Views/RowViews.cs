@@ -740,7 +740,7 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
             ChooseOnTap(card, button);
             cards.Children.Add(card);
 
-            void Outline(bool chosen) => card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", chosen ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"));
+            void Outline(bool chosen) => card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", chosen ? "OmnesisAccentEdgeBrush" : "CardStrokeColorDefaultBrush"));
         }
 
         panel.Children.Add(cards);

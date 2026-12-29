@@ -8,6 +8,7 @@ import {
   CollectingLibrary,
   computer,
   HERE,
+  joinedState,
   kind,
   source,
   THERE,
@@ -41,8 +42,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function open(type = "", hello: Partial<Hello> = {}): Promise<void> {
-  ({ app, ui } = await openTestApp(collectingState, hello));
+async function open(type = "", hello: Partial<Hello> = {}, state = collectingState): Promise<void> {
+  ({ app, ui } = await openTestApp(state, hello));
   showAddSource(app, type);
   await ui.settle();
 }
@@ -183,6 +184,15 @@ describe("choosing what to add", () => {
     expect(ui.find("add-source-lab")).toBeUndefined();
     await ui.act("add-source-search", "change", "zebra");
     expect(ui.text()).toContain("No source matches “zebra”");
+  });
+
+  it("says why it finds no sources once this computer was removed on another device", async () => {
+    library.kinds = [];
+    library.devices = [computer(HERE, "Desk", { online: false, revokedAt: 5 })];
+    await open("", {}, joinedState);
+    expect(ui.find("add-source-loading")).toBeUndefined();
+    await ui.act("add-source-loading-reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
   });
 
   it("says that it is still finding sources until a computer names its own", async () => {
@@ -359,6 +369,14 @@ describe("a source on a computer", () => {
     library.kinds = [kind("reminders", "Reminders")];
     await pass(ui, 5_000);
     expect(ui.find("source-setup-continue")).toBeDefined();
+  });
+
+  it("offers to collect on a computer that so far only uses the library", async () => {
+    ({ app, ui } = await openTestApp({ ...collectingState, mode: "joined", collecting: false }));
+    showAddSource(app, "reminders");
+    await ui.settle();
+    await ui.act("source-setup-start-collecting");
+    expect(ui.get("collecting-off")).toBeDefined();
   });
 
   it("goes on soon after the computer that can collect it comes on", async () => {

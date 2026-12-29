@@ -3,6 +3,7 @@
 
 import { desktopPlatform, desktopText } from "./platform/index.js";
 import { DesktopUpdateFailure } from "./update-errors.js";
+import type { DesktopInstall } from "./bootstrap.js";
 import type { DesktopState } from "./coordinator.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
 import type { DesktopProfile } from "./environment.js";
@@ -26,7 +27,7 @@ export async function readDesktopLifecycleBlock(
   const record = await operations.readRetirement(profile);
   if (record) {
     await close();
-    return retiredState(record);
+    return retiredState(record, await recorded(profile, operations));
   }
   if (await operations.updateBlocked(profile)) {
     await close();
@@ -65,7 +66,7 @@ export async function resumeKeptDesktopLibrary(
   const retirement = await operations.readRetirement(profile);
   if (!retirement) return null;
   if (retirement.mode !== "keep-data" || retirement.phase !== "complete")
-    return retiredState(retirement);
+    return retiredState(retirement, await recorded(profile, operations));
   if (
     options.expectedMode &&
     (await operations.readInstall(profile))?.mode !== options.expectedMode
@@ -81,7 +82,11 @@ export async function resumeKeptDesktopLibrary(
   return null;
 }
 
-function retiredState(record: DesktopRetirement): DesktopState {
+/** What is still recorded of a removed installation. An erase leaves nothing, or something unreadable. */
+const recorded = (profile: DesktopProfile, operations: Operations) =>
+  operations.readInstall(profile).catch(() => null);
+
+function retiredState(record: DesktopRetirement, install: DesktopInstall | null): DesktopState {
   let message = "Removal has not finished. Finish removing Omnesis before starting it again.";
   if (record.phase === "keyCleanupPending")
     message = desktopText(
@@ -96,6 +101,7 @@ function retiredState(record: DesktopRetirement): DesktopState {
         : "Your local Omnesis data and its protection key have been removed. You can now remove the app.";
   return {
     phase: "waiting",
+    ...(install ? { mode: install.mode } : {}),
     retired: true,
     retirement: { mode: record.mode, phase: record.phase },
     message,

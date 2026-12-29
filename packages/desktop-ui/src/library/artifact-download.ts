@@ -51,7 +51,11 @@ export async function downloadArtifact(
   }
   const answer = await request(api, artifact.id, readable, prompt, signal);
   const partial = `${destination}.${randomUUID()}.partial`;
-  const file = await open(partial, "wx", 0o600);
+  const file = await open(partial, "wx", 0o600).catch((error: unknown) => {
+    // An answer left open keeps the library from serving another copy.
+    answer.destroy();
+    throw error;
+  });
   try {
     const archive = new TarCompletion();
     let received = 0;

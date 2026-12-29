@@ -17,7 +17,7 @@ import picomatch from "picomatch";
 import { createLogger, computeContentHash } from "@omnesis/core";
 import {
   defineSource,
-  isReadAccessDenied,
+  isCollectionBlocked,
   probeTreeReadAccess,
   probeRootReadAccess,
   syncPage,
@@ -251,7 +251,7 @@ export default defineSource({
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch (err) {
-        if (isReadAccessDenied(err)) readPermissionDenied = true;
+        if (isCollectionBlocked(err)) readPermissionDenied = true;
         if (isRoot) throw vaultReadError(err, dir);
         unreadable.push(relative(vaultPath, dir) || dir);
         return;
@@ -283,7 +283,7 @@ export default defineSource({
               continue;
             }
           } catch (err) {
-            if (isReadAccessDenied(err)) readPermissionDenied = true;
+            if (isCollectionBlocked(err)) readPermissionDenied = true;
             log.debug(
               `Skipping unresolvable symlink ${relPath}: ${err instanceof Error ? err.message : String(err)}`,
             );
@@ -308,7 +308,7 @@ export default defineSource({
           try {
             resolved = realpathSync(fullPath);
           } catch (error) {
-            if (isReadAccessDenied(error)) readPermissionDenied = true;
+            if (isCollectionBlocked(error)) readPermissionDenied = true;
             resolved = fullPath;
           }
           if (visited.has(resolved)) {
@@ -347,7 +347,7 @@ export default defineSource({
               fileIdentity: exactNoteIdentity(exactStat),
             });
           } catch (error) {
-            if (isReadAccessDenied(error)) readPermissionDenied = true;
+            if (isCollectionBlocked(error)) readPermissionDenied = true;
             // A note that will not stat is missing from the walk for the same
             // reason a folder that will not open is, and costs the same thing:
             // it would be read as deleted. One file rather than a subtree, and
@@ -374,7 +374,7 @@ export default defineSource({
       try {
         currentRoot = realpathSync(vaultPath);
       } catch (error) {
-        if (isReadAccessDenied(error)) readPermissionDenied = true;
+        if (isCollectionBlocked(error)) readPermissionDenied = true;
         throw vaultReadError(error, vaultPath);
       }
       if (!sameCanonicalPath(canonicalVaultPath, currentRoot, "directory"))
@@ -746,7 +746,7 @@ export default defineSource({
             documents.push(doc);
             newFileMap[file.relativePath] = fileState;
           } catch (err) {
-            if (isReadAccessDenied(err)) readPermissionDenied = true;
+            if (isCollectionBlocked(err)) readPermissionDenied = true;
             // A legacy path ID must survive until its replacement was read.
             // Discovery alone does not establish that the re-key completed.
             withholding = true;

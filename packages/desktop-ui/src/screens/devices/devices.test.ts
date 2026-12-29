@@ -440,7 +440,6 @@ describe("collecting on this computer", () => {
     app.show("devices");
     await ui.settle();
     await ui.act(`device-reconnect-${HERE}`);
-    expect(ui.find("collecting-stop")).toBeUndefined();
     lifecycle.raise({
       id: "a",
       kind: "accountConnect",
@@ -466,6 +465,22 @@ describe("collecting on this computer", () => {
     ]);
     expect(library.to("POST", PAIR)).toEqual([]);
     expect(ui.get("collecting-on")).toBeDefined();
+  });
+
+  it("offers both ways on after its owner removed it on another device", async () => {
+    const here = library.devices.findIndex(({ id }) => id === HERE);
+    library.devices[here] = { ...library.devices[here]!, needsPairing: false, revokedAt: 5 };
+    await collecting();
+    expect(ui.get("collecting-disconnected").props.title).toBe("This computer needs to reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
+    library.on("GET", IMPACT, () => {
+      throw refusal(404);
+    });
+    await ui.act("collecting-stop");
+    lifecycle.answers.set("setCollecting", () => ({ ...joinedState, collecting: false }));
+    await ui.act("collecting-confirm-stop");
+    expect(library.to("DELETE", `/admin/devices/${HERE}`)).toEqual([]);
+    expect(commands()).toEqual([{ command: "setCollecting", params: { collect: false } }]);
   });
 
   it("stops and keeps what it collected", async () => {

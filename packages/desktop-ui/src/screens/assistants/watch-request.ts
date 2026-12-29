@@ -10,6 +10,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
+import { itemTitle } from "../library/item-title.js";
 import { nameOf } from "./agents.js";
 import { reviewSchema } from "./audit.js";
 import { findingLabels, modelText, watchCheckText } from "./audit-wording.js";
@@ -329,7 +330,7 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
               const icon = source?.icon ?? { symbol: "document" };
               return ui.row({
                 name: `watch-example-${index}`,
-                title: sample.title || (docId ? "Untitled" : "Example unavailable"),
+                title: itemTitle(sample.title, docId ? undefined : "Example unavailable"),
                 subtitle: source?.name,
                 icon: docId ? this.#pictures.icon(docId, icon) : icon,
                 onActivate: docId ? () => openDocument(app, docId) : undefined,

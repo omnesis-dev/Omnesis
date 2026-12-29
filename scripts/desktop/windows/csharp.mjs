@@ -14,8 +14,8 @@ function compiler() {
 }
 
 /**
- * Compiles one small console program for the .NET Framework that is part of Windows. It has no
- * processor of its own, so it runs natively on each.
+ * Compiles one small program for the .NET Framework that is part of Windows. It has no
+ * processor of its own, so it runs natively on each. Without a `console` it opens no window.
  */
 export function compileCSharp({
   source,
@@ -23,6 +23,7 @@ export function compileCSharp({
   main,
   manifest,
   icon,
+  console = true,
   references = [],
   run = execFileSync,
 }) {
@@ -43,7 +44,7 @@ export function compileCSharp({
       [
         "/nologo",
         "/utf8output",
-        "/target:exe",
+        `/target:${console ? "exe" : "winexe"}`,
         "/platform:anycpu",
         "/optimize+",
         "/debug-",

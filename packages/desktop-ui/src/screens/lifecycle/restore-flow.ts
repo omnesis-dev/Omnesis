@@ -4,7 +4,12 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import { failureText } from "../../app/failures.js";
-import { readRecoveryFile, selectFile } from "../../app/files.js";
+import {
+  backupFileProblem,
+  readRecoveryFile,
+  recoveryFileProblem,
+  selectFile,
+} from "../../app/files.js";
 import { canOpenLibrary, LifecycleError } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
 import type { App } from "../../app/app.js";
@@ -106,6 +111,8 @@ export type RestoreStep =
 
 const WATCH_MS = 10_000;
 const MAX_CODE = 512;
+/** The lifecycle gives up a place nobody used within half an hour. */
+const PLACE_MS = 20 * 60_000;
 
 /**
  * Replacing the library with a backup, from choosing the file to checking the library that starts.
@@ -121,6 +128,9 @@ export class RestoreFlow extends Model {
   #slot: z.infer<typeof importSlot> | undefined;
   #file: { name: string; bytes: number } | undefined;
   #imported = false;
+  /** Whether the place kept for a backup has taken one, which it does only once. */
+  #used = false;
+  #keptAt = 0;
   #preview: RestorePreview | undefined;
   #outcome: RestoreOutcome | undefined;
   #status: RestoreStatus | undefined;
@@ -210,7 +220,7 @@ export class RestoreFlow extends Model {
       if (["pending", "recovery-required"].includes(this.#status.status)) return;
       if (this.#app.session.state?.mode !== "home") return;
       await this.#turn();
-      this.#slot = importSlot.parse(await this.#request("restorePrepareImport"));
+      await this.#keep();
     }, "Omnesis couldn’t reserve room for your backup. Free some space and try again.");
   }
 
@@ -223,22 +233,23 @@ export class RestoreFlow extends Model {
   }
 
   async chooseBackup(): Promise<void> {
-    const slot = this.#slot;
-    if (!slot || this.busy) return;
+    if (!this.#slot || this.busy) return;
     const [path] = await this.#app.call("pickFiles", {
       title: "Choose a saved Omnesis backup",
       extensions: ["tar"],
     });
     if (path === undefined || this.disposed) return;
     await this.#run(async () => {
-      const selection = await selectFile(path, slot.maxBytes).catch(() => {
-        throw new Error(
-          "That file can’t be used. Choose a backup of yours that fits on this disk.",
-        );
+      const slot = await this.#place();
+      const selection = await selectFile(path, slot.maxBytes).catch((error: unknown) => {
+        // How much fits is measured again next time: space may have been freed by then.
+        this.#keptAt = 0;
+        throw new Error(backupFileProblem(error));
       });
       this.#file = { name: basename(path), bytes: selection.bytes };
       this.changed();
       const { importId } = slot;
+      this.#used = true;
       const result = imported.parse(await this.#request("restoreImport", { importId, selection }));
       if (result.importId !== importId || result.bytes !== selection.bytes) {
         throw new Error("Omnesis couldn’t check that backup. Choose the original file again.");
@@ -250,6 +261,25 @@ export class RestoreFlow extends Model {
       this.#file = undefined;
       this.changed();
     }
+  }
+
+  /** Where the next backup is read to: a new place after one was refused or waited too long. */
+  async #place(): Promise<z.infer<typeof importSlot>> {
+    const slot = this.#slot!;
+    if (!this.#used && Date.now() - this.#keptAt < PLACE_MS) return slot;
+    this.#imported = false;
+    this.#file = undefined;
+    // A refused backup may already have given its place up.
+    await this.#request("restoreImportCancel", { importId: slot.importId }).catch(() => undefined);
+    return this.#keep();
+  }
+
+  async #keep(): Promise<z.infer<typeof importSlot>> {
+    const slot = importSlot.parse(await this.#request("restorePrepareImport"));
+    this.#slot = slot;
+    this.#used = false;
+    this.#keptAt = Date.now();
+    return slot;
   }
 
   /** Drops the backup that was read and makes room for another one. */
@@ -268,8 +298,8 @@ export class RestoreFlow extends Model {
     try {
       this.#envelope = { name: basename(path), content: await readRecoveryFile(path) };
       this.#failure = undefined;
-    } catch {
-      this.#failure = "That isn’t an Omnesis recovery file. Choose the file you saved.";
+    } catch (error) {
+      this.#failure = recoveryFileProblem(error);
     }
     this.changed();
   }
@@ -363,7 +393,7 @@ export class RestoreFlow extends Model {
     // The lifecycle has usually dropped the copy already.
     if (importId) await this.#request("restoreImportCancel", { importId }).catch(() => undefined);
     await this.#app.session.retry("status");
-    this.#slot = importSlot.parse(await this.#request("restorePrepareImport"));
+    await this.#keep();
   }
 
   /** Stops what is running and drops the imported copy, unless the library was already replaced. */

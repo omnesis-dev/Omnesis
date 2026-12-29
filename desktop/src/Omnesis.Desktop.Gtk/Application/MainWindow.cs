@@ -50,6 +50,7 @@ internal sealed class MainWindow
         window.AddAction(close);
         window.SetHelpOverlay((Gtk.ShortcutsWindow)Gtk.Builder.NewFromString(Look.Read("shortcuts.ui"), -1).GetObject("shortcuts")!);
         window.OnCloseRequest += (_, _) => Closing();
+        DialogFocus.Keep(window);
         window.OnNotify += (_, change) =>
         {
             if (change.Pspec.GetName() == "is-active") application.Send(app => app.Focus(window.GetIsActive()));

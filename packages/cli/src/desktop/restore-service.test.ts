@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pack } from "tar-stream";
 import { afterEach, beforeEach, expect, test as vitestTest, vi } from "vitest";
-import { generateInstallRootKey, readPackageVersion } from "@omnesis/core";
+import { generateInstallRootKey, readPackageVersion, type StartFailure } from "@omnesis/core";
 import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
@@ -82,6 +82,7 @@ vi.mock("@omnesis/gateway/restore", () => ({
     throw new Error("Unexpected auxiliary request in this fixture");
   },
 }));
+let startFailure: StartFailure | undefined;
 let directory: string, profile: DesktopProfile, service: DesktopBackupRestoreService;
 test("the production service constructs without a test operation adapter", async () => {
   const production = new DesktopBackupRestoreService(profile);
@@ -142,38 +143,44 @@ beforeEach(async () => {
       targetLabs: { brain: false, tasks: false, watches: false },
     };
   });
-  service = new DesktopBackupRestoreService(profile, {
-    apply: (profile, input, signal) =>
-      applyDesktopRestoreTransaction(
-        profile,
-        {
-          expandedBytes: desktopRestoreExpandedBytes(input.archive),
-          archiveSha256: input.archive.sha256,
-          archiveBytes: input.archive.bytes,
-          protection: input.protection,
-          stagingRoot: input.stagingRoot,
-          build: ({ signal: active }) =>
-            buildDesktopRestorePublication({
-              profile,
-              archive: input.archive,
-              entries: input.entries,
-              keys: input.keys,
-              directory: input.stagingRoot,
-              signal: active,
-            }),
-        },
-        signal,
-        { authorize: () => {} },
-      ),
-    recover: (profile, id, signal) =>
-      recoverDesktopRestoreTransaction(profile, id, signal, { authorize: () => {} }),
-  });
+  startFailure = undefined;
+  service = new DesktopBackupRestoreService(
+    profile,
+    {
+      apply: (profile, input, signal) =>
+        applyDesktopRestoreTransaction(
+          profile,
+          {
+            expandedBytes: desktopRestoreExpandedBytes(input.archive),
+            archiveSha256: input.archive.sha256,
+            archiveBytes: input.archive.bytes,
+            protection: input.protection,
+            stagingRoot: input.stagingRoot,
+            build: ({ signal: active }) =>
+              buildDesktopRestorePublication({
+                profile,
+                archive: input.archive,
+                entries: input.entries,
+                keys: input.keys,
+                directory: input.stagingRoot,
+                authority: input.authority,
+                signal: active,
+              }),
+          },
+          signal,
+          { authorize: () => {} },
+        ),
+      recover: (profile, id, signal) =>
+        recoverDesktopRestoreTransaction(profile, id, signal, { authorize: () => {} }),
+    },
+    () => Promise.resolve(startFailure),
+  );
 });
 afterEach(async () => {
   await service.close();
   await rm(directory, { recursive: true, force: true });
 });
-async function archive(): Promise<DesktopRestoreFileSelection> {
+async function archive(config?: object): Promise<DesktopRestoreFileSelection> {
   const tar = pack(),
     blocks: Buffer[] = [];
   const read = (async () => {
@@ -183,6 +190,8 @@ async function archive(): Promise<DesktopRestoreFileSelection> {
     { name: "backup/omnesis.db" },
     "invented input database, native parsing substituted at facade seam",
   );
+  const settings = config && JSON.stringify(config);
+  if (settings) tar.entry({ name: "backup/omnesis.json" }, settings);
   tar.entry(
     { name: "backup/backup-manifest.json" },
     JSON.stringify({
@@ -197,6 +206,7 @@ async function archive(): Promise<DesktopRestoreFileSelection> {
             "invented input database, native parsing substituted at facade seam",
           ),
         },
+        ...(settings ? [{ name: "omnesis.json", bytes: Buffer.byteLength(settings) }] : []),
       ],
     }),
   );
@@ -214,9 +224,9 @@ async function archive(): Promise<DesktopRestoreFileSelection> {
     mtimeNanoseconds: String(metadata.mtimeNs % 1_000_000_000n),
   };
 }
-async function imported() {
+async function imported(config?: object) {
   const slot = await service.prepare(new AbortController().signal),
-    selection = await archive();
+    selection = await archive(config);
   expect(
     await service.ingest(slot.importId, selection, new AbortController().signal),
   ).toMatchObject({ imported: true });
@@ -267,6 +277,61 @@ test("requires its own one-use preview confirmation and reports committed pendin
   expect(seams.prepare).toHaveBeenCalledTimes(1);
   expect(seams.closed).toHaveBeenCalled();
   expect(await readFile(join(profile.configDir, "token"), "utf8")).toBe("invented-current-token");
+});
+
+test("over a damaged library the review says that devices come from the backup, and the restore may take them", async () => {
+  startFailure = "damaged";
+  const { slot } = await imported();
+  const preview = await service.preview(slot.importId, {}, new AbortController().signal);
+  if (preview.status !== "ready") throw new Error("Expected a reviewed plan");
+  expect(preview.consequences.join(" ")).toContain("come back as they were in the backup");
+  expect(preview.consequences.join(" ")).not.toContain("connected devices, recovery key");
+  await service.apply(preview.confirmationId, new AbortController().signal);
+  expect(seams.prepare.mock.calls[0]?.[0]).toMatchObject({ authority: "backup" });
+});
+
+test("settings that can't be read are replaced by the ones in the library's own backup", async () => {
+  startFailure = "settings";
+  await writeFile(join(profile.configDir, "omnesis.json"), "{ damaged", { mode: 0o600 });
+  const { slot } = await imported({ gateway: { minFreeDiskMb: 321 } });
+  const preview = await service.preview(slot.importId, {}, new AbortController().signal);
+  if (preview.status !== "ready") throw new Error("Expected a reviewed plan");
+  expect(preview.consequences.join(" ")).toContain("settings can't be read");
+  await service.apply(preview.confirmationId, new AbortController().signal);
+  expect(seams.prepare.mock.calls[0]?.[0]).toMatchObject({ authority: "library" });
+  expect(JSON.parse(await readFile(join(profile.configDir, "omnesis.json"), "utf8"))).toMatchObject(
+    { gateway: { minFreeDiskMb: 321 } },
+  );
+});
+
+test("settings that can't be read may hold a credential, which no recovery copy may repeat", async () => {
+  await writeFile(join(profile.configDir, "omnesis.json"), '{ "apiKey": ', { mode: 0o600 });
+  const { slot } = await imported({});
+  const preview = await service.preview(slot.importId, {}, new AbortController().signal);
+  if (preview.status !== "ready") throw new Error("Expected a reviewed plan");
+  await expect(
+    service.apply(preview.confirmationId, new AbortController().signal),
+  ).rejects.toMatchObject({ code: "RESTORE_TARGET_SECRETS_UNPROTECTED" });
+});
+
+test("damage found only while restoring is refused once, and the next review accounts for it", async () => {
+  const first = await imported();
+  const plain = await service.preview(first.slot.importId, {}, new AbortController().signal);
+  if (plain.status !== "ready") throw new Error("Expected a reviewed plan");
+  expect(plain.consequences.join(" ")).toContain("connected devices, recovery key");
+  seams.prepare.mockRejectedValueOnce(
+    Object.assign(new Error("invented"), { failureCode: "library-damaged" }),
+  );
+  await expect(
+    service.apply(plain.confirmationId, new AbortController().signal),
+  ).rejects.toMatchObject({ code: "RESTORE_LIBRARY_DAMAGED" });
+  expect(seams.prepare.mock.calls[0]?.[0]).toMatchObject({ authority: "library" });
+  const second = await imported();
+  const informed = await service.preview(second.slot.importId, {}, new AbortController().signal);
+  if (informed.status !== "ready") throw new Error("Expected a reviewed plan");
+  expect(informed.consequences.join(" ")).toContain("come back as they were in the backup");
+  await service.apply(informed.confirmationId, new AbortController().signal);
+  expect(seams.prepare.mock.calls[1]?.[0]).toMatchObject({ authority: "backup" });
 });
 
 test("a cancelled selection deletes its owned encrypted spool while retaining the selected original", async () => {

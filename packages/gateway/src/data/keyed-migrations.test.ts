@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { startFailure, type Logger } from "@omnesis/core";
 import { createDatabase } from "../db.js";
 import { schemaObjects } from "../testing/schema-shape.js";
 import {
@@ -33,7 +34,6 @@ import {
 import { migrationGeneration, cursorChangingKeys } from "./keyed-migrations.js";
 import { runSchemaSetup } from "./schema.js";
 import { getWipeEpoch, setSyncState } from "./repositories/SyncStateRepository.js";
-import type { Logger } from "@omnesis/core";
 import type { Db } from "./types.js";
 
 let dir: string;
@@ -646,9 +646,13 @@ describe("a database newer than keyed mode", () => {
       setSyncState(db, "notes:fixture", { page: 2 });
       db.exec(`PRAGMA user_version = ${KEYED_SCHEMA_VERSION + 1}`);
       runDowngradeCompatCheck(db, { log: capturingLog().log });
-      expect(() => runMigrations(db, { log: capturingLog().log })).toThrow(
-        /newer than this build understands/,
-      );
+      let refusal: unknown;
+      try {
+        runMigrations(db, { log: capturingLog().log });
+      } catch (error) {
+        refusal = error;
+      }
+      expect(startFailure(refusal)).toBe("newer");
       expect(userVersion(db)).toBe(KEYED_SCHEMA_VERSION + 1);
       expect((db.prepare("SELECT cursor FROM sync_state").get() as { cursor: string }).cursor).toBe(
         '{"page":2}',

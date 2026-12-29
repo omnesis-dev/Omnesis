@@ -164,11 +164,6 @@ describe("the steps to connect an assistant", () => {
 
   it.each([
     ["a code nobody knows", () => Promise.reject(refusal(404)), "No connection request matches"],
-    [
-      "a request for another address",
-      () => found({ resource: "https://x.example.com/mcp" }),
-      "expired",
-    ],
     ["a request that has run out", () => found({ expiresAt: Date.now() - 1 }), "expired"],
   ])("does not open %s", async (_name, answer, words) => {
     await openGuide("claudeCode");
@@ -307,10 +302,17 @@ describe("an assistant that asks to connect", () => {
     expect(ui.page.name).not.toBe("connection-request");
   });
 
-  it("cannot be allowed for another address, or once it was answered", async () => {
-    await openConnectionRequest(found({ resource: "https://x.example.com/mcp" }));
-    expect(ui.find("assistant-allow")).toBeUndefined();
-    await app.close();
+  it("is for the owner to decide at whichever address of the library it came in", async () => {
+    // An assistant on the computer that keeps the library signs in there, not over the internet.
+    await openConnectionRequest(found({ resource: "http://127.0.0.1:7601/mcp" }));
+    expect(ui.find("connection-request-failure")).toBeUndefined();
+    expect(ui.get("assistant-deny").props.disabled).toBeFalsy();
+    await ui.act("connection-access", "change", "level:l2");
+    await ui.act("assistant-allow");
+    expect(decisions()).toMatchObject([{ decision: "approve" }]);
+  });
+
+  it("cannot be allowed once it was answered", async () => {
     await openConnectionRequest(found({ status: "approved" }));
     expect(ui.find("assistant-allow")).toBeUndefined();
   });

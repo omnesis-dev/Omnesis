@@ -281,10 +281,14 @@ export async function bootOmnesisChat(deps: OmnesisChatBootDeps): Promise<Omnesi
  * the transcripts because we already manage that directory and don't
  * want a stray flag file in the parent config dir. The filename
  * starts with `.` so a casual `ls` doesn't surface it next to the
- * transcripts.
+ * transcripts. Windows allows no colon in a filename.
  */
-function flagPath(conversationsDir: string): string {
-  return join(conversationsDir, `.${BACKFILL_FLAG_KEY}`);
+export function flagPath(
+  conversationsDir: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const name = platform === "win32" ? BACKFILL_FLAG_KEY.replaceAll(":", "-") : BACKFILL_FLAG_KEY;
+  return join(conversationsDir, `.${name}`);
 }
 
 function hasBackfillFlag(conversationsDir: string): boolean {

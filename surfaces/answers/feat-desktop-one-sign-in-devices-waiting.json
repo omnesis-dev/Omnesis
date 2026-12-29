@@ -1,7 +1,0 @@
-{
-  "journeys": ["devices/waiting"],
-  "notNeeded": {
-    "ios": "Both say it too in this change: GatewayPairingApprovalView.swift, which the first-run journey claims, and the join card in DevicesView.swift, which the Devices journey claims.",
-    "macos": "Both say it too in this change: GatewayPairingApprovalView.swift, which the first-run journey claims, and the join card in DevicesView.swift, which the Devices journey claims."
-  }
-}

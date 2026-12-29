@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
@@ -99,6 +101,54 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(() => prepareWindowsPrivateStorageDirectorySync(directory)).toThrow();
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
+  });
+  it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
+    const disk = join(root, "disk.vhdx"),
+      mount = join(root, "disk.txt");
+    /** What diskpart says went wrong, if anything did. */
+    const diskpart = (...lines: string[]): string | undefined => {
+      writeFileSync(mount, lines.join("\r\n"));
+      const { status, stdout } = spawnSync("diskpart", ["/s", mount], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 60_000,
+      });
+      return status === 0 ? undefined : `diskpart ended with ${status}: ${stdout}`;
+    };
+    const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
+    const attached = diskpart(
+      `create vdisk file="${disk}" maximum=64 type=expandable`,
+      `select vdisk file="${disk}"`,
+      "attach vdisk",
+      "create partition primary",
+      "format fs=ntfs quick",
+      `assign letter=${letter}`,
+    );
+    try {
+      expect(attached).toBeUndefined();
+      const top = `${letter}:\\`,
+        directory = join(top, "library");
+      prepareWindowsPrivateStorageDirectorySync(directory);
+      expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
+      mkdirSync(join(top, "shared"));
+      expect(() =>
+        prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
+      ).toThrow();
+    } finally {
+      // Windows looks at a new volume by itself and holds it for a moment. An attempt it refuses
+      // can still take effect, so what counts is that the file is free again.
+      await vi.waitFor(
+        () => {
+          const refused = diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
+          try {
+            rmSync(disk);
+          } catch (cause) {
+            throw new Error(refused ?? "The disk is still attached", { cause });
+          }
+        },
+        { timeout: 20_000, interval: 1_000 },
+      );
+    }
   });
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),

@@ -18,7 +18,7 @@ import {
 } from "@omnesis/core";
 import {
   defineSource,
-  isReadAccessDenied,
+  isCollectionBlocked,
   expandHostPath,
   directoryFilterList,
   probeTreeReadAccess,
@@ -71,7 +71,7 @@ import {
   localFilesDocumentEventProfile,
 } from "./document-event-profile.js";
 import { localFilesStateSpec } from "./state.js";
-import { SKIP_RETRY_MS, partsOf } from "./types.js";
+import { SKIP_RETRY_MS, UNOPENED, partsOf } from "./types.js";
 import type { LocalFileEntry, LocalFileState, LocalFilesSyncCursor } from "./types.js";
 
 const log = createLogger("source:local-files");
@@ -130,13 +130,24 @@ function comparePass(a: PassPosition, b: PassPosition): number {
   return b.mtime - a.mtime || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 
+/** The tracked files a sync left out for one reason. */
+function skippedPaths(fileMap: Record<string, LocalFileState>, reason: string): string[] {
+  return Object.keys(fileMap).filter((path) => fileMap[path]!.skipped === reason);
+}
+
+/** The first few of some paths, and how many more there are. */
+function nameSome(paths: readonly string[]): string {
+  const named = paths.slice(0, 3).map((path) => displayPath(path));
+  return named.join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
+}
+
 /** The tracked files left out as too large to read, as the issue an operator sees. */
 function oversizedIssue(
   fileMap: Record<string, LocalFileState>,
   maxSizeBytes: number,
 ): SyncIssue | undefined {
-  let count = 0;
-  for (const state of Object.values(fileMap)) if (state.skipped === "too-large") count += 1;
+  const paths = skippedPaths(fileMap, "too-large");
+  const count = paths.length;
   if (count === 0) return undefined;
   const limit = Math.max(MIN_DIRECT_TEXT_CEILING_BYTES, maxSizeBytes);
   const mib = Math.round((limit / (1024 * 1024)) * 10) / 10;
@@ -146,7 +157,52 @@ function oversizedIssue(
     kind: "unknown",
     code: "local-files-oversized-file",
     count,
-    message: `${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source reads.`,
+    message: `${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source reads: ${nameSome(paths)}.`,
+  };
+}
+
+/** Why a folder holding folders that would not list was not read in full. */
+function closedFoldersReason(folders: readonly string[]): string | undefined {
+  if (folders.length === 0) return undefined;
+  const more = folders.length > 1 ? ` and ${folders.length - 1} more` : "";
+  return `Unreadable directory ${folders[0]}${more}`;
+}
+
+/** What to say when the only thing in the way is folders that are gone. */
+function missingRootsReport(roots: string[]): Pick<SyncIssue, "message" | "remediation"> {
+  const many = roots.length !== 1;
+  return {
+    message: `${many ? "These folders are" : "This folder is"} no longer on this computer: ${nameSome(roots)}.`,
+    remediation: {
+      summary: "What Omnesis already collected from there is kept.",
+      steps: [
+        "Put the folder back or reconnect its disk, and collecting continues by itself.",
+        "If it moved, choose its new place in this source's settings.",
+      ],
+      restartRequired: false,
+    },
+  };
+}
+
+/** The files that would not open, by name, as the issue an operator sees. */
+function unopenedIssue(fileMap: Record<string, LocalFileState>): SyncIssue | undefined {
+  const paths = skippedPaths(fileMap, UNOPENED);
+  if (paths.length === 0) return undefined;
+  const many = paths.length !== 1;
+  return {
+    scope: "item",
+    kind: "permission",
+    code: "local-files-unopened-file",
+    count: paths.length,
+    message: `${paths.length} file${many ? "s" : ""} could not be opened, so ${many ? "their" : "its"} current content is not indexed: ${nameSome(paths)}.`,
+    remediation: {
+      summary: `Omnesis tries ${many ? "these files" : "this file"} again at every sync.`,
+      steps: [
+        "Allow your account to read the file, or close the program that keeps it open.",
+        "To leave it out, add it to this source's Exclude setting.",
+      ],
+      restartRequired: false,
+    },
   };
 }
 
@@ -202,6 +258,8 @@ interface ScanResult {
    * that a file in an unaffected folder was deleted.
    */
   gaps: Map<string, string>;
+  /** The roots among `gaps` that are not on this computer at all. */
+  missingRoots: string[];
   /**
    * Every directory the walk went into, by its resolved path, whether or not
    * it holds a file worth indexing. They are what the source lists as folders.
@@ -232,6 +290,8 @@ interface WalkState {
    * the signal to unwind that root's recursion; cleared before the next root.
    */
   rootFailure?: string;
+  /** Folders under the root being walked that would not list; the walk goes on without them. */
+  closedFolders: string[];
   /**
    * A ceiling that applies to the scan as a whole rather than to one root.
    *
@@ -280,9 +340,10 @@ function walkDir(
   try {
     dirents = readdirSync(dir, { withFileTypes: true });
   } catch (error) {
-    if (isReadAccessDenied(error)) state.permissionDenied = true;
+    if (isCollectionBlocked(error)) state.permissionDenied = true;
     state.unreadable += 1;
-    state.rootFailure = `Unreadable directory ${displayPath(dir)}`;
+    if (depth === 0) state.rootFailure = `Unreadable directory ${displayPath(dir)}`;
+    else state.closedFolders.push(displayPath(dir));
     return;
   }
   // Policy prune, not an error: the scan stays complete, so pruned files
@@ -319,7 +380,7 @@ function walkDir(
       try {
         resolvedTarget = realpathSync(fullPath);
       } catch (error) {
-        if (isReadAccessDenied(error)) state.permissionDenied = true;
+        if (isCollectionBlocked(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -333,7 +394,7 @@ function walkDir(
         isDir = target.isDirectory();
         isFile = target.isFile();
       } catch (error) {
-        if (isReadAccessDenied(error)) state.permissionDenied = true;
+        if (isCollectionBlocked(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -352,7 +413,7 @@ function walkDir(
       try {
         resolved = realpathSync(fullPath);
       } catch (error) {
-        if (isReadAccessDenied(error)) state.permissionDenied = true;
+        if (isCollectionBlocked(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -390,7 +451,7 @@ function walkDir(
           // which is the name everything this source stored is keyed on.
           state.placeholders.push(join(realpathSync(dir), icloudPlaceholderTarget(entry.name)));
         } catch (error) {
-          if (isReadAccessDenied(error)) state.permissionDenied = true;
+          if (isCollectionBlocked(error)) state.permissionDenied = true;
           countSkip(state, "dangling-symlink");
         }
         continue;
@@ -412,7 +473,7 @@ function walkDir(
       try {
         resolvedPath = realpathSync(fullPath);
       } catch (error) {
-        if (isReadAccessDenied(error)) state.permissionDenied = true;
+        if (isCollectionBlocked(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -433,7 +494,7 @@ function walkDir(
         if (process.platform === "win32")
           fileIdentity = exactFileIdentity(statSync(resolvedPath, { bigint: true }));
       } catch (error) {
-        if (isReadAccessDenied(error)) state.permissionDenied = true;
+        if (isCollectionBlocked(error)) state.permissionDenied = true;
         // There, and momentarily unreadable — a permission that changed, an
         // I/O error. Carried as present so a transient failure cannot be
         // mistaken for the file being gone.
@@ -780,12 +841,14 @@ export default defineSource({
         unsafePaths: [],
         presentButUnread: [],
         entries: 0,
+        closedFolders: [],
         skipped: {},
         unreadable: 0,
         seen: new Set<string>(),
         directories: new Set<string>(),
       };
       const gaps = new Map<string, string>();
+      const missingRoots: string[] = [];
       for (const root of roots) {
         // Per root: the set exists to stop a walk looping on a symlink cycle
         // within one tree. Sharing it across roots makes a directory the
@@ -800,6 +863,7 @@ export default defineSource({
           continue;
         }
         state.rootFailure = undefined;
+        state.closedFolders = [];
         try {
           const canonicalRoot = realpathSync(root);
           if (!sameLocalPath(root, canonicalRoot, "directory")) {
@@ -812,12 +876,14 @@ export default defineSource({
           }
           visited.add(canonicalRoot);
         } catch (error) {
-          if (isReadAccessDenied(error)) state.permissionDenied = true;
+          if (isCollectionBlocked(error)) state.permissionDenied = true;
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") missingRoots.push(root);
           gaps.set(root, `Root unreadable: ${displayPath(root)}`);
           continue;
         }
         walkDir(root, root, root, 0, visited, isInside, isExcluded, state);
-        const failure = state.rootFailure ?? state.ceiling;
+        const failure =
+          state.rootFailure ?? state.ceiling ?? closedFoldersReason(state.closedFolders);
         if (failure) gaps.set(root, failure);
       }
       return {
@@ -825,6 +891,7 @@ export default defineSource({
         placeholders: [...state.placeholders, ...state.presentButUnread],
         unsafePaths: state.unsafePaths,
         gaps,
+        missingRoots,
         ...(state.permissionDenied ? { permissionDenied: true as const } : {}),
         directories: [...state.directories],
         stats: { skipped: state.skipped, unreadable: state.unreadable },
@@ -1010,6 +1077,10 @@ export default defineSource({
         // enumeration would ask for the deletion of a document that is fine.
         const allFiles = [...scan.files].sort((a, b) => a.mtime - b.mtime);
         const nowMs = Date.now();
+        // A file that would not open is tried once a cycle: later pages of the
+        // same cycle pass over the ones it already tried.
+        const cycleStartedAt =
+          cursor?.cycleQueueTotal === undefined ? undefined : (cursor.cycleStartedAt ?? 0);
         const filesToProcess: LocalFileEntry[] = [];
         for (const file of allFiles) {
           const prev = previousFileMap[file.absolutePath];
@@ -1025,6 +1096,9 @@ export default defineSource({
             continue;
           if (!prev || changedOnDisk(prev, file) || needsPartition || needsExactIdentity) {
             filesToProcess.push(file);
+          } else if (prev.skipped === UNOPENED) {
+            if (cycleStartedAt === undefined || (prev.skippedAt ?? 0) < cycleStartedAt)
+              filesToProcess.push(file);
           } else if (prev.skipped && nowMs - (prev.skippedAt ?? 0) > SKIP_RETRY_MS) {
             // A terminal skip ages out: the operator may have raised a cap
             // or installed an extraction backend since.
@@ -1157,6 +1231,7 @@ export default defineSource({
           if (batch.length >= PAGE_SIZE || pageTextChars >= PAGE_TEXT_BUDGET_CHARS) break;
           batch.push(file);
           let text: string;
+          let opened = false;
           let extracted: Pick<ExtractionResult, "extra" | "pages"> = {};
           try {
             if (file.via === "text") {
@@ -1168,6 +1243,7 @@ export default defineSource({
               text = new TextDecoder("utf-8", { fatal: false }).decode(
                 readLocalFileBytes(file, { roots }),
               );
+              opened = true;
             } else {
               if (!extractAttachment || !attachmentConfig.enabled) {
                 // No extractor wired: recorded, retried when one is (or the
@@ -1184,6 +1260,7 @@ export default defineSource({
                 continue;
               }
               const bytes = readLocalFileBytes(file, { roots });
+              opened = true;
               if (bytes.length === 0) {
                 recordSkip(file, "empty");
                 continue;
@@ -1202,7 +1279,8 @@ export default defineSource({
               extracted = result;
             }
           } catch (err) {
-            if (isReadAccessDenied(err)) permissionDenied = true;
+            if (isCollectionBlocked(err)) permissionDenied = true;
+            const reason = opened ? "unreadable" : UNOPENED;
             const root = rootOf(file.absolutePath);
             const previous = previousFileMap[file.absolutePath];
             if (root !== null && !previous) failedRoots.add(root);
@@ -1213,10 +1291,10 @@ export default defineSource({
               newFileMap[file.absolutePath] = {
                 ...previous,
                 mtime: file.mtime,
-                skipped: "unreadable",
+                skipped: reason,
                 skippedAt: nowMs,
               };
-            } else recordSkip(file, "unreadable");
+            } else recordSkip(file, reason);
             continue;
           }
           pageTextChars += text.length;
@@ -1359,6 +1437,7 @@ export default defineSource({
           fileMap: newFileMap,
           cycleQueueTotal: hasMore ? cycleTotal : undefined,
           cycleProcessed: hasMore ? processed : undefined,
+          cycleStartedAt: hasMore ? (cycleStartedAt ?? nowMs) : undefined,
         };
         const progress: SyncProgress | undefined =
           cycleTotal > 0
@@ -1396,13 +1475,24 @@ export default defineSource({
         ];
         // Persist before offering the page: even a lost upload must retry the same identities.
         await identities.write(newFileMap, generation);
-        const issue = !hasMore ? enumeration.withheldIssue() : undefined;
+        const withheldIssue = hasMore ? undefined : enumeration.withheldIssue();
+        // A folder that is gone explains the whole gap, and says more than that
+        // deletions are waiting.
+        const issue =
+          withheldIssue && gappedRoots.size === scan.missingRoots.length
+            ? { ...withheldIssue, ...missingRootsReport(scan.missingRoots) }
+            : withheldIssue;
+        const unopened = unopenedIssue(newFileMap);
         const oversized = oversizedIssue(newFileMap, attachmentConfig.maxSizeBytes);
         return syncPage(documents, updatedCursor, {
           hasMore,
           issues: hasMore
             ? undefined
-            : [...(issue ? [issue] : []), ...(oversized ? [oversized] : [])],
+            : [
+                ...(issue ? [issue] : []),
+                ...(unopened ? [unopened] : []),
+                ...(oversized ? [oversized] : []),
+              ],
           ...(permissionDenied ? { permissionDenied: true as const } : {}),
           // The whole-source form when the read was complete; folder by folder
           // when it was not but some folders still read cleanly; and nothing

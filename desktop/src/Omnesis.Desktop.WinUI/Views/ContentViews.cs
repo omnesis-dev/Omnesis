@@ -507,7 +507,7 @@ internal sealed class ChipsView : WinView<ChipsProps>
             ToolTipService.SetToolTip(remove, $"Remove {chip.Title}");
             Element.Wear(null,
                 ("Background", selected ? "SystemFillColorAttentionBackgroundBrush" : "CardBackgroundFillColorDefaultBrush"),
-                ("BorderBrush", selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
+                ("BorderBrush", selected ? "OmnesisAccentEdgeBrush" : "ControlStrokeColorDefaultBrush"));
             remove.Show(chip.Removable == true);
             main.Padding = new Thickness(12, 4, chip.Removable == true ? 6 : 12, 5);
         }

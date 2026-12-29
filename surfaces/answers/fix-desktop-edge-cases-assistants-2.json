@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "portal": "Only the sentence that a pairing code ends when its page is left changed. The portal shows the code in a dialog over the page it was opened from, with the time it ends."
+  }
+}

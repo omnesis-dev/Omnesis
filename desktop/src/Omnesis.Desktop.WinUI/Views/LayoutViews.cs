@@ -386,7 +386,7 @@ internal sealed class Surface
         this.activate = activate;
         this.flat = flat;
         plain.Child = content;
-        chosen.Wear(null, ("BorderBrush", "AccentFillColorDefaultBrush"));
+        chosen.Wear(null, ("BorderBrush", "OmnesisAccentEdgeBrush"));
         chosen.Show(false);
         Element.Children.Add(plain);
         Element.Children.Add(chosen);
@@ -411,7 +411,7 @@ internal sealed class Surface
     /// <summary>Draws the edge in the colour of what was done, or of the field that is being written in.</summary>
     public void Outline(string? brush)
     {
-        chosen.Wear(null, ("BorderBrush", brush ?? "AccentFillColorDefaultBrush"));
+        chosen.Wear(null, ("BorderBrush", brush ?? "OmnesisAccentEdgeBrush"));
         chosen.Show(brush is not null);
     }
 
@@ -561,7 +561,7 @@ internal sealed class CardView : WinView<CardProps>
     }
 
     /// <summary>The card is the frame of a field in it, which has the keyboard or has lost it.</summary>
-    public void Writing(bool focused) => surface.Outline(focused ? "AccentFillColorDefaultBrush" : null);
+    public void Writing(bool focused) => surface.Outline(focused ? "OmnesisAccentEdgeBrush" : null);
 
     public override FrameworkElement Element => surface.Element;
 

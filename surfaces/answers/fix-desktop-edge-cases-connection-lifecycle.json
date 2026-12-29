@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection", "lifecycle"],
+  "owed": {
+    "macos": "Show the folder an error is about (state.folder), start a new helper when the one that answered a refusal ends, and offer to set up without a library whose disk is lost (state.libraryMissing), as screens/setup/setup.ts does."
+  }
+}

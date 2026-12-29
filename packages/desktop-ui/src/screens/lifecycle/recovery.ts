@@ -4,9 +4,9 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import { failureText } from "../../app/failures.js";
-import { readRecoveryFile, savePrivateFile } from "../../app/files.js";
+import { readRecoveryFile, recoveryFileProblem, savePrivateFile } from "../../app/files.js";
 import { Screen } from "../../app/navigator.js";
-import { ui, type UiNode } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 
 const recoveryStatus = z.looseObject({
@@ -93,7 +93,7 @@ export class RecoveryScreen extends Screen {
     );
   }
 
-  #content(): UiNode[] {
+  #content(): Children {
     if (this.#imported) return [this.#restored(this.#imported)];
     if (this.#importing) return this.#import();
     if (this.#saved) {
@@ -124,29 +124,42 @@ export class RecoveryScreen extends Screen {
       ];
     }
     const valid = status.hasEnvelope && status.envelopeValid;
+    // A new recovery key would hold the library's key, so there is none to create without it.
+    const missing = session.state?.keyMissing === true;
     return [
-      ui.statusCard({
-        name: "recovery-status",
-        kind: valid ? "ready" : "attention",
-        title: valid
-          ? "Your recovery key is saved"
-          : status.hasEnvelope
-            ? "Your recovery key couldn’t be checked"
-            : "No recovery key yet",
-        message: valid
-          ? undefined
-          : status.hasEnvelope
-            ? "Create a new one to be safe."
-            : "It takes a minute and protects your backups.",
-        actions: ui.button({
-          name: "recovery-prepare",
-          title: valid ? "Replace…" : status.hasEnvelope ? "Create New Key" : "Create Recovery Key",
-          style: valid ? "normal" : "suggested",
-          busy: this.#working === "prepare",
-          disabled: session.busy,
-          onActivate: () => void this.#prepare(status.hasEnvelope, valid),
-        }),
-      }),
+      missing
+        ? ui.statusCard({
+            name: "recovery-key-missing",
+            kind: "attention",
+            title: "Your library’s key is missing",
+            message: "Bring it back with the recovery file and code you saved.",
+          })
+        : ui.statusCard({
+            name: "recovery-status",
+            kind: valid ? "ready" : "attention",
+            title: valid
+              ? "Your recovery key is saved"
+              : status.hasEnvelope
+                ? "Your recovery key couldn’t be checked"
+                : "No recovery key yet",
+            message: valid
+              ? undefined
+              : status.hasEnvelope
+                ? "Create a new one to be safe."
+                : "It takes a minute and protects your backups.",
+            actions: ui.button({
+              name: "recovery-prepare",
+              title: valid
+                ? "Replace…"
+                : status.hasEnvelope
+                  ? "Create New Key"
+                  : "Create Recovery Key",
+              style: valid ? "normal" : "suggested",
+              busy: this.#working === "prepare",
+              disabled: session.busy,
+              onActivate: () => void this.#prepare(status.hasEnvelope, valid),
+            }),
+          }),
       ui.group(
         {},
         ui.row({
@@ -164,7 +177,7 @@ export class RecoveryScreen extends Screen {
     ];
   }
 
-  #create(draft: Draft, replacing: boolean): UiNode[] {
+  #create(draft: Draft, replacing: boolean): Children {
     const { session } = this.#app;
     const step = (ready: boolean) =>
       ({ status: { kind: ready ? "ready" : "attention" }, statusLeads: true }) as const;
@@ -229,6 +242,12 @@ export class RecoveryScreen extends Screen {
           },
         }),
       ),
+      (draft.fileSaved || draft.codeSaved) &&
+        ui.text({
+          name: "recovery-unconfirmed",
+          tone: "secondary",
+          text: "What you saved works only once you confirm. If you leave this page first, delete those files.",
+        }),
       ui.stack(
         { direction: "horizontal", justify: replacing ? "fill" : "end" },
         replacing &&
@@ -413,9 +432,9 @@ export class RecoveryScreen extends Screen {
     try {
       this.#file = { name: basename(path), content: await readRecoveryFile(path) };
       this.#failure = undefined;
-    } catch {
+    } catch (error) {
       this.#file = undefined;
-      this.#failure = "That isn’t an Omnesis recovery file. Choose the file you saved.";
+      this.#failure = recoveryFileProblem(error);
     }
     this.changed();
   }

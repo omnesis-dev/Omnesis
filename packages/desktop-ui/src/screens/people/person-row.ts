@@ -72,7 +72,7 @@ export function timeAgo(app: App, value: string | null | undefined): string | un
   const seconds = Math.max(0, (Date.now() - at) / 1000);
   const [unit, length] = AGES.find(([, size]) => seconds >= size) ?? [undefined, 1];
   return unit
-    ? new Intl.RelativeTimeFormat(app.hello.locale).format(-Math.floor(seconds / length), unit)
+    ? new Intl.RelativeTimeFormat(app.formats.locale).format(-Math.floor(seconds / length), unit)
     : app.formats.relative(at);
 }
 

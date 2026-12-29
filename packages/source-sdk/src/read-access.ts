@@ -27,6 +27,27 @@ export function isReadAccessDenied(error: unknown): boolean {
   );
 }
 
+/**
+ * Whether a refusal met below a source's folder means collection itself is
+ * blocked on this computer, rather than one item being closed to this account.
+ *
+ * macOS answers EPERM when its privacy settings withhold a place from the
+ * whole program, and EACCES for an ordinary file permission. Elsewhere either
+ * code is about the item: the rest of the folder is still read, and the
+ * source's own coverage report says what was not. A source folder that is
+ * itself refused is found by the permission probe on every platform.
+ */
+export function isCollectionBlocked(
+  error: unknown,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return (
+    platform === "darwin" &&
+    isReadAccessDenied(error) &&
+    (error as { code: string }).code === "EPERM"
+  );
+}
+
 function failure(error: unknown, options: ReadAccessOptions): Failure {
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
   if (!options.signal.aborted && (code === "EACCES" || code === "EPERM")) {

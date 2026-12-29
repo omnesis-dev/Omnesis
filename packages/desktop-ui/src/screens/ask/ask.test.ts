@@ -150,6 +150,26 @@ describe("a new conversation", () => {
     expect(ui.find("chat-notice")).toBeUndefined();
   });
 
+  it("takes the question along when the library no longer has the conversation", async () => {
+    await begin("When is the spring concert?");
+    await say("In May.");
+    await finish();
+    const gone = (): never => {
+      throw refusal(404);
+    };
+    library.on("POST", "/agent/sessions/c1/messages", gone);
+    library.on("POST", "/agent/sessions", gone);
+    await ask("And who plays?");
+    expect(ui.text()).toContain("no longer in your library");
+    expect(ui.get("chat-input").props).toMatchObject({ value: "And who plays?", disabled: true });
+    library.on("POST", "/agent/sessions", library.answerSession("c2"));
+    library.on("POST", "/agent/sessions/c2/messages", () => ({ userMessageId: "u2" }));
+    await ui.act("chat-start-new");
+    expect(ui.get("chat-input").props.value).toBe("And who plays?");
+    await ui.act("chat-input", "submit", "And who plays?");
+    expect(library.to("POST", "/agent/sessions/c2/messages")).toHaveLength(1);
+  });
+
   it("keeps the question and what was typed after it when the conversation cannot start", async () => {
     let refuse = (_: Error): void => {};
     library.on("POST", "/agent/sessions", () => new Promise((_, reject) => (refuse = reject)));
@@ -165,6 +185,14 @@ describe("a new conversation", () => {
     library.on("POST", "/agent/sessions", library.answerSession("c1"));
     await ui.act("chat-input", "submit", "When is the spring concert?\nAnd who plays?");
     expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+  });
+
+  it("says that the library is out of reach when that keeps a conversation from starting", async () => {
+    library.on("POST", "/agent/sessions", () => Promise.reject(new TypeError("fetch failed")));
+    await open();
+    await ask("When is the spring concert?");
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?");
+    expect(ui.get("chat-notice").props.title).toContain("can’t reach your library");
   });
 
   it("starts again from the toolbar and keeps what was typed", async () => {
@@ -537,6 +565,50 @@ describe("a failed answer", () => {
     await finish({ stopReason: "error", failure: { code: "model_unavailable" } });
     expect(ui.text()).toContain("Choose a Model");
     expect(ui.find("chat-ask-again")).toBeUndefined();
+  });
+
+  it.each([
+    [401, "didn’t accept its key"],
+    [403, "didn’t accept its key"],
+    [402, "out of credit"],
+  ])("sends the owner to the service's settings after HTTP %i", async (status, words) => {
+    await begin();
+    await finish({
+      stopReason: "error",
+      failure: { code: "http_api_error", message: "refused", provider: { status } },
+    });
+    expect(kinds("statusCard").find((node) => node.props.kind === "failed")!.props.title).toContain(
+      words,
+    );
+    expect(ui.get("chat-failure-remedy").props.title).toBe("Open AI Settings");
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it.each([
+    [{ code: "http_api_error", provider: { status: 429 } }, "too many requests"],
+    [{ code: "http_request_error" }, "Check your internet connection"],
+    [{ code: "http_request_timeout" }, "took too long"],
+    [{ code: "http_stream_error" }, "was cut off"],
+    [{ code: "codex_usage_limited" }, "usage limit"],
+    [{ code: "claude_code_usage_limited" }, "usage limit"],
+    [{ code: "anthropic_usage_limited", provider: { status: 429 } }, "usage limit"],
+    [
+      { code: "http_api_error", provider: { status: 429, type: "insufficient_quota" } },
+      "out of credit",
+    ],
+    [{ code: "codex_not_authenticated" }, "didn’t accept its key or sign-in"],
+  ])("says what stopped the answer: %o", async (failure, words) => {
+    await begin();
+    await finish({ stopReason: "error", failure });
+    expect(ui.text()).toContain(words);
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it("says that an answer was stopped before its first word", async () => {
+    await begin();
+    await finish({ stopReason: "canceled" });
+    expect(ui.text()).toContain("Response stopped.");
+    expect(ui.text()).not.toContain("incomplete");
   });
 
   it("ends a conversation that became too long", async () => {

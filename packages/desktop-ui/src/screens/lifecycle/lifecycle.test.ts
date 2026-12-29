@@ -637,6 +637,8 @@ describe("removal", () => {
 });
 
 describe("recovery key", () => {
+  // These tests write real files and wait until the disk holds them.
+  const DISK = { timeout: 15_000 };
   const none = { available: true, hasEnvelope: false, envelopeValid: false };
   const draft = () => ({
     draftId: id,
@@ -659,7 +661,7 @@ describe("recovery key", () => {
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
     const saved = (step: string) =>
-      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }));
+      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }), DISK);
     await saved("recovery-step-file");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 });
     ui.results.set("saveFile", [code]);
@@ -668,7 +670,7 @@ describe("recovery key", () => {
     expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n");
     if (process.platform !== "win32") expect(statSync(code).mode & 0o777).toBe(0o600);
     await ui.act("recovery-separate", "change", true);
-    await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy());
+    await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy(), DISK);
     await ui.act("recovery-confirm");
     expect(ui.find("recovery-saved")).toBeDefined();
     expect(commands()).toContain("recoveryCommit");
@@ -710,7 +712,10 @@ describe("recovery key", () => {
     writeFileSync(file, "mine");
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
-    await vi.waitFor(() => expect(ui.get("recovery-error").props.title).toContain("already there"));
+    await vi.waitFor(
+      () => expect(ui.get("recovery-error").props.title).toContain("already there"),
+      DISK,
+    );
     expect(readFileSync(file, "utf8")).toBe("mine");
   });
 
@@ -1031,7 +1036,7 @@ describe("restoring a backup", () => {
     });
     lifecycle.state = { phase: "waiting", mode: "home", pending: "restore" };
     await ui.act("restore-later");
-    expect(ui.page.props.title).toBe("Omnesis is finishing a restore");
+    expect(ui.page.props.title).toBe("Your restore isn’t finished");
     expect(lifecycle.requests.map(({ command }) => command)).not.toContain("restoreImportCancel");
     await ui.act("pending-restore");
     expect(ui.get("restore-interrupted")).toBeDefined();
@@ -1041,12 +1046,15 @@ describe("restoring a backup", () => {
     const { ui, lifecycle } = await open({ phase: "welcome" }, restoreScreen, backup().answers);
     expect(ui.get("restore-prepare").props.disabled).toBe(true);
     await ui.act("restore-home", "change", true);
-    lifecycle.answers.set(
-      "prepare",
-      () => (lifecycle.state = { phase: "waiting", mode: "home", encrypted: true }),
-    );
+    let ready = (): void => {};
+    lifecycle.answers.set("prepare", async () => {
+      await new Promise<void>((resolve) => (ready = resolve));
+      return (lifecycle.state = { phase: "waiting", mode: "home", encrypted: true });
+    });
     await ui.act("restore-prepare");
-    expect(ui.get("restore-file")).toBeDefined();
+    expect(ui.get("restore-progress").props.label).toContain("Preparing this computer");
+    ready();
+    await vi.waitFor(() => expect(ui.get("restore-file")).toBeDefined());
   });
 
   it("lists only the models that were chosen before the restore", async () => {
@@ -1213,6 +1221,55 @@ describe("restoring a backup", () => {
     await ui.act("restore-choose");
     await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
     expect(commands()).not.toContain("restoreImport");
+  });
+
+  it("reads a good backup after a damaged one, to a new place", async () => {
+    const second = "00000000-0000-4000-8000-0000000000b2";
+    let places = 0;
+    const { archive, answers } = backup({
+      restorePrepareImport: () => ({
+        kind: "desktopRestoreImport",
+        importId: places++ === 0 ? id : second,
+        maxBytes: 1e9,
+      }),
+      restoreImport: (params) => ({
+        kind: "desktopRestoreImport",
+        importId: params!.importId,
+        imported: true,
+        bytes: 6,
+      }),
+      restorePreview: (params) => {
+        if (params!.importId === id) throw new Error("This backup is damaged.");
+        return { ...ready, importId: second };
+      },
+    });
+    const { ui, lifecycle } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
+    expect(ui.find("restore-error")).toBeUndefined();
+    expect(
+      lifecycle.requests.find(({ command }) => command === "restoreImportCancel")?.params,
+    ).toEqual({ importId: id });
+  });
+
+  it("measures the free space again after a file did not fit", async () => {
+    let places = 0;
+    const { archive, answers } = backup({
+      restorePrepareImport: () => ({
+        kind: "desktopRestoreImport",
+        importId: id,
+        maxBytes: places++ === 0 ? 1 : 1e9,
+      }),
+    });
+    const { ui } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
   });
 
   it("makes room for another file when the wrong one was read", async () => {

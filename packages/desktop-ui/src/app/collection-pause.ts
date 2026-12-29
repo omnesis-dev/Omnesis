@@ -56,10 +56,11 @@ export class CollectionPause extends Model {
     return installation !== undefined && this.#stillPaused(installation, sources).length > 0;
   }
 
-  async pause(installation: string, library: Library): Promise<void> {
+  /** Returns how many sources the library refused to pause. */
+  async pause(installation: string, library: Library): Promise<number> {
     if (this.#working) {
       this.#note("pause: ignored, a change is under way");
-      return;
+      return 0;
     }
     const sources = library.sources ?? [];
     const before = this.#stillPaused(installation, sources);
@@ -72,21 +73,24 @@ export class CollectionPause extends Model {
     this.#note(`pause: ${changed.size} of ${targets.length} sources paused`);
     this.#remember(installation, [...before, ...targets.filter((id) => !refused.has(id))]);
     await library.refresh();
+    return refused.size;
   }
 
-  async resume(installation: string, library: Library): Promise<void> {
+  /** Returns how many sources the library refused to turn on again. */
+  async resume(installation: string, library: Library): Promise<number> {
     if (this.#working) {
       this.#note("resume: ignored, a change is under way");
-      return;
+      return 0;
     }
     const targets = this.#stillPaused(installation, library.sources ?? []);
-    const { changed } = await this.#change(library, targets, true);
+    const { changed, refused } = await this.#change(library, targets, true);
     this.#note(`resume: ${changed.size} of ${targets.length} sources resumed`);
     this.#remember(
       installation,
       targets.filter((id) => !changed.has(id)),
     );
     await library.refresh();
+    return refused.size;
   }
 
   /** A source that was turned on again elsewhere no longer belongs to this pause. */

@@ -592,12 +592,14 @@ export default defineSource({
           it is never permission granted. A configured reader can continue under its existing
           incomplete-enumeration and snapshot safeguards. Readers must still report incomplete
           enumeration themselves; neither an unavailable probe nor a successful probe makes a later
-          failed read authoritative. When a reader catches an actual EPERM/EACCES while retaining a
-          safe partial result, report <code>permissionDenied: true</code> on that page. Managed
-          collection then withholds publication and reports scoped access loss; do not use this flag
-          for corrupt input, scan limits or other indeterminate gaps. Known loss stays unresolved
-          during a retry until the member completes a successful sync. Headless collection retains
-          its existing scheduling behavior.
+          failed read authoritative. One file or folder that refuses to open is not a denial of the
+          source: publish the rest, withhold absence for what was not read, and name the item in the
+          page's <code>issues</code>. Report <code>permissionDenied: true</code> only when
+          <code>isCollectionBlocked()</code> says the operating system blocks the whole program, as
+          macOS privacy settings do. Managed collection then withholds publication and reports
+          scoped access loss; do not use this flag for corrupt input, scan limits or other
+          indeterminate gaps. Known loss stays unresolved during a retry until the member completes
+          a successful sync. Headless collection retains its existing scheduling behavior.
         </p>
         <p>
           A source maintaining an encrypted local cache or archive also implements

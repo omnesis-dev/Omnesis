@@ -26,7 +26,7 @@ import {
 import { deniedFixturePaths } from "./testing/permission-fixture.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
 import type { SourcePictures } from "@omnesis/source-sdk";
-import type { DocumentInput } from "@omnesis/types";
+import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { MaildirCursor, MaildirLimits } from "./source.js";
 import type { FixtureMessage } from "./testing/maildir-writer.js";
 
@@ -111,7 +111,7 @@ interface CycleResult {
   emitted: DocumentInput[];
   present: string[] | undefined;
   pages: number;
-  issues: unknown[];
+  issues: SyncIssue[];
   progress: Array<{ processed: number; total?: number }>;
 }
 
@@ -1402,7 +1402,7 @@ describe("a resync limited to pictures or PDFs", () => {
   });
 });
 
-test("observed denied mailbox listing reports permission loss independently of root readability", async () => {
+test("a closed mailbox leaves the others read, and says so", async () => {
   const inbox = folder("INBOX");
   const archive = folder("Archive");
   deliverMessage(inbox, "fixture-inbox", message());
@@ -1411,7 +1411,11 @@ test("observed denied mailbox listing reports permission loss independently of r
   const denied = join(archive, "cur");
   deniedFixturePaths.add(denied);
   try {
-    expect((await source.sync(null)).permissionDenied).toBe(true);
+    expect((await source.sync(null)).permissionDenied).toBeUndefined();
+    const read = await new FakeGateway().cycle(source);
+    expect(read.emitted).toHaveLength(1);
+    expect(read.present).toBeUndefined();
+    expect(read.issues.map((issue) => issue.message).join()).toContain("Archive");
   } finally {
     deniedFixturePaths.delete(denied);
   }

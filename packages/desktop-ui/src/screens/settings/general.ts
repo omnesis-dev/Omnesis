@@ -195,15 +195,20 @@ export class GeneralPanel extends Panel {
 
   /** What this computer does for the library, and what its owner chose for it. */
   #computer(home: boolean): UiNode {
-    const { words, session } = this.#app;
+    const { words, session, readiness } = this.#app;
     const collects = session.state?.collecting !== false;
+    const alone = !readiness.backgroundStartOff;
     return ui.group(
       { title: words.ThisComputer },
       this.#choices.startup(
         home
-          ? "Your library starts when you sign in either way."
+          ? alone
+            ? "Your library starts when you sign in either way."
+            : "It also starts your library, because “Omnesis library” is turned off in the list of apps that start when you sign in."
           : collects
-            ? "Collection starts when you sign in either way."
+            ? alone
+              ? "Collection starts when you sign in either way."
+              : "It also starts collection, because “Omnesis library” is turned off in the list of apps that start when you sign in."
             : "Your library stays where it is either way.",
       ),
       home

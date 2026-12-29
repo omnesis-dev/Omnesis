@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { needsReconnecting } from "../devices/kinds.js";
+import { isPlain } from "../../app/failures.js";
 import type { App } from "../../app/app.js";
 import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
 import type { SourceRow } from "../../library/library.js";
@@ -20,7 +21,10 @@ function isInterruption(text: string): boolean {
   if (code !== undefined) return OFFLINE_CODES.includes(Number(code));
   return (
     /^java\.net\.(?:ConnectException|UnknownHostException): /.test(text) ||
-    /^Failed to connect to [^\s/]*\/[^\s/]+:\d+$/.test(text)
+    /^Failed to connect to [^\s/]*\/[^\s/]+:\d+$/.test(text) ||
+    /(?:^|: )(?:fetch failed|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)(?: \S+)?|connect E(?:NET|HOST)UNREACH(?: \S+)*)$/.test(
+      text,
+    )
   );
 }
 
@@ -31,8 +35,55 @@ function isInterruption(text: string): boolean {
  */
 const asksForSignIn = (text: string): boolean => /\bomnesis\s+sources\s+reauth(?:\s|$)/i.test(text);
 
+/** What the library answered a device that was handing over items, without the envelope around it. */
+function refusal(text: string): string | undefined {
+  const [, status, body = ""] = /^Gateway error (\d{3}): ([\s\S]*)$/.exec(text) ?? [];
+  if (status === undefined) return undefined;
+  if (status === "507")
+    return "There isn’t enough free space for new items. Collection continues by itself once there is room.";
+  const reason = /"error"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(body)?.[1];
+  try {
+    const said: unknown = reason && JSON.parse(reason);
+    if (typeof said === "string" && isPlain(said)) return said;
+  } catch {
+    // A body cut short has no reason to repeat.
+  }
+  return "Your library couldn’t take in the new items.";
+}
+
+/** What a system error says about a file or folder, after the name of what could not be read. */
+const FILE_REASONS: Readonly<Record<string, string>> = {
+  ENOENT: "it isn’t there any more. It may have been moved, or its disk disconnected.",
+  ENOTDIR: "it isn’t a folder.",
+  EACCES: "its permissions don’t allow it.",
+  EPERM: "its permissions don’t allow it.",
+  EIO: "its disk doesn’t answer.",
+  ENOTCONN: "its disk doesn’t answer.",
+  EHOSTDOWN: "its disk doesn’t answer.",
+  ESTALE: "its disk doesn’t answer.",
+  EBUSY: "another program is using it.",
+  EMFILE: "too many files are open on its computer.",
+  ENOSPC: "its computer has no space left.",
+};
+const FILE_ERROR = /(?:^|: )(E[A-Z]+): [^:]+?, [a-z]+(?: '([^']*)'(?: -> '[^']*')?)?$/;
+
+/** The same report with the system's own words for a file replaced by ones an owner can use. */
+function fileError(text: string): string | undefined {
+  const match = FILE_ERROR.exec(text);
+  const reason = match && FILE_REASONS[match[1]!];
+  if (!reason) return undefined;
+  const subject =
+    text.slice(0, match.index).trim() ||
+    (match[2] ? `Omnesis can’t read ${match[2]}` : "Omnesis can’t read a file or folder");
+  return `${subject}: ${reason}`;
+}
+
 /** An error in words an owner can use. Some devices report the text of their network library. */
 export function spokenError(text: string): string {
+  const refused = refusal(text);
+  if (refused !== undefined) return refused;
+  const unreadable = fileError(text);
+  if (unreadable !== undefined) return unreadable;
   if (asksForSignIn(text)) return "Sign in again to resume collection.";
   if (/\bomnesis\s+keyring\s+/i.test(text))
     return "Unlock the keyring on the computer collecting this source.";
@@ -134,10 +185,18 @@ export function progressFraction(health: MemberHealth): number | undefined {
   return undefined;
 }
 
+/**
+ * What the pass is doing, in the source's own words. A phone may write them as
+ * the message or the phase; a collector's phase is a code such as "bootstrap".
+ */
+function progressStage({ message, phase }: NonNullable<MemberHealth["progress"]>) {
+  return message?.trim() || phase?.trim().match(/^\p{Lu}.*$/su)?.[0];
+}
+
 export function progressLabel(app: App, health: MemberHealth): string {
-  const { total, processed, phase, message } = health.progress ?? {};
+  const { total, processed } = health.progress ?? {};
   const fraction = progressFraction(health);
-  const stage = [phase, message].map((text) => text?.trim()).find(Boolean);
+  const stage = progressStage(health.progress ?? {});
   const count =
     total && processed != null && processed <= total
       ? `${app.formats.number(processed)} of ${app.formats.number(total)}`
@@ -249,9 +308,10 @@ export interface SourceProblem {
 }
 
 function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
-  const list = (
-    health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? [])
-  ).map(spokenError);
+  const list = (health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? []))
+    // The card says by itself that Omnesis goes on trying; a step is something to do.
+    .filter((step) => !/^It is retried on the next sync\.?$/i.test(step))
+    .map(spokenError);
   return health.remediation?.restartRequired
     ? [...list, "Then restart Omnesis on that computer."]
     : list;
