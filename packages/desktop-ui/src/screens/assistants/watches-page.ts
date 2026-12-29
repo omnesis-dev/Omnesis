@@ -7,6 +7,7 @@ import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
+import { itemTitle } from "../library/item-title.js";
 import { iconOf } from "./agents.js";
 import { openRequest, waitingGroup } from "./approvals-page.js";
 import { Loaded, plural, quoted, Trouble } from "./shared.js";
@@ -542,7 +543,7 @@ export class WatchScreen extends Screen {
                       documents.length > 1
                         ? plural(app, documents.length, "item")
                         : single
-                          ? single.title || "Untitled"
+                          ? itemTitle(single.title)
                           : "The condition was met",
                     subtitle: firing.delivery?.error ?? undefined,
                     time: app.formats.time(at),
@@ -555,7 +556,7 @@ export class WatchScreen extends Screen {
                     documents.map((document) =>
                       ui.row({
                         key: document.id,
-                        title: document.title || "Untitled",
+                        title: itemTitle(document.title),
                         icon: iconOfItem(document),
                         onActivate: () => openDocument(app, document.id, document),
                       }),

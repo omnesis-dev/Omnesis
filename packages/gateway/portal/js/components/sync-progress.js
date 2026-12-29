@@ -3,12 +3,12 @@
 
 /**
  * The progress of a sync pass in flight, as the Sources page shows it: a bar
- * followed by the phase the source named and its count — "Checking your
+ * followed by the step the source named and its count — "Checking your
  * library · 2,340 of 5,787".
  *
  * `syncProgressModel` reads the `progress` object a sync status carries
- * (`{ phase?, processed?, total?, percentComplete? }`, sent by the source)
- * and decides what to show; `SyncProgress` draws it. The phase is the
+ * (`{ message?, phase?, processed?, total?, percentComplete? }`, sent by the
+ * source) and decides what to show; `SyncProgress` draws it. The step is the
  * source's own wording and reaches the page only as text.
  */
 
@@ -18,6 +18,16 @@ import { formatNumber } from "../lib/locale-format.js";
 /** A count with the active language's thousands separators: 146246 → "146,246" in English. */
 export function fmtCount(n) {
   return formatNumber(n, { maximumFractionDigits: 0 });
+}
+
+/**
+ * The step in the source's own words. A phone may write them as the message or
+ * the phase; a collector's phase is a code such as "bootstrap", never shown.
+ */
+function stepOf(progress) {
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+  const phase = text(progress?.phase);
+  return text(progress?.message) || (/^\p{Lu}/u.test(phase) ? phase : "");
 }
 
 const isCount = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
@@ -31,17 +41,17 @@ const isCount = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
  *   percentage gets the bar and "42%".
  * - `count` — items processed with no total yet: "1,204 so far" beside a
  *   bar that cannot fill, so it moves without claiming a fraction.
- * - `starting` — nothing counted yet: the same moving bar, with the phase or
+ * - `starting` — nothing counted yet: the same moving bar, with the step or
  *   "Starting…".
  *
- * `label` is the phase and the count joined by " · ", whichever exist.
+ * `label` is the step and the count joined by " · ", whichever exist.
  */
 export function syncProgressModel(progress) {
-  const phase = typeof progress?.phase === "string" ? progress.phase.trim() : "";
+  const step = stepOf(progress);
   const processed = isCount(progress?.processed) ? progress.processed : null;
   const total = isCount(progress?.total) && progress.total > 0 ? progress.total : null;
   const percent = isCount(progress?.percentComplete) ? progress.percentComplete : null;
-  const join = (count) => [phase, count].filter(Boolean).join(" · ");
+  const join = (count) => [step, count].filter(Boolean).join(" · ");
 
   if (total != null && processed != null) {
     const pct = Math.min(100, (processed / total) * 100);
@@ -62,7 +72,7 @@ export function syncProgressModel(progress) {
     const label = join(`${fmtCount(processed)} so far`);
     return { kind: "count", pct: null, label, title: label };
   }
-  const label = phase || "Starting…";
+  const label = step || "Starting…";
   return { kind: "starting", pct: null, label, title: label };
 }
 

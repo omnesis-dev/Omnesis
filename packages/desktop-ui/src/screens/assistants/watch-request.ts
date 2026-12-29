@@ -9,6 +9,7 @@ import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
+import { itemTitle } from "../library/item-title.js";
 import { nameOf } from "./agents.js";
 import { reviewSchema } from "./audit.js";
 import { findingLabels, modelText, watchCheckText } from "./audit-wording.js";
@@ -319,7 +320,7 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
               const { docId } = sample;
               return ui.row({
                 name: `watch-example-${index}`,
-                title: sample.title || (docId ? "Untitled" : "Example unavailable"),
+                title: itemTitle(sample.title, docId ? undefined : "Example unavailable"),
                 subtitle: source?.name,
                 icon: source?.icon ?? { symbol: "document" },
                 onActivate: docId ? () => openDocument(app, docId) : undefined,

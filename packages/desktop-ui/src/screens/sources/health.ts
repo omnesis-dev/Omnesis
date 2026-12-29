@@ -185,10 +185,18 @@ export function progressFraction(health: MemberHealth): number | undefined {
   return undefined;
 }
 
+/**
+ * What the pass is doing, in the source's own words. A phone may write them as
+ * the message or the phase; a collector's phase is a code such as "bootstrap".
+ */
+function progressStage({ message, phase }: NonNullable<MemberHealth["progress"]>) {
+  return message?.trim() || phase?.trim().match(/^\p{Lu}.*$/su)?.[0];
+}
+
 export function progressLabel(app: App, health: MemberHealth): string {
-  const { total, processed, phase, message } = health.progress ?? {};
+  const { total, processed } = health.progress ?? {};
   const fraction = progressFraction(health);
-  const stage = [phase, message].map((text) => text?.trim()).find(Boolean);
+  const stage = progressStage(health.progress ?? {});
   const count =
     total && processed != null && processed <= total
       ? `${app.formats.number(processed)} of ${app.formats.number(total)}`
