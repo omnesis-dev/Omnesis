@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability } from "@omnesis/core";
 import { createTemporalAnnotationTables } from "../../enrichment/temporal-annotations/storage.js";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import {
@@ -40,7 +41,12 @@ const log = createLogger("test:knowledge-retry");
 const HOUR = 3_600_000;
 
 beforeEach(() => {
+  // The settlement transaction rechecks the same effective Tasks flag
+  // that the service saw when it selected affected pages.
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   db.pragma("foreign_keys=ON");
   db.exec(
     `CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT)`,
@@ -86,7 +92,10 @@ beforeEach(() => {
     decisions: { getDecision: () => decision, log, recordSpend: async () => {} },
   } satisfies KnowledgeEngineDeps);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 function source(id: string, hash = "v1") {
   db.prepare(
