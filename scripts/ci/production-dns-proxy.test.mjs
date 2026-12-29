@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createSocket } from "node:dgram";
+import { Resolver } from "node:dns";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +32,33 @@ async function slowUpstream(delayMs) {
   socket.bind(0, "127.0.0.1");
   await once(socket, "listening");
   return socket;
+}
+
+/** An upstream that loses the first copies of a question, then answers it with one address. */
+async function lossyUpstream(lost) {
+  const socket = createSocket("udp4");
+  let received = 0;
+  socket.on("message", (packet, peer) => {
+    if (++received <= lost) return;
+    let end = 12;
+    while (packet[end]) end += packet[end] + 1;
+    end += 5;
+    const header = Buffer.from(packet.subarray(0, 12));
+    header[2] = 0x81;
+    header[3] = 0x80;
+    header.writeUInt16BE(1, 6);
+    header.writeUInt16BE(0, 8);
+    header.writeUInt16BE(0, 10);
+    const address = Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+    socket.send(
+      Buffer.concat([header, packet.subarray(12, end), address]),
+      peer.port,
+      peer.address,
+    );
+  });
+  socket.bind(0, "127.0.0.1");
+  await once(socket, "listening");
+  return { socket, received: () => received };
 }
 
 function isOpen(socket) {
@@ -198,6 +226,41 @@ describe("the Windows CI DNS proxy", () => {
       }
     } finally {
       holder.close();
+    }
+  }, 30_000);
+
+  test("answers through an upstream that loses the first copies of a question", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "omnesis-dns-proxy-"));
+    // Two lost datagrams once made the proxy answer SERVFAIL to both of c-ares'
+    // first attempts, and c-ares then gave up on a name the upstream knew.
+    const upstream = await lossyUpstream(2);
+    let started;
+    try {
+      started = await startProxy(join(scratch, "proxy.json"), {
+        upstream: ["127.0.0.1"],
+        upstream_port: upstream.socket.address().port,
+        record: join(scratch, "refusals.log"),
+        deny: ["omnesis.app"],
+      });
+    } catch (error) {
+      upstream.socket.close();
+      throw error;
+    }
+    try {
+      // The same resolver the isolation step's direct-DNS probe uses.
+      const resolver = new Resolver();
+      resolver.setServers([`127.0.0.1:${started.port}`]);
+      await expect(
+        new Promise((resolve, reject) =>
+          resolver.resolve4("unrelated.example.org", (error, addresses) =>
+            error ? reject(error) : resolve(addresses),
+          ),
+        ),
+      ).resolves.toEqual(["192.0.2.1"]);
+      expect(upstream.received()).toBeGreaterThanOrEqual(3);
+    } finally {
+      upstream.socket.close();
+      await stop(started.owner);
     }
   }, 30_000);
 });
