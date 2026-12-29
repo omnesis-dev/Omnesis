@@ -3,7 +3,10 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ invocation: vi.fn(), run: vi.fn(), sync: vi.fn() }));
-vi.mock("./windows-job.js", () => ({ windowsFilesystemInvocation: mocks.invocation }));
+vi.mock("./windows-job.js", () => ({
+  bootstrapWindowsWorker: vi.fn(),
+  windowsFilesystemInvocation: mocks.invocation,
+}));
 vi.mock("./windows-owned-process.js", () => ({
   runWindowsOwnedProcess: mocks.run,
   runWindowsOwnedProcessSync: mocks.sync,

@@ -10,6 +10,7 @@ vi.mock("./windows-owned-process.js", () => ({
 }));
 vi.mock("./windows-worker-cache.js", () => ({ prepareWindowsNativeWorker: vi.fn() }));
 vi.mock("./windows-job.js", () => ({
+  bootstrapWindowsWorker: vi.fn(),
   windowsFilesystemInvocation: () => ({ command: "native-worker.exe", args: ["filesystem"] }),
 }));
 import {
