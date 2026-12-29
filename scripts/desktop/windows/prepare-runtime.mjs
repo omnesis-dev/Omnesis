@@ -32,7 +32,7 @@ const icon = fileURLToPath(
   new URL("../../../desktop/src/Omnesis.Desktop.WinUI/Assets/Omnesis.ico", import.meta.url),
 );
 
-/** Node and npm sit beside the manifest, as in Node's own archive, with the two programs of ours. */
+/** Node and npm sit beside the manifest, as in Node's own archive, with the programs of ours. */
 async function installRuntimeTools(distribution, target, directoryOf) {
   copyNodeDistribution(distribution, target, "node.exe", "win32");
   for (const command of ["npm.cmd", "npx.cmd"])
@@ -42,6 +42,13 @@ async function installRuntimeTools(distribution, target, directoryOf) {
     output: join(target, "omnesis.exe"),
     main: "OmnesisLauncher",
     icon,
+  });
+  compileCSharp({
+    source: readFileSync(new URL("./background.cs", import.meta.url), "utf8"),
+    output: join(target, "omnesis-background.exe"),
+    main: "OmnesisBackground",
+    icon,
+    console: false,
   });
   const platform = join(target, directoryOf("@omnesis/platform"), "dist");
   await buildNativeWorker(target, (name) => pathToFileURL(join(platform, `${name}.js`)).href);

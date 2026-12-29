@@ -785,6 +785,8 @@ public sealed record ComputerState
 {
     /// <summary>Whether the application starts when the owner signs in. Absent when the system does not say.</summary>
     public bool? OpenAtLogin { get; init; }
+    /// <summary>Whether the system lets what runs in the background start when the owner signs in. Absent when it does not say or always does.</summary>
+    public bool? BackgroundAtLogin { get; init; }
     /// <summary>Runs from a battery, so closing it is expected.</summary>
     public bool? Portable { get; init; }
     /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>

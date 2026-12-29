@@ -40,6 +40,10 @@ export const computerState = shape("ComputerState", {
     boolean,
     "Whether the application starts when the owner signs in. Absent when the system does not say.",
   ),
+  backgroundAtLogin: optional(
+    boolean,
+    "Whether the system lets what runs in the background start when the owner signs in. Absent when it does not say or always does.",
+  ),
   portable: optional(boolean, "Runs from a battery, so closing it is expected."),
   sleeps: optional(
     boolean,

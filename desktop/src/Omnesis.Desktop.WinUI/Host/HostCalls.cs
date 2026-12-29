@@ -109,6 +109,7 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
     public Task<ComputerState> ReadComputer() => Task.FromResult(new ComputerState
     {
         OpenAtLogin = Registration.OpensAtLogin(),
+        BackgroundAtLogin = Registration.BackgroundStartsAtLogin(),
         Portable = Power.HasBattery(),
         Sleeps = Power.SleepsPluggedIn(),
         Notifications = notifications.Allowed(),
