@@ -1178,8 +1178,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         join(bin, "xcrun"),
         `
         if [[ "$1 $2" == "simctl spawn" ]]; then
-          [[ "$*" == *"category == \\"share\\""* ]]
-          echo "share-log:$3" >> "$TEST_CALLS"
+          if [[ "$*" == *"category == \\"share\\""* ]]; then
+            echo "share-log:$3" >> "$TEST_CALLS"
+          elif [[ "$*" == *"category BEGINSWITH \\"signin\\""* ]]; then
+            echo "sign-in-log:$3" >> "$TEST_CALLS"
+          else
+            exit 1
+          fi
           exit 0
         fi
         [[ "$1 $2" == "xcresulttool get" ]]
@@ -1307,6 +1312,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
+      "sign-in-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "stop:300",
@@ -1334,6 +1340,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
+      "sign-in-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "stop:300",
@@ -1373,11 +1380,12 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     ]);
   });
 
-  it("fails when the app's screens fail", () => {
+  it("saves the sign-in log and fails when the app's screens fail", () => {
     const result = runWrapper({ xcodebuild: ["passed"], screens: 65 });
     expect(result.status).toBe(65);
-    expect(result.calls.slice(-3)).toEqual([
+    expect(result.calls.slice(-4)).toEqual([
       "screens:OmnesisLiveUITests",
+      "sign-in-log:00000000-0000-0000-0000-000000000017",
       "stop:300",
       "fixture:stop",
     ]);
