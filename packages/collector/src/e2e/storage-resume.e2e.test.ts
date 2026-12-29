@@ -214,15 +214,23 @@ describe("sources refused while the gateway protects its storage", () => {
 
   test("a pause that ended while the gateway was away is caught up when the collector returns", async () => {
     await setLimit(1);
+    deliver(3);
+    engine.triggerSync(mailId);
     reportQuotedRefusal();
+    await waitForStatus(mailId, "error");
     await waitForStatus(NOTES, "error");
     await harness.restartGateway();
     await waitForStatus(NOTES, "error");
+    await waitForCondition(
+      () => Promise.resolve(ws.isAuthenticated()),
+      30_000,
+      "mail collector connected again",
+    );
     const before = syncRequests();
     await harness.disconnectCollector(older);
     await setLimit(null);
-    // Longer than the delay before refused sources are synced.
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    // Nothing but the pass over refused sources syncs the mail, so that pass has run.
+    await waitForStatus(mailId, "synced");
     expect(syncRequests()).toBe(before);
     await harness.reconnectCollector(older);
     await waitForCondition(
