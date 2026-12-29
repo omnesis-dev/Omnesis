@@ -515,12 +515,14 @@ final class DesktopLibraryRenderTests: XCTestCase {
             DesktopAssistantSteps(
                 steps: ["On the computer that runs OpenClaw, run one of these commands."],
                 address: mcp,
-                commands: DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234")
+                commands: DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234"),
+                codeEnds: Date(timeIntervalSince1970: 1_800_000_000)
             ).padding(24)
         }, "library-assistant-openclaw-steps") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-install", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-connect", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Copy address", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Keep this page open: the code works until", in: view))
         }
     }
 

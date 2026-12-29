@@ -365,6 +365,13 @@ struct DesktopConnectAssistantView: View {
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
         }
+        .task(id: pairing.code?.expiresAt) {
+            // A code that runs out while the page is open is replaced, as on the pages that connect a device.
+            guard let expiresAt = pairing.code?.expiresAt else { return }
+            let remaining = Double(expiresAt) / 1000 - Date().timeIntervalSince1970
+            do { try await Task.sleep(for: .seconds(max(1, remaining))) } catch { return }
+            context?.run { scope in await pairing.create(kind: "agent", repairDeviceId: nil, context: scope, renewal: true) }
+        }
         .onDisappear { Task { await pairing.close() } }
     }
 
@@ -380,7 +387,8 @@ struct DesktopConnectAssistantView: View {
                 DesktopAssistantSteps(
                     steps: steps,
                     address: mcp,
-                    commands: kind.commands(mcp: mcp, gateway: connections.gatewayOrigin, code: pairing.code?.pairingCode)
+                    commands: kind.commands(mcp: mcp, gateway: connections.gatewayOrigin, code: pairing.code?.pairingCode),
+                    codeEnds: pairing.code.map { Date(timeIntervalSince1970: Double($0.expiresAt) / 1000) }
                 )
             }
         }
@@ -454,6 +462,8 @@ struct DesktopAssistantSteps: View {
     let steps: [String]
     let address: URL
     var commands: [DesktopAssistantCommand] = []
+    /// When the code in the commands stops working.
+    var codeEnds: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
@@ -478,6 +488,11 @@ struct DesktopAssistantSteps: View {
                             .accessibilityIdentifier("assistant-copy-" + command.id)
                     }
                 }
+            }
+            if let codeEnds {
+                Text("Keep this page open: the code works until \(codeEnds.formatted(date: .omitted, time: .shortened)), or until you leave it.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)

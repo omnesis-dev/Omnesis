@@ -270,7 +270,9 @@ struct DesktopRecoveryView: View {
 
     private func report(_ failure: Error) {
         DesktopFailureNotice.record(failure.localizedDescription)
-        error = "That file couldn’t be saved there. Choose another place."
+        error = (failure as? POSIXError)?.code == .EEXIST
+            ? "A file with that name is already there. Choose another name."
+            : "That file couldn’t be saved there. Choose another place."
     }
 
     private func cancelDraft() {
