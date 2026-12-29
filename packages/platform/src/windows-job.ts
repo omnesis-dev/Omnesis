@@ -61,7 +61,7 @@ function jobFrame(
   return Buffer.concat([length, payload]);
 }
 /** Bootstrap verification itself never executes an unverified cache candidate. */
-function bootstrapWindowsWorker(
+export function bootstrapWindowsWorker(
   request: WindowsBootstrapRequest,
   timeoutMs = 30_000,
 ): WindowsJobResult {
@@ -120,7 +120,7 @@ export function spawnWindowsJob(
   args: readonly string[],
   opts: Pick<WindowsJobOptions, "cwd" | "env" | "completion"> & { startupTimeoutMs?: number } = {},
 ): WindowsJobProcess {
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const start = performance.now();
   const startupLimit = Math.min(30_000, opts.startupTimeoutMs ?? Infinity);
   const remaining = () => Math.floor(startupLimit - (performance.now() - start));
@@ -193,7 +193,7 @@ export function runWindowsJob(
   onSpawn?: (pid: number) => void,
 ): Promise<WindowsJobResult> {
   if (opts.signal?.aborted) return Promise.resolve(deadlineFailure("aborted"));
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const start = performance.now();
   const startupRemaining = () =>
     Math.floor(Math.min(30_000, opts.timeoutMs ?? Infinity) - (performance.now() - start));
@@ -253,7 +253,7 @@ export function runWindowsJobSync(
   args: readonly string[],
   opts: WindowsOwnedSyncOptions = {},
 ): WindowsJobResult {
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const start = performance.now();
   if (opts.timeoutMs !== undefined && opts.timeoutMs <= 0) return deadlineFailure("timeout");
   const nonce = randomBytes(32).toString("hex");

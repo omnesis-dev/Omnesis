@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { windowsFilesystemInvocation } from "./windows-job.js";
+import { bootstrapWindowsWorker, windowsFilesystemInvocation } from "./windows-job.js";
 import { prepareWindowsNativeWorker } from "./windows-worker-cache.js";
 import { runWindowsOwnedProcessSync, type WindowsJobResult } from "./windows-owned-process.js";
 const COMMIT = Buffer.from("\0OMNESIS_PRIVATE_COMMIT_V1\0", "ascii");
@@ -52,7 +52,7 @@ export function privateFileInvocation(
   complete = true,
   budget: number | null = 30_000,
 ): { command: string; args: readonly string[]; input: Buffer; timeoutMs: number | undefined } {
-  prepareWindowsNativeWorker();
+  prepareWindowsNativeWorker(bootstrapWindowsWorker);
   const started = performance.now();
   const paths =
     operation.action === "inspect"

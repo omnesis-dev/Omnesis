@@ -435,10 +435,12 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           The first native operation on Windows verifies ownership and initializes a protected
           helper. Loading Windows PowerShell for the ownership check has its own 30-second limit,
           which does not count toward the operation; on a freshly started computer this first load
-          can take several seconds. Verification and initialization then share a 30-second deadline,
-          shortened by the operation's remaining timeout. Preparing inputs and initializing the
-          helper count toward that same operation timeout. An operation stops if its helper cannot
-          be verified.
+          can take several seconds. The first time a computer sets up the helper for an Omnesis
+          version, a trial run under another 30-second limit first loads the programs that setup
+          reads, which takes a few seconds and also does not count toward the operation.
+          Verification and initialization then share a 30-second deadline, shortened by the
+          operation's remaining timeout. Preparing inputs and initializing the helper count toward
+          that same operation timeout. An operation stops if its helper cannot be verified.
         </p>
 
         <h3 id="stalls">Event-loop stalls</h3>

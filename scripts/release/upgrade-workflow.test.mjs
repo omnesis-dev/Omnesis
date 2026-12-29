@@ -26,7 +26,10 @@ test("expensive historical runs are daily/manual and never reduced by a caller",
 
 test("matrix jobs retain immutable candidate and baseline identities", () => {
   const job = workflow.jobs.upgrade;
-  const checkouts = job.steps.filter((step) => step.uses?.startsWith("actions/checkout@"));
+  // Each checkout is an attempt (with an id) and its retry, with the same inputs.
+  const checkouts = job.steps.filter(
+    (step) => step.uses?.startsWith("actions/checkout@") && step.id,
+  );
   expect(
     checkouts.map(({ with: options }) => [
       options.path,

@@ -307,6 +307,44 @@ final class SignInOnThisPhoneTests: XCTestCase {
         _ = await finish(run)
     }
 
+    func testACodeWaitsForAnAnswerAlreadyOnItsWay() async throws {
+        let (signIn, run) = await started(record(state: "s-1"))
+        await open(signIn)
+        var isHeld = true
+        gateway.whileSending = {
+            while isHeld {
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        let pasted = Task { await signIn.submitCode("pasted") }
+        await wait("the pasted code") { signIn.isSending }
+        _ = try await browse("code=abc&state=s-1")
+        await wait("the caught code") { signIn.unsentCode != nil }
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(signIn.unsentCode?.code, "abc")
+        XCTAssertFalse(gateway.calls.contains("code abc"))
+        isHeld = false
+        await pasted.value
+        await wait("the caught code to be sent") { self.gateway.calls.contains("code abc") && signIn.unsentCode == nil }
+        _ = await finish(run)
+    }
+
+    func testACodeIsKeptWhenOnlyThePagesDetailsChange() async throws {
+        let (signIn, run) = await started(record(state: "s-1"))
+        gateway.failures["code"] = URLError(.notConnectedToInternet)
+        await open(signIn)
+        _ = try await browse("code=abc&state=s-1")
+        await wait("the attempts to run out") { self.gateway.calls.filter { $0 == "code abc" }.count == 5 && !signIn.isSending }
+        gateway.records = [.success(record(state: "s-1", otherWay: ["localhost"]))]
+        await wait("the new details") {
+            if case .page(let page) = signIn.step { page.otherWay != nil } else { false }
+        }
+        XCTAssertEqual(signIn.unsentCode?.code, "abc")
+        XCTAssertNotNil(signIn.answerProblem)
+        XCTAssertEqual(signIn.visit.phase, .back)
+        _ = await finish(run)
+    }
+
     func testComingBackFromTheBackgroundListensAgain() async throws {
         let (signIn, run) = await started(record(state: "s-1"))
         await open(signIn)

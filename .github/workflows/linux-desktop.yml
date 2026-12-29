@@ -28,9 +28,23 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -50,9 +64,9 @@ jobs:
       - name: Install dependencies
         run: scripts/ci/npm-ci.sh
       - name: Install the toolkit and a desktop session
+        # apt-install.sh bounds each apt call and retries once (#2426).
         run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends \
+          scripts/ci/apt-install.sh \
             adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
@@ -76,6 +90,9 @@ jobs:
       - name: Start another with nothing but invented pictures
         run: scripts/picture-gateway.sh start "$RUNNER_TEMP/pictures"
       - name: Play the journeys
+        # Normally 7 to 9 minutes. hang-watch.sh ends a hung run after 15 and records why; the step's own
+        # limit is the backstop, so the upload below runs and keeps it (#2427).
+        timeout-minutes: 22
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
           OMNESIS_PICTURES: ${{ runner.temp }}/pictures
@@ -84,7 +101,8 @@ jobs:
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/journeys/crash.%p
         run: |
           eval "$(scripts/dev-instance.sh info | grep '^export')"
-          scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys" \
+          scripts/ci/hang-watch.sh 900 "$RUNNER_TEMP/journeys/hang" \
+            scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys" \
             --starts fresh --starts gallery --starts library --starts pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
@@ -108,9 +126,23 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -130,9 +162,9 @@ jobs:
       - name: Install dependencies
         run: scripts/ci/npm-ci.sh
       - name: Install the toolkit and a desktop session
+        # apt-install.sh bounds each apt call and retries once (#2426).
         run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends \
+          scripts/ci/apt-install.sh \
             adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
@@ -149,9 +181,12 @@ jobs:
         # GLib warning; its core file names the faulting frame (#2345).
         run: scripts/ci/native-crash-stacks.sh enable
       - name: Play the journeys of each role
+        # Normally 9 to 10 minutes; see "Play the journeys" above.
+        timeout-minutes: 22
         run: |
           ulimit -c unlimited
-          scripts/desktop/linux/own-network.sh scripts/desktop/linux/session.sh \
+          scripts/ci/hang-watch.sh 900 "$RUNNER_TEMP/roles/hang" \
+            scripts/desktop/linux/own-network.sh scripts/desktop/linux/session.sh \
             packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/roles" --starts account
       - name: Native crash stacks
         if: ${{ always() }}
@@ -184,9 +219,23 @@ jobs:
       OMNESIS_SCENES: ${{ github.workspace }}/.scenes
       OMNESIS_SCENES_PART: ${{ matrix.part }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -206,9 +255,9 @@ jobs:
       - name: Install dependencies
         run: scripts/ci/npm-ci.sh
       - name: Install the toolkit and a desktop session
+        # apt-install.sh bounds each apt call and retries once (#2426).
         run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends \
+          scripts/ci/apt-install.sh \
             adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
@@ -221,13 +270,17 @@ jobs:
       - name: Record the windows the interface's tests come to
         run: npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
       - name: Draw them
+        # Normally 7 to 8 minutes; see "Play the journeys" above.
+        timeout-minutes: 22
         env:
           ADW_DEBUG_COLOR_SCHEME: prefer-${{ matrix.theme }}
           DOTNET_DbgEnableMiniDump: "1"
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/windows/crash.%p
           # The size the application opens at.
           OMNESIS_SESSION_SCREEN: 1100x760
-        run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" --starts scenes
+        run: |
+          scripts/ci/hang-watch.sh 900 "$RUNNER_TEMP/windows/hang" \
+            scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" --starts scenes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
@@ -257,9 +310,23 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -286,8 +353,7 @@ jobs:
         run: scripts/ci/npm-ci.sh
       - name: Install packaging and display tools
         run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends \
+          scripts/ci/apt-install.sh \
             appstream dbus desktop-file-utils libglib2.0-bin lintian xvfb
       - name: Assemble the bundled runtime
         run: node scripts/desktop/linux/prepare-runtime.mjs --out "$RUNNER_TEMP/runtime" --cache "$RUNNER_TEMP/runtime-cache"

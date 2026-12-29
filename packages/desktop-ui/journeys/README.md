@@ -57,7 +57,11 @@ Pull requests that touch an application run all of its journeys this way (`linux
 `windows-desktop.yml`) and keep the pictures for a week.
 
 Every journey keeps numbered pictures in its folder. Look at them: a journey proves that something
-works, not that it looks right.
+works, not that it looks right. On Linux, `local.sh` writes the running application's output to
+`running/application.log` in the output folder and moves it into the journey's folder when the journey
+stops, so a journey that never stops still leaves that log, and those of its library, in `running/`.
+In CI, `scripts/ci/hang-watch.sh` ends a journey step that outlives its limit after recording every
+process's stack beside the pictures.
 
 ## Target
 

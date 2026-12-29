@@ -9,7 +9,10 @@ vi.mock("./windows-owned-process.js", () => ({
   runWindowsOwnedProcess: owned.run,
   runWindowsOwnedProcessSync: vi.fn(),
 }));
-vi.mock("./windows-job.js", () => ({ windowsFilesystemInvocation: owned.invocation }));
+vi.mock("./windows-job.js", () => ({
+  bootstrapWindowsWorker: vi.fn(),
+  windowsFilesystemInvocation: owned.invocation,
+}));
 import { copyWindowsPrivateFile } from "./windows-private-file.js";
 
 beforeEach(() => {

@@ -31,6 +31,7 @@ import { join } from "node:path";
 import { FictionalAgentHost } from "@omnesis/gateway/src/access/host-identity-test-host.js";
 import { promptTextOf, startOpenAiServer } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
+import { approvePendingWatches, GatewayRequestError } from "./native-live-approvals.js";
 import { startFixtureCollectors, type FixtureCollectors } from "./native-live-collectors.js";
 import { startVisionModel } from "./native-live-pictures.js";
 import { untilCompiled, type WatchToolAnswer } from "./watch-create-helpers.js";
@@ -247,8 +248,10 @@ async function request(gateway: Gateway, path: string, init: RequestInit = {}): 
     headers: { Authorization: `Bearer ${gateway.token}`, ...init.headers },
   });
   if (!response.ok) {
-    throw new Error(
-      `${init.method ?? "GET"} ${path}: HTTP ${response.status} ${await response.text()}`,
+    throw new GatewayRequestError(
+      response.status,
+      `${init.method ?? "GET"} ${path}`,
+      await response.text(),
     );
   }
   return response;
@@ -344,15 +347,7 @@ async function keepWatch(
   await waitFor("the watch to start", async () => {
     const view = (await call("get_watch", { watchId })).structuredContent as { status: string };
     if (view.status === "active") return true;
-    const { approvals } = await json<{ approvals: Array<{ id: string; status: string }> }>(
-      gateway,
-      "/admin/privacy/subscription-approvals",
-    );
-    for (const { id } of approvals.filter((approval) => approval.status === "pending")) {
-      await json(gateway, `/admin/privacy/subscription-approvals/${id}/resolve`, {
-        decision: "approve",
-      });
-    }
+    await approvePendingWatches((path, body) => json(gateway, path, body));
     return undefined;
   });
   // A test firing, so the watch has said something whatever mail the corpus holds.

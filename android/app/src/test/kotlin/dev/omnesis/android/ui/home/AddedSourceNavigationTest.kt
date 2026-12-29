@@ -129,9 +129,11 @@ class AddedSourceNavigationTest {
         assertEquals(emptyList<String>(), harness.approvalsOpened)
         assertTrue(shows("Which computer should read Example Tasks?"))
 
+        harness.offerProbe.mark()
         back()
         // Whether the setup is still on screen or the catalogue is back tells a setup that never
-        // closed from a shell that missed it closing (#2354).
+        // closed from a shell that missed it closing; the shell's compositions since Back, and
+        // the gate it last composed, tell a shell that never recomposed from a stale read (#2354).
         harness.waitUntil({ "setupShown=${shows("Which computer should read Example Tasks?")} catalogueShown=${shows("Example Journal")}" }) {
             harness.currentApprovalId == "approval-held"
         }
