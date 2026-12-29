@@ -1,8 +1,0 @@
-{
-  "journeys": ["shell"],
-  "notNeeded": {
-    "portal": "A test-only observer of the Android shell's waiting-decision effect, for diagnosing a flaky Android test; the app provides none and nothing changes for the person.",
-    "ios": "A test-only observer of the Android shell's waiting-decision effect, for diagnosing a flaky Android test; the app provides none and nothing changes for the person.",
-    "desktop": "A test-only observer of the Android shell's waiting-decision effect, for diagnosing a flaky Android test; the app provides none and nothing changes for the person."
-  }
-}

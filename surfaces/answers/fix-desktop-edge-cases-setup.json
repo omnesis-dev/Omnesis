@@ -1,7 +1,0 @@
-{
-  "journeys": ["setup"],
-  "notNeeded": {
-    "ios": "The setup pages changed for a computer that creates a library, moves it or loses its disk. A phone only joins one.",
-    "android": "The setup pages changed for a computer that creates a library, moves it or loses its disk. A phone only joins one."
-  }
-}

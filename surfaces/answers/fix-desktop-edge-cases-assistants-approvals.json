@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/approvals"],
-  "notNeeded": {
-    "portal": "The Mac app already says beside a waiting request that its notifications are off. The portal is a web page and sends no notifications of its own.",
-    "macos": "The Mac app already says beside a waiting request that its notifications are off. The portal is a web page and sends no notifications of its own."
-  }
-}

@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "ios": "Both show the new reason already: the iPhone app and the Mac app take their watch activity wording from watchActivityDisplay in ios/Sources/Omnesis/Transport/WatchActivityPresentation.swift, which this change updates.",
+    "macos": "Both show the new reason already: the iPhone app and the Mac app take their watch activity wording from watchActivityDisplay in ios/Sources/Omnesis/Transport/WatchActivityPresentation.swift, which this change updates."
+  }
+}
