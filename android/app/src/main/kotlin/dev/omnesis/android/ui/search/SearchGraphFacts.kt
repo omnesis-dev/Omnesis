@@ -11,6 +11,10 @@ internal data class SearchGraphPart(val text: String, val document: SearchGraphD
 /** One fact; `depth` is its outline level, a branch sitting one under the fact ending with its colon. */
 internal data class SearchGraphFact(val parts: List<SearchGraphPart>, val depth: Int = 0)
 
+/** The documents the lines under a result name. */
+internal fun searchGraphDocumentIds(item: SearchResultItem): List<String> =
+    searchGraphFacts(item.provenance, item.documentId).flatMap { it.parts }.mapNotNull { it.document?.documentId }
+
 /** Human facts preserve exact path prefixes; sibling branches never become a chain. */
 internal fun searchGraphFacts(provenance: SearchProvenance?, rootId: String): List<SearchGraphFact> {
     if (provenance == null) return emptyList()

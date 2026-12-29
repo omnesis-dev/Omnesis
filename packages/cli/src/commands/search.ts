@@ -167,6 +167,7 @@ export const searchCommand = defineCommand({
       meta.push(`${c.blue}${sourceType}${c.reset}`);
       if (r.documentType) meta.push(`${c.dim}${r.documentType}${c.reset}`);
       meta.push(`${c.dim}${date}${c.reset}`);
+      if (r.imageMatch) meta.push(`${c.magenta}matched by image${c.reset}`);
       if (r.author) meta.push(`${c.dim}${r.author}${c.reset}`);
       if (r.relevanceScore != null)
         meta.push(`${c.dim}rel:${(r.relevanceScore * 100).toFixed(0)}%${c.reset}`);

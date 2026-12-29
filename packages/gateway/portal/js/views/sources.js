@@ -32,6 +32,7 @@
 //                  (both only for a source whose type lets several devices
 //                  contribute; the Device cell then lists one line per member)
 
+import { ContentPasses } from "../components/content-passes.js";
 import { SourceFilterReadinessSummary } from "../components/source-filter-fields.js";
 import { html } from "htm/preact";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
@@ -47,6 +48,7 @@ import {
   getSourceDebug,
   getSourceWatermark,
   resyncSource,
+  cancelContentPass,
   removeAdminSource,
   pauseSource,
   resumeSource,
@@ -80,7 +82,7 @@ import { useDialogFocus } from "../components/dialog-focus.js";
 import { RowActionMenu } from "../components/row-action-menu.js";
 import { Loading } from "../components/loading.js";
 import { ResyncModal } from "../components/resync-modal.js";
-import { RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
+import { RESYNC_IN_PLACE, RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
 import { MemberPickerModal } from "../components/member-picker-modal.js";
 import { joinCandidates } from "../lib/join-candidates.js";
 import { ImportHistoryModal } from "../components/import-history-modal.js";
@@ -430,11 +432,15 @@ export function resyncNote(response, deviceById) {
     return t("sources.resyncNote.queuedOffline");
   }
   const names = (ids) => (ids.length === 1 ? nameOf(ids[0]) : t("sources.resyncNote.devicesCount", { count: ids.length }));
+  // A pass over the pictures or the PDFs alone is read when the sync under way ends.
+  const follows = response.narrow === true && skipped.length > 0;
   const verdicts = [
     sent.length > 0 ? t("sources.resyncNote.sentTo", { names: names(sent) }) : "",
     restarting.length > 0 ? t("sources.resyncNote.restarting", { names: names(restarting) }) : "",
     skipped.length > 0
-      ? t("sources.resyncNote.alreadySyncing", { names: names(skipped), count: skipped.length })
+      ? follows
+        ? t("sources.resyncNote.afterSync", { names: names(skipped) })
+        : t("sources.resyncNote.alreadySyncing", { names: names(skipped), count: skipped.length })
       : "",
     disabled.length > 0
       ? t("sources.resyncNote.paused", { names: names(disabled) })
@@ -442,8 +448,8 @@ export function resyncNote(response, deviceById) {
   ].filter(Boolean);
   let head;
   if (sent.length > 0 || restarting.length > 0) head = t("sources.resyncNote.headStarted", { verdicts: verdicts.join("; ") });
-  else if (skipped.length > 0) head = t("sources.resyncNote.headSkipped", { verdicts: verdicts.join("; ") });
-  // Only paused members answered: the sync waits, as it does for an offline one.
+  else if (skipped.length > 0 && !follows) head = t("sources.resyncNote.headSkipped", { verdicts: verdicts.join("; ") });
+  // Nothing was sent, and it still happens: once a sync ends, or a source is resumed.
   else head = t("sources.resyncNote.headQueued", { verdicts: verdicts.join("; ") });
   // A replicated device's cursor has nothing to delete, whatever was asked.
   if (response.mode === "in-place" || response.scope === "cursor") {
@@ -735,6 +741,8 @@ export function SourcesView({ demo = false } = {}) {
           pushBased: !!r.pushBased,
           // An absent list means the gateway has not advertised resync mode support.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
+          resyncContents: Array.isArray(r.resyncContents) ? r.resyncContents : undefined,
+          contentPasses: Array.isArray(r.contentPasses) ? r.contentPasses : [],
           // Whether the source has a setting to show; a gateway that does
           // not say leaves it absent, which reads as yes.
           hasSettings: typeof r.hasSettings === "boolean" ? r.hasSettings : undefined,
@@ -964,12 +972,25 @@ export function SourcesView({ demo = false } = {}) {
     }
   }
 
-  function confirmResync(sourceId, { scopeId, mode }) {
+  function confirmResync(sourceId, { scopeId, mode, content }) {
     setResyncDialog(null);
     const deviceId = scopeId === RESYNC_WHOLE_SOURCE ? undefined : scopeId;
     return withBusy(sourceId, "resyncing", async () => {
-      const response = await resyncSource(sourceId, { deviceId, mode });
+      const response = await resyncSource(sourceId, { deviceId, mode, content });
       showSyncNote(sourceId, resyncNote(response, deviceById));
+    });
+  }
+
+  /** Read a source's pictures or PDFs again; a source read whole for them asks first. */
+  function handleRetryPass(s, content) {
+    const again = () => confirmResync(s.id, { scopeId: RESYNC_WHOLE_SOURCE, mode: RESYNC_IN_PLACE, content });
+    if (s.resyncContents?.find((offer) => offer.content === content)?.narrow !== false) return again();
+    setConfirmState({
+      title: t("settings.models.older.wholeTitle", { source: sourceLabel(s.id) }),
+      body: `${t("settings.models.older.longRead")} ${t("settings.models.older.nothingDeleted")}`,
+      confirmLabel: t("settings.models.image.reembedConfirm"),
+      cancelLabel: t("sources.resync.cancel"),
+      onConfirm: again,
     });
   }
 
@@ -1043,6 +1064,8 @@ export function SourcesView({ demo = false } = {}) {
         syncNote=${syncNotes[s.id]?.text}
         onSync=${() => handleSync(s)}
         onResync=${() => setResyncDialog(s.id)}
+        onStopPass=${(content) => withBusy(s.id, "stopping", () => cancelContentPass(s.id, content))}
+        onRetryPass=${(content) => handleRetryPass(s, content)}
         onSettings=${hasSettings ? () => setSettingsFor(s.id) : null}
         onDebug=${() => handleDebug(s)}
         onRemove=${() => handleRemove(s)}
@@ -1198,6 +1221,7 @@ export function SourcesView({ demo = false } = {}) {
         title=${confirmState?.title}
         body=${confirmState?.body}
         confirmLabel=${confirmState?.confirmLabel}
+        cancelLabel=${confirmState?.cancelLabel}
         destructive=${!!confirmState?.danger}
         onCancel=${() => setConfirmState(null)}
         onConfirm=${async () => {
@@ -1346,6 +1370,8 @@ function SourceRow({
   syncNote,
   onSync,
   onResync,
+  onStopPass,
+  onRetryPass,
   onSettings,
   onDebug,
   onRemove,
@@ -1390,6 +1416,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
+        ${!s.removing && !s.archived ? html`<${ContentPasses} source=${s} label=${label} busy=${!!busy} onStop=${onStopPass} onRetry=${onRetryPass} />` : null}
         ${!s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">

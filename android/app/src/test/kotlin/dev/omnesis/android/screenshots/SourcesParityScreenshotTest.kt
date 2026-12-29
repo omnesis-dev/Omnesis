@@ -28,6 +28,9 @@ import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeSheetBody
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.dto.ContentPass
+import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.sources.ResyncSheetBody
 import dev.omnesis.android.ui.sources.SourceDetailContent
@@ -406,7 +409,7 @@ class SourcesParityScreenshotTest {
         SheetSurface {
             ResyncSheetBody(
                 "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote,
-                onConfirm = { _, _ -> }, onCancel = {}, initialMode = initial,
+                onConfirm = {}, onCancel = {}, initialMode = initial,
             )
         }
     }
@@ -483,6 +486,25 @@ class SourcesParityScreenshotTest {
     @Test
     fun source_detail_synced_light() = capture("source_detail_synced_light", dark = false) {
         SourceDetailContent(Loadable.Content(detailSynced()), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    private fun detailReadingAgain() = detailSynced().copy(
+        contentPasses = mapOf(
+            ResyncContent.PICTURES to ContentPass("pictures", "failed", seen = 90, added = 4, reason = "studio-desktop is offline."),
+            ResyncContent.PDFS to ContentPass("pdfs", "running", seen = 1_240, added = 12),
+        ),
+        resyncContents = mapOf(ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow = true)),
+    )
+
+    @Test
+    fun source_detail_reading_again_light() = capture("source_detail_reading_again_light", dark = false) {
+        SourceDetailContent(Loadable.Content(detailReadingAgain()), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h891dp-xxhdpi")
+    fun source_detail_reading_again_german() = capture("source_detail_reading_again_german", dark = true) {
+        SourceDetailContent(Loadable.Content(detailReadingAgain()), onBack = {}, onRetry = {}, onOpenRecent = {})
     }
 
     @Test

@@ -36,6 +36,8 @@ import {
   findManifestEntry,
   PROVIDER_PRESETS,
   providerPresetView,
+  isImageRole,
+  providersOfferedFor,
   splitPresetViews,
   CAPABILITY_METADATA,
   experimentalVisible,
@@ -94,6 +96,8 @@ export interface ModelManagerOptions {
   realtimeCallingEnabled?: () => boolean;
   /** Effective Watches opt-in; compilation belongs to Watches independently of Brain. */
   watchesEnabled?: () => boolean;
+  /** Whether image search and image descriptions are offered: the Image Understanding experiment. */
+  imageUnderstandingEnabled?: () => boolean;
   /** Capacity preflight and per-chunk admission; applies across concurrent model downloads. */
   assertStorageCanGrow?: (additionalBytes?: number) => void;
   modelsDir: string;
@@ -121,8 +125,40 @@ export interface ModelManagerOptions {
   catalog?: () => readonly CatalogEntry[];
 }
 
+/** The overview without the picture roles, for a gateway whose owner has not turned them on. */
+function withoutImageRoles(inference: InferenceOverview): InferenceOverview {
+  const strip = <T extends { modelRoles?: Record<string, CapabilityRole[]> }>(backend: T): T =>
+    backend.modelRoles
+      ? {
+          ...backend,
+          modelRoles: Object.fromEntries(
+            Object.entries(backend.modelRoles).map(([model, roles]) => [
+              model,
+              roles.filter((role) => !isImageRole(role)),
+            ]),
+          ),
+        }
+      : backend;
+  return {
+    ...inference,
+    backends: Object.fromEntries(
+      Object.entries(inference.backends).map(([key, backend]) => {
+        const { verdicts, ...rest } = strip(backend);
+        const kept = verdicts?.filter((verdict) => !isImageRole(verdict.role));
+        return [key, kept?.length ? { ...rest, verdicts: kept } : rest];
+      }),
+    ),
+    ...(inference.codex ? { codex: strip(inference.codex) } : {}),
+    ...(inference.claudeCode ? { claudeCode: strip(inference.claudeCode) } : {}),
+    assignments: Object.fromEntries(
+      Object.entries(inference.assignments).filter(([role]) => !isImageRole(role)),
+    ) as InferenceOverview["assignments"],
+  };
+}
+
 export class ModelManager {
   private readonly watchesEnabled: () => boolean;
+  private readonly imageUnderstandingEnabled: () => boolean;
   private readonly realtimeCallingEnabled: () => boolean;
   private readonly assertStorageCanGrow?: (additionalBytes?: number) => void;
   private readonly modelsDir: string;
@@ -143,6 +179,7 @@ export class ModelManager {
 
   constructor(opts: ModelManagerOptions) {
     this.watchesEnabled = opts.watchesEnabled ?? (() => false);
+    this.imageUnderstandingEnabled = opts.imageUnderstandingEnabled ?? (() => false);
     this.realtimeCallingEnabled = opts.realtimeCallingEnabled ?? (() => false);
     this.assertStorageCanGrow = opts.assertStorageCanGrow;
     this.modelsDir = opts.modelsDir;
@@ -259,14 +296,16 @@ export class ModelManager {
    */
   getOverview(inference: InferenceOverview): ModelsOverviewExtra {
     const { manifest } = loadManifest(this.manifestPath);
+    const shown = this.imageUnderstandingEnabled() ? inference : withoutImageRoles(inference);
+    const { assignments } = shown;
     const assignmentDisplays: Partial<Record<CapabilityRole, ModelDisplay>> = {};
-    for (const [role, assignment] of Object.entries(inference.assignments)) {
+    for (const [role, assignment] of Object.entries(assignments)) {
       assignmentDisplays[role as CapabilityRole] = resolveModelDisplay(assignment);
     }
     const overview: ModelsOverview = {
       catalog: [...this.catalogSnapshot()],
       installed: [...manifest.models],
-      inference,
+      inference: shown,
       modelsDir: this.modelsDir,
       ...splitPresetViews(PROVIDER_PRESETS.map((preset) => providerPresetView(preset))),
       assignmentDisplays,
@@ -276,6 +315,7 @@ export class ModelManager {
       // a card for a model the operator can't use.
       capabilities: Object.values(CAPABILITY_METADATA)
         .filter((c) => !c.hidden && (!c.experimental || experimentalVisible()))
+        .filter((c) => this.offersRole(c.role))
         .filter((c) => c.role !== "watch-compiler" || this.watchesEnabled())
         .filter((c) => c.role !== "speech-to-speech" || this.realtimeCallingEnabled())
         .map(({ experimentalDescription, ...capability }) => ({
@@ -284,6 +324,7 @@ export class ModelManager {
             experimentalDescription && experimentalVisible()
               ? `${capability.description} ${experimentalDescription}`
               : capability.description,
+          providers: providersOfferedFor(capability.role),
         })),
     };
     return {
@@ -296,6 +337,11 @@ export class ModelManager {
         startedAt: a.startedAt,
       })),
     };
+  }
+
+  /** Whether clients may be told about this role at all. */
+  offersRole(role: CapabilityRole): boolean {
+    return !isImageRole(role) || this.imageUnderstandingEnabled();
   }
 
   /** True if the model file (for GGUF) is on disk and recorded in the manifest. */

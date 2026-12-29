@@ -38,6 +38,7 @@ struct DesktopSearchDiagnostics: Equatable {
             keyword.map { Line(id: "bm25", title: "BM25", text: $0) },
             vector.map { Line(id: "vector", title: "Vector", text: $0) },
             response.stages?.temporal.map { Line(id: "temporal", title: "Time window", text: Self.stage($0)) },
+            response.stages?.image.map { Line(id: "image", title: "Image", text: Self.stage($0)) },
             fusion.map { Line(id: "fusion", title: "Fusion", text: $0) },
         ].compactMap { $0 }
         stages = ran.isEmpty ? [Line(id: "none", title: "None", text: "no stages ran")] : ran
@@ -54,6 +55,8 @@ struct DesktopSearchDiagnostics: Equatable {
             score.bm25Rank.map { "BM25: #\($0)" },
             score.vectorRank.map { "Vec: #\($0)" },
             score.temporalRank.map { "Time: #\($0)" },
+            score.imageRank.map { "Image: #\($0)" },
+            score.imageStrength.map { "Match strength: \(decimal($0, 2))" },
             score.rrfScore.map { "RRF: \(decimal($0, 4))" },
             score.rankBonus.map { "Rank bonus: +\(decimal($0, 3))" },
             score.typeBoost.map { "Type: \(decimal($0, 3))x" },
@@ -103,6 +106,7 @@ struct DesktopSearchDiagnostics: Equatable {
             report.bm25Weight.map { "bm25=\($0.formatted())" },
             report.vectorWeight.map { "vector=\($0.formatted())" },
             report.temporalWeight.map { "time=\($0.formatted())" },
+            report.imageWeight.map { "image=\($0.formatted())" },
         ].compactMap { $0 }
         return "RRF(\(settings.joined(separator: ", "))) → \(results)"
     }

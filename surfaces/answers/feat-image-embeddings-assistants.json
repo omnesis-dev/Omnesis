@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "phones": "Three model servers were added to the list of providers that have no logo. Assistants use the same list and none of them is an assistant.",
+    "desktop": "Three model servers were added to the list of providers that have no logo. Assistants use the same list and none of them is an assistant."
+  }
+}

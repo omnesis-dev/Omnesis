@@ -406,16 +406,17 @@ export default defineProvider<AppleContext>({
       unitName: "messages",
       catalogRank: 20,
       readsAttachments: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.
       conversational: true,
-      // Photos, videos and PDFs get a thumbnail, made on the Mac with sips and
-      // Quick Look and kept in the gateway's preview store, unless the
-      // source's `documentPreviews` setting switches them off.
+      // Photos, videos and PDFs get a small copy, made by the host (from a
+      // Quick Look still for a video or PDF) and kept in the gateway's preview
+      // store, unless the source's `documentPreviews` setting switches it off.
       documentPreviews: true,
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         state: appleImessageStateSpec,
         requires: ["state-envelope"],
       },
@@ -459,6 +460,7 @@ export default defineProvider<AppleContext>({
           configDir: host?.configDir,
           phoneRegion: ctx.phoneRegion,
           previews: host?.previews,
+          renderPicture: host?.renderPicture,
           previewLedgerPath: host ? join(host.stateDir, "imessage-previews.db") : undefined,
           thumbnailsSwitchedOff: sourceConfig?.documentPreviews === false,
         });
@@ -468,6 +470,8 @@ export default defineProvider<AppleContext>({
             probeReadAccess,
             probeLocalStores,
             sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+            syncContent: (cursor, options) =>
+              withVerifiedAppleAccount(sourceId, () => source.syncContent(cursor, options)),
             watchPaths: source.watchPaths,
             dispose: async () => source.dispose(),
           },

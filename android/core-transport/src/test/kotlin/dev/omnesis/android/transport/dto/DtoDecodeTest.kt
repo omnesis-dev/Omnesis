@@ -42,6 +42,18 @@ class DtoDecodeTest {
         assertFalse(selected.labAvailable)
     }
 
+    @Test fun image_understanding_is_on_only_where_the_gateway_says_so() {
+        fun on(status: String) = OmnesisJson.decodeFromString<StatusSnapshot>(status).effectiveLabFlags.imageUnderstanding
+        assertTrue(on("""{"lab":{"imageUnderstanding":true}}"""))
+        for (status in listOf(
+            "{}",
+            """{"experimental":true,"tasks":{"available":true},"brain":{"active":true},"imageSearch":{"state":"ready"}}""",
+            """{"experimental":true,"lab":{"tasks":true}}""",
+            """{"lab":{"imageUnderstanding":false}}""",
+            """{"lab":{"imageUnderstanding":"yes"}}""",
+        )) assertFalse(status, on(status))
+    }
+
     @Test fun explicit_null_or_malformed_lab_disables_features_without_legacy_fallback() {
         for (lab in listOf("null", "false", "[]", "\"invalid\"", "{\"tasks\":\"invalid\",\"watches\":true}")) {
             val status = OmnesisJson.decodeFromString<StatusSnapshot>("""{"experimental":true,"tasks":{"available":true},"lab":$lab}""")

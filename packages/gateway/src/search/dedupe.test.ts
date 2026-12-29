@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, afterEach } from "vitest";
+import { CAPTION_LABEL } from "@omnesis/types";
 import { createIndexDatabase, setIndexedDocument } from "../indexer/db.js";
 import { dedupeByContentHash } from "./dedupe.js";
 import { closeTempDb } from "./test-utils.js";
@@ -64,6 +65,38 @@ describe("dedupeByContentHash", () => {
     expect(deduped[0].score).toBe(0.95);
     expect(deduped[1].score).toBe(0.8);
     expect(deduped[2].score).toBe(0.5);
+  });
+
+  test("keeps pictures that read the same and were each found by what they show", () => {
+    const db = newDb();
+    for (const id of ["one", "two", "text"]) setIndexedDocument(db, id, "H1", 1);
+    const results = [
+      { ...makeResult("one", 0.9), imageMatch: true as const },
+      { ...makeResult("two", 0.8), imageMatch: true as const },
+      makeResult("text", 0.7),
+      makeResult("again", 0.6),
+    ];
+    setIndexedDocument(db, "again", "H1", 1);
+    expect(dedupeByContentHash(db, results, 10).map((r) => r.documentId)).toEqual([
+      "one",
+      "two",
+      "text",
+    ]);
+  });
+
+  test("keeps pictures that read the same and whose descriptions differ", () => {
+    const db = newDb();
+    for (const id of ["kite", "boat", "copy"]) setIndexedDocument(db, id, "H1", 1);
+    const described = (id: string, score: number, text: string) => ({
+      ...makeResult(id, score),
+      chunkText: `${CAPTION_LABEL} ${text}`,
+    });
+    const results = [
+      described("kite", 0.9, "A red kite."),
+      described("boat", 0.8, "A blue boat."),
+      described("copy", 0.7, "A red kite."),
+    ];
+    expect(dedupeByContentHash(db, results, 10).map((r) => r.documentId)).toEqual(["kite", "boat"]);
   });
 
   test("respects limit after dedupe", () => {

@@ -54,6 +54,17 @@ class ShareReceiptTest {
         compose.onNodeWithText("Save original").assertExists()
     }
 
+    @Test fun aReceiptCarriesTheSmallCopyOfAPictureAndToleratesOneItCannotRead() {
+        val receipt = OmnesisJson.decodeFromString<ShareReceipt>("""
+            {"id":"note","status":"ready","items":[
+              {"kind":"file","name":"whiteboard.png","status":"ready","preview":{"url":"/documents/one/preview",
+               "contentType":"image/jpeg","width":768,"height":576,"capturedAt":"2026-05-02T12:30:00.000Z"}},
+              {"kind":"file","name":"plan.png","status":"ready","preview":{"shape":"unknown"}},
+              {"kind":"text","name":"Quote","status":"ready"}]}
+        """)
+        assertEquals(listOf("/documents/one/preview", null, null), receipt.items.map { it.preview?.url })
+    }
+
     @Test fun refreshIsTuckedAwayAndPassesTheExactItemIndexWithoutAPrompt() {
         var request: EnrichShare? = null
         compose.setContent {

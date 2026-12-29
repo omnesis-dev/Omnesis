@@ -20,6 +20,7 @@
  */
 
 import { maxAgeRegex } from "@omnesis/config";
+import { keepsPictureCopies } from "./resync-contents.js";
 import { isPushOrAnalyticsOnly } from "./source-descriptor.js";
 import type { AnalyticsTableSchema } from "./structured-source.js";
 import type { SettingSpec } from "./config-schema.js";
@@ -112,6 +113,12 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
   },
 ];
 
+/** How `documentPreviews` reads while Image Understanding uses the copies for more. */
+const PICTURE_COPIES_TEXT = {
+  label: "Keep small image copies",
+  help: "Lets pictures show in results and, with an Image search model, be found by what they show. Turning it off stops new copies. Delete saved ones in Settings → Models → Image search.",
+};
+
 export const FRAMEWORK_SETTING_NAMES: ReadonlySet<string> = new Set(
   FRAMEWORK_SETTINGS.map((setting) => setting.name),
 );
@@ -121,6 +128,7 @@ export interface FrameworkSettingsSubject {
   pushBased?: boolean;
   analyticsSchemas?: AnalyticsTableSchema[];
   documentPreviews?: boolean;
+  pictureCopies?: boolean;
   /** Absent when the descriptor comes from a collector that predates it. */
   readsAttachments?: boolean;
   /** False for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
@@ -148,7 +156,8 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
  * - the age limit applies to every item the gateway receives, pushed or
  *   synced, so only a source whose items it never skips has none;
  * - attachment settings only reach a source that reads attachments;
- * - previews only reach a source that makes them.
+ * - previews only reach a source that makes them, which more sources do while
+ *   the Image Understanding experiment is on.
  *
  * A descriptor that does not say whether its source reads attachments came
  * from a collector that predates the declaration; the attachment settings
@@ -158,7 +167,10 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
  * A source's own default interval becomes the interval's default, so an
  * editor shows what applies when the owner has set none.
  */
-export function frameworkSettingsFor(descriptor: FrameworkSettingsSubject): FrameworkSettingSpec[] {
+export function frameworkSettingsFor(
+  descriptor: FrameworkSettingsSubject,
+  imageUnderstanding: boolean,
+): FrameworkSettingSpec[] {
   const readsAttachments = descriptor.readsAttachments ?? !isPushOrAnalyticsOnly(descriptor);
   return FRAMEWORK_SETTINGS.filter((setting) => {
     switch (setting.name) {
@@ -167,13 +179,15 @@ export function frameworkSettingsFor(descriptor: FrameworkSettingsSubject): Fram
       case "maxAge":
         return descriptor.maxAgeApplies !== false;
       case "documentPreviews":
-        return descriptor.documentPreviews === true;
+        return keepsPictureCopies(descriptor, imageUnderstanding);
       default:
         return ATTACHMENT_SETTINGS.has(setting.name) && readsAttachments;
     }
-  }).map((setting) =>
-    setting.name === "syncInterval" && descriptor.defaultSyncInterval
-      ? ({ ...setting, default: descriptor.defaultSyncInterval } as FrameworkSettingSpec)
-      : setting,
-  );
+  }).map((setting) => {
+    if (setting.name === "syncInterval" && descriptor.defaultSyncInterval)
+      return { ...setting, default: descriptor.defaultSyncInterval } as FrameworkSettingSpec;
+    if (setting.name === "documentPreviews" && imageUnderstanding)
+      return { ...setting, ...PICTURE_COPIES_TEXT };
+    return setting;
+  });
 }

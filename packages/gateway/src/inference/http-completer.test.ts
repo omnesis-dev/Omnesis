@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { HttpCompleter } from "./http-completer.js";
+import { HttpCompleter, UnreadableReplyError } from "./http-completer.js";
 
 // The inference URL policy resolves every hostname before a request. Answer
 // from a fixed table so the remote-endpoint cases never wait on real DNS.
@@ -97,6 +97,52 @@ describe("HttpCompleter.complete — success", () => {
       reasoning: { effort: "low" },
     });
     expect(capturedBody.reasoning_effort).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "chat-completions",
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: "data:image/jpeg;base64,AQID" } },
+              { type: "text", text: "describe" },
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      "responses",
+      {
+        input: [
+          {
+            role: "user",
+            content: [
+              { type: "input_image", image_url: "data:image/jpeg;base64,AQID" },
+              { type: "input_text", text: "describe" },
+            ],
+          },
+        ],
+      },
+    ],
+  ] as const)("sends pictures inline over %s", async (protocol, expected) => {
+    let body: unknown;
+    mockFetch((_url, init) => {
+      body = JSON.parse(init.body as string);
+      return protocol === "responses"
+        ? new Response(JSON.stringify({ output_text: "a pier" }))
+        : completionResponse("a pier");
+    });
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL, protocol });
+    await expect(
+      completer.complete("describe", {
+        images: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" }],
+      }),
+    ).resolves.toBe("a pier");
+    expect(body).toMatchObject(expected);
   });
 
   it("honors an explicitly pinned chat-completions protocol on OpenAI", async () => {
@@ -343,6 +389,86 @@ describe("HttpCompleter.complete — errors", () => {
   });
 });
 
+// ── Answering without thinking ───────────────────────────────────────
+
+describe("HttpCompleter.complete — withoutThinking", () => {
+  const quiet = { withoutThinking: true };
+  const answering = (status: (body: Record<string, unknown>) => number) => {
+    const bodies: Record<string, unknown>[] = [];
+    mockFetch((_url, init) => {
+      const body = JSON.parse(init.body as string) as Record<string, unknown>;
+      bodies.push(body);
+      return status(body) === 200
+        ? completionResponse("ok")
+        : new Response("no", { status: status(body) });
+    });
+    return bodies;
+  };
+
+  it("asks the server for no thinking, and only when told to", async () => {
+    const bodies = answering(() => 200);
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await completer.complete("query", quiet);
+    await completer.complete("query");
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", undefined]);
+  });
+
+  it.each([400, 422])(
+    "asks again as usual when the server refuses that with %i, and remembers",
+    async (status) => {
+      const bodies = answering((body) => ("reasoning_effort" in body ? status : 200));
+      const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+      expect(await completer.complete("query", quiet)).toBe("ok");
+      expect(await completer.complete("query", quiet)).toBe("ok");
+      expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", undefined, undefined]);
+      expect(bodies[1]).toMatchObject({ max_tokens: 150, temperature: 0.3 });
+    },
+  );
+
+  it("sends a later refusal once from a server that took it before", async () => {
+    let refuses = false;
+    const bodies = answering(() => (refuses ? 422 : 200));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await completer.complete("query", quiet);
+    refuses = true;
+    await expect(completer.complete("query", quiet)).rejects.toThrow();
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", "none"]);
+  });
+
+  it("still reaches a model that takes neither that nor max_tokens", async () => {
+    const bodies = answering((body) => ("max_tokens" in body ? 400 : 200));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    expect(await completer.complete("query", quiet)).toBe("ok");
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("leaves a reasoning setting the owner chose as it is", async () => {
+    const bodies = answering(() => 200);
+    const completer = new HttpCompleter({
+      baseUrl: FAKE_URL,
+      model: FAKE_MODEL,
+      modelControls: {
+        providerId: "openai",
+        source: "models.dev",
+        reasoning: true,
+        controls: [
+          {
+            key: "reasoningEffort",
+            type: "enum",
+            label: "Reasoning effort",
+            values: ["low", "high"],
+          },
+        ],
+        logoUrl: "/model-logos/openai.svg",
+      },
+      modelBehavior: { reasoningEffort: "high" },
+    });
+    await completer.complete("query", quiet);
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high"]);
+  });
+});
+
 // ── Reasoning-model parameter retry ──────────────────────────────────
 
 describe("HttpCompleter.complete — 400 retry", () => {
@@ -398,6 +524,18 @@ describe("HttpCompleter.complete — 400 retry", () => {
     expect(result).toBe("completion after budget bump");
     expect(bodies).toHaveLength(2);
     expect(bodies[1].max_completion_tokens).toBe(2048);
+  });
+
+  it.each([
+    ["chat-completions", { choices: [{ message: { content: "" }, finish_reason: "length" }] }],
+    ["responses", { status: "incomplete", output: [] }],
+  ] as const)("says when the output budget ran out over %s", async (protocol, reply) => {
+    mockFetch(() => new Response(JSON.stringify(reply), { status: 200 }));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL, protocol });
+    await expect(completer.completeWithUsage("query")).resolves.toMatchObject({
+      text: "",
+      truncated: true,
+    });
   });
 
   it("does not re-issue on a normal empty-but-stopped response", async () => {
@@ -579,4 +717,62 @@ it("cancels a rate-limit backoff without issuing the next request", async () => 
   await checking;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
+describe("a successful reply about pictures that is not a completion", () => {
+  const images = [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" }];
+  const reply = (body: string, headers: Record<string, string> = {}) => {
+    mockFetch(() => new Response(body, { status: 200, headers }));
+    return new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL }).complete("invented", {
+      images,
+    });
+  };
+
+  it("is no text for a request without pictures", async () => {
+    mockFetch(() => new Response("{}", { status: 200 }));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    expect(await completer.complete("invented")).toBe("");
+  });
+
+  it.each([
+    ["not JSON", "<html>busy</html>"],
+    ["nothing at all", ""],
+    ["null", "null"],
+    ["a list", "[]"],
+    ["an object without choices", "{}"],
+    [
+      "text that is not text",
+      JSON.stringify({ choices: [{ message: { content: { text: "hello" } } }] }),
+    ],
+  ])("is an error, not an empty answer: %s", async (_name, body) => {
+    await expect(reply(body)).rejects.toBeInstanceOf(UnreadableReplyError);
+  });
+
+  it("is not read to its end when it is huge", async () => {
+    let sent = 0;
+    mockFetch(
+      () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              sent += 1;
+              controller.enqueue(new Uint8Array(1024 * 1024));
+            },
+          }),
+        ),
+    );
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await expect(completer.complete("invented", { images })).rejects.toBeInstanceOf(
+      UnreadableReplyError,
+    );
+    expect(sent).toBeLessThan(10);
+  });
+
+  it("is the error it carries, with how long the server asked to wait", async () => {
+    const body = JSON.stringify({ error: { code: 429, message: "invented limit" } });
+    await expect(reply(body, { "Retry-After": "90" })).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 90_000,
+    });
+  });
 });

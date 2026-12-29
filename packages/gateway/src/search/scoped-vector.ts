@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import usearch from "usearch";
-import { EMBEDDING_DIM, getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
+import {
+  EMBEDDING_DIM,
+  getActiveIndexVersion,
+  getIndexVersion,
+  LOW_SIGNAL_RELEVANCE,
+} from "../indexer/db.js";
 import { DEFAULT_SEARCH_PARAMS, DEFAULT_VECTOR_CONFIG } from "./search-config.js";
 import { scopeSearchCheckpoint } from "./scope-authorization.js";
 import { buildMetadataFilter } from "./metadata.js";
@@ -16,6 +21,9 @@ const MAX_BATCH_BYTES =
   DEFAULT_VECTOR_CONFIG.hnswOverFetch *
   EMBEDDING_DIM *
   Float32Array.BYTES_PER_ELEMENT;
+
+/** Documents whose rows one statement finds, so a long list costs few statements. */
+const DOCUMENTS_PER_LOOKUP = 256;
 
 interface Row {
   rowid: number;
@@ -44,6 +52,8 @@ export function scopedVectorCandidates(
   documentIds?: readonly string[],
   boundedRowids?: readonly number[],
   expectedModelId?: string | null,
+  /** Leave out documents whose text says too little to have a meaning. */
+  skipLowSignal = false,
 ): SearchCandidate[] {
   if (!query.length || !query.every(Number.isFinite) || limit < 1) return [];
   if (query.byteLength > MAX_BATCH_BYTES)
@@ -57,9 +67,12 @@ export function scopedVectorCandidates(
   const headerStatement = db.prepare<[number, number], { rowid: number }>(
     "SELECT rowid FROM chunks WHERE rowid > ? ORDER BY rowid LIMIT ?",
   );
-  const documentHeaders = db.prepare<[string, number, number], { rowid: number }>(
-    "SELECT rowid FROM chunks INDEXED BY idx_chunks_document WHERE document_id = ? AND rowid > ? ORDER BY rowid LIMIT ?",
-  );
+  const documentHeaders = db
+    .prepare<[string], number>(
+      `SELECT c.rowid FROM json_each(?) ids
+         CROSS JOIN chunks c INDEXED BY idx_chunks_document ON c.document_id = ids.value`,
+    )
+    .pluck();
   return withDocIdRestriction(db, "c.document_id", documentIds, ({ clause, params }) => {
     const statement = db.prepare<
       unknown[],
@@ -67,7 +80,7 @@ export function scopedVectorCandidates(
     >(`SELECT c.rowid,c.document_id,c.source_id,c.document_type,c.title,
       c.source_url,c.source_created_at,c.author,c.tags,c.relevance_score,c.embedding
       FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value
-      WHERE c.embedding IS NOT NULL AND ${visibleChunkClause("c")} AND ${metadata.clause}${clause}
+      WHERE c.embedding IS NOT NULL ${skipLowSignal ? `AND c.relevance_score IS NOT ${LOW_SIGNAL_RELEVANCE}` : ""} AND ${visibleChunkClause("c")} AND ${metadata.clause}${clause}
       ${tags.length ? `AND ${tags.join(" AND ")}` : ""}`);
     let head: SearchCandidate[] = [];
     let batch: Row[] = [];
@@ -125,19 +138,27 @@ export function scopedVectorCandidates(
         }
         return;
       }
-      for (const documentId of documentIds ? [...new Set(documentIds)] : [undefined]) {
-        let after = 0;
-        while (true) {
+      if (documentIds) {
+        const ids = [...new Set(documentIds)];
+        for (let from = 0; from < ids.length; from += DOCUMENTS_PER_LOOKUP) {
           scopeSearchCheckpoint(db);
-          const page = (
-            documentId === undefined
-              ? headerStatement.all(after, batchRows)
-              : documentHeaders.all(documentId, after, batchRows)
-          ).map((row) => row.rowid);
-          if (!page.length) break;
-          after = page.at(-1)!;
-          yield page;
+          const rowids = documentHeaders.all(
+            JSON.stringify(ids.slice(from, from + DOCUMENTS_PER_LOOKUP)),
+          );
+          for (let at = 0; at < rowids.length; at += batchRows) {
+            scopeSearchCheckpoint(db);
+            yield rowids.slice(at, at + batchRows);
+          }
         }
+        return;
+      }
+      let after = 0;
+      while (true) {
+        scopeSearchCheckpoint(db);
+        const page = headerStatement.all(after, batchRows).map((row) => row.rowid);
+        if (!page.length) break;
+        after = page.at(-1)!;
+        yield page;
       }
     }
     for (const page of pages()) {

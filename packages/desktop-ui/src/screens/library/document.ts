@@ -8,7 +8,9 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { canFollow, openAddress, originalAddresses } from "../../app/web-links.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
-import { Pictures } from "../../library/pictures.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
+import { captionNote } from "../../library/picture-caption.js";
+import { Pictures, RowPictures, type PreviewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { openDocument, openPerson, showNotes } from "../links.js";
@@ -26,7 +28,9 @@ import {
   readRecords,
   readSimilar,
   readTrail,
+  type Connection,
   type LibraryDocument,
+  type Paged,
   type TrailEvent,
 } from "./document-content.js";
 import {
@@ -100,6 +104,8 @@ function withoutTitleSegment(
 export class DocumentScreen extends Screen {
   readonly #app: App;
   readonly #pictures: Pictures;
+  readonly #rowPictures: RowPictures;
+  readonly #trailPictures: DocumentPictures;
   readonly #segmentNodes = new WeakMap<Segment, UiNode>();
   #id: string;
   #itemId: string | undefined;
@@ -128,6 +134,8 @@ export class DocumentScreen extends Screen {
     this.#known = known;
     this.#itemId = known.item;
     this.#pictures = this.adopt(new Pictures(app));
+    this.#rowPictures = this.adopt(new RowPictures(app));
+    this.#trailPictures = this.adopt(new DocumentPictures(app));
     this.own(app.library.subscribe(() => this.changed()));
     this.own(() => this.#request.abort());
     void this.#load();
@@ -222,9 +230,16 @@ export class DocumentScreen extends Screen {
     void read(readPeople(api, id), keep("people"));
     void read(readDates(api, id), keep("dates"));
     void read(readAnnotations(api, id), keep("annotations"));
-    void read(readOutbound(api, id), keep("outbound"));
-    void read(readInbound(api, id), keep("inbound"));
-    void read(readSimilar(api, id), keep("similar"));
+    const connections = (name: "outbound" | "inbound" | "similar") => {
+      const accept = keep(name);
+      return (page: Paged<Connection>): void => {
+        this.#rowPictures.load(page.items.map((each) => each.preview));
+        accept(page);
+      };
+    };
+    void read(readOutbound(api, id), connections("outbound"));
+    void read(readInbound(api, id), connections("inbound"));
+    void read(readSimilar(api, id), connections("similar"));
     void read(readRecords(api, id), keep("records"));
   }
 
@@ -247,6 +262,9 @@ export class DocumentScreen extends Screen {
       if (signal.aborted) return;
       const identity = (item: object): string =>
         "key" in item ? String(item.key) : String((item as { id: string }).id);
+      this.#rowPictures.load(
+        (page.items as readonly { preview?: PreviewRef | null }[]).map((item) => item.preview),
+      );
       const known = new Set((current.items as readonly object[]).map(identity));
       const added = (page.items as readonly object[]).filter((item) => !known.has(identity(item)));
       this.#surroundings = {
@@ -269,6 +287,9 @@ export class DocumentScreen extends Screen {
       const { signal } = this.#request;
       try {
         const trail = await readTrail(this.#app.library.api, this.#id);
+        await this.#trailPictures.load(
+          trail.flatMap((event) => event.doc?.documentId ?? event.record?.boundDocumentId ?? []),
+        );
         if (signal.aborted) return;
         this.#trail = trail;
       } catch (error) {
@@ -452,6 +473,8 @@ export class DocumentScreen extends Screen {
             facts,
             files: this.#files,
             surroundings: this.#surroundings,
+            pictures: this.#rowPictures,
+            trailPictures: this.#trailPictures,
             loading: this.#pending > 0,
             loadingMore: this.#loadingMore,
             failedMore: this.#failedMore,
@@ -466,6 +489,7 @@ export class DocumentScreen extends Screen {
         ui.stack(
           { gap: "loose" },
           this.#preview(document),
+          captionNote(document.caption),
           this.#attachmentTiles(loaded),
           this.#body(loaded),
         ),

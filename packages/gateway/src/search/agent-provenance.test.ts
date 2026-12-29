@@ -5,8 +5,10 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { computeContentHash } from "@omnesis/core";
+import { setDocumentCaption } from "../data/document-captions.js";
+import { setLabFlag } from "../lab/store.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import {
   getUrlTraversalHubSources,
@@ -36,10 +38,13 @@ let db: Database.Database;
 let dbPath: string;
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  setLabFlag(db, "imageUnderstanding", true);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   db.close();
   for (const suffix of ["", "-wal", "-shm"]) rmSync(dbPath + suffix, { force: true });
 });
@@ -890,4 +895,29 @@ describe("agent graph search evidence", () => {
     expect(tiny.paths).toHaveLength(0);
     expect(tiny.stopReasons).toContain("nodes");
   });
+});
+
+test("a picture in the graph context carries the start of its description, the hit none", () => {
+  const hit = doc("photo", { type: "attachment", body: "IMG_1.jpg" });
+  doc("email", { type: "email", body: "Two pictures from the trip" });
+  doc("second", { type: "attachment", body: "IMG_2.jpg" });
+  edge("photo", "email", "contains");
+  edge("second", "email", "contains");
+  for (const documentId of ["photo", "second"]) {
+    setDocumentCaption(db, {
+      documentId,
+      text: `A red kite ${"over a quiet harbour ".repeat(12)}at dusk.`,
+      pictureEtag: '"a"',
+      model: "vision-1",
+      promptVersion: 1,
+      createdAt: NOW,
+    });
+  }
+  const documents = search([hit])[0]!.provenance!.modelContext!.documents;
+  const described = documents.filter((document) => document.imageDescription);
+  expect(described.map((document) => document.documentId)).toEqual(["second"]);
+  expect(described[0]!.imageDescription).toMatch(
+    /^Image description \(written by AI\): A red kite/,
+  );
+  expect(described[0]!.imageDescription!.length).toBeLessThan(200);
 });

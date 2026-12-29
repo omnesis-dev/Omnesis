@@ -19,10 +19,27 @@ struct DesktopSharedReceipt: Decodable, Equatable {
         var documentId: String?
         var enrich: String?
         var refreshState: String?
+        /// The small copy of a shared picture, from a library that keeps one.
+        var preview: DocumentPreview?
     }
 
     let status: String
     let items: [Item]
+
+    var pictures: DocumentPictures {
+        var previews: [String: DocumentPreview] = [:]
+        for item in items {
+            if let id = item.documentId, let preview = item.preview { previews[id] = preview }
+        }
+        return DocumentPictures(previews: previews)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// A picture this version cannot read is left out, and the items it came with are still shown.
+    fileprivate func decodeIfPresent(_ type: DocumentPreview.Type, forKey key: Key) throws -> DocumentPreview? {
+        try? decode(type, forKey: key)
+    }
 }
 
 extension DesktopSharedReceipt.Item {
@@ -147,6 +164,7 @@ struct DesktopSharedItems: View {
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
         }
+        .documentPictures(known: receipt?.pictures ?? DocumentPictures())
         .task(id: Request(context: context?.id, revision: revision)) { await follow() }
     }
 
@@ -182,8 +200,10 @@ struct DesktopSharedItems: View {
 
     private func heading(_ item: DesktopSharedReceipt.Item) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            Image(systemName: item.symbol).font(.system(size: 15)).foregroundStyle(DesktopTheme.accent).frame(width: 20)
-                .accessibilityHidden(true)
+            DesktopDocumentIcon(documentId: item.documentId, context: context, size: 28, pictureSize: 40) {
+                Image(systemName: item.symbol).font(.system(size: 15)).foregroundStyle(DesktopTheme.accent).frame(width: 20)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayTitle).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
                     .lineLimit(2).multilineTextAlignment(.leading)

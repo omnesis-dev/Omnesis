@@ -107,6 +107,19 @@ final class DesktopApprovalReadTests: XCTestCase {
         XCTAssertEqual(center.count, 4)
     }
 
+    func testImageUnderstandingIsOnOnlyWhereTheLabSaysSo() async throws {
+        for (lab, expected) in [(#"{"imageUnderstanding":true}"#, true), (#"{"imageUnderstanding":false}"#, false), ("{}", false)] {
+            var routes = library(watches: false, tailscale: false)
+            routes["/status"] = "{\"lab\":\(lab)}"
+            ApprovalLibraryProtocol.serve(routes)
+            let center = DesktopApprovalCenter()
+            center.notifier = RecordingApprovalNotifier()
+            XCTAssertFalse(center.features.imageUnderstanding, "Off until the library says so")
+            await center.refresh(context: try context())
+            XCTAssertEqual(center.features.imageUnderstanding, expected, lab)
+        }
+    }
+
     func testASignalReadsOnlyItsTopic() async throws {
         ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
         let center = DesktopApprovalCenter()

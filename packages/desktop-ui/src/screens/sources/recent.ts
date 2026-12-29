@@ -17,16 +17,21 @@ const FEW = 5;
 const MANY = 50;
 
 const recent = z.object({
-  documents: z.array(
-    z.looseObject({
-      id: z.string(),
-      title: z.string().nullish(),
-      sourceCreatedAt: z.string().nullish(),
-      sourceUpdatedAt: z.string().nullish(),
-      preview: previewRef.nullish().catch(undefined),
-    }),
-  ),
+  // Absent for a source that keeps no documents.
+  documents: z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        title: z.string().nullish(),
+        sourceCreatedAt: z.string().nullish(),
+        sourceUpdatedAt: z.string().nullish(),
+        preview: previewRef.nullish().catch(undefined),
+      }),
+    )
+    .default([]),
 });
+
+type RecentItem = z.infer<typeof recent>["documents"][number];
 
 /** The newest items of a source, following along while it collects. */
 export class RecentItems extends Model {
@@ -34,7 +39,7 @@ export class RecentItems extends Model {
   readonly #sourceId: string;
   readonly #pictures: Pictures;
   #failed = false;
-  #items: z.infer<typeof recent>["documents"] | undefined;
+  #items: RecentItem[] | undefined;
   #all = false;
   #reads = 0;
 
@@ -43,6 +48,7 @@ export class RecentItems extends Model {
     this.#app = app;
     this.#sourceId = sourceId;
     this.#pictures = this.adopt(new Pictures(app));
+    this.own(app.library.followImageUnderstanding(() => this.changed()));
     this.every(REFRESH_MS, () => this.#read());
   }
 
@@ -83,24 +89,15 @@ export class RecentItems extends Model {
       },
       shown.map((item) => {
         const { preview } = item;
-        const picture = preview && this.#pictures.asset(preview);
         const changed = item.sourceUpdatedAt ?? item.sourceCreatedAt;
         return ui.row({
           name: `source-recent-${item.id}`,
           title: item.title?.trim() || "Untitled",
           subtitle: changed ? this.#app.formats.relative(changed) : undefined,
           onActivate: () => openDocument(this.#app, item.id, item),
-          trailing:
-            picture &&
-            ui.image({
-              asset: picture,
-              description: "",
-              ...(preview?.width && preview.height
-                ? { aspectRatio: preview.width / preview.height }
-                : {}),
-              maxHeight: 40,
-              rounded: true,
-            }),
+          trailing: this.#app.library.imageUnderstanding
+            ? this.#pictures.thumbnail(preview, item.title)
+            : this.#pictures.whole(preview, "", 40),
         });
       }),
     );
@@ -111,7 +108,7 @@ export class RecentItems extends Model {
     try {
       const { documents } = await this.#app.library.api.json(
         "GET",
-        `/documents/recent/${pathPart(this.#sourceId)}${query({ limit: this.#all ? MANY : FEW + 1 })}`,
+        `/sources/${pathPart(this.#sourceId)}/recent${query({ limit: this.#all ? MANY : FEW + 1 })}`,
         recent,
       );
       // An answer to an earlier question may hold fewer items than are asked for now.

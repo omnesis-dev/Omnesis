@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_image_search">Image search</string>
+    <string name="model_role_image_search_about">Finds photos and picture attachments by what they show. Reads the small copies your gateway keeps, with a model that understands both pictures and words. Text search works the same with or without it.</string>
+    <string name="model_role_image_descriptions">Image descriptions</string>
+    <string name="model_role_image_descriptions_about">Writes a short description of each photo and picture attachment, so text search and the assistant can use what it shows. Reads the small copies your gateway keeps, with a chat model that understands pictures.</string>
+</resources>

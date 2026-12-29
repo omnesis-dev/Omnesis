@@ -12,6 +12,7 @@ import {
 
 import {
   computeContentHash,
+  describeChatPicture,
   createLogger,
   normalizePhone,
   extractEmailsFromText,
@@ -327,6 +328,40 @@ export function whatsappChatLabel(
     return resolveOneToOnePartyName(jid, [], chat, contacts, lidPhoneMap, contactIndex);
   }
   return resolveGroupFallbackName(jid, [], chat, contacts, lidPhoneMap, contactIndex, isSelfJid);
+}
+
+/**
+ * The line that stands for a picture without text, named as the day document
+ * that carries it names its chat and its senders.
+ */
+export function describeWhatsAppPicture(
+  msg: StoredMessage,
+  day: { title: string; date: string },
+  chat: StoredChat | undefined,
+  contacts: Map<string, StoredContact>,
+  lidPhoneMap: Map<string, string>,
+  contactIndex: ContactIndex,
+): string {
+  const suffix = ` — ${day.date}`;
+  return describeChatPicture({
+    chat: day.title.endsWith(suffix) ? day.title.slice(0, -suffix.length) : day.title,
+    isGroup: chat?.isGroup === true,
+    ...(msg.fromMe
+      ? {}
+      : {
+          sender: resolveDisplayName(
+            msg.senderJid,
+            false,
+            msg.senderName,
+            contacts,
+            chat,
+            lidPhoneMap,
+            contactIndex,
+          ),
+        }),
+    date: day.date,
+    time: formatTime(msg.timestamp),
+  });
 }
 
 /**

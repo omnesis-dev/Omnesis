@@ -379,6 +379,7 @@ const EXPECTED_INVENTORY = [
   "/search/diversity/maxPerSourceInTopK [number]",
   "/search/diversity/topK [number]",
   "/search/embedderPrefixes/enabled [boolean]",
+  "/search/image/weight [number]",
   "/search/lexicalIndex/deltaMaxPostings [number]",
   "/search/parallelReads/enabled [boolean]",
   "/search/parallelReads/maxThreads [number]",
@@ -438,6 +439,14 @@ function renderedLeaves(node: ConfigNode, acc: ConfigLeafNode[] = []): ConfigLea
 }
 
 describe("describeConfigSchema", () => {
+  it("names the picture knobs only while image understanding is on", () => {
+    const paths = (on: boolean) =>
+      flattenConfigNodes(describeConfigSchema({ imageUnderstanding: on })).map((n) => n.path);
+    const off = paths(false);
+    expect(flattenConfigNodes(describeConfigSchema()).map((n) => n.path)).toEqual(off);
+    expect(paths(true).filter((path) => !off.includes(path))).toEqual(["/search/image/weight"]);
+  });
+
   it("omits backend-only retrieval settings without adding a portal group", () => {
     const descriptor = describeConfigSchema();
     const agent = descriptor.children.find((node) => node.key === "agent");
@@ -463,7 +472,7 @@ describe("describeConfigSchema", () => {
   });
 
   it("describes the firing approval default and the deprecated spelling's inheritance", () => {
-    const leaves = renderedLeaves(describeConfigSchema());
+    const leaves = renderedLeaves(describeConfigSchema({ imageUnderstanding: true }));
     const canonicalPath = ["gateway", "watch", "maxAutoApprovedFiringsPerDay"];
     const legacyPath = ["gateway", "watchV2", "maxAutoApprovedFiringsPerDay"];
     const byPath = new Map(leaves.map((leaf) => [leaf.path.join("/"), leaf]));
@@ -477,16 +486,18 @@ describe("describeConfigSchema", () => {
   });
 
   it("matches the config knob inventory (update when you add/remove/relocate a knob)", () => {
-    const actual = flattenConfigNodes().map(inventoryLine).sort();
+    const actual = flattenConfigNodes(describeConfigSchema({ imageUnderstanding: true }))
+      .map(inventoryLine)
+      .sort();
     expect(actual).toEqual(EXPECTED_INVENTORY);
   });
 
   it("renders every config knob that isn't owned by another portal page", () => {
     // By construction the generated page renders exactly the non-owned leaves.
     // This guards the inverse: nothing rendered is also declared owned-elsewhere.
-    const flat = flattenConfigNodes();
+    const flat = flattenConfigNodes(describeConfigSchema({ imageUnderstanding: true }));
     const ownedPointers = new Set(flat.filter((f) => f.ownedBy).map((f) => f.path));
-    const renderedPointers = renderedLeaves(describeConfigSchema()).map(
+    const renderedPointers = renderedLeaves(describeConfigSchema({ imageUnderstanding: true })).map(
       (n) => "/" + n.path.join("/"),
     );
     for (const p of renderedPointers) {
@@ -496,7 +507,7 @@ describe("describeConfigSchema", () => {
 
   it("has no stale ownership entries — every owned path matches a real schema node", () => {
     const ownedPointers = new Set(
-      flattenConfigNodes()
+      flattenConfigNodes(describeConfigSchema({ imageUnderstanding: true }))
         .filter((f) => f.ownedBy)
         .map((f) => f.path),
     );
@@ -507,7 +518,7 @@ describe("describeConfigSchema", () => {
   });
 
   it("gives every rendered leaf a .describe() hint", () => {
-    const missing = renderedLeaves(describeConfigSchema())
+    const missing = renderedLeaves(describeConfigSchema({ imageUnderstanding: true }))
       .filter((n) => !n.description)
       .map((n) => "/" + n.path.join("/"));
     expect(missing, `add .describe() to: ${missing.join(", ")}`).toEqual([]);
@@ -515,7 +526,10 @@ describe("describeConfigSchema", () => {
 
   it("classifies leaf kinds + constraints from the zod schema", () => {
     const byPath = new Map(
-      renderedLeaves(describeConfigSchema()).map((n) => ["/" + n.path.join("/"), n]),
+      renderedLeaves(describeConfigSchema({ imageUnderstanding: true })).map((n) => [
+        "/" + n.path.join("/"),
+        n,
+      ]),
     );
 
     const cycle = byPath.get("/indexer/cycleInterval");
@@ -546,7 +560,9 @@ describe("describeConfigSchema", () => {
   });
 
   it("truncates owned subtrees — no rendered leaf lives under an owned path", () => {
-    const rendered = renderedLeaves(describeConfigSchema()).map((n) => "/" + n.path.join("/"));
+    const rendered = renderedLeaves(describeConfigSchema({ imageUnderstanding: true })).map(
+      (n) => "/" + n.path.join("/"),
+    );
     for (const prefix of [
       "/inference",
       "/sources/*/params",
@@ -560,7 +576,9 @@ describe("describeConfigSchema", () => {
   });
 
   it("walks record nesting (search → boosts → typeBoosts)", () => {
-    const entry = flattenConfigNodes().find((f) => f.path === "/search/boosts/typeBoosts/*");
+    const entry = flattenConfigNodes(describeConfigSchema({ imageUnderstanding: true })).find(
+      (f) => f.path === "/search/boosts/typeBoosts/*",
+    );
     expect(entry, "a record value nested under an object should flatten to a leaf").toBeDefined();
     expect(entry?.kind).toBe("number");
   });
@@ -575,7 +593,9 @@ describe("describeConfigSchema", () => {
 
   /** Rendered fixed-shape leaves (no `*` record slot in the path). */
   function fixedShapeLeaves(): ConfigLeafNode[] {
-    return renderedLeaves(describeConfigSchema()).filter((n) => !n.path.includes("*"));
+    return renderedLeaves(describeConfigSchema({ imageUnderstanding: true })).filter(
+      (n) => !n.path.includes("*"),
+    );
   }
 
   it("gives every fixed-shape leaf a default (or lists it as having none)", () => {
@@ -602,7 +622,7 @@ describe("describeConfigSchema", () => {
   });
 
   it("explains every rendered leaf that has no literal default", () => {
-    const unexplained = renderedLeaves(describeConfigSchema())
+    const unexplained = renderedLeaves(describeConfigSchema({ imageUnderstanding: true }))
       .filter((n) => n.default === undefined && !n.unsetDescription)
       .map((n) => "/" + n.path.join("/"));
     expect(unexplained, `describe unset behavior for: ${unexplained.join(", ")}`).toEqual([]);
@@ -610,7 +630,10 @@ describe("describeConfigSchema", () => {
 
   it("describes every source-setting precedence tier without making sources.default inherit itself", () => {
     const byPath = new Map(
-      renderedLeaves(describeConfigSchema()).map((node) => ["/" + node.path.join("/"), node]),
+      renderedLeaves(describeConfigSchema({ imageUnderstanding: true })).map((node) => [
+        "/" + node.path.join("/"),
+        node,
+      ]),
     );
     const sync = byPath.get("/sources/*/syncInterval")?.unsetDescription;
     const maxAge = byPath.get("/sources/*/maxAge")?.unsetDescription;

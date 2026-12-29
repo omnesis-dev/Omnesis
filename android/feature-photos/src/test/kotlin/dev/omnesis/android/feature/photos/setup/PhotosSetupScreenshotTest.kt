@@ -92,6 +92,9 @@ class PhotosSetupScreenshotTest {
     @Test fun setup_page_light() = capture("photos_setup_page", dark = false, page())
     @Test fun setup_page_dark() = capture("photos_setup_page", dark = true, page())
 
+    @Test fun setup_image_understanding_light() =
+        capture("photos_setup_image_understanding", dark = false, page(copy = photosSetupCopy(imageUnderstanding = true)))
+
     @Test fun setup_waiting_light() = capture("photos_setup_waiting", dark = false, page(busy = SetupBusy.WAITING_FOR_SYSTEM))
     @Test fun setup_waiting_dark() = capture("photos_setup_waiting", dark = true, page(busy = SetupBusy.WAITING_FOR_SYSTEM))
 

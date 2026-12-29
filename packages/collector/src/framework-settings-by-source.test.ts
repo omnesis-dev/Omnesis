@@ -13,7 +13,12 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { frameworkSettingsFor, isDrivenByHost, serializeDescriptor } from "@omnesis/source-sdk";
+import {
+  frameworkSettingsFor,
+  isDrivenByHost,
+  keepsPictureCopies,
+  serializeDescriptor,
+} from "@omnesis/source-sdk";
 import { allDefinitions, extractDescriptors } from "./source-descriptors.js";
 
 const SCHEDULED = ["syncInterval", "maxAge"];
@@ -24,20 +29,21 @@ const ATTACHMENTS = [
   "attachmentMaxTextLength",
 ];
 
+/** A source that keeps small copies of the pictures attached to its items. */
+const PICTURES = [
+  "extractAttachments",
+  "documentPreviews",
+  "attachmentTypes",
+  "attachmentMaxSizeBytes",
+  "attachmentMaxTextLength",
+];
+
 const EXPECTED: Record<string, string[]> = {
   antigravity: SCHEDULED,
   "apple-calendar": SCHEDULED,
   "apple-call-log": SCHEDULED,
   "apple-contacts": ["syncInterval"],
-  "apple-imessage": [
-    "syncInterval",
-    "maxAge",
-    "extractAttachments",
-    "documentPreviews",
-    "attachmentTypes",
-    "attachmentMaxSizeBytes",
-    "attachmentMaxTextLength",
-  ],
+  "apple-imessage": [...SCHEDULED, ...PICTURES],
   "apple-notes": SCHEDULED,
   "apple-reminders": SCHEDULED,
   "apple-voicemail": SCHEDULED,
@@ -51,30 +57,30 @@ const EXPECTED: Record<string, string[]> = {
   "enable-banking-accounts": SCHEDULED,
   github: SCHEDULED,
   "github-commits": SCHEDULED,
-  gmail: [...SCHEDULED, ...ATTACHMENTS],
+  gmail: [...SCHEDULED, ...PICTURES],
   "google-activity": SCHEDULED,
   "google-calendar": SCHEDULED,
   "google-contacts": ["syncInterval"],
-  "google-drive": [...SCHEDULED, ...ATTACHMENTS],
+  "google-drive": [...SCHEDULED, ...PICTURES],
   "granola-meetings": SCHEDULED,
   // Pushed to the gateway by the agent harness: nothing to schedule, but
   // what arrives is still aged out.
   hermes: ["maxAge"],
-  imap: [...SCHEDULED, ...ATTACHMENTS],
+  imap: [...SCHEDULED, ...PICTURES],
   immich: SCHEDULED,
   kondo: SCHEDULED,
   "local-files": [...SCHEDULED, ...ATTACHMENTS],
   "lunchflow-accounts": SCHEDULED,
-  maildir: [...SCHEDULED, ...ATTACHMENTS],
+  maildir: [...SCHEDULED, ...PICTURES],
   "notion-databases": SCHEDULED,
   "notion-pages": SCHEDULED,
   "obsidian-notes": SCHEDULED,
   "omatel-calls": SCHEDULED,
   "omatel-messages": SCHEDULED,
-  onedrive: [...SCHEDULED, ...ATTACHMENTS],
+  onedrive: [...SCHEDULED, ...PICTURES],
   openclaw: ["maxAge"],
   "outlook-calendar": SCHEDULED,
-  "outlook-email": [...SCHEDULED, ...ATTACHMENTS],
+  "outlook-email": [...SCHEDULED, ...PICTURES],
   "paperless-documents": SCHEDULED,
   pi: SCHEDULED,
   plaid: SCHEDULED,
@@ -85,11 +91,11 @@ const EXPECTED: Record<string, string[]> = {
   slack: SCHEDULED,
   "slack-session": SCHEDULED,
   "strava-activities": SCHEDULED,
-  "telegram-messages": [...SCHEDULED, ...ATTACHMENTS],
+  "telegram-messages": [...SCHEDULED, ...PICTURES],
   things: SCHEDULED,
   // Pushed by the browser extension and the Safari extension.
   web: ["maxAge"],
-  "whatsapp-messages": [...SCHEDULED, ...ATTACHMENTS],
+  "whatsapp-messages": [...SCHEDULED, ...PICTURES],
 };
 
 const descriptors = allDefinitions.flatMap(extractDescriptors);
@@ -100,15 +106,21 @@ describe("Omnesis's settings for every source", () => {
   });
 
   test.each(descriptors.map((d) => [String(d.id), d] as const))("%s", (id, descriptor) => {
-    const offered = frameworkSettingsFor(serializeDescriptor(descriptor)).map((s) => s.name);
+    const names = (imageUnderstanding: boolean) =>
+      frameworkSettingsFor(serializeDescriptor(descriptor), imageUnderstanding).map((s) => s.name);
+    const offered = names(true);
     expect(offered).toEqual(EXPECTED[id]);
+    // Without the experiment, only a source that makes previews offers the choice.
+    expect(names(false)).toEqual(
+      offered.filter((name) => name !== "documentPreviews" || descriptor.documentPreviews === true),
+    );
     // Each one offered is one the source acts on: the interval only for a
     // source the collector schedules (the sync engine never arms a timer for
     // any other), attachment limits only for one that reads attachments,
     // previews only for one that makes them.
     expect(offered.includes("syncInterval")).toBe(isDrivenByHost(descriptor));
     expect(offered.includes("extractAttachments")).toBe(descriptor.readsAttachments === true);
-    expect(offered.includes("documentPreviews")).toBe(descriptor.documentPreviews === true);
+    expect(offered.includes("documentPreviews")).toBe(keepsPictureCopies(descriptor, true));
     expect(offered.includes("maxAge")).toBe(descriptor.maxAgeApplies !== false);
   });
 });

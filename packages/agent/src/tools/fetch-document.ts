@@ -14,6 +14,7 @@
 import { z } from "zod";
 
 import { instantSafeEnd } from "../local-times.js";
+import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
@@ -57,6 +58,8 @@ export type FetchDocumentArgs = z.infer<typeof fetchDocumentArgsSchema>;
 
 export interface FetchDocumentToolDeps {
   port: DocumentPort;
+  /** Whether Image Understanding is on, so a document can carry a `caption`; absent means off. */
+  imageUnderstanding?: () => boolean;
   citationReads?: CitationReads;
   /**
    * Body characters returned when a call names no `maxContentChars`. Unset
@@ -76,15 +79,19 @@ export function documentPagingNote(maxChars: number | undefined): string {
 export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle {
   return {
     name: "fetch_document",
-    description:
-      "Fetch the full body of a previously surfaced document. Returns the " +
-      "document plus, if asked, its neighbors in the reference graph. Call " +
-      "this when a search snippet is insufficient — don't fetch every " +
-      "candidate, only the ones likely to answer the question." +
-      (deps.port.supportsKnowledgeAliases
-        ? " Also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. A knowledgeContext overlay separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly into fetch tools, without adding wiki: or any other prefix. Missing or stale projections are unavailable, so use search instead."
-        : "") +
-      documentPagingNote(deps.defaultMaxContentChars),
+    get description() {
+      return (
+        "Fetch the full body of a previously surfaced document. Returns the " +
+        "document plus, if asked, its neighbors in the reference graph. Call " +
+        "this when a search snippet is insufficient — don't fetch every " +
+        "candidate, only the ones likely to answer the question." +
+        (deps.port.supportsKnowledgeAliases
+          ? " Also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. A knowledgeContext overlay separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly into fetch tools, without adding wiki: or any other prefix. Missing or stale projections are unavailable, so use search instead."
+          : "") +
+        (deps.imageUnderstanding?.() ? CAPTION_NOTE : "") +
+        documentPagingNote(deps.defaultMaxContentChars)
+      );
+    },
     schema: fetchDocumentArgsSchema,
     summarize(args: unknown): string | undefined {
       if (!args || typeof args !== "object") return undefined;

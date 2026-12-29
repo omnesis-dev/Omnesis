@@ -9,7 +9,14 @@ import {
   parseSourceKey,
   validateDocumentTemporalProjectionContracts,
 } from "@omnesis/core";
-import { SourceId, sourceTypeOf, type DocumentInput, type Scope } from "@omnesis/types";
+import {
+  SourceId,
+  sourceTypeOf,
+  type DocumentInput,
+  type ResyncContent,
+  type Scope,
+} from "@omnesis/types";
+import { admitContentPassDocuments } from "../../data/content-pass-admission.js";
 import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
 import {
   captureAbsenceImportPolicy,
@@ -41,6 +48,7 @@ import {
   lookupDocumentIdsBySourceUrl,
   getSourceStats,
   getSourceStatsBulk,
+  contentPassIsLive,
   getWipeEpoch,
   type UpsertWithCursorArgs,
   type SnapshotAbsenceOutcome,
@@ -260,6 +268,8 @@ interface CursorUpsertRequest {
     /** The source version the host sent with the page; absent from a host that sends none. */
     sourceVersion?: number;
     fullReadComplete?: boolean;
+    /** The content pass this page belongs to; its documents add and never rewrite. */
+    contentPass?: { content: ResyncContent; requestedAt: string };
   };
 }
 
@@ -275,7 +285,9 @@ interface CursorUpsertResult {
   /** Set when a newer sync attempt or wipe revoked this page's write authority. */
   rejected?: true;
   /** The page was refused for a lease conflict, invalid inventory, or changed constructor parameters. */
-  reason?: "lease" | "inventory" | "parameters";
+  reason?: "lease" | "inventory" | "parameters" | "content-pass";
+  /** For a page of a content pass: the documents it stored. The others were stored already, or have no stored parent. */
+  written?: string[];
   /** Set when the page carried a snapshot its device had no authority to reconcile. */
   reconcileDeferred?: true;
   /** Set when explicit tombstones were withheld because another replica holds deletion authority. */
@@ -1075,7 +1087,28 @@ export class DocumentService {
     if (rawDocuments.length > 0) {
       this.enforceWriteScope(args.callerScopes, rawDocuments);
     }
-    const documents =
+    const pass = body.contentPass;
+    if (
+      pass &&
+      (args.reconcileAuthority === false ||
+        !contentPassIsLive(
+          this.deps.db,
+          body.sourceId,
+          args.streamId ?? "",
+          pass.content,
+          pass.requestedAt,
+        ))
+    ) {
+      return {
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+        rejected: true,
+        reason: "content-pass",
+      };
+    }
+    const capturable =
       rawDocuments.length > 0
         ? await redactWebDocuments(
             partitionCapturableDocuments(
@@ -1084,6 +1117,9 @@ export class DocumentService {
             ).kept,
           )
         : rawDocuments;
+    const documents = pass
+      ? admitContentPassDocuments(this.deps.db, capturable, args.streamId ?? "")
+      : capturable;
     this.assertDocumentBatchContracts(
       documents,
       { [body.sourceId]: args.streamId ?? "" },
@@ -1229,7 +1265,10 @@ export class DocumentService {
         cursor: body.cursor as UpsertWithCursorArgs["cursor"],
         cursorDeviceId: args.cursorDeviceId,
         streamId: args.streamId,
-        replicaVersionPolicy: args.replicaVersionPolicy,
+        // A pass's document was admitted for holding more than the stored one,
+        // which a version order between equal versions would not see.
+        replicaVersionPolicy: pass ? undefined : args.replicaVersionPolicy,
+        requireStoredParents: pass ? true : undefined,
         wipeEpoch: body.wipeEpoch,
         pendingPageId: body.pendingPageId,
         consentExpiresAt: body.consentExpiresAt,
@@ -1362,6 +1401,7 @@ export class DocumentService {
     return {
       membershipInventory: result.membershipInventory,
       ingested: acceptedDocuments.length,
+      ...(pass ? { written: acceptedDocuments.map((document) => document.externalId) } : {}),
       // Older collectors add this field to every page's deletion counter.
       // Omitting it turns the counter into NaN even on pages with no snapshot.
       reconciledDeleted: 0,

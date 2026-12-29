@@ -179,12 +179,23 @@ data class SourceActionNote(val kind: Kind, val names: Map<String, String>) {
     }
 
     private fun resyncText(res: Resources, outcome: SourceResyncOutcome): String {
+        val text = resyncVerdict(res, outcome)
+        return if (outcome.narrow == false) res.getString(R.string.resync_content_whole_source_note, text) else text
+    }
+
+    private fun resyncVerdict(res: Resources, outcome: SourceResyncOutcome): String {
+        // Reading one kind of content alone starts when the sync under way ends; a whole resync asked meanwhile does not.
+        val follows = outcome.narrow == true && outcome.skipped.isNotEmpty()
         fun verdict(ids: List<String>, one: Int, many: Int = one): String? =
             if (ids.isEmpty()) null else res.getString(if (ids.size == 1) one else many, ids.joinToString(", ") { nameOf(it) })
         val verdicts = listOfNotNull(
             verdict(outcome.deviceIds, R.string.source_admin_resync_sent_to),
             verdict(outcome.restarting, R.string.source_admin_resync_restarting),
-            verdict(outcome.skipped, R.string.source_admin_resync_already_one, R.string.source_admin_resync_already_many),
+            if (follows) {
+                verdict(outcome.skipped, R.string.source_admin_resync_after_sync)
+            } else {
+                verdict(outcome.skipped, R.string.source_admin_resync_already_one, R.string.source_admin_resync_already_many)
+            },
             verdict(outcome.disabled, R.string.source_admin_resync_paused),
         ).joinToString("; ")
         // No device in any list means none was online to take the command; the sync waits for one.
@@ -192,7 +203,7 @@ data class SourceActionNote(val kind: Kind, val names: Map<String, String>) {
         val head = res.getString(
             when {
                 outcome.deviceIds.isNotEmpty() || outcome.restarting.isNotEmpty() -> R.string.source_admin_resync_started
-                outcome.skipped.isNotEmpty() -> R.string.source_admin_resync_skipped
+                outcome.skipped.isNotEmpty() && !follows -> R.string.source_admin_resync_skipped
                 else -> R.string.source_admin_resync_queued
             },
             verdicts,

@@ -84,6 +84,65 @@ describe("rrfFuse with a temporal list", () => {
   });
 });
 
+describe("rrfFuse with an image list", () => {
+  const OPTS = {
+    k: 60,
+    bm25Weight: 1,
+    vectorWeight: 1,
+    imageWeight: 1,
+    temporalWeight: 1,
+    limit: 10,
+    topRankBonus: 0,
+    nearTopRankBonus: 0,
+  };
+
+  test("marks a document found by its picture and interleaves it with text", () => {
+    const results = rrfFuse(
+      [makeCandidate("a", 1), makeCandidate("b", 2)],
+      [],
+      OPTS,
+      [],
+      [makeCandidate("photo", 1, { chunkRowid: 40, score: 1 })],
+    );
+    expect(
+      results
+        .map((r) => r.documentId)
+        .slice(0, 2)
+        .sort(),
+    ).toEqual(["a", "photo"]);
+    const photo = results.find((r) => r.documentId === "photo")!;
+    expect(photo.imageMatch).toBe(true);
+    expect(photo.scoreBreakdown).toMatchObject({ imageRank: 1, imageStrength: 1 });
+    expect(results.find((r) => r.documentId === "a")).not.toHaveProperty("imageMatch");
+  });
+
+  test("ranks a picture whose text and time also match above either alone", () => {
+    const results = rrfFuse(
+      [makeCandidate("text", 1), makeCandidate("both", 2)],
+      [],
+      OPTS,
+      [makeCandidate("both", 2)],
+      [makeCandidate("picture", 1), makeCandidate("both", 2, { score: 1 })],
+    );
+    expect(results[0]!.documentId).toBe("both");
+    expect(results[0]!.scoreBreakdown).toMatchObject({
+      bm25Rank: 2,
+      temporalRank: 2,
+      imageRank: 2,
+    });
+  });
+
+  test("puts a doubtful picture below the best text and a sure one beside it", () => {
+    const text = [makeCandidate("t1", 1), makeCandidate("t2", 1), makeCandidate("t3", 30)];
+    const order = (strength: number) =>
+      rrfFuse(text, [], OPTS, [], [makeCandidate("photo", 1, { score: strength })]).map(
+        (r) => r.documentId,
+      );
+    expect(order(0.5).at(-1)).toBe("photo");
+    expect(order(1).at(-1)).toBe("t3");
+  });
+});
+
 describe("rrfFuse", () => {
   test("combines BM25 and vector results", () => {
     const bm25 = [makeCandidate("a", 1), makeCandidate("b", 2), makeCandidate("c", 3)];

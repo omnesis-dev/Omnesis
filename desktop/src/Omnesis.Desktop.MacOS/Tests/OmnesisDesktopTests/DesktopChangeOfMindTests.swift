@@ -3,6 +3,7 @@
 
 import AppKit
 import DesktopCore
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -244,9 +245,25 @@ final class DesktopChangeOfMindTests: XCTestCase {
         XCTAssertTrue(DesktopModelCapabilityPage.needsConfirmation(local, role: "embedder"))
         XCTAssertFalse(DesktopModelCapabilityPage.needsConfirmation(local, role: "agent"))
         XCTAssertTrue(DesktopModelCapabilityPage.needsConfirmation(remote, role: "agent"))
-        XCTAssertEqual(DesktopModelCapabilityPage.confirmationTitle(local), "Use Demo Search?")
-        XCTAssertTrue(DesktopModelCapabilityPage.confirmation(local, role: "embedder").contains("prepares everything in your library again"))
-        XCTAssertFalse(DesktopModelCapabilityPage.confirmation(remote, role: "agent").contains("again"))
+        XCTAssertEqual(DesktopModelCapabilityPage.confirmationTitle(local, role: "embedder", recipient: ""), "Use Demo Search?")
+        XCTAssertTrue(DesktopModelCapabilityPage.confirmation(local, role: "embedder", recipient: "")
+            .contains("prepares everything in your library again"))
+        let sent = DesktopModelCapabilityPage.confirmation(remote, role: "agent", recipient: "Example AI")
+        XCTAssertTrue(sent.hasPrefix("Example AI receives what Omnesis needs for this work."))
+        XCTAssertFalse(sent.contains("again"))
+    }
+
+    func testAModelThatSearchesPicturesSaysThatCopiesAreSent() {
+        let role = DesktopImageSearch.role
+        let remote = DesktopModelChoice(id: "demo/one", title: "One", onHost: false, apply: .assign("demo/one"), provider: "Example AI")
+        XCTAssertTrue(DesktopModelCapabilityPage.needsConfirmation(remote, role: role))
+        XCTAssertEqual(
+            DesktopModelCapabilityPage.confirmationTitle(remote, role: role, recipient: "Example AI"),
+            PictureCopy.sendCopiesQuestion("Example AI")
+        )
+        let sent = DesktopModelCapabilityPage.confirmation(remote, role: role, recipient: "Example AI")
+        XCTAssertTrue(sent.contains("will receive the small copy of every picture Omnesis keeps"))
+        XCTAssertTrue(sent.contains("Originals are not sent."))
     }
 
     func testAProblemStandsWhileItsSourceTriesAgain() throws {

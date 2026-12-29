@@ -6,6 +6,7 @@ import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
 import { deviceInSentence, hereOrThere, deviceName, sourceName } from "./identity.js";
+import { askWhatToRead, contentsOf, type Content, type Reading } from "./read-again.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -127,11 +128,34 @@ export class SourceActions extends Model {
     });
   }
 
+  /** Reads only the pictures or the PDFs of a source again, after an attempt that stopped early. */
+  readContent(source: SourceRow, content: Content): Promise<void> {
+    return this.#read(source, this.#name(source), { mode: "in-place", content }, undefined);
+  }
+
+  /** Stops reading only the pictures or the PDFs. What it already brought stays. */
+  async stopReading(source: SourceRow, content: Content): Promise<void> {
+    await this.#perform({
+      source,
+      working: "Stopping…",
+      done: "Stopped",
+      failure: `Couldn’t stop reading ${this.#name(source)}`,
+      run: ({ id }) =>
+        this.#send("POST", `/admin/sources/${pathPart(id)}/content-passes/${content}/cancel`),
+    });
+  }
+
   async readAgain(source: SourceRow, deviceId?: string): Promise<void> {
     const app = this.#app;
     const name = this.#name(source);
     const startsOver = policyOf(app, source).startsOver;
     const where = deviceId === undefined ? "" : ` on ${deviceInSentence(app, deviceId)}`;
+    const contents = contentsOf(source);
+    if (contents.length > 0) {
+      const answer = await askWhatToRead(app, { name, where, startsOver, contents });
+      if (answer) await this.#read(source, name, answer, deviceId);
+      return;
+    }
     const choice = await app.nav.alert(
       `Read ${name} again${where}?`,
       startsOver
@@ -153,14 +177,23 @@ export class SourceActions extends Model {
       "source-read-again",
     );
     if (choice !== "in-place" && choice !== "from-scratch") return;
+    await this.#read(source, name, { mode: choice }, deviceId);
+  }
+
+  async #read(
+    source: SourceRow,
+    name: string,
+    reading: Reading,
+    deviceId: string | undefined,
+  ): Promise<void> {
     await this.#perform({
       source,
-      working: choice === "in-place" ? "Starting…" : "Starting over…",
+      working: reading.mode === "in-place" ? "Starting…" : "Starting over…",
       done: "Reading again",
       failure: `Couldn’t read ${name} again`,
       run: ({ id }) =>
         this.#send("POST", `/admin/sources/${pathPart(id)}/resync`, {
-          mode: choice,
+          ...reading,
           ...(deviceId === undefined ? {} : { deviceId }),
         }),
     });

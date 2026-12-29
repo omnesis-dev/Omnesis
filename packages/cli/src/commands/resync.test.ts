@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { renderUsage, type CommandDef } from "citty";
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 
 vi.mock("../utils.js", async (importOriginal) => {
@@ -13,6 +14,7 @@ vi.mock("../utils.js", async (importOriginal) => {
   };
 });
 
+import { withoutHiddenOptions } from "../hidden-options.js";
 import { gatewayFetch, gatewayJson } from "../utils.js";
 import {
   confirmMessage,
@@ -541,6 +543,129 @@ describe("sources resync", () => {
       message: expect.stringContaining("there is nothing of its own to delete"),
     });
     expect(gatewayFetch).not.toHaveBeenCalled();
+  });
+
+  describe("--only", () => {
+    let lab: object | undefined;
+    beforeEach(() => {
+      lab = { imageUnderstanding: true };
+    });
+    const listed = (...items: AdminSourceEntry[]) =>
+      (gatewayJson as Mock).mockImplementation((path: string) =>
+        Promise.resolve(
+          path === "/status" ? { lab } : { items: path === "/admin/sources" ? items : devices },
+        ),
+      );
+    const answer = (body: Record<string, unknown>) =>
+      (gatewayFetch as Mock).mockResolvedValue(
+        jsonResponse(200, {
+          ok: true,
+          mode: "in-place",
+          scope: "source",
+          deviceIds: [],
+          restarting: [],
+          skipped: [],
+          disabled: [],
+          ...body,
+        }),
+      );
+    const mailSource: AdminSourceEntry = {
+      ...exclusiveSource,
+      resyncContents: [
+        { content: "pictures", narrow: true, note: "may-miss-expired" },
+        { content: "pdfs", narrow: false, note: "whole-source" },
+      ],
+    };
+
+    test("sends the content beside the mode, and says only those files are read", async () => {
+      listed(mailSource);
+      answer({ content: "pictures", narrow: true, deviceIds: ["dev-laptop"] });
+      await run({ _: [mailSource.id], only: "pictures" });
+      expect(gatewayFetch).toHaveBeenCalledWith(
+        "/admin/sources/mail-synth%3Amaya%40example.com/resync",
+        { method: "POST", body: JSON.stringify({ mode: "in-place", content: "pictures" }) },
+      );
+      expect(logged[0]).toContain("Resync sent to Maya-Laptop:");
+      expect(logged[1]).toContain("Only its pictures are read; nothing was deleted.");
+      expect(logged[1]).toContain("no longer keeps");
+    });
+
+    test("says so when the whole source is read again", async () => {
+      listed(mailSource);
+      answer({ content: "pdfs", narrow: false, deviceIds: ["dev-laptop"] });
+      await run({ _: [mailSource.id], only: "pdfs" });
+      expect(logged[1]).toContain("Its PDFs cannot be read alone, so everything is read again");
+    });
+
+    test("a device that is mid-sync reads them next", async () => {
+      listed(mailSource);
+      answer({ content: "pictures", narrow: true, skipped: ["dev-laptop"] });
+      await run({ _: [mailSource.id], only: "pictures" });
+      expect(logged[0]).toContain(
+        "Resync queued; Maya-Laptop was already syncing and will read them next",
+      );
+    });
+
+    test("one device of a partitioned source can be asked, one of a shared source cannot", async () => {
+      const resyncContents = [{ content: "pictures" as const, narrow: true }];
+      listed({ ...partitionedSource, resyncContents }, { ...replicatedSource, resyncContents });
+      answer({ scope: "stream", content: "pictures", narrow: true });
+      await run({ _: [partitionedSource.id], device: "Maya-Laptop", only: "pictures" });
+      expect(gatewayFetch).toHaveBeenCalledWith("/admin/sources/health-synth%3Ame/resync", {
+        method: "POST",
+        body: JSON.stringify({ deviceId: "dev-laptop", mode: "in-place", content: "pictures" }),
+      });
+      await expect(
+        run({ _: [replicatedSource.id], device: "Studio-Mini", only: "pictures" }),
+      ).rejects.toMatchObject({ exitCode: 2, message: expect.stringContaining("share") });
+      expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([undefined, {}, { imageUnderstanding: false }])(
+      "is an unknown option while Image Understanding is off (%j)",
+      async (flags) => {
+        lab = flags;
+        listed(mailSource);
+        const refusal = await run({ _: [mailSource.id], only: "pictures" }).catch((error) => error);
+        expect(refusal.exitCode).toBe(2);
+        expect(refusal.message).toBe(
+          "Unknown option: --only\nAvailable options: --device, --from-scratch, --fromScratch, --help, --json, --version, --yes",
+        );
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      },
+    );
+
+    test("is an unknown option to a gateway whose status cannot be read", async () => {
+      (gatewayJson as Mock).mockRejectedValue(new Error("offline"));
+      await expect(run({ _: [mailSource.id], only: "pictures" })).rejects.toMatchObject({
+        message: expect.stringContaining("Unknown option: --only"),
+      });
+    });
+
+    test("no help names it", async () => {
+      const usage = await renderUsage(withoutHiddenOptions(resyncCommand as CommandDef));
+      expect(usage).toContain("--from-scratch");
+      expect(usage).not.toMatch(/--only|pictures|pdf/i);
+      const bare = await run({ _: [] }).catch((error) => error);
+      expect(bare.message).not.toMatch(/--only|pictures|pdf/i);
+    });
+
+    test("is refused before any request where it cannot apply", async () => {
+      listed(mailSource, handoffSource);
+      const refused = (args: Record<string, unknown>, message: string) =>
+        expect(run(args)).rejects.toMatchObject({
+          exitCode: 2,
+          message: expect.stringContaining(message),
+        });
+      await refused({ _: [mailSource.id], only: "videos" }, "--only takes pictures or pdfs");
+      await refused({ _: [mailSource.id], only: "pdfs", "from-scratch": true }, "--from-scratch");
+      // A listing that offers nothing may come from a gateway that would read everything again.
+      await refused(
+        { _: [mailSource.id, handoffSource.id], only: "pictures" },
+        "No resync limited to pictures for notes-synth:local.",
+      );
+      expect(gatewayFetch).not.toHaveBeenCalled();
+    });
   });
 
   test("in place is never sent to a gateway whose listing names no resync modes", async () => {

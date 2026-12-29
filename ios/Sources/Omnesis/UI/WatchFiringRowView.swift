@@ -158,7 +158,7 @@ struct WatchFiringDocumentRow: View {
     var body: some View {
         HStack(spacing: 6) {
             if let store {
-                SourceIconView(sourceId: document.sourceId, store: store, size: 14)
+                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 14, pictureSize: 22)
             }
             Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
                 .font(.footnote)

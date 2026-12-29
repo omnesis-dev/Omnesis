@@ -3,7 +3,12 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { ATTACHMENT_PART_CHARS, buildAttachmentDocuments, createLogger } from "@omnesis/core";
+import {
+  ATTACHMENT_PART_CHARS,
+  buildAttachmentDocuments,
+  createLogger,
+  toErrorMessage,
+} from "@omnesis/core";
 import { redactSecrets } from "@omnesis/provider-web/redact-secrets";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { BadRequestError, HttpError } from "../http/errors.js";
@@ -31,6 +36,8 @@ import {
 } from "./storage.js";
 import type Database from "better-sqlite3";
 import type { WriteGate } from "../write-gate.js";
+import type { DocumentPreviewService } from "../previews/service.js";
+import type { PictureRenderer } from "@omnesis/attachments";
 import type { shareMetadata } from "../http/schemas/notes.js";
 import type { z } from "zod";
 
@@ -43,6 +50,15 @@ export interface ShareDeps extends ExtractionDeps {
   ingest: (docs: DocumentInput[]) => Promise<unknown>;
   remove: (ids: string[]) => Promise<unknown>;
   noteAgentEnabled?: () => boolean;
+  /** Where the small copies of shared pictures are kept; none are made without it. */
+  /** Whether shared pictures keep a small copy: the Image Understanding experiment. */
+  imageUnderstanding?: () => boolean;
+  previews?: {
+    keep: DocumentPreviewService["keep"];
+    /** The small copies of a note's pictures, by document id. */
+    refsFor: DocumentPreviewService["refsFor"];
+  };
+  renderer?: Pick<PictureRenderer, "render">;
 }
 function missing(): never {
   throw new HttpError(404, "SHARE_NOT_FOUND", "Share not found");
@@ -99,7 +115,9 @@ export class ShareService {
   private wakeAgain = false;
   private retry?: NodeJS.Timeout;
   private active?: { id: string; controller: AbortController };
+  private renderer?: Pick<PictureRenderer, "render">;
   constructor(private readonly deps: ShareDeps) {
+    this.renderer = deps.renderer;
     this.staging = new ShareStaging(join(deps.cacheDir, "incoming"));
 
     this.wake();
@@ -207,7 +225,11 @@ export class ShareService {
   receipt(id: string, summary = false) {
     const rows = readItems(this.deps.db, id);
     if (!rows.length) missing();
-    const items = rows.map((r) => ({
+    const documentIds = rows.map((r) => shareDocumentId(this.deps.db, r));
+    const previews = this.keepsPictures()
+      ? this.deps.previews?.refsFor(documentIds.filter((d) => d !== undefined))
+      : undefined;
+    const items = rows.map((r, i) => ({
       kind: r.item.kind,
       name: r.name,
       size: r.size,
@@ -219,7 +241,8 @@ export class ShareService {
             ? r.item.text.trim().slice(0, 120).split(/\r?\n/, 1)[0]?.toWellFormed()
             : undefined),
       enrich: r.item.kind === "url" ? r.item.enrich : undefined,
-      documentId: shareDocumentId(this.deps.db, r),
+      documentId: documentIds[i],
+      preview: documentIds[i] && previews?.get(documentIds[i]),
       refreshState: r.pending ? undefined : r.result?.refreshState,
       status: r.pending || r.dirty ? "pending" : r.result?.status,
       text: summary ? undefined : r.result?.text,
@@ -274,6 +297,7 @@ export class ShareService {
       if (removal) {
         try {
           await this.staging.discard(removal.key);
+          await this.staging.discardCopy(removal.key);
           await this.deps.remove([shareExternalId(removal)]);
           await writer.writeShare({ op: "removed", key: removal.key });
         } catch {
@@ -290,7 +314,9 @@ export class ShareService {
       if (!row.pending) {
         try {
           await this.deps.ingest([documentFor(row)]);
+          if (row.secret) await this.keepSmallCopy(row);
           await writer.writeShare({ op: "projected", key, revision });
+          if (row.secret) await this.staging.discardCopy(key);
         } catch {
           // One rejected document must not block other uploads or their cleanup.
           deferred.push(key);
@@ -300,6 +326,7 @@ export class ShareService {
       const controller = new AbortController();
       this.active = { id: row.noteId, controller };
       let result: Result;
+      let copySecret: string | undefined;
       try {
         result = await extractItem(
           this.deps,
@@ -316,9 +343,9 @@ export class ShareService {
           };
       } catch {
         result = { status: "failed", text: row.item.kind === "url" ? row.item.url : "" };
-      } finally {
-        this.active = undefined;
       }
+      if (!this.stopped) copySecret = await this.stageSmallCopy(row, controller.signal);
+      this.active = undefined;
       if (this.stopped) return;
       if (row.item.kind === "file" && row.item.qrText?.length) {
         // QR data is inert attachment text, never another link to fetch.
@@ -353,9 +380,49 @@ export class ShareService {
               : "updated";
         }
       }
-      await writer.writeShare({ op: "finish", key, revision, result });
+      await writer.writeShare({ op: "finish", key, revision, result, copySecret });
       if (row.secret) await this.staging.discard(key);
       this.deps.project(row.day);
+    }
+  }
+  /**
+   * Stage the small copy of a shared picture and return its key. There is one
+   * attempt, since the original is deleted once its text was read: a picture
+   * that cannot be copied goes without.
+   */
+  private async stageSmallCopy(row: StoredItem, signal: AbortSignal): Promise<string | undefined> {
+    if (
+      !this.deps.previews ||
+      !this.keepsPictures() ||
+      !row.secret ||
+      !row.mimeType.startsWith("image/")
+    )
+      return undefined;
+    if (signal.aborted) return undefined;
+    try {
+      this.renderer ??= new (await import("@omnesis/attachments")).PictureRenderer();
+      const rendering = await this.renderer.render(await this.staging.get(row.key, row.secret));
+      if (rendering.kind !== "decoded" || !rendering.copy) return undefined;
+      return await this.staging.putCopy(row.key, rendering.copy);
+    } catch (error) {
+      log.warn(`A shared picture has no small copy: ${toErrorMessage(error)}`);
+      return undefined;
+    }
+  }
+  private keepsPictures(): boolean {
+    return this.deps.imageUnderstanding?.() ?? false;
+  }
+  /** Keep the staged small copy with its document, which exists by now. */
+  private async keepSmallCopy(row: StoredItem) {
+    try {
+      await this.deps.previews?.keep({
+        providerId: OMNESIS_NOTES_PROVIDER_ID,
+        sourceId: OMNESIS_NOTES_SOURCE_ID,
+        externalId: shareExternalId(row),
+        ...(await this.staging.getCopy(row.key, row.secret!)),
+      });
+    } catch (error) {
+      log.warn(`The small copy of a shared picture was not kept: ${toErrorMessage(error)}`);
     }
   }
   private scheduleRetry() {

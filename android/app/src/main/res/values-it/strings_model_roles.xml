@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_image_search">Ricerca di immagini</string>
+    <string name="model_role_image_search_about">Trova foto e immagini allegate in base a ciò che mostrano. Legge le piccole copie conservate dal tuo gateway con un modello che capisce immagini e parole. La ricerca testuale funziona allo stesso modo con o senza.</string>
+    <string name="model_role_image_descriptions">Descrizioni delle immagini</string>
+    <string name="model_role_image_descriptions_about">Scrive una breve descrizione di ogni foto e immagine allegata, così la ricerca testuale e l’assistente possono usare ciò che mostra. Legge le piccole copie conservate dal tuo gateway con un modello di chat che capisce le immagini.</string>
+</resources>

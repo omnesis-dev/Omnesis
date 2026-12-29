@@ -7,6 +7,7 @@ import { getSharedItems, enrichSharedItem } from "../api.js";
 import { t } from "../lib/i18n.js";
 import { formatBytes } from "../lib/model-format.js";
 import { FileTypeIcon, fileTypeLabel } from "../lib/file-type-icons.js";
+import { PreviewThumbnail } from "./document-preview.js";
 import { RowActionMenu } from "./row-action-menu.js";
 
 function LinkIcon() {
@@ -39,7 +40,11 @@ function Attachment({ id, item, index, working, enrich, submitting }) {
   const Tag = item.documentId ? "a" : "div";
   return html`<div class="shared-item">
     <${Tag} class="shared-item-main" href=${item.documentId ? "/portal/doc/" + encodeURIComponent(item.documentId) : undefined} title=${name}>
-      <span class="shared-item-icon">${link ? html`<${LinkIcon} />` : html`<${FileTypeIcon} ...${file} size=${26} />`}</span>
+      <span class="shared-item-icon">${link ? html`<${LinkIcon} />` : html`<${PreviewThumbnail}
+        preview=${item.preview}
+        className="shared-item-picture"
+        fallback=${html`<${FileTypeIcon} ...${file} size=${26} />`}
+      />`}</span>
       <span class="shared-item-copy">
         <strong>${name}</strong>
         <span aria-live="polite" class="shared-item-detail">

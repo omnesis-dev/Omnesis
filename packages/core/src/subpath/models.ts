@@ -92,6 +92,8 @@ export type {
   LoadResult,
   EmbedCapability,
   CompleteCapability,
+  CompletionImage,
+  CompletionOptions,
   TranscribeCapability,
   TranscriptionResult,
   TranscriptSegment,

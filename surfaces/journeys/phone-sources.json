@@ -20,7 +20,7 @@
     "photos": {
       "title": "Photos",
       "files": {
-        "ios": ["Omnesis/Photos/"],
+        "ios": ["Omnesis/Photos/", "Omnesis/UI/PhotoCopiesSettingsSection.swift"],
         "android": ["/android/feature-photos/"]
       }
     },

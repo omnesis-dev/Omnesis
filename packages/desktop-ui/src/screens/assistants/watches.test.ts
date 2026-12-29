@@ -123,6 +123,41 @@ describe("one watch", () => {
     expect(ui.get("watch-route").props.text).toContain("Desk helper next checks");
   });
 
+  it("shows the pictures of what it found", async () => {
+    library.imageUnderstanding = true;
+    const found = (id: string): object => ({ id, title: `Photo ${id}`, sourceId: "mail:two" });
+    library.pictures({ d1: {}, d2: {} });
+    library.on("GET", `${PATH}/firings`, {
+      firings: [
+        { seq: 3, firedAt: "2026-03-02T10:00:00Z", documents: [found("d2"), found("d3")] },
+        { seq: 2, firedAt: "2026-03-01T10:00:00Z", documents: [found("d1")] },
+      ],
+    });
+    await open("w1");
+    const images = ui.all().filter(({ kind }) => kind === "image");
+    expect(images.map(({ props }) => props.description)).toEqual(["Preview of Photo d1"]);
+    const icons = ui
+      .all()
+      .filter(({ kind, props }) => kind === "row" && String(props.title).startsWith("Photo"))
+      .map(({ props }) => (props.icon as { asset?: string }).asset);
+    expect(icons.map((asset) => asset?.includes("/documents/d2/preview") ?? false)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it.each([false, undefined])(
+    "shows no picture of what it found without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ d1: {} });
+      await open("w1");
+      expect(ui.text()).toContain("New timetable");
+      expect(ui.all().filter(({ kind }) => kind === "image")).toEqual([]);
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
   it("leaves its page once removed, and offers no other way to stop it than a pause", async () => {
     library.on("DELETE", PATH, {});
     await open("w1");
