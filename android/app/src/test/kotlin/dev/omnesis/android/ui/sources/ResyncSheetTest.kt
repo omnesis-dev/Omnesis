@@ -232,6 +232,16 @@ class ResyncSheetUiTest {
     }
 
     @Test
+    fun a_folder_kept_in_the_cloud_says_what_is_not_on_the_computer() {
+        showContents(
+            mapOf(ResyncContent.PICTURES to ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_CLOUD_ONLY)),
+        )
+        compose.onNode(
+            hasText("Only pictures") and hasText("Files that are only in the cloud, not on the computer, can’t be fetched."),
+        ).assertExists()
+    }
+
+    @Test
     fun one_kind_of_content_leaves_no_question_of_how() {
         val confirmed = mutableListOf<ResyncRequest>()
         showContents { confirmed += it }

@@ -243,6 +243,8 @@ export interface ContentPassProgress {
   seen: number;
   added: number;
   failed: number;
+  /** Of the failed ones, how many no later pass can read either; a gateway may ignore it. */
+  gone?: number;
   /** With `outcome: "failed"`, why the pass could not go on. */
   reason?: string;
 }

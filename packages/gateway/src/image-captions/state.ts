@@ -280,6 +280,18 @@ export class CaptionState {
     };
   }
 
+  /** Whether a source has a kept picture that can be described. */
+  hasPicturesOf(sourceId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM document_previews p JOIN image_descriptions d USING (document_id)
+            WHERE p.source_id = ? AND d.state NOT IN ('unsorted', 'other') LIMIT 1`,
+        )
+        .get(sourceId) !== undefined
+    );
+  }
+
   /** When the role was assigned, noting now if it had not been. */
   assignedSince(): string {
     const known = this.read(ASSIGNED_SINCE);

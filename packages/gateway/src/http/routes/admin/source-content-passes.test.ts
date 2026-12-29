@@ -645,11 +645,16 @@ describe("a source its host reads by content", () => {
     expect((await f.listed(id)).contentPasses).toMatchObject([
       { state: "running", seen: 5, added: 2, failed: 1 },
     ]);
+    // A collector that knows which are gone says so; none was named until now.
+    expect((await f.listed(id)).contentPasses).not.toMatchObject([{ gone: expect.anything() }]);
     // The last page counts even where the source has no further position to name.
-    await f.commit(f.asAlpha, id, pass!, { ...page, outcome: "done" });
-    expect((await f.listed(id)).contentPasses).toMatchObject([
-      { state: "done", seen: 10, added: 4, failed: 2 },
-    ]);
+    await f.commit(f.asAlpha, id, pass!, { ...page, outcome: "done", gone: 1 });
+    const counts = { state: "done", seen: 10, added: 4, failed: 2, gone: 1 };
+    expect((await f.listed(id)).contentPasses).toMatchObject([counts]);
+    expect((await f.admin("/admin/image-search")).body.olderPictures).toMatchObject([counts]);
+    // Asked for again, it starts to count anew.
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    expect((await f.listed(id)).contentPasses).not.toMatchObject([{ gone: expect.anything() }]);
   });
 
   test("a full in-place resync completes a pass, and a wipe forgets it", async () => {
@@ -743,10 +748,11 @@ describe("sources with several hosts", () => {
           failed: 0,
           ...page,
         });
-      expect(commit(f.alpha.id, 5, { seen: 5, added: 4, failed: 1 })).toBe(true);
+      expect(commit(f.alpha.id, 5, { seen: 5, added: 4, failed: 1, gone: 1 })).toBe(true);
       expect(commit(f.beta.id, 1, { seen: 1, added: 1 })).toBe(true);
       expect(commit(f.beta.id, 3, { seen: 2, added: 1 })).toBe(true);
       expect(listContentPasses(db, id)).toMatchObject([{ state: "running", ...counts }]);
+      expect(listContentPasses(db, id)[0]).not.toHaveProperty("gone");
     },
   );
 

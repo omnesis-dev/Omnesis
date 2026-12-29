@@ -188,6 +188,7 @@ private val ResyncContentOffer.expectation: Int?
         !narrow -> R.string.older_pictures_whole_source
         note == ResyncContentNote.MAY_MISS_EXPIRED -> R.string.resync_content_may_miss
         note == ResyncContentNote.MAY_MISS_INLINE -> R.string.older_pictures_may_miss_inline
+        note == ResyncContentNote.MAY_MISS_CLOUD_ONLY -> R.string.older_pictures_may_miss_cloud
         else -> null
     }
 

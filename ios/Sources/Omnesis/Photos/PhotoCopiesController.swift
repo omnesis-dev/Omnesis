@@ -267,6 +267,8 @@ public final class PhotoCopiesController {
 
     private func show(_ tally: PhotoCopyTally, from uploader: PhotoCopyUploader) {
         guard self.uploader === uploader else { return }
+        // A copy that got through ends the wait, long before a big library is done.
+        if let last = self.tally, tally.sent > last.sent { hold = nil }
         self.tally = tally
     }
 

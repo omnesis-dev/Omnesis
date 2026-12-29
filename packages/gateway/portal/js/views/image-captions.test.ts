@@ -232,6 +232,12 @@ describe("Image descriptions on the Models tab", () => {
     });
   });
 
+  it("names the sources the existing pictures come from", async () => {
+    api.getImageCaptions.mockResolvedValue(captions({ state: "off", described: 0, sources: ["example-mail:maya@example.com", "example-mail:jamie@example.com"] }));
+    await pick(`home/${MODEL}`);
+    expect(dialog().textContent.match(/They come from [^.]*\./g)).toHaveLength(1);
+  });
+
   it("describes only new pictures when the owner says so", async () => {
     await pick(`home/${MODEL}`);
     await untick();
@@ -456,6 +462,39 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     expect(section().textContent).toContain("17 pictures could not be fetched.");
     await click("Try again");
     expect(api.resyncSource).toHaveBeenCalledOnce();
+  });
+
+  it("tells the ones that are gone from the ones worth another try", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [
+      older({ state: "done", added: 33, failed: 17, gone: 16 }),
+      older({ sourceId: "example-chat:maya", state: "done", added: 3, failed: 9, gone: 9, note: "may-miss-expired" }),
+    ] }));
+    await open(role);
+    const [some, all] = rows();
+    expect(text(some)).toContain("1 picture could not be fetched.");
+    expect(text(some)).toContain("16 pictures are no longer available.");
+    expect(button("Try again", some)).toBeTruthy();
+    expect(text(all)).toContain("9 pictures are no longer available.");
+    expect(text(all)).not.toContain("could not be fetched");
+    expect(text(all)).not.toContain("the service no longer keeps");
+    expect(all.querySelector("button")).toBeNull();
+  });
+
+  it("says who is sent the fetched pictures, each once", async () => {
+    api.getImageSearch.mockResolvedValue(search({ state: "ready", remote: true, recipient: "models.example.com", olderPictures: [older()] }));
+    api.getImageCaptions.mockResolvedValue(captions({ recipient: "OpenAI" }));
+    await open(role);
+    expect(section().textContent).toContain("Fetched pictures are sent to models.example.com and OpenAI, like new ones.");
+    await act(() => render(null, host));
+    api.getImageCaptions.mockResolvedValue(captions({ recipient: "models.example.com" }));
+    await open(role);
+    expect(section().textContent).toContain("Fetched pictures are sent to models.example.com, like new ones.");
+    await act(() => render(null, host));
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ note: "may-miss-cloud-only" })] }));
+    api.getImageCaptions.mockResolvedValue(captions());
+    await open(role);
+    expect(section().textContent).not.toContain("Fetched pictures are sent");
+    expect(section().textContent).toContain("Files that are only in the cloud, not on the computer, can’t be fetched.");
   });
 
   it("says a paused source goes on later, and offers no stop for a source read as a whole", async () => {

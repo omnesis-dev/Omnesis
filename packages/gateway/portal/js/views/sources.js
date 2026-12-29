@@ -76,6 +76,8 @@ import {
   PctBar,
   MigrationBar,
   KeywordMigrationBar,
+  PictureBars,
+  pictureReadouts,
 } from "../components/index-hero.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { useDialogFocus } from "../components/dialog-focus.js";
@@ -858,6 +860,8 @@ export function SourcesView({ demo = false } = {}) {
         index: status.index ?? null,
         dbSizeBytes: status.dbSizeBytes ?? null,
         diskUsage: status.diskUsage ?? null,
+        imageSearch: status.imageSearch,
+        imageCaptions: status.imageCaptions,
         registeredCount: registered.length,
         // Whether the gateway runs the Brain: experimental mode with its Lab
         // opt-in. Only then does a from-scratch resync mention it.
@@ -1079,6 +1083,7 @@ export function SourcesView({ demo = false } = {}) {
     `;
   }
 
+  const pictures = pictureReadouts(overall ?? {});
   const statesCount = sources.reduce((acc, s) => {
     const state = sourceRowState(s);
     acc[state] = (acc[state] || 0) + 1;
@@ -1113,6 +1118,7 @@ export function SourcesView({ demo = false } = {}) {
 
       ${indexStats && html`<${OverviewBar}
         stats=${indexStats}
+        pictures=${pictures}
         summary=${{
           // A source being removed is no longer one of your sources — it is
           // still listed only so its purge is visible. Counting it here would
@@ -1128,6 +1134,7 @@ export function SourcesView({ demo = false } = {}) {
 
       ${indexStats && html`<${MigrationBar} versions=${indexStats.indexVersions} />`}
       ${indexStats && html`<${KeywordMigrationBar} lexical=${indexStats.lexicalIndex} />`}
+      <${PictureBars} pictures=${pictures} />
 
 
       ${showLegacyMigrationBanner(overall, sources) && html`

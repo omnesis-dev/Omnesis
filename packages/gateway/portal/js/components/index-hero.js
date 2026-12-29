@@ -6,6 +6,7 @@
 import { html } from "htm/preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import { IndexerWarmingCard } from "./indexer-warming-card.js";
+import { imageCaptionsProgress } from "../lib/image-search.js";
 import { t, tRich } from "../lib/i18n.js";
 
 function fmtNumber(n) {
@@ -155,11 +156,14 @@ function useIndexerEta(totalIndexed, totalDocs) {
  *
  *   [● Up to date 100%]   23 sources · 8 syncing · 265,310 documents · 2.8 GB on disk
  *
+ * `pictures` is what {@link pictureReadouts} makes of the pictures at work:
+ * with every text indexed, the pill says how far those are.
+ *
  * If the embedder is missing, falls back to the same `IndexerWarmingCard`
  * the Search page uses, so the user gets one consistent banner with a
  * link to the Models tab.
  */
-export function OverviewBar({ stats, summary }) {
+export function OverviewBar({ stats, summary, pictures = null }) {
   if (!stats) return null;
   const state = stats.state ?? (stats.enabled ? "running" : "disabled");
   if (state === "model-missing") {
@@ -203,10 +207,11 @@ export function OverviewBar({ stats, summary }) {
     : 100;
   const isComplete = totalDocs === 0 || indexedOrErrored >= totalDocs;
 
-  const tone = state === "disabled" ? "off" : isComplete ? "ok" : "partial";
+  const reading = isComplete ? pictures?.[0] : undefined;
+  const tone = state === "disabled" ? "off" : isComplete && !reading ? "ok" : "partial";
   const pillText = state === "disabled"
     ? t("content.indexHero.pillOff")
-    : isComplete ? t("content.indexHero.pillUpToDate") : t("content.indexHero.pillIndexing");
+    : reading ? reading.label : isComplete ? t("content.indexHero.pillUpToDate") : t("content.indexHero.pillIndexing");
 
   // Prefer the gateway's server-computed ETA: it tracks a rolling
   // docs/sec rate across the worker's lifetime, so it's available on the
@@ -228,7 +233,7 @@ export function OverviewBar({ stats, summary }) {
       <div class="overview-pill">
         <span class="overview-pill-dot"></span>
         <span class="overview-pill-text">${pillText}</span>
-        ${state !== "disabled" && html`<span class="overview-pill-pct">${pct}%</span>`}
+        ${state !== "disabled" && html`<span class="overview-pill-pct">${reading ? reading.percent : pct}%</span>`}
         ${eta && !isComplete && html`<span class="overview-pill-eta">${t("content.indexHero.eta", { eta })}</span>`}
       </div>
       <div class="overview-stats">
@@ -357,6 +362,56 @@ export function keywordMigrationReadout(lexical) {
  */
 export function KeywordMigrationBar({ lexical }) {
   return ProgressReadout(keywordMigrationReadout(lexical));
+}
+
+/**
+ * The work on pictures under way, from the `imageSearch` and `imageCaptions`
+ * the gateway reports on `/status`: reading them for search, then describing
+ * them. Empty while both are finished, off, or unable to run.
+ */
+export function pictureReadouts({ imageSearch, imageCaptions } = {}) {
+  const readout = (done, total, texts) => ({
+    ...texts,
+    label: t(texts.label),
+    detail: t(texts.detail, { model: imageSearch?.model }),
+    note: t(texts.note),
+    percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
+    docsBuilt: done,
+    docsTotal: total,
+    unit: t("content.indexHero.picturesUnit"),
+  });
+  const readouts = [];
+  if (imageSearch?.state === "indexing") {
+    const done = (imageSearch.embedded ?? 0) + (imageSearch.failed ?? 0);
+    readouts.push(readout(done, imageSearch.images ?? 0, imageSearch.servingPrevious
+      ? {
+          kind: "migration",
+          label: "content.indexHero.picturesReading",
+          detail: "content.indexHero.picturesPreparing",
+          note: "content.indexHero.picturesPreparingNote",
+        }
+      : {
+          kind: "build",
+          label: "content.indexHero.picturesReading",
+          detail: "content.indexHero.picturesReadingDetail",
+          note: "content.indexHero.picturesReadingNote",
+        }));
+  }
+  if (imageCaptions?.state === "describing") {
+    const { done, total } = imageCaptionsProgress(imageCaptions);
+    readouts.push(readout(done, total, {
+      kind: "migration",
+      label: "content.indexHero.picturesDescribing",
+      detail: "content.indexHero.picturesDescribingDetail",
+      note: "content.indexHero.picturesDescribingNote",
+    }));
+  }
+  return readouts;
+}
+
+/** One progress element per {@link pictureReadouts}, styled like {@link MigrationBar}. */
+export function PictureBars({ pictures }) {
+  return pictures.map((readout) => ProgressReadout(readout));
 }
 
 /**

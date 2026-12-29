@@ -16,6 +16,26 @@ extension PreviewMocks {
         return status
     }
 
+    /// The same gateway at work on its pictures.
+    static func statusSnapshot(imageSearch: ImageSearchStatus? = nil, imageCaptions: ImageCaptionsStatus? = nil) -> StatusSnapshot {
+        var status = statusSnapshotImageUnderstanding
+        status.imageSearch = imageSearch
+        status.imageCaptions = imageCaptions
+        return status
+    }
+
+    /// Every document of `statusSnapshot` is indexed.
+    static let indexStatsComplete = IndexStats(
+        enabled: true,
+        state: "running",
+        totalIndexed: statusSnapshot.documents.total,
+        totalIndexErrors: 0,
+        totalChunks: indexStats.totalChunks,
+        watermark: indexStats.watermark,
+        model: indexStats.model,
+        bySource: indexStats.bySource
+    )
+
     private static func photoPreview(_ id: String, _ width: Int, _ height: Int, _ capturedAt: String) -> DocumentPreview {
         DocumentPreview(url: "/documents/\(id)/preview", contentType: "image/jpeg", width: width, height: height, capturedAt: capturedAt)
     }

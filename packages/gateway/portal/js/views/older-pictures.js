@@ -12,7 +12,7 @@ import { cancelContentPass, resyncSource } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { sourceAccountLabel, sourceFullLabel, sourceIcon, sourceLabel } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
-import { formatNumber } from "../lib/locale-format.js";
+import { formatList, formatNumber } from "../lib/locale-format.js";
 import { RESYNC_IN_PLACE } from "../lib/resync-options.js";
 
 const PICTURES = "pictures";
@@ -40,21 +40,25 @@ function OlderPicturesRow({ pass, busy, error, stoppedAt, onStart, onStop }) {
   const name = sourceFullLabel(sourceId);
   const account = sourceAccountLabel(sourceId);
   const active = ACTIVE.has(state);
-  // Some could not be read: they can be asked for again.
-  const unread = active ? 0 : (pass.failed ?? 0);
+  // Some could not be read: they can be asked for again, unless the service has them no more.
+  const gone = active ? 0 : (pass.gone ?? 0);
+  const unread = active ? 0 : (pass.failed ?? 0) - gone;
   const finished = state === "done" && unread === 0;
+  const startable = !active && !finished;
   const whole = readsWhole(pass);
   const again = state === "failed" || state === "done";
   const include = t("settings.models.older.includeAria", { source: name });
   const progress = passText(pass)
     ?? (stoppedAt === undefined ? null : t("settings.models.older.stopped", { count: stoppedAt, added: formatNumber(stoppedAt) }));
   // What to know before starting, said again when it can be started again.
-  const notes = finished ? [] : [
+  const notes = [
     state === "failed" && pass.reason ? t("settings.models.older.fetchedKept") : null,
     unread > 0 ? t("settings.models.older.unreadable", { count: unread, failed: formatNumber(unread) }) : null,
-    whole ? t(active ? "settings.models.older.wholeRunning" : "settings.models.older.wholeSource") : null,
-    !active && pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
-    !active && pass.note === "may-miss-inline" ? t("settings.models.older.mayMissInline") : null,
+    gone > 0 ? t("settings.models.older.gone", { count: gone, gone: formatNumber(gone) }) : null,
+    whole && !finished ? t(active ? "settings.models.older.wholeRunning" : "settings.models.older.wholeSource") : null,
+    startable && pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
+    startable && pass.note === "may-miss-inline" ? t("settings.models.older.mayMissInline") : null,
+    startable && pass.note === "may-miss-cloud-only" ? t("settings.models.older.mayMissCloud") : null,
   ].filter(Boolean);
   return html`<li data-source=${sourceId}>
     <span class="image-search-source-icon">${sourceIcon(sourceId)}</span>
@@ -83,9 +87,10 @@ function OlderPicturesRow({ pass, busy, error, stoppedAt, onStart, onStop }) {
 
 /**
  * `imageSearch` is what `useImageSearch` returns; a gateway without passes
- * draws nothing. `modelChosen` says a model will read the fetched pictures.
+ * draws nothing. `modelChosen` says a model will read the fetched pictures;
+ * `imageCaptions` is the other model's status, when it is known.
  */
-export function OlderPictures({ imageSearch, modelChosen = true }) {
+export function OlderPictures({ imageSearch, imageCaptions = null, modelChosen = true }) {
   const [busySource, setBusySource] = useState(null);
   const [asking, setAsking] = useState(null); // the source a whole read is asked about
   const [errors, setErrors] = useState({}); // by source
@@ -138,10 +143,16 @@ export function OlderPictures({ imageSearch, modelChosen = true }) {
     t("settings.models.older.stopError"),
   );
 
+  // Both models read what is fetched, whichever page this is on.
+  const recipients = [...new Set(
+    [imageSearch.status, imageCaptions].flatMap((status) => (status && status.state !== "off" && status.recipient) || []),
+  )];
+
   return html`<section class="image-search-copies older-pictures">
     <h3>${t("settings.models.older.title")}</h3>
     ${passes.length > 0
       ? html`<p class="cap-detail-desc">${t(modelChosen ? "settings.models.older.intro" : "settings.models.older.introOff")} ${t("settings.models.older.keeps")}</p>
+          ${recipients.length > 0 ? html`<p class="cap-detail-desc">${t("settings.models.older.sent", { recipient: formatList(recipients) })}</p>` : null}
           <ul ref=${list}>
             ${passes.map((pass) => html`<${OlderPicturesRow}
               key=${pass.sourceId}

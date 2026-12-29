@@ -38,6 +38,11 @@ export function formatNumber(value, options) {
   return new Intl.NumberFormat(getLocale(), options).format(value);
 }
 
+/** Words joined the way the language joins a list: "a, b, and c", or "a, b, or c" for a `disjunction`. */
+export function formatList(words, type = "conjunction") {
+  return new Intl.ListFormat(getLocale(), { style: "long", type }).format(words);
+}
+
 const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"];
 
 /**

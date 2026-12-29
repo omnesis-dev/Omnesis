@@ -6,6 +6,7 @@ import {
   KEEPS_EVERYTHING,
   LONG_READ,
   MAY_MISS,
+  MAY_MISS_CLOUD,
   MAY_MISS_INLINE,
   WHOLE_SOURCE,
 } from "../older-content.js";
@@ -40,6 +41,7 @@ interface Offer {
 const missedWords: Readonly<Record<string, string>> = {
   "may-miss-expired": MAY_MISS,
   "may-miss-inline": MAY_MISS_INLINE,
+  "may-miss-cloud-only": MAY_MISS_CLOUD,
 };
 
 /** What a source can read again on its own, as far as this version knows the words for it. */

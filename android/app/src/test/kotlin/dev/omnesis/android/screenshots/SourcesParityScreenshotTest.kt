@@ -32,6 +32,7 @@ import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.ui.sources.PictureWork
 import dev.omnesis.android.ui.sources.ResyncSheetBody
 import dev.omnesis.android.ui.sources.SourceDetailContent
 import dev.omnesis.android.ui.sources.SourceDetailUi
@@ -243,6 +244,19 @@ class SourcesParityScreenshotTest {
     @Test
     fun sources_populated_light() = capture("sources_populated_light", dark = false) {
         SourcesContent(Loadable.Content(populated()), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
+    }
+
+    private fun atWorkOnPictures(kind: PictureWork.Kind) =
+        populated().copy(overview = overview().copy(totalIndexed = 165_100, pictures = PictureWork(kind, 37)))
+
+    @Test
+    fun sources_reading_pictures_light() = capture("sources_reading_pictures_light", dark = false) {
+        SourcesContent(Loadable.Content(atWorkOnPictures(PictureWork.Kind.READING)), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
+    }
+
+    @Test
+    fun sources_describing_pictures_dark() = capture("sources_describing_pictures_dark", dark = true) {
+        SourcesContent(Loadable.Content(atWorkOnPictures(PictureWork.Kind.DESCRIBING)), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
     }
 
     @Test
@@ -490,7 +504,7 @@ class SourcesParityScreenshotTest {
 
     private fun detailReadingAgain() = detailSynced().copy(
         contentPasses = mapOf(
-            ResyncContent.PICTURES to ContentPass("pictures", "failed", seen = 90, added = 4, reason = "studio-desktop is offline."),
+            ResyncContent.PICTURES to ContentPass("pictures", "failed", seen = 90, added = 4, failed = 5, gone = 2, reason = "studio-desktop is offline."),
             ResyncContent.PDFS to ContentPass("pdfs", "running", seen = 1_240, added = 12),
         ),
         resyncContents = mapOf(ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow = true)),

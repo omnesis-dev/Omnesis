@@ -24,6 +24,7 @@
       "Omnesis/UI/SyncProgressLine.swift",
       "Omnesis/UI/ProviderIcon.swift",
       "Omnesis/Transport/Source*.swift",
+      "Omnesis/Transport/PictureActivity.swift",
       "Omnesis/Transport/AdminClient+Resync.swift",
       "Omnesis/Transport/AdminClient+Source*.swift",
       "Omnesis/Coordinators/SourceNoticeRefresher.swift"
@@ -51,6 +52,8 @@
       "library/catalog.ts",
       "library/descriptors.ts",
       "screens/first-source.ts",
+      "screens/older-content.ts",
+      "library/picture-work.ts",
       "app/collection-pause.ts"
     ]
   },

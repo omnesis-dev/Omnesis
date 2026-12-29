@@ -14,17 +14,19 @@ const COPY = {
     whole: "sources.pass.wholePictures",
     kept: "settings.models.older.fetchedKept",
     unread: "settings.models.older.unreadable",
+    gone: "settings.models.older.gone",
   },
   pdfs: {
     title: "sources.resync.pdfsTitle",
     whole: "sources.pass.wholePdfs",
     kept: "sources.pass.pdfsKept",
     unread: "sources.pass.pdfsUnread",
+    gone: "sources.pass.pdfsGone",
   },
 };
 
 /** What to say about a pass, one sentence or two at a time. */
-function linesOf({ content, state, reason, seen = 0, added = 0, failed = 0 }, { paused, whole }) {
+function linesOf({ content, state, reason, seen = 0, added = 0, failed = 0, gone = 0 }, { paused, whole }) {
   const copy = COPY[content];
   if (state === "failed") {
     return [
@@ -32,7 +34,8 @@ function linesOf({ content, state, reason, seen = 0, added = 0, failed = 0 }, { 
         ? t("settings.models.older.failedReason", { reason })
         : t("settings.models.older.failed"),
       reason ? t(copy.kept) : null,
-      failed > 0 ? t(copy.unread, { count: failed, failed: formatNumber(failed) }) : null,
+      failed > gone ? t(copy.unread, { count: failed - gone, failed: formatNumber(failed - gone) }) : null,
+      gone > 0 ? t(copy.gone, { count: gone, gone: formatNumber(gone) }) : null,
     ].filter(Boolean);
   }
   const progress = paused

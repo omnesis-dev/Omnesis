@@ -749,6 +749,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
             imageSearch=${imageSearch}
             assignmentReason=${assignment?.reason}
             keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
+            imageCaptions=${imageCaptions}
             describes=${isConfigured(overview.inference.assignments[CAPTION_ROLE])}
           />`
         : null}
@@ -992,7 +993,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     assignmentKey(overview, IMAGE_ROLE),
   );
   const imageCaptions = useImageCaptions(
-    validRoles.includes(CAPTION_ROLE) && (view === "grid" || role === CAPTION_ROLE),
+    validRoles.includes(CAPTION_ROLE) && (view === "grid" || role === CAPTION_ROLE || role === IMAGE_ROLE),
     // A picture that arrives gets a description next.
     `${assignmentKey(overview, CAPTION_ROLE)} ${imageSearch.status?.images}`,
   );

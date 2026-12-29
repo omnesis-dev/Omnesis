@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Всё читается заново ради PDF",
   "sources.pass.pdfsKept": "Уже полученные PDF сохранены.",
   "sources.pass.pdfsUnread": { one: "Не удалось получить PDF: {failed}.", few: "Не удалось получить PDF: {failed}.", many: "Не удалось получить PDF: {failed}.", other: "Не удалось получить PDF: {failed}." },
+  "sources.pass.pdfsGone": { one: "Больше недоступно PDF: {gone}.", few: "Больше недоступно PDF: {gone}.", many: "Больше недоступно PDF: {gone}.", other: "Больше недоступно PDF: {gone}." },
   "sources.pass.stopAria": "Остановить «{content}» для {source}",
   "sources.pass.againAria": "Повторить «{content}» для {source}",
   "sources.notices.problem": {

@@ -275,6 +275,7 @@ describe("image descriptions", () => {
       model: "vision/sees",
       describeExisting: true,
       retriesFailed: true,
+      sources: ["photos:local"],
     });
   });
 

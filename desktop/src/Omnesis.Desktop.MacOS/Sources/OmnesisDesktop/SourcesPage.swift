@@ -262,7 +262,7 @@ struct DesktopSourcesView: View {
 
     private var summary: some View {
         let all = rows
-        let status = DesktopSourceStatus.summary(all.map(\.status), reachable: health.failure == nil)
+        let status = DesktopSourceStatus.summary(all.map(\.status), reachable: health.failure == nil, pictures: live.counts.pictures)
         let documents = live.counts.documents ?? 0
         let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (documents > 0 ? [DesktopSourceText.count(
             documents,

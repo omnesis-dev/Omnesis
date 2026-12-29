@@ -79,6 +79,68 @@ final class OlderPicturesCopyTests: XCTestCase {
         XCTAssertEqual(row(.running, failed: 6).cautions, [])
     }
 
+    func testPicturesThatAreGoneAreCountedApartAndNotTriedAgain() {
+        func row(_ state: ContentPassState, failed: Int, gone: Int) -> OlderPictures {
+            OlderPictures(sourceId: "gmail:a", narrow: true, state: state, failed: failed, gone: gone, note: .mayMissExpired)
+        }
+        let some = row(.done, failed: 5, gone: 3)
+        XCTAssertEqual(some.cautions, [
+            "2 pictures could not be fetched.",
+            "3 pictures are no longer available.",
+            "Pictures the service no longer keeps cannot be fetched.",
+        ])
+        XCTAssertEqual(some.startTitle, "Try again")
+        let all = row(.done, failed: 1, gone: 1)
+        XCTAssertEqual(all.cautions, ["1 picture is no longer available."])
+        XCTAssertNil(all.startTitle, "a finished pass with nothing left to fetch is finished")
+        XCTAssertEqual(row(.failed, failed: 3, gone: 3).startTitle, "Try again")
+        XCTAssertEqual(row(.failed, failed: 3, gone: 3).cautions.first, "3 pictures are no longer available.")
+        XCTAssertEqual(row(.running, failed: 3, gone: 3).cautions, [])
+    }
+
+    func testFilesOnlyInTheCloudAreNamed() {
+        let sentence = "Files that are only in the cloud, not on the computer, can't be fetched."
+        XCTAssertEqual(OlderPictures(sourceId: "a:b", narrow: true, state: .offered, note: .mayMissCloudOnly).cautions, [sentence])
+        XCTAssertEqual(OlderPictures(sourceId: "a:b", narrow: true, state: .done, note: .mayMissCloudOnly).cautions, [])
+        for content in ResyncContent.allCases {
+            let offer = ResyncContentOffer(content: content, narrow: true, note: .mayMissCloudOnly)
+            XCTAssertTrue(PictureCopy.onlyDetail(offer, source: "OneDrive").hasSuffix(" " + sentence))
+        }
+    }
+
+    func testWhoReceivesFetchedPictures() {
+        func search(_ recipient: String?, _ state: ImageSearchStatus.State = .ready) -> ImageSearchStatus {
+            ImageSearchStatus(state: state, remote: recipient != nil, recipient: recipient)
+        }
+        func captions(_ recipient: String?, _ state: ImageCaptionsStatus.State = .ready) -> ImageCaptionsStatus {
+            ImageCaptionsStatus(state: state, recipient: recipient)
+        }
+        func line(_ search: ImageSearchStatus?, _ captions: ImageCaptionsStatus?) -> String? {
+            PictureCopy.fetchedAreSent(imageSearch: search, descriptions: captions)
+        }
+        let one = "Fetched pictures are sent to a.example.com, like new ones."
+        XCTAssertNil(line(nil, nil))
+        XCTAssertNil(line(search(nil), captions(nil)))
+        XCTAssertNil(line(search("a.example.com", .off), captions("b.example.com", .off)))
+        XCTAssertEqual(line(search("a.example.com"), nil), one)
+        XCTAssertEqual(line(search(nil), captions("a.example.com", .unavailable)), one)
+        XCTAssertEqual(line(search("a.example.com"), captions("a.example.com")), one)
+        XCTAssertEqual(
+            line(search("a.example.com"), captions("b.example.com")),
+            "Fetched pictures are sent to a.example.com and b.example.com, like new ones."
+        )
+    }
+
+    func testWhereExistingPicturesComeFrom() throws {
+        XCTAssertNil(PictureCopy.existingSources([]))
+        XCTAssertEqual(PictureCopy.existingSources(["Gmail", "WhatsApp", "Gmail"]), "They come from Gmail and WhatsApp.")
+        func sources(_ json: String) throws -> [String] {
+            try JSONDecoder().decode(ImageCaptionsStatus.self, from: Data(json.utf8)).sources
+        }
+        XCTAssertEqual(try sources(#"{"state":"off","sources":["gmail:a","whatsapp:b"]}"#), ["gmail:a", "whatsapp:b"])
+        XCTAssertEqual(try sources(#"{"state":"off"}"#), [], "an older gateway lists none")
+    }
+
     func testReadingOneKindAgainSaysWhatItDoes() {
         XCTAssertTrue(
             PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true, note: .mayMissInline), source: "Gmail")

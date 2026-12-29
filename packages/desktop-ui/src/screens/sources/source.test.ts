@@ -154,6 +154,23 @@ describe("the page of a source", () => {
     });
   });
 
+  it("tells what a reading can no longer fetch from what it could not", async () => {
+    const reading = (more: object) =>
+      Object.assign(library.sources[0]!, {
+        contentPasses: [{ content: "pdfs", state: "failed", ...more }],
+      });
+    reading({ failed: 3, gone: 1 });
+    await open();
+    const lines = () =>
+      String(ui.get("source-settings-reading-pdfs").props.message).split("\n").slice(1);
+    expect(lines()).toEqual(["2 PDFs could not be fetched.", "1 PDF is no longer available."]);
+    reading({ failed: 2, gone: 2 });
+    await app.library.refresh();
+    await ui.settle();
+    expect(lines()).toEqual(["2 PDFs are no longer available."]);
+    expect(ui.find("source-settings-reading-pdfs-retry")).toBeDefined();
+  });
+
   it("claims no state and no number until its computer reported", async () => {
     library.health = [];
     await open();

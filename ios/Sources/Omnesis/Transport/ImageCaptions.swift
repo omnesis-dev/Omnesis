@@ -64,19 +64,23 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     /// The pictures the model had nothing to say about: read, and not waiting.
     public let nothing: Int
     public let reason: String?
+    /// The pictures still to describe.
+    public let waiting: Int
+    public let failed: Int
     /// The fields below come from `GET /admin/image-captions` alone.
     public let model: String?
     /// Host name of the service the pictures go to, when they leave the gateway.
     public let recipient: String?
     public let describeExisting: Bool?
-    public let waiting: Int
     /// Those of `waiting` being described again. What was written about them
     /// before serves until its successor is there.
     public let again: Int
-    public let failed: Int
     /// Whether the gateway can retry the failed pictures alone. One that cannot
     /// would describe every picture again.
     public let retriesFailed: Bool
+    /// The ids of the sources the pictures come from, largest first; empty from
+    /// a gateway that does not list them.
+    public let sources: [String]
 
     public init(
         state: State,
@@ -90,7 +94,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         waiting: Int = 0,
         again: Int = 0,
         failed: Int = 0,
-        retriesFailed: Bool = false
+        retriesFailed: Bool = false,
+        sources: [String] = []
     ) {
         self.state = state
         self.described = described
@@ -104,11 +109,12 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         self.again = again
         self.failed = failed
         self.retriesFailed = retriesFailed
+        self.sources = sources
     }
 
     private enum CodingKeys: String, CodingKey {
         case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, again, failed
-        case retriesFailed
+        case retriesFailed, sources
     }
 
     /// A state this build does not know reads as `unavailable`: the feature is
@@ -127,6 +133,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         again = values.lenient(Int.self, forKey: .again) ?? 0
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
         retriesFailed = values.lenient(Bool.self, forKey: .retriesFailed) ?? false
+        sources = values.lenient([String].self, forKey: .sources) ?? []
     }
 
     /// Whether describing every picture again can be asked for: only once the
@@ -156,13 +163,13 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     }
 
     /// The pictures the model answered or failed on.
-    private var done: Int {
+    var done: Int {
         described + nothing + failed
     }
 
     /// The pictures the model is asked about. While only new pictures are
     /// described, the others are left out.
-    private var total: Int {
+    var total: Int {
         waiting > 0 ? done + waiting : images
     }
 

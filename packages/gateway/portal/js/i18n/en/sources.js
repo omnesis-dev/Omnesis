@@ -25,6 +25,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Reading everything again for PDFs",
   "sources.pass.pdfsKept": "The PDFs already fetched are kept.",
   "sources.pass.pdfsUnread": { one: "{failed} PDF could not be fetched.", other: "{failed} PDFs could not be fetched." },
+  "sources.pass.pdfsGone": { one: "{gone} PDF is no longer available.", other: "{gone} PDFs are no longer available." },
   "sources.pass.stopAria": "Stop “{content}” for {source}",
   "sources.pass.againAria": "Try “{content}” again for {source}",
 

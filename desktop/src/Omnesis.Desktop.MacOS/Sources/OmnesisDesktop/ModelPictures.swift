@@ -179,6 +179,14 @@ struct DesktopOlderPicturesSection: View {
                     Text(PictureCopy.olderIntroduction)
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    // Both models read what is fetched, whichever page this is on.
+                    if let sent = PictureCopy.fetchedAreSent(
+                        imageSearch: model.imageSearch?.status, descriptions: model.imageDescriptions
+                    ) {
+                        Text(sent)
+                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     DesktopRowList(items: older) { row($0) }
                 }
             }
@@ -268,14 +276,24 @@ struct DesktopDescribePicturesSheet: View {
     /// Who receives the pictures, when the model runs elsewhere.
     let recipient: String?
     let existing: Int
+    /// The names of the sources those pictures come from.
+    let sources: [String]
     let use: (_ describeExisting: Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var describeExisting: Bool
 
-    init(model: String, recipient: String?, existing: Int, describeExisting: Bool, use: @escaping (_ describeExisting: Bool) -> Void) {
+    init(
+        model: String,
+        recipient: String?,
+        existing: Int,
+        sources: [String],
+        describeExisting: Bool,
+        use: @escaping (_ describeExisting: Bool) -> Void
+    ) {
         self.model = model
         self.recipient = recipient
         self.existing = existing
+        self.sources = sources
         self.use = use
         _describeExisting = State(initialValue: describeExisting)
     }
@@ -295,8 +313,9 @@ struct DesktopDescribePicturesSheet: View {
             if existing > 0 {
                 Toggle(PictureCopy.describeExisting(existing), isOn: $describeExisting)
                     .accessibilityIdentifier("image-descriptions-existing")
-                Text(recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.describeExistingHint + "\n" + PictureCopy.paidPerPicture)
+                Text(existingNote)
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -311,5 +330,13 @@ struct DesktopDescribePicturesSheet: View {
         }
         .padding(DesktopDesignTokens.Space.large)
         .frame(width: 460)
+    }
+
+    private var existingNote: String {
+        [
+            PictureCopy.existingSources(sources),
+            PictureCopy.describeExistingHint,
+            recipient == nil ? nil : PictureCopy.paidPerPicture,
+        ].compactMap(\.self).joined(separator: "\n")
     }
 }

@@ -70,6 +70,8 @@ const SEEN_LATELY_MS = 60 * 60_000;
 const REPORTED_FAILURES = 2;
 /** Calls in a row the server did not answer before the rest of a batch waits for a check of the model. */
 const UNANSWERED_IN_A_ROW = 2;
+/** How long the list of sources with pictures is kept. */
+const SOURCES_KEPT_MS = 60_000;
 
 export interface ImageCaptionStatus {
   state: "off" | "describing" | "ready" | "unavailable";
@@ -79,6 +81,10 @@ export interface ImageCaptionStatus {
   images: number;
   /** Pictures the model had nothing to say about. */
   nothing: number;
+  /** Pictures the model could not describe. */
+  failed: number;
+  /** Pictures still to describe; the older ones are not among them when only new ones are. */
+  waiting: number;
   reason?: string;
 }
 
@@ -88,10 +94,10 @@ export interface ImageCaptionDetails extends ImageCaptionStatus {
   recipient?: string;
   /** Whether pictures kept before the model was chosen are described too. */
   describeExisting: boolean;
-  waiting: number;
   /** Those of `waiting` the owner asked to describe again; what they have serves meanwhile. */
   again: number;
-  failed: number;
+  /** The sources the described and describable pictures come from, the largest first. */
+  sources: string[];
   /** The failed ones can be tried again on their own. */
   retriesFailed: true;
 }
@@ -139,6 +145,7 @@ export class ImageCaptionService {
   private readonly closing = new AbortController();
   private model: { signature: string; model: Model } | null = null;
   private counts: CaptionCounts | null = null;
+  private sourcesRead: { at: number; ids: string[] } | null = null;
   private failures = 0;
   private lastFailure: string | null = null;
   /** Until when a backend that failed is left alone. */
@@ -210,11 +217,33 @@ export class ImageCaptionService {
   }
 
   status(): ImageCaptionStatus {
-    const { state, described, images, nothing, reason } = this.details();
-    return { state, described, images, nothing, ...(reason === undefined ? {} : { reason }) };
+    const { state, described, images, nothing, failed, waiting, reason } = this.read();
+    return {
+      state,
+      described,
+      images,
+      nothing,
+      failed,
+      waiting,
+      ...(reason === undefined ? {} : { reason }),
+    };
   }
 
   details(): ImageCaptionDetails {
+    return { ...this.read(), sources: this.sources() };
+  }
+
+  /** Read once a minute at most: a source with only other pictures is looked through whole. */
+  private sources(): string[] {
+    const now = Date.now();
+    if (!this.sourcesRead?.ids.length || now - this.sourcesRead.at > SOURCES_KEPT_MS) {
+      const ids = this.deps.store.usageBySource().map(({ sourceId }) => sourceId);
+      this.sourcesRead = { at: now, ids: ids.filter((id) => this.state.hasPicturesOf(id)) };
+    }
+    return this.sourcesRead.ids;
+  }
+
+  private read(): Omit<ImageCaptionDetails, "sources"> {
     const resolved = this.deps.resolveAssigned();
     const assigned = this.assigned(resolved);
     const { images, described, nothing, failed, waiting, again } = (this.counts ??=

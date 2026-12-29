@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Alles wird für PDFs erneut gelesen",
   "sources.pass.pdfsKept": "Die bereits abgerufenen PDFs bleiben erhalten.",
   "sources.pass.pdfsUnread": { one: "{failed} PDF konnte nicht abgerufen werden.", other: "{failed} PDFs konnten nicht abgerufen werden." },
+  "sources.pass.pdfsGone": { one: "{gone} PDF ist nicht mehr verfügbar.", other: "{gone} PDFs sind nicht mehr verfügbar." },
   "sources.pass.stopAria": "„{content}“ für {source} stoppen",
   "sources.pass.againAria": "„{content}“ für {source} erneut versuchen",
   "sources.notices.problem": {

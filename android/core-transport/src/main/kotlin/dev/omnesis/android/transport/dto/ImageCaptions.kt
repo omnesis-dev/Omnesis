@@ -33,7 +33,7 @@ object DocumentCaptionSerializer : KSerializer<DocumentCaption?> {
 /**
  * Whether a model describes the pictures the gateway keeps: `imageCaptions` on `GET /status`,
  * whose presence says the gateway can, and the whole reply of `GET /admin/image-captions`, which
- * alone carries the fields from [model] on.
+ * alone carries [model], [recipient], [describeExisting], [again], [retriesFailed] and [sources].
  */
 @Serializable
 data class ImageCaptionsStatus(
@@ -58,6 +58,8 @@ data class ImageCaptionsStatus(
     val failed: Int = 0,
     /** The gateway can try the [failed] ones again on their own; one that does not say so would describe every picture. */
     val retriesFailed: Boolean = false,
+    /** The sources the pictures come from, the largest first. A gateway that does not say sends none. */
+    val sources: List<String> = emptyList(),
 ) {
     /** Pictures the model answered or failed on, so it reaches [total] also when some got no description. */
     val done: Int get() = described + nothing + failed
@@ -67,6 +69,9 @@ data class ImageCaptionsStatus(
 
     /** How far through [total] the model is, from 0 to 1. */
     val share: Float get() = if (total == 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+
+    /** [share] in whole percent, rounded down. */
+    val percent: Int get() = wholePercent(done, total)
 
     enum class Phase { OFF, DESCRIBING, READY, UNAVAILABLE, UNKNOWN }
 

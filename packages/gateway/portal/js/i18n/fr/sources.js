@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Tout est relu pour les PDF",
   "sources.pass.pdfsKept": "Les PDF déjà récupérés sont conservés.",
   "sources.pass.pdfsUnread": { one: "{failed} PDF n’a pas pu être récupéré.", other: "{failed} PDF n’ont pas pu être récupérés." },
+  "sources.pass.pdfsGone": { one: "{gone} PDF n’est plus disponible.", other: "{gone} PDF ne sont plus disponibles." },
   "sources.pass.stopAria": "Arrêter « {content} » pour {source}",
   "sources.pass.againAria": "Réessayer « {content} » pour {source}",
   "sources.notices.problem": {

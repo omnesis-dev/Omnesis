@@ -201,6 +201,27 @@ final class PhotoCopiesControllerTests: XCTestCase {
         XCTAssertEqual(controller.tally?.sent, 2)
     }
 
+    func testAPauseIsNoLongerShownOnceCopiesGoThroughAgain() async throws {
+        gateway.answers = ["ext-a": .outOfSpace(retryAfter: 1)]
+        let controller = controller()
+        try await start(controller)
+        await controller.turnOn()
+        await controller.resumeAndWait()
+        XCTAssertEqual(controller.hold?.reason, .outOfSpace)
+
+        gateway.answers = [:]
+        let seen = SeenHolds()
+        gateway.beforeAnswer = { [weak controller] id in
+            await seen.add(id, controller?.hold?.reason)
+        }
+        try await Task.sleep(for: .seconds(1.1))
+        await controller.resumeAndWait()
+        let holds = await seen.holds
+        XCTAssertEqual(holds["ext-a"], .some(.outOfSpace), "nothing has gone through yet")
+        XCTAssertEqual(holds["ext-b"], .some(nil), "one copy has, and the run goes on")
+        XCTAssertNil(controller.hold)
+    }
+
     func testABackgroundRunCutShortLeavesSendingAbleToContinue() async throws {
         let controller = controller()
         settings.copiesEnabled = true
@@ -246,5 +267,14 @@ final class PhotoCopiesControllerTests: XCTestCase {
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }
+    }
+}
+
+/// What the page would have said of the wait as each copy was on its way.
+private actor SeenHolds {
+    private(set) var holds: [String: PhotoCopyHold.Reason?] = [:]
+
+    func add(_ id: String, _ reason: PhotoCopyHold.Reason?) {
+        holds.updateValue(reason, forKey: id)
     }
 }

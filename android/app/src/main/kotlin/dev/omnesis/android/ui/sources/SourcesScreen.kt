@@ -402,9 +402,17 @@ private fun indexingState(overview: SourcesOverview): IndexingState {
     // the indexer has caught up, instead of stalling under it forever on the
     // handful it can never embed.
     val done = (overview.totalIndexed ?: 0) + (overview.totalIndexErrors ?: 0)
+    val pictures = overview.pictures
     return when {
         !overview.enabled || overview.indexLabel == "Indexer off" ->
             IndexingState(stringResource(R.string.sources_indexer_off), c.textMuted)
+        total > 0 && done >= total && pictures != null -> {
+            val words = when (pictures.kind) {
+                PictureWork.Kind.READING -> R.string.sources_reading_pictures
+                PictureWork.Kind.DESCRIBING -> R.string.sources_describing_pictures
+            }
+            IndexingState(stringResource(words, pictures.percent), c.warning)
+        }
         total > 0 && done >= total ->
             IndexingState(stringResource(R.string.sources_up_to_date), c.success)
         else -> {

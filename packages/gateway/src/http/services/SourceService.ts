@@ -1063,7 +1063,15 @@ export class SourceService {
     content: ResyncContent,
     page: Pick<
       ContentPassCommit,
-      "requestedAt" | "wipeEpoch" | "outcome" | "cursor" | "seen" | "added" | "failed" | "reason"
+      | "requestedAt"
+      | "wipeEpoch"
+      | "outcome"
+      | "cursor"
+      | "seen"
+      | "added"
+      | "failed"
+      | "gone"
+      | "reason"
     >,
     auth: { deviceId: DeviceId | null },
   ): Promise<boolean> {
@@ -2039,6 +2047,7 @@ export class SourceService {
           seen: pass.seen,
           added: pass.added,
           failed: pass.failed,
+          ...(pass.gone ? { gone: pass.gone } : {}),
           ...(pass.reason ? { reason: pass.reason } : {}),
           ...(source.enabled ? {} : { paused: true as const }),
           ...(support.note ? { note: support.note } : {}),

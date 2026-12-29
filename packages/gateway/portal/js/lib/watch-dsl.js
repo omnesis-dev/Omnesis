@@ -21,7 +21,8 @@
  * defensive: a field of the wrong type reads as absent rather than throwing.
  */
 
-import { getLocale, t } from "./i18n.js";
+import { t } from "./i18n.js";
+import { formatList } from "./locale-format.js";
 
 /** The synthetic id the sink box carries. Real node ids are `[a-z][a-z0-9_]*`. */
 export const WATCH_SINK_ID = "$sink";
@@ -548,7 +549,7 @@ export function stringList(value) {
  */
 function wordList(words, type) {
   if (words.length === 0) return null;
-  return new Intl.ListFormat(getLocale(), { style: "long", type }).format(words);
+  return formatList(words, type);
 }
 
 export function isPlainObject(value) {

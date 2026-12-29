@@ -406,7 +406,11 @@ export default defineProvider<AppleContext>({
       unitName: "messages",
       catalogRank: 20,
       readsAttachments: true,
-      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
+      // Messages can keep older attachments in iCloud alone.
+      contentPasses: [
+        { content: "pictures", note: "may-miss-cloud-only" },
+        { content: "pdfs", note: "may-miss-cloud-only" },
+      ],
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.

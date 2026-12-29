@@ -60,6 +60,7 @@ const CONTENT_COPY = {
 const NOTE_COPY = {
   "may-miss-expired": "sources.resync.mayMiss",
   "may-miss-inline": "settings.models.older.mayMissInline",
+  "may-miss-cloud-only": "settings.models.older.mayMissCloud",
 };
 
 /**
