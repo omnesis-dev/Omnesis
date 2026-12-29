@@ -39,6 +39,9 @@ internal sealed class DesktopApplication
     private bool shownBefore;
     private bool leaving;
 
+    // Set from the moment the owner asks to quit, which nothing takes back.
+    private bool quitting;
+
     public DesktopApplication(bool startsHidden)
     {
         this.startsHidden = startsHidden;
@@ -49,7 +52,7 @@ internal sealed class DesktopApplication
             bool hidden = this.startsHidden && !shownBefore;
             shownBefore = true;
             if (hidden) Begin(hidden: true);
-            else Present();
+            else Open();
         };
     }
 
@@ -87,6 +90,7 @@ internal sealed class DesktopApplication
     /// <summary>Shows the window and starts what it needs.</summary>
     public void Present()
     {
+        if (leaving) return;
         shownBefore = true;
         Begin(hidden: false);
         window!.Show();
@@ -96,8 +100,8 @@ internal sealed class DesktopApplication
     public async void Leave(bool startAgain)
     {
         if (leaving) return;
-        leaving = true;
-        if (startAgain) NextStart = window is { IsShown: true } ? [] : [HostCalls.AutostartArgument];
+        leaving = quitting = true;
+        if (startAgain) NextStart ??= window is { IsShown: true } ? [] : [HostCalls.AutostartArgument];
         window?.Leave();
         if (process is { } running) await running.Stop(StopPatience);
         Toolkit.Quit();
@@ -111,6 +115,13 @@ internal sealed class DesktopApplication
     public void Send(Action<AppEvents> report)
     {
         if (connection is { } current) report(current.App);
+    }
+
+    /// <summary>The owner opened the application, also while it was still finishing.</summary>
+    private void Open()
+    {
+        if (quitting) NextStart = [];
+        else Present();
     }
 
     private void Prepare()
@@ -236,13 +247,13 @@ internal sealed class DesktopApplication
         Add("about", null, _ => window?.ShowAbout());
         Add("ask", "s", question =>
         {
-            Present();
+            Open();
             string text = question!.GetString(out _);
             Send(app => app.Ask(text));
         });
         Add("notification", "s", id =>
         {
-            Present();
+            Open();
             string text = id!.GetString(out _);
             Send(app => app.Notification(text));
         });
@@ -258,7 +269,7 @@ internal sealed class DesktopApplication
     private void AddCommand(string name, AppCommand command, params string[] keys) =>
         libraryActions.Add(Add(name, null, _ =>
         {
-            Present();
+            Open();
             Send(app => app.Command(command));
         }, keys));
 
@@ -285,6 +296,8 @@ internal sealed class DesktopApplication
             return;
         }
 
+        if (quitting) return;
+        quitting = true;
         // The shared code may have something to finish. One that does not answer cannot stop the owner.
         Send(app => app.Command(AppCommand.Quit));
         MainLoop.After(QuitPatience, () => Leave(startAgain: false));

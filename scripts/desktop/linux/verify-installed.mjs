@@ -81,7 +81,7 @@ const named = (name) =>
     name,
   ).includes("true");
 
-/** Starts the application like the desktop does, looks at what it offers, and quits it. */
+/** Starts the application like the desktop does, looks at what it offers, quits it and opens it again. */
 async function verifyApplication() {
   const home = await mkdtemp(join(tmpdir(), "omnesis-desktop-installed-"));
   const env = {
@@ -89,6 +89,8 @@ async function verifyApplication() {
     HOME: home,
     OMNESIS_RUNTIME_MODE: "test",
     OMNESIS_TELEMETRY: "off",
+    // The interface code takes a while to end, as when it still has something to save.
+    OMNESIS_DESKTOP_UI: JSON.stringify(["/bin/sh", "-c", `${runtime}/omnesis desktop ui; sleep 3`]),
   };
   for (const name of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"])
     delete env[name];
@@ -119,10 +121,21 @@ async function verifyApplication() {
       "['invented', 'question']",
     );
     if (!results.includes("invented question")) throw new Error("The search provider is silent");
-    call(APPLICATION_ID, objectPath, "org.gtk.Actions.Activate", "quit", "[]", "{}");
+    const interfaceRuns = () => running() && runtimeProcesses().includes("desktop ui");
+    const quit = async () => {
+      call(APPLICATION_ID, objectPath, "org.gtk.Actions.Activate", "quit", "[]", "{}");
+      await until("the interface code to end", () => !runtimeProcesses().includes("desktop ui"));
+    };
+    // An owner who opens the application while it is still ending gets it back.
+    await quit();
+    running();
+    execFileSync(PACKAGE, [], { env, stdio: "inherit", timeout: 30_000 });
+    await until("the application to open again", interfaceRuns);
+    await until("its actions", () => running() && named(APPLICATION_ID));
+    await wait(5000);
+    await quit();
     await until("the application to quit", () => ended !== undefined);
     if (ended !== "with 0") throw new Error(`The application ended ${ended}`);
-    await until("the interface code to end", () => !runtimeProcesses().includes("desktop ui"));
   } finally {
     if (ended === undefined) application.kill("SIGKILL");
     await rm(home, { recursive: true, force: true });

@@ -33,6 +33,9 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     private UiConnection? connection;
     private bool leaving;
 
+    // Set from the moment the owner asks to quit, which nothing takes back.
+    private bool quitting;
+
     /// <summary>Whether to start the application again once this one has ended.</summary>
     public bool StartsAgain { get; private set; }
 
@@ -73,9 +76,8 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     public async void Leave(bool startAgain)
     {
         if (leaving) return;
-        leaving = true;
-        StartsAgain = startAgain;
-        StaysHidden = !window.IsShown;
+        leaving = quitting = true;
+        if (!StartsAgain) (StartsAgain, StaysHidden) = (startAgain, !window.IsShown);
         window.Leave();
         tray.Dispose();
         if (process is { } running) await running.Stop(StopPatience);
@@ -92,6 +94,8 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
             return;
         }
 
+        if (quitting) return;
+        quitting = true;
         // The shared code may have something to finish. One that does not answer cannot stop the owner.
         Send(app => app.Command(AppCommand.Quit));
         Kit.After(QuitPatience, () => Leave(startAgain: false));
@@ -118,19 +122,20 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     /// <summary>Does what another start of the application asked for: a task of the taskbar, or just the window.</summary>
     private void Follow(AppActivationArguments activation, bool again)
     {
-        if (leaving)
-        {
-            // The owner opened the application while it was still finishing.
-            if (activation.Data is not ILaunchActivatedEventArgs { Arguments: var words } || !words.Contains(Program.QuitArgument, StringComparison.Ordinal)) (StartsAgain, StaysHidden) = (true, false);
-            return;
-        }
+        bool quits = again && activation.Data is ILaunchActivatedEventArgs { Arguments: var words } && words.Contains(Program.QuitArgument, StringComparison.Ordinal);
+        // The owner opened the application while it was still finishing.
+        if (quitting && !quits) (StartsAgain, StaysHidden) = (true, false);
+
+        // The start that asked to quit waits for the end instead.
+        if (again && !quits) Program.SayHeard();
+        if (quitting) return;
 
         switch (activation.Data)
         {
             case Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs notification:
                 notifications.Answer(notification);
                 break;
-            case ILaunchActivatedEventArgs launch when again && launch.Arguments.Contains(Program.QuitArgument, StringComparison.Ordinal):
+            case ILaunchActivatedEventArgs when quits:
                 AskToQuit();
                 break;
             case ILaunchActivatedEventArgs launch when JumpList.CommandOf(launch.Arguments) is { } command:
