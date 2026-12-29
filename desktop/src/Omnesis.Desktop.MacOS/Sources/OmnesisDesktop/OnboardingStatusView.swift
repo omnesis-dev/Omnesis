@@ -258,6 +258,44 @@ struct DesktopPairingRepairStep: View {
     }
 }
 
+/// The Keychain no longer has this Mac's key. For a library kept here the saved recovery key brings it
+/// back; a Mac that uses a library elsewhere connects to it again.
+struct DesktopMissingKeyStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        let home = store.state.libraryKeyMissing
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if let failure = store.failure, failure != store.state.message {
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false))
+                    .accessibilityIdentifier("runtime-error")
+                    .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
+            }
+            if home {
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Did you save a recovery key?",
+                    message: "Its file and code open your library again. Without them nothing can open it, and you can reset this Mac in Settings to start over."
+                ).accessibilityIdentifier("key-missing")
+            }
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                if home {
+                    Button("Use Your Recovery Key…") { store.presentRecovery = true }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .disabled(store.busy)
+                        .accessibilityIdentifier("key-missing-recover")
+                }
+                Button("Try Again") { store.checkAgain() }
+                    .buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("onboarding-error-retry")
+            }
+            if !home { DesktopSwitchLibraryLink(role: .joined, title: "Connect Again…") }
+            DesktopSetupSettingsLink()
+        }
+    }
+}
+
 /// The runtime stopped at a step: one plain sentence and the one action that continues.
 struct DesktopOnboardingErrorStep: View {
     @Environment(DesktopStore.self) private var store

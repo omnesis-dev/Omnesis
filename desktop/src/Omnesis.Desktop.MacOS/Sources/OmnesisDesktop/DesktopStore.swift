@@ -239,6 +239,8 @@ final class DesktopStore {
     private var cleaningUpdateInstaller = false
     var presentRecovery = false
     var recoveryImportOutcome: DesktopRecoveryImportOutcome?
+    /// Why the last recovery file did not work. A status check must not replace it.
+    var recoveryImportFailure: String?
     var recoveryStatus: DesktopRecoveryStatus?
     var recoveryDraft: DesktopRecoveryDraft?
     var recoverySaved = false
@@ -1151,6 +1153,7 @@ final class DesktopStore {
             case "recoveryImport":
                 guard let outcome = envelope.recoveryImportOutcome, outcome.verified else {
                     failure = "Omnesis could not verify recovery. Keep your recovery file and try again."
+                    recoveryImportFailure = failure
                     return
                 }
                 recoveryImportOutcome = outcome
@@ -1171,6 +1174,7 @@ final class DesktopStore {
         }
         if command == "recoveryImport", envelope.ok == false {
             failure = "Recovery was not completed. Unlock your Mac, check that the recovery file and code belong to this library, and try again. Keep your recovery file and code."
+            recoveryImportFailure = failure
         }
         if command == "remove", envelope.ok == false {
             removalPlan = nil
@@ -1266,6 +1270,8 @@ final class DesktopStore {
                 failure = nil
                 refusedStep = nil
             }
+            // The library has its key again, so the page that asked for the recovery key is done.
+            if state.libraryKeyMissing, next.phase != .error { presentRecovery = false }
             state = next.keepingCollecting(from: state)
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil

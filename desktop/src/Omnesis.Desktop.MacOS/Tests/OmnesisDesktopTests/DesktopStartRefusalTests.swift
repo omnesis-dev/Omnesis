@@ -88,6 +88,19 @@ final class DesktopStartRefusalTests: XCTestCase {
         try await store.shutdownRuntime()
     }
 
+    func testTheRecoveryPageClosesOnceTheKeyIsBack() async throws {
+        let (bridge, _) = try refusingBridge(#"{"phase":"error","mode":"home","keyMissing":true,"message":"The key is gone."}"#)
+        let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, nativeOwnerVerified: true, monitorPrerequisites: false)
+        store.missingLibrary = { nil }
+        store.start()
+        try await wait { store.state.libraryKeyMissing && !store.busy }
+        store.presentRecovery = true
+        store.checkAgain()
+        try await wait { store.state.phase == .welcome && !store.busy }
+        XCTAssertFalse(store.presentRecovery)
+        try await store.shutdownRuntime()
+    }
+
     func testAServiceThatEndsWithoutAReasonIsStillLost() async throws {
         let (bridge, _) = try refusingBridge(#"{"phase":"waiting","mode":"home"}"#)
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, nativeOwnerVerified: true, monitorPrerequisites: false)

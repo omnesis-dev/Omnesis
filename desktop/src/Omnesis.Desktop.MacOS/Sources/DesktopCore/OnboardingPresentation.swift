@@ -25,6 +25,20 @@ extension DesktopState {
         waitingForLocalLibrary ? startFailure.flatMap(DesktopStartProblem.init(rawValue:)) : nil
     }
 
+    /// The key of the library kept on this Mac is gone: only a saved recovery key opens it again.
+    public var libraryKeyMissing: Bool {
+        phase == .error && mode == "home" && keyMissing == true && retired != true
+    }
+
+    /// The key to this Mac's saved connection is gone. The library elsewhere is untouched.
+    public var connectionKeyMissing: Bool {
+        phase == .error && mode == "joined" && keyMissing == true && retired != true
+    }
+
+    public var missingKeyTitle: String? {
+        libraryKeyMissing ? "Your library’s key is missing" : connectionKeyMissing ? "Connect this Mac again" : nil
+    }
+
     /// A missing mode is the sidecar's observed no-install choice, not an installed joined library.
     public var canChangeUnpreparedChoice: Bool {
         phase == .waiting && mode == nil && retired != true && pending == nil

@@ -34,6 +34,7 @@ struct DesktopClosedLibraryCard: View {
             if state.startProblem != nil { return (.attention, "Your library can’t start") }
             return (.working, state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library")
         case .error:
+            if let title = state.missingKeyTitle { return (.attention, title) }
             if state.needsPairingRepair { return (.attention, "Reconnect this Mac") }
             return (.attention, state.searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention")
         }

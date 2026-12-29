@@ -105,6 +105,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let folder: String?
     /// The library was put in a folder that is not there now, as when its disk is unplugged.
     public let libraryMissing: Bool?
+    /// The Keychain answers and no longer holds the key that opens what Omnesis keeps on this Mac.
+    public let keyMissing: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -146,7 +148,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         pairingRepairRequired: Bool? = nil,
         startFailure: String? = nil,
         folder: String? = nil,
-        libraryMissing: Bool? = nil
+        libraryMissing: Bool? = nil,
+        keyMissing: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -172,6 +175,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.startFailure = startFailure
         self.folder = folder
         self.libraryMissing = libraryMissing
+        self.keyMissing = keyMissing
     }
 
     /// A separate setup may already be collecting from this Mac. The person can still opt in.
@@ -198,7 +202,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
             encrypted: encrypted, signup: signup, searchModel: searchModel, retired: retired, retirement: retirement,
             installationId: installationId, storageAdmission: storageAdmission, remoteRoute: remoteRoute, nearby: nearby,
             stopped: stopped, pending: pending, collecting: known, pairingRepairRequired: pairingRepairRequired,
-            startFailure: startFailure, folder: folder, libraryMissing: libraryMissing
+            startFailure: startFailure, folder: folder, libraryMissing: libraryMissing, keyMissing: keyMissing
         )
     }
 
@@ -218,7 +222,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         case .ready: canOpenLibrary ? "Connected" : "Checking your library’s protection"
         case .waiting: startProblem != nil ? "Your library can’t start"
             : waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
-        case .error: searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention"
+        case .error: missingKeyTitle ?? (searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention")
         }
     }
 }

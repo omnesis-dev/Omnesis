@@ -19,6 +19,20 @@ final class OnboardingPresentationTests: XCTestCase {
         }
     }
 
+    func testAMissingKeyIsNamedForTheLibraryHereOrTheConnectionElsewhere() throws {
+        for (json, title) in [
+            (#"{"phase":"error","mode":"home","keyMissing":true}"#, "Your library’s key is missing"),
+            (#"{"phase":"error","mode":"joined","keyMissing":true}"#, "Connect this Mac again"),
+            (#"{"phase":"error","mode":"home"}"#, "Omnesis needs your attention"),
+            (#"{"phase":"error","mode":"home","keyMissing":false}"#, "Omnesis needs your attention"),
+        ] {
+            let state = try JSONDecoder().decode(DesktopState.self, from: Data(json.utf8))
+            XCTAssertEqual(state.statusLabel, title, json)
+            XCTAssertEqual(state.libraryKeyMissing, state.keyMissing == true && state.mode == "home")
+            XCTAssertEqual(state.connectionKeyMissing, state.keyMissing == true && state.mode == "joined")
+        }
+    }
+
     func testOnlyALibraryOnThisMacThatIsStartingHasAStartProblem() throws {
         for (json, problem) in [
             (#"{"phase":"waiting","mode":"home","startFailure":"settings"}"#, DesktopStartProblem.settings),
