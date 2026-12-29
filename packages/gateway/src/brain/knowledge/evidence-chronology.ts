@@ -92,7 +92,12 @@ type Provenance = Pick<z.infer<typeof provenanceSchema>, "claims" | "items" | "t
 
 /** Claim intervals describe events. Source dates only order the reading list
  * within a claim. Indices refer to provenance.items, avoiding duplicate payloads. */
-export function selectKnowledgeChronology(provenance: Provenance, at: number, explicit = false) {
+export function selectKnowledgeChronology(
+  provenance: Provenance,
+  at: number,
+  explicit = false,
+  rechecks?: ReadonlyMap<string, string>,
+) {
   const byId = new Map(provenance.claims.map((claim) => [claim.id, claim]));
   const ordered = provenance.items
     .map((item, index) => ({ item, index, date: Date.parse(item.sourceCreatedAt ?? "") }))
@@ -122,7 +127,7 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
               ? "support_unavailable"
               : supports.some(({ item }) => item.stale)
                 ? "stale_support"
-                : undefined;
+                : rechecks?.get(claim.id);
       if (blocker) blockers.set(claim.id, blocker);
       const reason =
         window === "invalid"

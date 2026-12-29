@@ -394,3 +394,36 @@ export function chooseOriginals(
   }
   return finish();
 }
+
+/** Reserve the entire chain or leave the original set alone. Keep the
+ * strongest read, explicit references, structural links, each independent
+ * subject's first result and every witness of a joint claim. */
+export function completeBridge(
+  selected: string[],
+  chain: string[],
+  limit: number,
+  groups: DocRef[][],
+  seen: Map<string, Candidate>,
+  protectedIds: ReadonlySet<string>,
+  joint: string[][],
+) {
+  if (!selected.includes(chain[0]!) || new Set(chain).size !== chain.length) return false;
+  const missing = chain.filter((id) => !selected.includes(id));
+  if (!missing.length) return false;
+  const held = new Set([
+    ...chain,
+    ...selected.slice(0, Math.max(1, groups.length - 1)),
+    ...groups.flatMap((g) => g.slice(0, 1).map((r) => r.documentId)),
+    ...protectedIds,
+    ...joint.flat(),
+  ]);
+  const n = Math.max(0, selected.length + missing.length - limit);
+  const drop = selected
+    .filter((id) => !held.has(id) && !seen.get(id)?.codes.size)
+    .reverse()
+    .slice(0, n);
+  if (drop.length < n) return false;
+  const keep = selected.filter((id) => !drop.includes(id));
+  selected.splice(0, selected.length, ...keep, ...missing);
+  return true;
+}

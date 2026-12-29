@@ -10,15 +10,20 @@ import {
   ContextualAssessmentError,
 } from "../../inference/contextual-entailment.js";
 import { AnnotationAssessmentError } from "../../inference/annotation-entailment.js";
+import { prepareContextualWitnessRequest } from "../../inference/contextual-segments.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
 import { createDecisionPayloadTables } from "../decision-payload.js";
 import { createBrainSourceFence } from "../source-exclusion.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { resolveBrainSettings } from "../config.js";
 import { VERIFIER_FOREGROUND_DEADLINE_MS } from "../../inference/verifier-limits.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
+import { readKnowledgeReferenceBatch } from "./reference-batch.js";
 import { KnowledgeReferenceReader } from "./reference-reader.js";
+import { parseClaimReference } from "./references.js";
+import { hiddenVerificationReferences } from "./verification-visibility.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeService, type KnowledgeProposal } from "./service.js";
 import {
@@ -35,6 +40,8 @@ import { proposeKnowledgeCandidate, getKnowledgeCandidate } from "./discovery.js
 import { directKnowledgeGate } from "./writer.js";
 import { WikiPublicationReads } from "./wiki-publication.js";
 import { knowledgeHash } from "./storage-validation.js";
+import { listDueKnowledgeReviews } from "./review-selection.js";
+import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 
 let db: Database.Database;
 beforeEach(() => {
@@ -361,7 +368,7 @@ it.each(["during", "after"])(
       db.exec("UPDATE knowledge_claims SET verification='unverified' WHERE node_id='accepted'");
     const brain = service({
       verify: async ({ evidence }) => {
-        if ((JSON.parse(evidence) as { claim: string }).claim === "Bring paper.")
+        if (witnessSources(evidence)[0] === "Bring paper.")
           return { label: "neutral", probability: 1 };
         if (timing === "during") withdrawProof();
         return { label: "entailment", probability: 1 };
@@ -659,6 +666,320 @@ it("keeps selected evidence references concise but sends their source framing to
     verifiedReferences: [],
   });
   expect(getKnowledgeClaims(db, "framed")[0]?.verification).not.toBe("verified");
+});
+
+it.each(["wiki", "root"] as const)(
+  "limits exact %s witness handles to selected text and passes effective qualifiers on both sides",
+  async (kind) => {
+    const verify = vi.fn(verifier.verify);
+    const brain = service({ verify, dispose() {} });
+    const selected = {
+      attribution: "Workshop planner",
+      modality: "proposal" as const,
+      validFrom: 10,
+      validUntil: 200,
+    };
+    const page = {
+      ...proposal("scope"),
+      kind,
+      title: "Orchard atlas",
+      markdown:
+        '<claim id="parent" refs="source:evidence">The courtyard contains a telescope. <claim id="date" refs="source:evidence">Workshop Friday.</claim></claim>',
+      claims: [{ id: "date", ...selected }],
+    };
+    await brain.save(page);
+    const own = verify.mock.calls.find(([request]) => request.claim === "Workshop Friday.")![0];
+    expect(JSON.parse(own.context!)).toMatchObject({
+      selectedSemantics: {
+        ...selected,
+        fromInclusiveUtc: "1970-01-01T00:00:00.010Z",
+        untilExclusiveUtc: "1970-01-01T00:00:00.200Z",
+      },
+    });
+    const ref = "wiki:scope#claim:date";
+    const view = brain.reference(ref);
+    expect(view).not.toHaveProperty("verifierEvidence");
+    expect(view.text).not.toContain("Workshop planner");
+    expect(view.selectedSemantics).toMatchObject({
+      ...selected,
+      fromInclusiveUtc: "1970-01-01T00:00:00.010Z",
+      untilExclusiveUtc: "1970-01-01T00:00:00.200Z",
+    });
+    expect(readKnowledgeReferenceBatch([ref], (value) => brain.reference(value)).items).toEqual([
+      { ok: true, value: view },
+    ]);
+    const dependent = { ...proposal("dependent", ref), claims: [{ id: "date", ...selected }] };
+    await brain.save(dependent);
+    const input = verify.mock.calls.at(-1)![0];
+    const request = prepareContextualWitnessRequest({ ...input, context: input.context! });
+    expect(witnessSources(input.evidence)).toEqual(["Workshop Friday."]);
+    expect([...request.segments.values()]).toEqual(["Workshop Friday."]);
+    const frame = JSON.parse(input.evidence);
+    expect(JSON.parse(frame.sources[0].text)).toMatchObject({
+      selectedSemantics: selected,
+      pageTitle: "Orchard atlas",
+      enclosingClaims: [expect.stringContaining("telescope")],
+    });
+    expect(JSON.parse(input.context!)).toMatchObject({ selectedSemantics: selected });
+    verify.mockClear();
+    await brain.save({ ...dependent, claims: undefined, expectedRevision: 1 });
+    expect(verify).not.toHaveBeenCalled();
+    await brain.save({
+      ...dependent,
+      claims: [{ id: "date", validUntil: 220 }],
+      expectedRevision: 2,
+    });
+    expect(verify).toHaveBeenCalledOnce();
+    expect(JSON.parse(verify.mock.calls[0]![0].context!)).toMatchObject({
+      selectedSemantics: { ...selected, validUntil: 220 },
+    });
+  },
+);
+
+it("does not send a qualified generated witness backed by a transitively excluded original", async () => {
+  createDecisionPayloadTables(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT; UPDATE documents SET source_id='workshop:west'",
+  );
+  await service(verifier).save({
+    ...proposal("scope"),
+    claims: [{ id: "date", attribution: "Private planner" }],
+  });
+  await service(verifier).save(proposal("middle", "wiki:scope#claim:date"));
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ verify, dispose() {} });
+  await brain.save({
+    ...proposal("dependent", "wiki:middle#claim:date"),
+    sourceFence: createBrainSourceFence(db, () => ["workshop"]),
+  });
+  expect(verify).not.toHaveBeenCalled();
+  expect(getKnowledgeClaims(db, "dependent")[0]?.verification).toBe("unverified");
+  // The background exclusion must not change ordinary interactive permissions.
+  expect(brain.reference("wiki:scope#claim:date").verified).toBe(true);
+});
+
+it("withholds a private parent and its child but verifies an independent passage", async () => {
+  createDecisionPayloadTables(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'public-records'; INSERT INTO documents VALUES('restricted','Private planner.','v2','workshop:west')",
+  );
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ verify, dispose() {} });
+  await brain.save({
+    ...proposal("scope"),
+    markdown:
+      '<claim id="plan" refs="source:restricted">Private plan. <claim id="date" refs="source:evidence">Workshop Friday.</claim></claim>\n<claim id="public" refs="source:evidence">Doors open.</claim>',
+    claims: [{ id: "plan", attribution: "Private planner" }],
+    inputVersions: { "source:evidence": "v1", "source:restricted": "v2" },
+    sourceFence: createBrainSourceFence(db, () => ["workshop"]),
+  });
+  expect(verify).toHaveBeenCalledOnce();
+  expect(verify.mock.calls[0]![0].claim).toBe("Doors open.");
+  expect(JSON.stringify(verify.mock.calls)).not.toContain("Private");
+});
+
+it("withholds a nested child's private context through a generated reference before checking its parent", async () => {
+  createDecisionPayloadTables(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'public-records'; INSERT INTO documents VALUES('restricted','Private planner.','v2','workshop:west')",
+  );
+  const prior = service(verifier);
+  await prior.save({
+    ...proposal("scope", "source:restricted"),
+    markdown: '<claim id="date" refs="source:restricted">Private workshop date.</claim>',
+    inputVersions: { "source:restricted": "v2" },
+  });
+  await prior.save(proposal("middle", "wiki:scope#claim:date"));
+  await prior.save(proposal("public"));
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ verify, dispose() {} });
+  const restricted = "wiki:middle#claim:date";
+  await brain.save({
+    ...proposal("nested"),
+    markdown: `<claim id="parent" refs="source:evidence">Opening hours. <claim id="date" refs="source:evidence ${restricted}">Private workshop date.</claim></claim>\n<claim id="door" refs="wiki:public#claim:date">Doors open.</claim>`,
+    claims: [{ id: "date", relations: { [restricted]: "context" } }],
+    inputVersions: { "source:evidence": "v1", [restricted]: 1, "wiki:public#claim:date": 1 },
+    sourceFence: createBrainSourceFence(db, () => ["workshop"]),
+  });
+  expect(verify.mock.calls.map(([input]) => input.claim)).toEqual(["Doors open."]);
+  expect(JSON.stringify(verify.mock.calls)).not.toContain("Private");
+});
+
+it("fails closed on an oversized visibility walk without suppressing independent originals", async () => {
+  // Exercise the current dependency projection with 64 groups of 64 distinct records.
+  db.exec("ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'public-records'");
+  await service().save({
+    ...proposal("atlas"),
+    markdown: Array.from(
+      { length: 64 },
+      (_, i) => `<claim id="group-${i}" refs="">Section ${i}.</claim>`,
+    ).join("\n"),
+    inputVersions: {},
+  });
+  db.exec(`
+    WITH RECURSIVE ord(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM ord WHERE i<4095)
+    INSERT INTO documents(id,content,content_hash) SELECT 'leaf-'||i,'Visible','v1' FROM ord;
+    INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    SELECT 'atlas','group-'||(CAST(substr(id,6) AS INTEGER)/64),'source:'||id,id,'source','context','"v1"'
+    FROM documents WHERE id LIKE 'leaf-%';
+  `);
+  const refs = ["source:evidence", "wiki:atlas#claim:group-0"].map(parseClaimReference);
+  const fence = createBrainSourceFence(db, () => ["workshop"]);
+  // One root and 4096 targets exceed the limit. Tasks-only checks need no source walk.
+  expect(hiddenVerificationReferences(db, refs, fence, () => true)).toEqual(
+    new Set([refs[1]!.raw]),
+  );
+  expect(hiddenVerificationReferences(db, refs, undefined, () => false)).toEqual(new Set());
+  db.exec("DELETE FROM knowledge_dependencies WHERE target_id='leaf-4095'");
+  expect(hiddenVerificationReferences(db, refs, fence, () => true)).toEqual(new Set());
+});
+
+it("protects a canonical annotation's original even when its markup cites another record", async () => {
+  createDecisionPayloadTables(db);
+  createAnnotationStorageTables(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'public-records'; INSERT INTO documents VALUES('restricted','Private timetable.','v2','workshop:west')",
+  );
+  createDocAnnotation(
+    db,
+    {
+      id: "restricted-note",
+      docId: "restricted",
+      claimType: "Timetable",
+      claimText: "Workshop Friday.",
+      evidenceDocId: "restricted",
+      evidenceQuote: "Private timetable.",
+      confidence: 0.8,
+      claimBasis: "synthesized",
+      createdByRun: "seed",
+    },
+    10,
+  );
+  const note: KnowledgeProposal = {
+    ...proposal("restricted-note"),
+    title: "Timetable",
+    ownerId: "restricted-note",
+    kind: "doc_annotation",
+  };
+  await service(verifier).save(note);
+  const sourceFence = createBrainSourceFence(db, () => ["workshop"]);
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ verify, dispose() {} });
+  await brain.save({
+    ...proposal("dependent", "annotation:restricted-note#claim:date"),
+    sourceFence,
+  });
+  expect(getKnowledgeClaims(db, "dependent")[0]?.verification).toBe("unverified");
+  await brain.save({
+    ...note,
+    expectedRevision: 1,
+    claims: [{ id: "date", attribution: "Private planner" }],
+    sourceFence,
+  });
+  expect(verify).not.toHaveBeenCalled();
+  expect(getKnowledgeClaims(db, "restricted-note")[0]?.verification).toBe("unverified");
+  expect(getKnowledgeClaims(db, "dependent")[0]?.verification).toBe("stale");
+});
+
+it("selectively repairs old proofs once, including only the accepted alternative", async () => {
+  createKnowledgeWorkTables(db);
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ verify, dispose() {} });
+  const ref = "wiki:original#claim:date";
+  const mixed = {
+    markdown:
+      '<claim id="date" refs="source:evidence wiki:original#claim:date">Workshop Friday.</claim>',
+    inputVersions: { "source:evidence": "v1", [ref]: 1 },
+  };
+  const current: KnowledgeProposal[] = [
+    proposal("original"),
+    { ...proposal("context"), ...mixed, claims: [{ id: "date", relations: { [ref]: "context" } }] },
+    { ...proposal("alternative"), ...mixed, claims: [{ id: "date", supportLogic: "any" }] },
+  ];
+  const repair: KnowledgeProposal[] = [
+    { ...proposal("joint"), ...mixed },
+    {
+      ...proposal("accepted"),
+      ...mixed,
+      markdown: mixed.markdown.replace("source:evidence " + ref, ref + " source:evidence"),
+      claims: [{ id: "date", supportLogic: "any" }],
+    },
+    { ...proposal("speaker"), claims: [{ id: "date", attribution: "Planner" }] },
+    { ...proposal("mode"), claims: [{ id: "date", modality: "reported" }] },
+    { ...proposal("start"), claims: [{ id: "date", validFrom: 20 }] },
+    { ...proposal("end"), claims: [{ id: "date", validUntil: 200 }] },
+  ];
+  for (const page of [...current, ...repair]) await brain.save(page);
+  db.exec("UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5'");
+  const due = (limit: number) =>
+    listDueKnowledgeReviews(db, {
+      now: 100,
+      limit,
+      soonDelayMs: 1000,
+      routineDelayMs: 2000,
+      maxReviewIntervalMs: 5000,
+      checkpointLeadMs: 50,
+    })
+      .filter((row) => row.proof_policy_review)
+      .map((row) => row.id);
+  expect(due(2)).toHaveLength(2);
+  expect(due(20).sort()).toEqual(repair.map((page) => page.id).sort());
+  for (const page of [...current, ...repair]) {
+    const allowed = current.includes(page);
+    expect(brain.reference("wiki:" + page.id + "#claim:date").verified, page.id).toBe(allowed);
+    expect(
+      readQualifiedKnowledgeSupport(db, page.id, { now: 100 }).verifiedSupport,
+      page.id,
+    ).toHaveLength(allowed ? 1 : 0);
+  }
+  verify.mockClear();
+  for (const page of [...repair, ...current]) await brain.save({ ...page, expectedRevision: 1 });
+  expect(verify).toHaveBeenCalledTimes(repair.length);
+  expect(due(20)).toEqual([]);
+  for (const page of current)
+    expect(getKnowledgeClaims(db, page.id)[0]?.verifier).toBe("contextual-entailment-verifier-v5");
+  for (const page of repair) {
+    expect(brain.reference("wiki:" + page.id + "#claim:date").verified).toBe(true);
+    expect(getKnowledgeNode(db, page.id)?.meaningRevision).toBe(1);
+  }
+});
+
+it("rechecks a qualified legacy proof in the writer after a verdict races a policy change", async () => {
+  await service(verifier).save({ ...proposal("scope"), claims: [{ id: "date", validFrom: 20 }] });
+  const brain = service({
+    verify: async () => {
+      db.exec("UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5'");
+      return { label: "entailment" };
+    },
+    dispose() {},
+  });
+  await expect(brain.save(proposal("dependent", "wiki:scope#claim:date"))).rejects.toThrow(
+    "Claim support changed during verification",
+  );
+  expect(getKnowledgeNode(db, "dependent")).toBeNull();
+});
+
+it("blocks a legacy enclosing proof through a dependent until both pages are checked", async () => {
+  const brain = service(verifier);
+  const scoped = {
+    ...proposal("planner"),
+    markdown:
+      '<claim id="plan" refs="source:evidence">Proposed schedule. <claim id="date" refs="source:evidence">Workshop Friday.</claim></claim>',
+    claims: [{ id: "plan", attribution: "Planner" }],
+  };
+  const dependent = proposal("overview", "wiki:planner#claim:date");
+  await brain.save(scoped);
+  await brain.save(dependent);
+  db.exec("UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5'");
+  const upstream = () => brain.reference("wiki:planner#claim:date");
+  const downstream = () => brain.reference("wiki:overview#claim:date");
+  expect(upstream()).toMatchObject({ stale: true, verified: false });
+  expect(downstream().verified).toBe(false);
+  await brain.save({ ...scoped, expectedRevision: 1 });
+  expect(upstream()).toMatchObject({ stale: false, verified: true, revision: 1 });
+  expect(downstream().verified).toBe(false);
+  await brain.save({ ...dependent, expectedRevision: 1 });
+  expect(downstream()).toMatchObject({ stale: false, verified: true, revision: 1 });
 });
 
 it("rechecks identical claims after section or page attribution changes and preserves scoped reference evidence", async () => {
@@ -1219,18 +1540,29 @@ it("keeps unverified annotation siblings out of selected-claim witness authority
     title: "workshop-note",
     markdown:
       '<claim id="fact" refs="source:evidence">Workshop Friday.</claim> <claim id="sibling" refs="">The courtyard contains a telescope.</claim>',
+    claims: [{ id: "fact", modality: "reported", attribution: "Workshop planner" }],
     expectedRevision: 0,
     inputVersions: { "source:evidence": "v1" },
   });
   const view = brain.reference("annotation:note-with-sibling#claim:fact");
   expect(view.verified).toBe(true);
   expect(view.text).toBe("Workshop Friday.");
+  expect(view.selectedSemantics).toMatchObject({
+    modality: "reported",
+    attribution: "Workshop planner",
+  });
+  expect(readKnowledgeReferenceBatch([view.ref], (value) => brain.reference(value)).items).toEqual([
+    { ok: true, value: view },
+  ]);
   expect(view.interpretationContext?.annotation?.text).toContain(
     "The courtyard contains a telescope.",
   );
   const verifier = vi.fn(async (input: { evidence: string }) => {
     expect(input.evidence).toContain("The courtyard contains a telescope.");
     expect(witnessSources(input.evidence)).toEqual(["Workshop Friday."]);
+    expect(JSON.parse(JSON.parse(input.evidence).sources[0].text)).toMatchObject({
+      selectedSemantics: { attribution: "Workshop planner", modality: "reported" },
+    });
     return { label: "neutral" as const };
   });
   const dependent = service({ verify: verifier, dispose() {} });
@@ -1242,6 +1574,10 @@ it("keeps unverified annotation siblings out of selected-claim witness authority
     }),
   ).rejects.toThrow("not entailed");
   expect(verifier).toHaveBeenCalledTimes(1);
+  db.exec(
+    "UPDATE knowledge_claims SET verifier='annotation-context-verifier-v3' WHERE node_id='note-with-sibling'",
+  );
+  expect(brain.reference(view.ref).verified).toBe(false);
 });
 
 it("verifies split loop claims in final context and exposes only the selected assertion as evidence", async () => {
@@ -1292,6 +1628,27 @@ it("verifies split loop claims in final context and exposes only the selected as
   expect(selected.text).toBe("Earlier, assembly was proposed.");
   expect(selected.interpretationContext?.outcome?.text).toContain("approved Friday");
   expect(witnessSources(selected.verifierEvidence!)).toEqual(["Earlier, assembly was proposed."]);
+  const tasksOff = new KnowledgeService({ ...brain.deps, tasksEnabled: () => false });
+  const previousCalls = verify.mock.calls.length;
+  await tasksOff.save(proposal("hidden-task", selected.ref));
+  expect(verify).toHaveBeenCalledTimes(previousCalls);
+  expect(getKnowledgeClaims(db, "hidden-task")[0]?.verification).toBe("unverified");
+  await service(verifier).save(proposal("assembly-plan", selected.ref));
+  const parent: KnowledgeProposal = {
+    ...proposal("nested-task"),
+    markdown:
+      '<claim id="public" refs="source:evidence">Workshop. <claim id="scope" refs="wiki:assembly-plan#claim:date">Hidden assembly.</claim></claim>',
+    inputVersions: { "source:evidence": "v1", "wiki:assembly-plan#claim:date": 1 },
+  };
+  await tasksOff.save(parent);
+  expect(verify).toHaveBeenCalledTimes(previousCalls);
+  db.exec("ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'public-records'");
+  await brain.save({
+    ...parent,
+    id: "excluded-task",
+    sourceFence: createBrainSourceFence(db, () => [OPEN_LOOP_SOURCE_ID]),
+  });
+  expect(verify).toHaveBeenCalledTimes(previousCalls);
   db.prepare(
     "UPDATE knowledge_claims SET verifier='entailment-verifier' WHERE node_id='display' AND id='assembly'",
   ).run();

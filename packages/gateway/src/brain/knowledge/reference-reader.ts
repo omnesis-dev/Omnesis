@@ -2,16 +2,17 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { labFeatureEnabled } from "../../lab/store.js";
-import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
 import { answerRouteGuard } from "./answer-routes.js";
 import { claimWindow } from "./evidence-chronology.js";
 import {
-  CONTEXTUAL_VERIFIER,
   requiresContextualProof,
   contextualKnowledgeClaim,
   knowledgeClaimContexts,
+  knowledgeVerificationContext,
+  selectedClaimSemantics,
   type KnowledgeClaimContext,
 } from "./claim-context.js";
+import { proofPending, proofPolicyCurrent } from "./proof-policy.js";
 import { readKnowledgeSourceEvidence, type KnowledgeSourceMetadata } from "./source-evidence.js";
 import { parseClaimReference, unavailableKnowledgeReference } from "./references.js";
 import {
@@ -30,6 +31,7 @@ import {
   type KnowledgeRelation,
   type KnowledgeRevision,
 } from "./types.js";
+import type { ProofRechecks, RecheckAction } from "./proof-rechecks.js";
 import type Database from "better-sqlite3";
 
 export interface KnowledgeReferenceView {
@@ -41,6 +43,8 @@ export interface KnowledgeReferenceView {
   text: string;
   /** Interpretation constraints only, never additional factual evidence. */
   interpretationContext?: KnowledgeClaimContext;
+  /** Applies to this exact claim, including when its wording omits its scope. */
+  selectedSemantics?: ReturnType<typeof selectedClaimSemantics>;
   stale: boolean;
   /** A generated statement cannot become primary evidence just by being cited. */
   verified: boolean;
@@ -51,14 +55,22 @@ export interface KnowledgeReferenceView {
 /** Host-only proof identity; symbol keys never enter tool or verifier JSON. */
 export const selectedReferenceAuthority = Symbol("selected reference authority");
 
+/** Exclusive validity of the shortest-lived premise, used only to
+ * withdraw otherwise unchanged prompts when the clock crosses it. */
+export const proofDeadline = Symbol("proof deadline");
+
 export interface VerificationReferenceView extends KnowledgeReferenceView {
   readonly [selectedReferenceAuthority]?: string;
+  readonly [proofDeadline]?: number;
   verifierEvidence?: string;
+  /** Host-only cue for a background save, never included on tool reads. */
+  awaitingProof?: true;
 }
 
 /** One node as every reference into it reads it, within one evaluation. */
 interface ReferencedNode {
   node: Omit<KnowledgeNode, "validity">;
+  hiddenFromVerifier: boolean;
   /** Each claim as last recorded; the reference's own fence says whether it still holds. */
   claims: KnowledgeClaim[];
   dependencies: KnowledgeDependency[];
@@ -68,11 +80,21 @@ interface ReferencedNode {
 /** What one read shares: its traversal budget and everything it has read, in one snapshot. */
 interface Evaluation {
   remaining: number;
+  /** A background verifier must also honor exclusions inside derived evidence. */
+  mayVerify?: (
+    kind: KnowledgeNode["kind"],
+    dependencies: readonly KnowledgeDependency[],
+  ) => boolean;
   allowsAnswer?: ReturnType<typeof answerRouteGuard>;
   memo: Map<string, VerificationReferenceView>;
   nodes: Map<string, ReferencedNode>;
 }
-const newEvaluation = (): Evaluation => ({ remaining: 8192, memo: new Map(), nodes: new Map() });
+const newEvaluation = (mayVerify?: Evaluation["mayVerify"]): Evaluation => ({
+  remaining: 8192,
+  memo: new Map(),
+  nodes: new Map(),
+  mayVerify,
+});
 
 /** Shared read-only support evaluation; all callers retain the same proof/privacy rules. */
 export class KnowledgeReferenceReader {
@@ -83,9 +105,12 @@ export class KnowledgeReferenceReader {
      * Maintenance can still verify a historical statement on its own terms. */
     private readonly at?: number,
     private readonly allowSourceRead?: (id: string) => boolean,
+    private readonly rechecks?: ProofRechecks,
   ) {}
-  reference(value: string): VerificationReferenceView {
-    return this.db.transaction(() => this.readReference(value, new Set(), 0, newEvaluation()))();
+  reference(value: string, mayVerify?: Evaluation["mayVerify"]): VerificationReferenceView {
+    return this.db.transaction(() =>
+      this.readReference(value, new Set(), 0, newEvaluation(mayVerify)),
+    )();
   }
   /** Shared traversal budget for a bounded evidence packet. */
   references(values: readonly string[]): VerificationReferenceView[] {
@@ -132,9 +157,12 @@ export class KnowledgeReferenceReader {
     let read = evaluation.nodes.get(id);
     if (!read) {
       const dependencies = getKnowledgeDependencies(this.db, id);
+      const node = getKnowledgeNodeContent(this.db, id)!;
+      const hiddenFromVerifier = evaluation.mayVerify?.(node.kind, dependencies) === false;
       read = {
-        node: getKnowledgeNodeContent(this.db, id)!,
-        claims: readStoredKnowledgeClaims(this.db, id, dependencies),
+        node,
+        hiddenFromVerifier,
+        claims: hiddenFromVerifier ? [] : readStoredKnowledgeClaims(this.db, id, dependencies),
         dependencies,
       };
       evaluation.nodes.set(id, read);
@@ -211,6 +239,14 @@ export class KnowledgeReferenceReader {
     }
     const read = this.referencedNode(target.targetId, evaluation);
     const { node, claims } = read;
+    if (read.hiddenFromVerifier)
+      return {
+        ref: value,
+        revision: target.revision,
+        text: "",
+        stale: target.stale,
+        verified: false,
+      };
     if (ref.selector?.kind === "field") {
       return {
         ...(this.captureAuthority
@@ -233,36 +269,47 @@ export class KnowledgeReferenceReader {
         verified: !target.stale,
       };
     }
-    const selected = ref.selector
-      ? claims.filter((claim) => claim.id === ref.selector!.id)
-      : claims;
+    const claim = ref.selector ? claims.find((entry) => entry.id === ref.selector!.id) : undefined;
+    if (ref.selector && !claim) throw unavailableKnowledgeReference(ref);
+    const context = claim && this.claimContexts(read).get(claim.id);
+    const currentPolicy = (candidate: KnowledgeClaim) =>
+      proofPolicyCurrent(node.kind, candidate, (witness) =>
+        read.dependencies.some(
+          (dep) =>
+            dep.claimId === candidate.id && dep.ref === witness && dep.relation === "supports",
+        ),
+      );
+    const currentProof = claim && currentPolicy(claim);
+    const timeline = this.at !== undefined && claim ? claimWindow(claim, this.at) : undefined;
+    const checks =
+      ref.kind === "wiki" && ref.selector?.kind === "claim" ? this.rechecks : undefined;
+    let action: RecheckAction | undefined;
+    let failed: KnowledgeReferenceView[] | undefined;
     let verified = false;
+    let deadline = claim?.validUntil ?? Infinity;
     const supportAuthorities: unknown[] = [];
     let completeAuthority = true;
     let parentAuthority: string | undefined;
     // A whole page may contain untagged assertions. Only exact verified spans
     // can support entailment; generated prose never becomes primary evidence.
     if (
-      ref.selector?.kind === "claim" &&
+      context &&
       !target.stale &&
-      selected[0]?.verification === "verified" &&
-      selected[0]?.epistemicStatus === "asserted" &&
+      claim?.verification === "verified" &&
+      claim?.epistemicStatus === "asserted" &&
       (this.at === undefined ||
-        (selected[0].modality !== "question" &&
-          ["active", "undated"].includes(claimWindow(selected[0], this.at)) &&
+        (claim.modality !== "question" &&
+          (timeline === "active" || timeline === "undated") &&
           !read.dependencies.some(
             // A child's interpretation carries every enclosing claim's
             // relation map. Even a context-only task ID must stay hidden.
             (dep) =>
-              dep.claimId === selected[0]!.id &&
+              dep.claimId === claim.id &&
               (dep.relation === "contradicts" ||
                 (dep.ref.startsWith("loop:") && !labFeatureEnabled(this.db, "tasks"))),
           ))) &&
-      (!requiresContextualProof(node.kind) || selected[0]?.verifier === CONTEXTUAL_VERIFIER) &&
-      ((node.kind !== "doc_annotation" && node.kind !== "person_annotation") ||
-        selected[0]?.verifier === ANNOTATION_CONTEXT_VERIFIER)
+      currentProof
     ) {
-      const claim = selected[0];
       const supports = read.dependencies.filter(
         (dep) =>
           dep.claimId === claim.id &&
@@ -271,10 +318,20 @@ export class KnowledgeReferenceReader {
       );
       const allowsAnswer =
         this.at === undefined ||
-        (evaluation.allowsAnswer ??= answerRouteGuard(this.db))(claim, node.revision, supports);
+        (evaluation.allowsAnswer ??= answerRouteGuard(this.db))(
+          claim,
+          node.revision,
+          supports,
+          checks
+            ? () => {
+                action = "check_updates";
+              }
+            : undefined,
+        );
       const supported = (allowsAnswer ? supports : []).map((dep) => {
         try {
           const view = this.readReference(dep.ref, path, depth + 1, evaluation);
+          deadline = Math.min(deadline, view[proofDeadline] ?? Infinity);
           if (this.captureAuthority) {
             completeAuthority &&= view[selectedReferenceAuthority] !== undefined;
             supportAuthorities.push([
@@ -284,6 +341,8 @@ export class KnowledgeReferenceReader {
               view[selectedReferenceAuthority],
             ]);
           }
+          if (checks && !view.verified && !view.stale && view.revision === dep.inputVersion)
+            (failed ??= []).push(view);
           return view.verified && !view.stale && view.revision === dep.inputVersion;
         } catch {
           return false;
@@ -300,7 +359,9 @@ export class KnowledgeReferenceReader {
             depth + 1,
             evaluation,
           );
+          deadline = Math.min(deadline, parent[proofDeadline] ?? Infinity);
           verified = parent.verified && !parent.stale;
+          if (checks && !parent.verified && !parent.stale) (failed ??= []).push(parent);
           if (this.captureAuthority) {
             parentAuthority = parent[selectedReferenceAuthority];
             completeAuthority &&= parentAuthority !== undefined;
@@ -310,24 +371,27 @@ export class KnowledgeReferenceReader {
         }
       }
     }
-    const contexts = ref.selector ? this.claimContexts(read) : undefined;
     const selectedScopedNote =
-      ref.selector &&
+      claim &&
       (node.kind === "doc_annotation" || node.kind === "person_annotation" || node.kind === "loop");
-    const scopedEvidence = selectedScopedNote
-      ? JSON.stringify({
-          sources: selected.map((claim) => ({
-            authority: "selected_quote",
-            title: null,
-            text: contextualKnowledgeClaim(claim.text, contexts?.get(claim.id)),
-            selectedQuotes: [claim.text],
-          })),
-          verifiedReferences: [],
-          limitation:
-            "Only the selected verified assertions authorize witnesses. Enclosing prose constrains interpretation and does not establish additional facts.",
-        })
-      : undefined;
-    const claim = selected[0];
+    // Plain JSON would authorize every word of the title, siblings and
+    // enclosing claims as witness text. Give handles only to the exact span.
+    const scopedEvidence =
+      depth === 0 && this.at === undefined && verified && claim && context
+        ? JSON.stringify({
+            sources: [
+              {
+                authority: "selected_quote",
+                title: null,
+                text: JSON.stringify(knowledgeVerificationContext(context, claim)),
+                selectedQuotes: [claim.text],
+              },
+            ],
+            verifiedReferences: [],
+            limitation:
+              "Only the selected verified assertions authorize witnesses. Enclosing prose constrains interpretation and does not establish additional facts.",
+          })
+        : undefined;
     const authority =
       this.captureAuthority && verified && completeAuthority && claim
         ? knowledgeHash({
@@ -347,32 +411,59 @@ export class KnowledgeReferenceReader {
               claim.modality,
               claim.epistemicStatus,
             ],
-            context: contexts?.get(claim.id),
+            context,
             supports: supportAuthorities.sort((a, b) =>
               JSON.stringify(a).localeCompare(JSON.stringify(b)),
             ),
             parentAuthority,
           })
         : undefined;
-    return {
+    const pendingPolicy = (candidate: KnowledgeClaim) =>
+      proofPending(candidate.verifier) ||
+      (candidate.verification === "verified" && !currentPolicy(candidate));
+    const awaitingProof =
+      evaluation.mayVerify &&
+      claim &&
+      !verified &&
+      (pendingPolicy(claim) ||
+        (requiresContextualProof(node.kind) &&
+          context?.enclosingSemantics.some((parent) =>
+            claims.some((candidate) => candidate.id === parent.id && pendingPolicy(candidate)),
+          )));
+    const selectedSemantics =
+      depth === 0 && this.at === undefined && claim && !evaluation.mayVerify
+        ? selectedClaimSemantics(claim)
+        : undefined;
+    const view: VerificationReferenceView = {
+      ...(selectedSemantics ? { selectedSemantics } : {}),
+      ...(this.at !== undefined && verified && Number.isFinite(deadline)
+        ? { [proofDeadline]: deadline }
+        : {}),
+      ...(awaitingProof ? { awaitingProof: true as const } : {}),
       ...(authority === undefined ? {} : { [selectedReferenceAuthority]: authority }),
       ref: value,
       revision: target.revision,
-      ...(scopedEvidence === undefined
-        ? {}
-        : {
-            verifierEvidence: scopedEvidence,
-            interpretationContext: contexts?.get(selected[0]!.id),
-          }),
-      text: selectedScopedNote
-        ? selected.map((claim) => claim.text).join("\n")
-        : ref.selector
-          ? selected
-              .map((claim) => contextualKnowledgeClaim(claim.text, contexts?.get(claim.id)))
-              .join("\n")
-          : node.plainText,
+      ...(scopedEvidence === undefined ? {} : { verifierEvidence: scopedEvidence }),
+      ...(selectedScopedNote ? { interpretationContext: context } : {}),
+      text: claim
+        ? selectedScopedNote
+          ? claim.text
+          : contextualKnowledgeClaim(claim.text, context)
+        : node.plainText,
       stale: target.stale,
       verified,
     };
+    if (checks && claim && !verified && !target.stale) {
+      if (
+        (timeline === "expired" || timeline === "future") &&
+        claim.verification === "verified" &&
+        currentProof &&
+        claim.epistemicStatus === "asserted" &&
+        claim.modality !== "question"
+      )
+        action = "check_dates";
+      if (action || failed) checks.record(view, depth, claim, action, failed ?? []);
+    }
+    return view;
   }
 }

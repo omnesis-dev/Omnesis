@@ -44,7 +44,12 @@ export function answerRouteGuard(
   let sourcesRemaining = 128;
   let checksRemaining = 64;
   let historyRemaining = 8;
-  return (claim: KnowledgeClaim, revision: number, supports: KnowledgeDependency[]): boolean => {
+  return (
+    claim: KnowledgeClaim,
+    revision: number,
+    supports: KnowledgeDependency[],
+    onChallenge?: () => void,
+  ): boolean => {
     const limit = Math.min(sourcesRemaining, 64);
     const rows = leads.all({ node: claim.nodeId, claim: claim.id, revision, limit: limit + 1 });
     sourcesRemaining = Math.max(0, sourcesRemaining - rows.length);
@@ -64,7 +69,13 @@ export function answerRouteGuard(
         continue;
       if (--checksRemaining < 0) return false;
       if (!isKnowledgeEvidenceReadable(db, row.source_id)) continue;
-      if (claim.meaningRevision <= row.revision || --historyRemaining < 0) return false;
+      // A spent budget or unknown rewrite must withhold a proof without
+      // telling the caller a later record actually challenges this statement.
+      if (claim.meaningRevision <= row.revision) {
+        onChallenge?.();
+        return false;
+      }
+      if (--historyRemaining < 0) return false;
       // A maintenance rewrite may still need to attribute this lead to its
       // new statement. Do not grant the independent-rewrite exception yet.
       // An offline copy already has the exact projection, so avoid making
@@ -89,6 +100,7 @@ export function answerRouteGuard(
           `SELECT ${routedStatementReplacedSql("bound")} AS changed`,
         )
         .get(claim.text, claim.id, claim.nodeId, row.revision);
+      if (prior?.changed === 0) onChallenge?.();
       if (!prior?.changed) return false;
     }
     return true;

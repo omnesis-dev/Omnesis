@@ -9,7 +9,7 @@ import {
   type SaveKnowledgeNodeInput,
 } from "./types.js";
 
-export const CONTEXTUAL_VERIFIER = "contextual-entailment-verifier-v5";
+export const CONTEXTUAL_VERIFIER = "contextual-entailment-verifier-v6";
 
 /** These kinds require placement-aware proof, including their selected-reference reads. */
 export function requiresContextualProof(kind: string): boolean {
@@ -25,6 +25,63 @@ export interface KnowledgeClaimContext {
   annotation?: { text: string; selectedSpan: { start: number; end: number } };
   /** Final outcome prose only constrains the selected assertion; it is not evidence. */
   outcome?: { text: string; selectedSpan: { start: number; end: number } };
+}
+
+type Qualifiers = Pick<
+  KnowledgeClaimState,
+  "attribution" | "modality" | "validFrom" | "validUntil"
+>;
+
+export function hasClaimQualifiers(state: Qualifiers): boolean {
+  return (
+    state.attribution != null ||
+    (state.modality ?? "observation") !== "observation" ||
+    state.validFrom != null ||
+    state.validUntil != null
+  );
+}
+
+/** The selected assertion's own scope belongs in both verifier inputs. Keep
+ * this separate from placement, which is also hashed and returned to tools.
+ * Only the four non-default qualifiers change an asserted claim's reading. */
+export function knowledgeVerificationContext(context: KnowledgeClaimContext, state: Qualifiers) {
+  const selectedSemantics = selectedClaimSemantics(state);
+  return selectedSemantics ? { ...context, selectedSemantics } : context;
+}
+
+export function selectedClaimSemantics(state: Qualifiers) {
+  if (!hasClaimQualifiers(state)) return undefined;
+  return {
+    attribution: state.attribution ?? null,
+    modality: state.modality ?? "observation",
+    validFrom: state.validFrom ?? null,
+    validUntil: state.validUntil ?? null,
+    ...(state.validFrom == null ? {} : { fromInclusiveUtc: new Date(state.validFrom).toJSON() }),
+    ...(state.validUntil == null ? {} : { untilExclusiveUtc: new Date(state.validUntil).toJSON() }),
+  };
+}
+
+/** A hidden sibling is part of its parent's assertion and every descendant's
+ * interpretation. Notes expose their entire text. A heading can be authored
+ * in another claim, so protect shared headings as well. */
+export function privateVerificationContexts(
+  contexts: ReadonlyMap<string, KnowledgeClaimContext>,
+  hidden: readonly string[],
+): Set<string> {
+  if (!hidden.length) return new Set();
+  const root = (id: string) => contexts.get(id)?.enclosingSemantics[0]?.id ?? id;
+  const roots = new Set(hidden.map(root));
+  const headings = new Set(hidden.flatMap((id) => contexts.get(id)?.sectionPaths.flat() ?? []));
+  const blocked = new Set(hidden);
+  for (const [id, context] of contexts)
+    if (
+      context.annotation ||
+      context.outcome ||
+      roots.has(root(id)) ||
+      context.sectionPaths.some((path) => path.some((heading) => headings.has(heading)))
+    )
+      blocked.add(id);
+  return blocked;
 }
 
 /** Keep attribution visible when an exact claim is read as supporting prose. */

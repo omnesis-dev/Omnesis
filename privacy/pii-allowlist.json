@@ -14940,6 +14940,31 @@
         "packages/gateway/src/brain/knowledge/orientation-wiki.test.ts"
       ],
       "reason": "Invented venue for testing the link between a current event and an earlier observation."
+    },
+    {
+      "value": "Marigold Sound",
+      "paths": ["packages/gateway/src/agent/knowledge-recall-bridges.test.ts"],
+      "reason": "Invented two-word label for a document title in a synthetic search test."
+    },
+    {
+      "value": "Cloud Slate",
+      "paths": ["packages/gateway/src/agent/knowledge-recall-bridges.test.ts"],
+      "reason": "Invented two-word label for a document title in a synthetic search test."
+    },
+    {
+      "value": "Tyne Harbor",
+      "paths": ["packages/gateway/src/brain/knowledge/original-bridge.test.ts"],
+      "reason": "Invented two-word label for a document title in a synthetic search test."
+    },
+    {
+      "value": "Pebble Ink",
+      "paths": ["packages/gateway/src/brain/knowledge/original-bridge.test.ts"],
+      "reason": "Invented two-word label for a document title in a synthetic search test."
+    },
+    {
+      "value": "Pebble Inkwell",
+      "paths": ["packages/gateway/src/brain/knowledge/original-bridge.test.ts"],
+      "reason": "Invented two-word label for a document title in a synthetic search test."
     }
   ],
   "secretFixtures": [

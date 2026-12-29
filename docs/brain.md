@@ -105,6 +105,17 @@ a weak match for the missing member of one such group. It preserves complete
 groups and does not require every alternative for an `any` claim. A repeated
 pointer adds no independent corroboration. A one-word lookup can lead to a
 reference-number search when the word is the entire remaining title.
+On an initial direct read with at least three slots, the reader can also
+follow a name, quoted phrase or identifier in a short original into the
+local title index. For example, a reservation names a club, a loan slip
+from that club gives a collection code, and the release instructions
+carry that code. The reader can follow the second label in the same
+150 ms budget. It keeps a unique winning path only when the whole path
+fits and adds a missing question term. It protects direct references,
+subject coverage and existing proof groups. The extra labels stay out
+of semantic search. These matches locate records. They do not establish
+that the records are about the same thing.
+
 For multiple searches, each distinct subject gets a witness if available.
 The selector gives repeated high rankings more weight, protects matching
 reference numbers and can recover leading results for the entire question
@@ -258,6 +269,22 @@ current passage while its search mirror catches up, if the gateway can
 reconstruct exactly the view the agent read. A new version or a revoked
 proof requires a new read. These digests grant no read of a supporting document.
 The historical lens always requires source checks.
+
+On a complete current owner read, `knowledge_fetch({id, question})` can
+explain why a conclusion needs another check. In `check_stale_claims`
+mode, `knowledgeContext.rechecks` lists an earlier premise by `claimId`,
+the action (`check_updates` or `check_dates`) and the selected claims it
+`affects`. An omitted `documentId` means this page. The agent can batch
+the listed pages with `fetch_many` and check the originals for updates.
+
+A conclusion inherits the checks of its enclosing assertions and required
+witnesses. Only the recorded witness of an alternative matters. A context
+link cannot create a warning. The gateway checks all intermediate pages
+against current mirrors. It considers up to 128 issue nodes and edges,
+16 additional mirrors and 4,096 ancestors, then returns up to eight rows
+in 2,048 bytes. The timeline may still flag a check that did not fit.
+A missing pointer offers no assurance. The list never identifies the
+unreviewed update or grants a read. No stored claim or schedule changes.
 
 When a question asks for one answer, owner chat first uses earlier turns
 and records to narrow the subject. If a different plausible choice would
@@ -2378,6 +2405,27 @@ saves an explicitly unverified annotation, never a verified stamp. More detailed
 can cost more output tokens and can time out. Wiki proof policies are unchanged.
 Old annotation proof-policy markers lose support authority and enter existing bounded policy
 review; historical canonical verification flags are not promoted to the new policy automatically.
+
+### Rechecking an earlier interpretation
+
+A reference to a statement on another page can support only that statement.
+The verifier gets its qualifications, including who asserted it, the kind
+of assertion and its applicable interval. Nearby prose helps interpret
+the claim. It cannot prove an additional fact. Before sending a derived
+passage to a verifier or the wiki judge, the Brain checks the evidence
+links it can trace. A hidden statement, ambiguous scope or excessive
+ancestry can withhold the whole passage. Ordinary published page reads
+keep their existing visibility rules.
+
+The preceding verification policy is sufficient for an ordinary,
+unattributed, undated observation with direct evidence. A claim requiring
+the new checks loses its shortcut until reviewed. The Brain uses the
+existing bounded review schedule. A dependent statement can wait for
+its premise. On a failed attempt to check unchanged direct evidence, an
+unverified marker keeps a retry eligible after the normal backoff. A
+negative verdict, a changed claim or a missing verifier can end that retry.
+The marker provides no proof. Earlier unverified rows with no marker
+are indistinguishable from other inconclusive reviews.
 
 ### Citation read receipts
 

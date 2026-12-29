@@ -103,6 +103,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 - `brain-organization-clock.e2e.test.ts` (boot at a historical instant, admit two delayed records, advance the selector and verify a joint decision after a single interpretation of each original).
 - `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
 
+- `brain-consequences.e2e.test.ts` follows a conclusion through a challenged premise to the original in owner chat. `brain-proof-authority.e2e.test.ts` reviews a dependent first, checks that its premise keeps its qualifications, and repairs both in order.
+
 - `brain-recall.e2e.test.ts` + `brain-recall-bridge.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction or to an independently cited rule, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).
 
 - `brain-candidate-exclusion.e2e.test.ts` + `brain-noticing-limits.e2e.test.ts` (hide and restore a proposal across source changes and narrow later searches after refusals while keeping the last page verified).

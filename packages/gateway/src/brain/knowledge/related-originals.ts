@@ -4,6 +4,7 @@
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
 import { messageReplies } from "./message-replies.js";
+import { originalBridge } from "./original-bridge.js";
 import { rankPageCues } from "./page-directory.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { knowledgeNodeFences } from "./storage-fence.js";
@@ -28,9 +29,13 @@ export const MAX_CLAIM_LEADS = 6;
 export interface RecallFocus {
   question: string;
   at: number;
+  /** A direct read can seek a missing premise. Only surveys may consult page cues. */
+  direct?: { candidates: string[] };
 }
 export type LinkedOriginal = (
-  { from: string; edge: (typeof edges)[number] | "co-support" } | { edge: "claim"; from?: never }
+  | { from: string; edge: (typeof edges)[number] | "co-support" }
+  | { edge: "claim"; from?: never }
+  | { edge: "mention"; from: string; via?: DocRef; snapshot: string }
 ) & {
   ref: DocRef;
   /** Complete all-of groups. Each member is this seed or one of its returned links. */
@@ -45,7 +50,12 @@ export type RelatedOriginals = (
 /** A constant number of indexed seeks per id. Catch removals even while
  * their document rows await cleanup, and include the source identity so
  * a moved document cannot inherit another record's read authority. */
-function originalLookup(db: Database.Database) {
+function originalLookup(db: Database.Database, snapshot = false) {
+  // A first picture description changes which words the reader can see
+  // without changing the original's revision. Match the bridge's exclusion.
+  const caption = snapshot
+    ? ", EXISTS(SELECT 1 FROM document_captions WHERE document_id=d.id) AS captioned"
+    : "";
   const source = db.prepare<
     [string],
     {
@@ -54,10 +64,11 @@ function originalLookup(db: Database.Database) {
       title: string | null;
       created: string | null;
       revision: string;
+      captioned?: number;
     }
   >(
     `SELECT d.source_id source,json_extract(d.metadata,'$.documentType') kind,substr(d.title,1,192) title,
-       d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision
+       d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision${caption}
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
      WHERE d.id=? AND COALESCE(r.deleted,0)=0
        AND ${boundedOriginalHeaderSql}
@@ -87,9 +98,12 @@ export function liveOriginals(db: Database.Database, ids: readonly string[]) {
 }
 
 export function originalSnapshot(db: Database.Database, ids: readonly string[]): string | null {
-  const live = liveOriginals(db, ids);
-  const rows = ids.map((id) => live.get(id));
-  return rows.every(Boolean) ? JSON.stringify(rows) : null;
+  const read = originalLookup(db, true);
+  const collect = () => {
+    const rows = ids.map(read);
+    return rows.every(Boolean) ? JSON.stringify(rows) : null;
+  };
+  return db.inTransaction ? collect() : db.transaction(collect)();
 }
 
 /** An original can be named together with another original by a wiki
@@ -260,7 +274,7 @@ function readRelated(
     const selected = new Map<string, LinkedOriginal>();
     function link(
       id: string | null,
-      edge: Exclude<LinkedOriginal["edge"], "claim">,
+      edge: Exclude<LinkedOriginal["edge"], "claim" | "mention">,
     ): LinkedOriginal | undefined {
       if (!id || id === from || selected.has(id)) return;
       const target = ref(id);
@@ -296,7 +310,7 @@ function readRelated(
     // Alternative witnesses do not compete with a joint claim for space.
     const alternatives: LinkedOriginal[] = [];
     check?.();
-    for (const group of evidence.together(from, !!focus)) {
+    for (const group of evidence.together(from, !!focus && !focus.direct)) {
       const peers = group.ids.flatMap((id) => link(id, "co-support") ?? []);
       if (!group.joint) {
         alternatives.push(...peers);
@@ -316,7 +330,23 @@ function readRelated(
     );
     links.push(...selected.values());
   }
-  if (focus) {
+  if (focus?.direct) {
+    if (links.length < MAX_ORIGINAL_SEEDS * MAX_RELATED) {
+      const path = originalBridge(
+        db,
+        ids.slice(0, MAX_ORIGINAL_SEEDS),
+        focus.question,
+        focus.direct.candidates,
+        ref,
+        check,
+      );
+      if (path) {
+        const chain = [path.from, ...(path.via ? [path.via.documentId] : []), path.ref.documentId];
+        const snapshot = originalSnapshot(db, chain);
+        if (snapshot) links.push({ edge: "mention", ...path, snapshot });
+      }
+    }
+  } else if (focus) {
     check?.();
     const leads = evidence
       .focused(focus, ids.slice(0, MAX_ORIGINAL_SEEDS))

@@ -3,7 +3,7 @@
 
 import { knowledgeLookup } from "./read-lookups.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPolicyCurrentSql } from "./proof-policy.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -111,7 +111,7 @@ const OWNER_UPDATE_PENDING = `EXISTS(SELECT 1 FROM knowledge_owner_changes o WHE
  * mirrored.
  */
 const CHANGED_ANCESTOR_CONDITION = `(a.kind='source' AND (doc.id IS NULL OR tombstone.document_id IS NOT NULL OR ${knowledgeSourceRevisionSql("doc")} IS NOT json_extract(a.observed_version,'$')))
-          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR c.verifier IS NOT '${CONTEXTUAL_VERIFIER}')) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
+          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR NOT ${proofPolicyCurrentSql("contextual")})) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
           OR (a.kind='node' AND a.selector_kind IS NOT 'claim' AND a.observed_version IS NOT NULL AND n.meaning_revision IS NOT json_extract(a.observed_version,'$'))
           OR (a.kind='node' AND n.id IS NULL)
           OR (a.kind='node' AND ${OWNER_UPDATE_PENDING})`;

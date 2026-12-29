@@ -503,6 +503,12 @@ changed between runs, including retrieval and how the agent can finish
 a turn. These figures use the earlier judge without source metadata.
 They measure a trade-off in these samples and cannot isolate its cause.
 
+Two model-free studies track the cost of finding the originals.
+[Following a label across records](bridges/README.md) tests whether one
+search can recover missing evidence within three, four or six reads.
+[Tracing a conclusion](consequences/README.md) tests whether the agent
+can tell which earlier premise needs checking and reach it directly.
+
 ### Replaying the first search
 
 [Replay recorded development searches](captured-recall.md) to separate

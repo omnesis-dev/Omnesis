@@ -5,7 +5,7 @@ import { isBrainExcludedSource } from "../source-exclusion.js";
 import { common, descriptiveConnection, words } from "./orientation-openings.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { orientationPages } from "./orientation-pages.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { liveOriginals } from "./related-originals.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
@@ -31,22 +31,22 @@ export function wikiCandidates(
   // A parent's text includes every child, whose qualifications and proof
   // are separate. Exclude parents before the shortlist. The independent
   // subquery collects parent IDs once per page, not once per claim.
-  const eligible = `SELECT id,support_logic logic,text FROM knowledge_claims
+  const eligible = `SELECT id,support_logic logic,text FROM knowledge_claims c
       WHERE node_id=? AND parent_id IS NULL
         AND id NOT IN (SELECT parent_id FROM knowledge_claims WHERE node_id=? AND parent_id IS NOT NULL)
-        AND verification='verified' AND verifier=?
+        AND verification='verified' AND ${proofPolicyCurrentSql("contextual")}
         AND modality='observation' AND epistemic_status='asserted' AND length(text)<=180
         AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)`;
-  const claims = db.prepare<[string, string, string, number, number, number], Claim>(
+  const claims = db.prepare<[string, string, number, number, number], Claim>(
     eligible + " ORDER BY id LIMIT ?",
   );
-  const targeted = db.prepare<[string, string, string, number, number, string], Claim>(
+  const targeted = db.prepare<[string, string, number, number, string], Claim>(
     eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
   );
   const terms = words(w.query.slice(0, 1024));
   const matches = (row: Claim) => common(terms, words(row.text));
   function shortlist({ id, cued, hints }: (typeof pages)[number]) {
-    const params = [id, id, CONTEXTUAL_VERIFIER, w.now, w.now] as const;
+    const params = [id, id, w.now, w.now] as const;
     const likely = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];
     const pool = claims.all(...params, cued ? 48 : 8);
     if (cued && pool.length > 8) {

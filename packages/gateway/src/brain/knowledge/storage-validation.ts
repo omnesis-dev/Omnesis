@@ -3,13 +3,12 @@
 
 import { createHash } from "node:crypto";
 import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
-import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { knowledgeLookup } from "./read-lookups.js";
 import { validClaimBounds } from "./evidence-chronology.js";
 import { readKnowledgeSourceEvidence } from "./source-evidence.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import {
-  CONTEXTUAL_VERIFIER,
   requiresContextualProof,
   knowledgeClaimContexts,
   type KnowledgeClaimContext,
@@ -213,23 +212,21 @@ function referenceHasCurrentSupport(
       [string, string],
       {
         verification: string;
-        verifier: string | null;
+        current_policy: number;
+        kind: string;
         parent_id: string | null;
         support_logic: string;
         witness_refs_json: string;
         epistemic_status: string;
       }
     >(
-      "SELECT verification,verifier,parent_id,support_logic,witness_refs_json,epistemic_status FROM knowledge_claims WHERE node_id=? AND id=?",
+      `SELECT n.kind,c.verification,${proofPolicyCurrentSql("mixed")} AS current_policy,c.parent_id,c.support_logic,c.witness_refs_json,c.epistemic_status FROM knowledge_claims c JOIN knowledge_nodes n ON n.id=c.node_id WHERE c.node_id=? AND c.id=?`,
     )
     .get(target.targetId, ref.selector.id);
-  if (claim?.verification !== "verified" || claim.epistemic_status !== "asserted") return false;
-  const node = readKnowledgeNodeRow(db, target.targetId);
-  if (node && requiresContextualProof(node.kind) && claim.verifier !== CONTEXTUAL_VERIFIER)
-    return false;
   if (
-    (node?.kind === "doc_annotation" || node?.kind === "person_annotation") &&
-    claim.verifier !== ANNOTATION_CONTEXT_VERIFIER
+    claim?.verification !== "verified" ||
+    claim.epistemic_status !== "asserted" ||
+    !claim.current_policy
   )
     return false;
   const supports = db
@@ -239,12 +236,12 @@ function referenceHasCurrentSupport(
     .all(target.targetId, ref.selector.id);
   const next = new Set(path);
   next.add(ref.raw);
-  if (node && requiresContextualProof(node.kind) && claim.parent_id) {
+  if (requiresContextualProof(claim.kind) && claim.parent_id) {
     if (
       !referenceHasCurrentSupport(
         db,
         parseClaimReference(
-          `${node.kind === "loop" ? "loop" : "wiki"}:${node.id}#claim:${claim.parent_id}`,
+          `${claim.kind === "loop" ? "loop" : "wiki"}:${target.targetId}#claim:${claim.parent_id}`,
         ),
         next,
         budget,

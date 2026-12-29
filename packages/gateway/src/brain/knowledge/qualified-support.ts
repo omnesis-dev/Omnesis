@@ -3,10 +3,15 @@
 
 import { systemClock } from "../storage/types.js";
 import { knowledgeLookup } from "./read-lookups.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
-import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
+import { proofPolicyCurrentSql } from "./proof-policy.js";
+import {
+  KnowledgeReferenceReader,
+  selectedReferenceAuthority,
+  proofDeadline,
+} from "./reference-reader.js";
 import { getKnowledgeNodeContent } from "./storage-read.js";
 import { knowledgeHash } from "./storage-validation.js";
+import type { ProofRechecks } from "./proof-rechecks.js";
 import type Database from "better-sqlite3";
 
 /** A qualified statement; the optional symbol is host-only and never serialized. */
@@ -26,8 +31,9 @@ export function readFocusedKnowledgeSupport(
   nodeId: string,
   capturedRefs: readonly string[],
   now?: number,
+  rechecks?: ProofRechecks,
 ) {
-  return focusedSupport(db, nodeId, capturedRefs, "deliver", now);
+  return focusedSupport(db, nodeId, capturedRefs, "deliver", now, rechecks);
 }
 
 /** A turn can receive several independently bounded focused reads. Recheck
@@ -47,12 +53,14 @@ function focusedSupport(
   capturedRefs: readonly string[],
   purpose: "deliver" | "revalidate",
   now?: number,
+  rechecks?: ProofRechecks,
 ) {
   const result = qualifiedSupport(
     db,
     nodeId,
     { capturedRefs, captureAuthority: true, now },
     purpose,
+    rechecks,
   );
   const authorities = new Map<string, string>();
   const verifiedSupport = result.verifiedSupport.map(
@@ -83,6 +91,7 @@ export function readQualifiedKnowledgeSupport(
     captureAuthority?: boolean;
     /** Optional owner previews can skip expensive originals, never grant support. */
     allowSourceRead?: (id: string) => boolean;
+    inspectDeadline?: (ref: string, until: number) => void;
   } = {},
 ): { verifiedSupport: QualifiedKnowledgeSupport[]; truncated: boolean } {
   return qualifiedSupport(db, nodeId, options, "deliver");
@@ -93,6 +102,7 @@ function qualifiedSupport(
   nodeId: string,
   options: NonNullable<Parameters<typeof readQualifiedKnowledgeSupport>[2]>,
   purpose: "deliver" | "revalidate",
+  rechecks?: ProofRechecks,
 ) {
   return db.transaction(() => {
     const node = getKnowledgeNodeContent(db, nodeId);
@@ -124,15 +134,14 @@ function qualifiedSupport(
     >(
       db,
       `SELECT id,epistemic_status,modality,attribution,valid_from,valid_until
-      FROM knowledge_claims WHERE node_id=? AND verification='verified'
-      AND epistemic_status='asserted' AND verifier=? AND modality!='question'
+      FROM knowledge_claims c WHERE node_id=? AND verification='verified'
+      AND epistemic_status='asserted' AND ${proofPolicyCurrentSql("contextual")} AND modality!='question'
       AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)
       ${options.asOf === undefined ? "" : "AND (valid_from IS NOT NULL OR valid_until IS NOT NULL)"}
       ${options.capturedRefs ? `AND id IN (SELECT value FROM json_each(?))` : ""}
       ORDER BY span_start,id LIMIT 17`,
     ).all(
       nodeId,
-      CONTEXTUAL_VERIFIER,
       at,
       at,
       ...(options.capturedRefs
@@ -153,6 +162,7 @@ function qualifiedSupport(
       options.captureAuthority,
       at,
       options.allowSourceRead,
+      rechecks,
     ).references(claims.slice(0, 16).map((claim) => `${prefix}:${nodeId}#claim:${claim.id}`));
     for (const view of views) {
       if (!view.verified || view.stale) continue;
@@ -183,6 +193,8 @@ function qualifiedSupport(
         continue;
       }
       bytes += size;
+      const deadline = view[proofDeadline];
+      if (deadline !== undefined) options.inspectDeadline?.(view.ref, deadline);
       verifiedSupport.push(value);
     }
     // A bounded traversal may withhold a candidate without returning a view.

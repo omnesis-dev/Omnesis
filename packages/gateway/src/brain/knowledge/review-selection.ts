@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPolicyDueSql } from "./proof-policy.js";
 import { WIKI_EDITORIAL_GROWTH_SQL } from "./wiki-review-signals.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import type Database from "better-sqlite3";
@@ -101,8 +100,7 @@ export function listDueKnowledgeReviews(
   // Nominate repair incrementally, without resetting discovery or trusting Jev
   // to decide whether a deterministic proof-policy mismatch matters.
   const proofPolicyDue = `(n.kind IN ('wiki','root','loop','doc_annotation','person_annotation') AND (n.kind!='loop' OR ${hasLoops ? "l.id IS NOT NULL" : "0"}) AND EXISTS(
-      SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id AND c.verification='verified'
-      AND COALESCE(c.verifier,'')!=CASE WHEN n.kind IN ('wiki','root','loop') THEN @contextualVerifier ELSE @annotationVerifier END))`;
+      SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id AND ${proofPolicyDueSql}))`;
   const requiredPolicyDue = `(${policyDue} OR ${proofPolicyDue})`;
   const due = `MIN(COALESCE(json_extract(n.metadata_json,'$.nextReviewAt'),${last}+(${defaultDelay})),${maximum},${checkpointDue},${ownerCheckpoint},${editorialDue},CASE WHEN ${requiredPolicyDue} THEN 0 ELSE ${maximum} END)`;
   return db
@@ -111,8 +109,6 @@ export function listDueKnowledgeReviews(
         now: number;
         limit: number;
         outcomePolicy?: string;
-        contextualVerifier: string;
-        annotationVerifier: string;
       },
       DueKnowledgeReview
     >(
@@ -132,8 +128,6 @@ export function listDueKnowledgeReviews(
     .all({
       now,
       limit: options.limit,
-      contextualVerifier: CONTEXTUAL_VERIFIER,
-      annotationVerifier: ANNOTATION_CONTEXT_VERIFIER,
       ...(hasLoops && outcomePolicy !== undefined ? { outcomePolicy } : {}),
     })
     .map(({ id, policy_review, proof_policy_review }) => ({

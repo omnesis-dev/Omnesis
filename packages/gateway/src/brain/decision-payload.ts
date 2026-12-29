@@ -15,6 +15,17 @@ export interface DecisionPayload {
   error?: string | null;
 }
 const MAX_SUBJECTS = 256;
+/** Canonical owners can cite originals independently of their synthesis
+ * markup. Both audit erasure and evidence visibility include these links. */
+export const OWNER_SOURCE_LINKS = [
+  ["open_loop_docs", "loop_id", "doc_id"],
+  ["observation_citations", "observation_id", "doc_id"],
+  ["doc_annotations", "id", "doc_id"],
+  ["doc_annotations", "id", "evidence_doc_id"],
+  ["person_annotations", "id", "evidence_doc_id"],
+  ["doc_annotation_evidence", "annotation_id", "evidence_doc_id"],
+  ["person_annotation_evidence", "annotation_id", "evidence_doc_id"],
+] as const;
 function table(db: Database.Database, name: string): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 }
@@ -128,15 +139,7 @@ export function captureDecisionPayloadSubjects(
         "UNION SELECT 'source',r.document_id FROM knowledge_retired_loop_sources r JOIN ancestors a ON a.kind='node' AND r.loop_id=a.id",
       );
     if (tables.has("knowledge_nodes")) {
-      for (const [name, ownerColumn, sourceColumn] of [
-        ["open_loop_docs", "loop_id", "doc_id"],
-        ["observation_citations", "observation_id", "doc_id"],
-        ["doc_annotations", "id", "doc_id"],
-        ["doc_annotations", "id", "evidence_doc_id"],
-        ["person_annotations", "id", "evidence_doc_id"],
-        ["doc_annotation_evidence", "annotation_id", "evidence_doc_id"],
-        ["person_annotation_evidence", "annotation_id", "evidence_doc_id"],
-      ] as const)
+      for (const [name, ownerColumn, sourceColumn] of OWNER_SOURCE_LINKS)
         if (tables.has(name))
           edges.push(
             `UNION SELECT 'source',d.${sourceColumn} FROM ${name} d JOIN knowledge_nodes n ON d.${ownerColumn}=COALESCE(n.owner_id,n.id) JOIN ancestors a ON a.kind='node' AND n.id=a.id`,

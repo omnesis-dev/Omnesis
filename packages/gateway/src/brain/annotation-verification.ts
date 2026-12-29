@@ -3,7 +3,7 @@
 
 import { contextualEvidence } from "./verification-evidence.js";
 
-export const ANNOTATION_CONTEXT_VERIFIER = "annotation-context-verifier-v3";
+export const ANNOTATION_CONTEXT_VERIFIER = "annotation-context-verifier-v4";
 
 /** Interpretation only; adds no factual evidence or authority to the note. */
 export function annotationVerificationContext(

@@ -15,7 +15,9 @@ import {
   knowledgeAnswerPolicy,
   type KnowledgeAnswerOptions,
 } from "./answer-policy.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPending, proofPolicyCurrentSql } from "./proof-policy.js";
+import { ProofRechecks } from "./proof-rechecks.js";
+import { withKnowledgeLookups } from "./read-lookups.js";
 import { isKnowledgeDocumentReadable } from "./retrieval-fence.js";
 import { parseClaimReference } from "./references.js";
 import { resolveKnowledgeReference } from "./storage-validation.js";
@@ -57,7 +59,8 @@ function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string
     return null;
   const row = db
     .prepare<[string, string, string], { id: string }>(
-      "SELECT id FROM documents WHERE provider_id=? AND source_id=? AND external_id=? LIMIT 1",
+      `SELECT id FROM documents WHERE rowid=(
+        SELECT rowid FROM documents WHERE provider_id=? AND source_id=? AND external_id=? LIMIT 1)`,
     )
     .get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, nodeId);
   return row && isKnowledgeDocumentReadable(db, row.id) ? row.id : null;
@@ -128,7 +131,7 @@ export function readKnowledgeDocumentContext(
     )
     .get(documentId);
   if (!node) return undefined;
-  return buildKnowledgeDocumentContext(db, node, options);
+  return withKnowledgeLookups(db, () => buildKnowledgeDocumentContext(db, node, options));
 }
 
 /** Only the source-owned exact mirror validator can supply this read view. */
@@ -137,16 +140,18 @@ export function readFreshKnowledgeDocumentContext(
   projection: FreshKnowledgeProjection,
   options: KnowledgeAnswerOptions = {},
 ) {
-  return buildKnowledgeDocumentContext(
-    db,
-    {
-      id: projection.node.id,
-      kind: projection.node.kind,
-      revision: projection.node.revision,
-      validity: projection.node.validity,
-      text_length: projection.node.plainText.length,
-    },
-    options,
+  return withKnowledgeLookups(db, () =>
+    buildKnowledgeDocumentContext(
+      db,
+      {
+        id: projection.node.id,
+        kind: projection.node.kind,
+        revision: projection.node.revision,
+        validity: projection.node.validity,
+        text_length: projection.node.plainText.length,
+      },
+      options,
+    ),
   );
 }
 
@@ -188,6 +193,7 @@ function readProvenance(
         input_version_json: string;
         verification: KnowledgeClaim["verification"];
         verifier: string | null;
+        contextual: number;
         epistemic_status: KnowledgeClaim["epistemicStatus"];
         modality: KnowledgeClaim["modality"];
         support_logic: KnowledgeClaim["supportLogic"];
@@ -196,7 +202,7 @@ function readProvenance(
         valid_until: number | null;
       }
     >(
-      `SELECT c.id AS claim_id,c.parent_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
+      `SELECT c.id AS claim_id,c.parent_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,${proofPolicyCurrentSql("contextual")} AS contextual,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
       ${focus ? "json_each(?) ranked CROSS JOIN knowledge_claims c ON c.id=ranked.value" : "knowledge_claims c"}
       LEFT JOIN knowledge_dependencies d ON c.node_id=d.node_id AND c.id=d.claim_id WHERE c.node_id=? ORDER BY ${focus ? "ranked.key" : "c.id"},d.ref LIMIT ?`,
     )
@@ -272,12 +278,11 @@ function readProvenance(
       truncated: excerpt.length < dependency.text_length,
       // Until individually evaluated, a stale page cannot vouch for this claim.
       verification: node.validity === "stale" ? "stale" : dependency.verification,
-      verificationScope:
-        dependency.verifier === CONTEXTUAL_VERIFIER
-          ? "page_context"
-          : dependency.verifier
-            ? "claim_text"
-            : null,
+      verificationScope: dependency.contextual
+        ? "page_context"
+        : dependency.verifier && !proofPending(dependency.verifier)
+          ? "claim_text"
+          : null,
       epistemicStatus: dependency.epistemic_status,
       modality: dependency.modality,
       supportLogic: dependency.support_logic,
@@ -435,30 +440,43 @@ export function focusKnowledgeDocumentContext(
         PROVENANCE_LIMIT,
         focus.asOf !== undefined,
       );
-  const provenance = selected
-    ? readProvenance(
-        db,
-        { id: context.nodeId, validity: context.validity },
-        PROVENANCE_CHARS,
-        selected,
-      )
-    : context.provenance;
-  const qualified =
-    allowVerifiedAnswers &&
-    focus.asOf === undefined &&
-    selected?.ids.length &&
-    !selected.missingReference &&
-    !selected.omittedMatch &&
-    provenance.claims.length === selected.ids.length &&
-    !provenance.claims.some((claim) => claim.incomplete || claim.epistemicStatus === "disputed") &&
-    !provenance.items.some((item) => item.relation === "contradicts")
-      ? readFocusedKnowledgeSupport(
+  // A focused read may encounter the same dependencies at many depths.
+  // Share compiled statements for this walk only. Every access and version
+  // check still executes with its own bindings in the caller's snapshot.
+  const { provenance, qualified, rows, reasons } = withKnowledgeLookups(db, () => {
+    const provenance = selected
+      ? readProvenance(
           db,
-          context.nodeId,
-          selected.ids.map((id) => `wiki:${context.nodeId}#claim:${id}`),
-          at,
+          { id: context.nodeId, validity: context.validity },
+          PROVENANCE_CHARS,
+          selected,
         )
-      : undefined;
+      : context.provenance;
+    const checks = new ProofRechecks();
+    const qualified =
+      allowVerifiedAnswers &&
+      focus.asOf === undefined &&
+      selected?.ids.length &&
+      !selected.missingReference &&
+      !selected.omittedMatch &&
+      provenance.claims.length === selected.ids.length &&
+      !provenance.claims.some(
+        (claim) => claim.incomplete || claim.epistemicStatus === "disputed",
+      ) &&
+      !provenance.items.some((item) => item.relation === "contradicts")
+        ? readFocusedKnowledgeSupport(
+            db,
+            context.nodeId,
+            selected.ids.map((id) => `wiki:${context.nodeId}#claim:${id}`),
+            at,
+            checks,
+          )
+        : undefined;
+    const { rows, reasons } = checks.present(db, context.nodeId, (id) =>
+      resolveKnowledgeDocumentAlias(db, "wiki:" + id),
+    );
+    return { provenance, qualified, rows, reasons };
+  });
   const verifiedSupport =
     qualified?.verifiedSupport ??
     (focus.asOf === undefined
@@ -471,6 +489,14 @@ export function focusKnowledgeDocumentContext(
   for (const claim of provenance.claims) {
     if (verifiedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${claim.id}`))
       claim.verification = "verified";
+    // On a complete current selection the stored verdict may predate a
+    // challenge, or a bounded proof may have failed without a known cause.
+    else if (
+      qualified &&
+      claim.verificationScope === "page_context" &&
+      claim.verification === "verified"
+    )
+      claim.verification = "unverified";
   }
   const policy = {
     asOf: focus.asOf,
@@ -490,12 +516,16 @@ export function focusKnowledgeDocumentContext(
           qualified?.truncated === true,
       },
       provenance,
-      chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined),
+      ...(rows.length ? { rechecks: rows } : {}),
+      chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined, reasons),
       guidance:
         (dateOnly
           ? "This is the current summary viewed at the requested event time. "
           : "This summary prioritizes question matches. ") +
-        "Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
+        "Other claims or oversized groups may be omitted. Absence cannot establish a negative. " +
+        (rows.length
+          ? "Rechecks rank premises by affected claims. Batch their documentIds in fetch_many (omitted means here). Check originals for later updates or applicable dates. These leads can be incomplete. "
+          : "Use fetch_many on the relevant provenance.items documents for source checks. ") +
         (selected?.missingReference
           ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
           : "") +

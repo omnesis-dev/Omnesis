@@ -33,7 +33,13 @@ import {
 } from "../brain/knowledge/cue-index.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 
-import { chooseOriginals, words, overlap, type Candidate } from "./knowledge-recall-ranking.js";
+import {
+  chooseOriginals,
+  completeBridge,
+  words,
+  overlap,
+  type Candidate,
+} from "./knowledge-recall-ranking.js";
 import { MAX_SURVEY_HITS, survey } from "./knowledge-recall-survey.js";
 export {
   MAX_PREVIEW_BODY_BYTES,
@@ -104,7 +110,7 @@ export async function recallDocuments(
   // A search can finish while another search or the graph lookup is
   // blocked. Before exposing snippets, recheck the versions observed at
   // each boundary. A direct recall fetches fresh text instead.
-  const captured: Array<{ ids: string[]; revision: string | null }> = [];
+  const captured: Array<{ ids: string[]; revision: string | null; direct?: true }> = [];
   function remember(hits: DocRef[]) {
     if (!showHits || !port.originalSnapshot || !hits.length) return;
     const ids = [...new Set(hits.map((r) => r.documentId))];
@@ -249,14 +255,23 @@ export async function recallDocuments(
   const ranked = [...seen.values()].sort(bestFirst);
   const joint: string[][] = [];
   const focused: string[] = [];
+  let bridge: Extract<LinkedOriginal, { edge: "mention" }> | undefined;
   if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
     const ids = Array.from(weights.keys());
+    const direct =
+      !request.survey && !request.alreadyRead?.length && limit >= 3 && port.originalSnapshot
+        ? { candidates: ranked.slice(0, 16).map((hit) => hit.ref.documentId) }
+        : undefined;
     const suggestions = await linked(
       related,
       ids,
-      request.survey ? { question: queries.join(" "), at: now } : undefined,
+      request.survey
+        ? { question: queries.join(" "), at: now }
+        : direct
+          ? { question, at: now, direct }
+          : undefined,
       ctx.abortSignal,
     );
     ctx.abortSignal?.throwIfAborted();
@@ -264,10 +279,17 @@ export async function recallDocuments(
       0,
       MAX_ORIGINAL_SEEDS * MAX_RELATED + (request.survey ? MAX_CLAIM_LEADS : 0),
     );
-    remember(originals(bounded.map((p) => p.ref)));
+    remember(originals(bounded.flatMap((p) => (p.edge === "mention" ? [] : [p.ref]))));
     for (const pointer of bounded) {
       const { from, edge, ref } = pointer;
       if (isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
+      // Hold the entire proposal outside the ordinary ranking. Never
+      // nudge a single record independently of its live witnesses.
+      if (edge === "mention") {
+        if (direct && weights.has(from) && (!pointer.via || originals([pointer.via]).length))
+          bridge = pointer;
+        continue;
+      }
       // A page match never changes the automatic reads. Surface only
       // original pointers among the optional choices for a survey.
       if (edge === "claim") {
@@ -307,6 +329,17 @@ export async function recallDocuments(
     prior,
   );
   ctx.abortSignal?.throwIfAborted();
+  if (bridge) {
+    const path = [...(bridge.via ? [bridge.via] : []), bridge.ref];
+    const ids = [bridge.from, ...path.map((r) => r.documentId)];
+    if (
+      port.originalSnapshot?.(ids) === bridge.snapshot &&
+      completeBridge(selected, ids, limit, groups, seen, protectedIds, joint)
+    ) {
+      captured.push({ ids, revision: bridge.snapshot, direct: true });
+      for (const ref of path) if (!seen.has(ref.documentId)) add(ref, 0);
+    }
+  }
   // A single search does not trade away a read to complete a joint
   // claim. Offer the missing witness as a lead when requested.
   if (showHits)
@@ -415,9 +448,15 @@ export function recallTool(
         const visible =
           parsed.data.survey || !previews ? previews : visibleUnopenedHits(previews, ctx.timeZone);
         const hitIds = visible?.map((hit) => hit.documentId) ?? [];
+        // Hidden search alternatives do not hold up a direct read. A
+        // body-derived route is sensitive to its observed versions even
+        // when the caller requested no previews.
+        const checkSearches = parsed.data.survey || hitIds.length > 0;
         const current = () =>
           captured.every(
-            ({ ids, revision }) => revision !== null && port.originalSnapshot?.(ids) === revision,
+            ({ ids, revision, direct }) =>
+              (!direct && !checkSearches) ||
+              (revision !== null && port.originalSnapshot?.(ids) === revision),
           );
         // A sibling tool can hold the entire response after this invocation
         // settles. Keep the body and delivery callbacks behind the same check.
@@ -462,7 +501,7 @@ export function recallTool(
         ctx.abortSignal?.throwIfAborted();
         if (!enabled()) return disabled;
         if (result.kind !== "document.batch") return result;
-        if (hitIds.length && !current()) return disabled;
+        if (!current()) return disabled;
         // One final synchronous snapshot covers both the opened documents
         // and all alternatives, even when the searches completed separately.
         if (snapshot !== undefined && port.originalSnapshot?.(exposed) !== snapshot)

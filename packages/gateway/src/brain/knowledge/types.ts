@@ -61,7 +61,8 @@ export interface KnowledgeClaimState {
   validUntil?: number | null;
   /** Attestations are produced by the trusted verifier, never accepted from model tools. */
   verification?: {
-    status: "verified" | "rejected";
+    /** A pending policy repair is explicitly unverified, never an attestation. */
+    status: "verified" | "rejected" | "unverified";
     fingerprint: string;
     verifier: string;
     /** Exact sufficient branch accepted for any-support entailment. */

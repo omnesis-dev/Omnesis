@@ -400,53 +400,56 @@ it("does not let editorial deferral settle unreviewed claims or change page cont
   expect(getKnowledgeNode(db, "cabinet")!.revision).toBe(1);
 });
 
-it("repairs supporting references while deferring editorial work only with current positive proof", () => {
-  db.exec(
-    "INSERT INTO documents VALUES('replacement','Blue labels identify workshop cabinets.','r1')",
-  );
-  const input = proposal();
-  input.markdown = markdown.replace("source:manual", "source:manual source:replacement");
-  input.inputVersions = { "source:manual": "v1", "source:replacement": "r1" };
-  input.maintenance!.curationDeferral = {
-    reasonCode: "insufficient_useful_context",
-    reason: "No additional useful context.",
-  };
-  expect(() => saveKnowledgeNode(db, input, 2)).toThrow(/current positive verification/);
-  expect(getKnowledgeNode(db, "cabinet")!.revision).toBe(1);
-  expect(db.prepare("SELECT status FROM knowledge_claim_outcomes").get()).toEqual({
-    status: "pending",
-  });
-  const parsed = parseClaimMarkup(input.markdown);
-  const context = knowledgeClaimContexts(input, parsed).get("fact");
-  input.claims = [
-    {
-      id: "fact",
-      verification: {
-        status: "verified",
-        verifier: CONTEXTUAL_VERIFIER,
-        fingerprint: knowledgeClaimFingerprint(
-          parsed.claims[0]!,
-          input.inputVersions,
-          undefined,
-          context,
-        ),
+it.each([CONTEXTUAL_VERIFIER, "contextual-entailment-verifier-v5"])(
+  "repairs supporting references while deferring editorial work only with compatible positive proof (%s)",
+  (marker) => {
+    db.exec(
+      "INSERT INTO documents VALUES('replacement','Blue labels identify workshop cabinets.','r1')",
+    );
+    const input = proposal();
+    input.markdown = markdown.replace("source:manual", "source:manual source:replacement");
+    input.inputVersions = { "source:manual": "v1", "source:replacement": "r1" };
+    input.maintenance!.curationDeferral = {
+      reasonCode: "insufficient_useful_context",
+      reason: "No additional useful context.",
+    };
+    expect(() => saveKnowledgeNode(db, input, 2)).toThrow(/current positive verification/);
+    expect(getKnowledgeNode(db, "cabinet")!.revision).toBe(1);
+    expect(db.prepare("SELECT status FROM knowledge_claim_outcomes").get()).toEqual({
+      status: "pending",
+    });
+    const parsed = parseClaimMarkup(input.markdown);
+    const context = knowledgeClaimContexts(input, parsed).get("fact");
+    input.claims = [
+      {
+        id: "fact",
+        verification: {
+          status: "verified",
+          verifier: marker,
+          fingerprint: knowledgeClaimFingerprint(
+            parsed.claims[0]!,
+            input.inputVersions,
+            undefined,
+            context,
+          ),
+        },
       },
-    },
-  ];
-  const saved = saveKnowledgeNode(db, input, 2);
-  expect(saved.node.plainText).toBe("Blue labels identify workshop cabinets.");
-  expect(saved.meaningChanged).toBe(true);
-  expect(saved.curationDeferral).toBeDefined();
-  expect(saved.node.metadata.lastReviewedAt).toBeUndefined();
-  expect(db.prepare("SELECT status FROM knowledge_work WHERE id='work'").get()).toEqual({
-    status: "deferred",
-  });
-  expect(
-    db
-      .prepare("SELECT COUNT(*) AS n FROM knowledge_work WHERE status='pending' AND due_at<=2")
-      .get(),
-  ).toEqual({ n: 0 });
-});
+    ];
+    const saved = saveKnowledgeNode(db, input, 2);
+    expect(saved.node.plainText).toBe("Blue labels identify workshop cabinets.");
+    expect(saved.meaningChanged).toBe(true);
+    expect(saved.curationDeferral).toBeDefined();
+    expect(saved.node.metadata.lastReviewedAt).toBeUndefined();
+    expect(db.prepare("SELECT status FROM knowledge_work WHERE id='work'").get()).toEqual({
+      status: "deferred",
+    });
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM knowledge_work WHERE status='pending' AND due_at<=2")
+        .get(),
+    ).toEqual({ n: 0 });
+  },
+);
 
 it("refuses proof repair that changes structure, qualifications or supporting relation semantics", () => {
   db.exec(
