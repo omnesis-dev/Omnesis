@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { audit } from "./store-mutation-helpers.js";
+import { keeperStoppedPolling, recordStoppedPollingTold } from "./store-stopped-polling.js";
 import type { Db } from "../data/types.js";
 
 /**
@@ -15,7 +16,8 @@ import type { Db } from "../data/types.js";
  * delivering, and one that waited on a closed push stream for
  * {@link STREAM_CLOSED_AFTER_MS} while its keeper does not poll are each taken
  * off the follow-up worklist once (`followed_up_at`). The owner is told about
- * each, except an unhandled one whose keeper polls, and it is recorded as told
+ * each, except an unhandled one whose keeper polls and all but the first since
+ * a keeper that used to poll stopped, and it is recorded as told
  * (`owner_told_at`, with an audit event) only once the notification was sent.
  *
  * The writers run on the writer and touch one firing, or a bounded batch. Each
@@ -161,8 +163,12 @@ const KEEPER_POLLS = `EXISTS (
        SELECT 1 FROM mcp_event_tickets t
         WHERE t.id = p.ticket_id AND t.revoked_at IS NULL)))`;
 
-/** Why the owner is told about a firing. */
-export type FiringFollowUpReason = "no_route" | "gave_up" | "unhandled" | "session_closed";
+/**
+ * Why the owner is told about a firing. `polling_stopped` is about the app
+ * rather than the firing: it used to check for firings and no longer does.
+ */
+export type FiringFollowUpReason =
+  "no_route" | "gave_up" | "unhandled" | "session_closed" | "polling_stopped";
 
 export interface FiringFollowUp {
   firingId: string;
@@ -172,6 +178,8 @@ export interface FiringFollowUp {
   indexEventKey: string;
   reason: FiringFollowUpReason;
   firedAt: number;
+  /** The connection to name; set for `polling_stopped` only. */
+  grantId?: string;
 }
 
 /**
@@ -188,6 +196,10 @@ export interface FiringFollowUp {
  * away either: its firing waits for the next poll, however long that takes,
  * and is closed without a word after {@link UNHANDLED_AFTER_MS}. Only the
  * follow-up closes; the keeper's polls still return the firing.
+ *
+ * A keeper that polled once and has stopped is brought to the owner as
+ * `polling_stopped`, once: its later firings are closed without a word until
+ * it polls again.
  */
 export function claimFiringFollowUps(
   db: Db,
@@ -257,9 +269,24 @@ export function claimFiringFollowUps(
       .all(input.now - UNHANDLED_AFTER_MS, input.limit);
     const close = db.prepare("UPDATE subscription_firings SET followed_up_at = ? WHERE id = ?");
     const followUps: FiringFollowUp[] = [];
+    const stopped = new Set<string>();
+    const push = (followUp: FiringFollowUp): void => {
+      const { reason, firingId } = followUp;
+      const quiet =
+        reason === "no_route" || reason === "session_closed"
+          ? keeperStoppedPolling(db, firingId, POLL_ROUTE_WINDOW_MS)
+          : null;
+      if (!quiet) {
+        followUps.push(followUp);
+        return;
+      }
+      if (quiet.told || stopped.has(quiet.keeper)) return;
+      stopped.add(quiet.keeper);
+      followUps.push({ ...followUp, reason: "polling_stopped", grantId: quiet.grantId });
+    };
     for (const row of waiting) {
       close.run(input.now, row.id);
-      followUps.push({
+      push({
         firingId: row.id,
         subscriptionId: row.subscription_id,
         revision: row.revision,
@@ -269,7 +296,7 @@ export function claimFiringFollowUps(
       });
     }
     for (const row of rows) {
-      if (followUps.some((taken) => taken.firingId === row.id)) continue;
+      if (waiting.some((taken) => taken.id === row.id)) continue;
       close.run(input.now, row.id);
       if (row.status === "blocked") continue;
       const reason: FiringFollowUpReason =
@@ -279,7 +306,7 @@ export function claimFiringFollowUps(
             ? "gave_up"
             : "unhandled";
       if (reason === "unhandled" && row.polled) continue;
-      followUps.push({
+      push({
         firingId: row.id,
         subscriptionId: row.subscription_id,
         revision: row.revision,
@@ -314,6 +341,9 @@ export function recordFiringOwnerTold(
       input.now,
       { reason: input.reason },
     );
+    if (input.reason === "polling_stopped") {
+      recordStoppedPollingTold(db, input.firingId, input.now);
+    }
   }
 }
 

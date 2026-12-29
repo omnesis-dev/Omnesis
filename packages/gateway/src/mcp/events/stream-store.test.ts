@@ -305,7 +305,17 @@ describe("recording polls", () => {
     ).toEqual({ delivered_at: NOW });
   });
 
-  it("forgets a keeper that has not polled for the log's retention, and goes with its connection", () => {
+  it("keeps only the latest poll of a keeper long gone, while its connection stands", () => {
+    recordEventPoll(db, { poller, firingIds: [], now: NOW - 1 });
+    recordEventPoll(db, { poller: { ...poller, watchId: "watch-1" }, firingIds: [], now: NOW });
+    pruneMcpEvents(db, { now: NOW + 2 * MCP_EVENT_RETENTION_MS, limit: 100 });
+    expect(db.prepare("SELECT watch_id FROM mcp_event_polls").all()).toEqual([
+      { watch_id: "watch-1" },
+    ]);
+  });
+
+  it("forgets a revoked connection's polls after the log's retention, and goes with its connection", () => {
+    db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-a'").run(NOW);
     recordEventPoll(db, { poller, firingIds: [], now: NOW });
     recordEventPoll(db, {
       poller: { grantId: "grant-b", agent: null, ticket: null },

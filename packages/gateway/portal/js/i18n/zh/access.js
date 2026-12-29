@@ -1504,6 +1504,7 @@ export const access = {
   "access.audit.watches.followGaveUp": "Omnesis 无法投递。",
   "access.audit.watches.followUnhandled": "30 分钟内没有代理询问过它。",
   "access.audit.watches.followSessionClosed": "接收它的应用离开了 10 分钟。",
+  "access.audit.watches.followPollingStopped": "管理它的应用已停止检查触发。",
   "access.audit.watches.aWatch": "一个 Watch",
   "access.audit.watches.compiling": "请求创建 Watch，当时仍在编译",
   "access.audit.watches.createNamedOk": "创建了 Watch：{name}",

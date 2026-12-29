@@ -339,6 +339,7 @@ private val FOLLOW_UP_REASONS = mapOf(
     "gave_up" to "Omnesis could not deliver it.",
     "unhandled" to "No agent asked about it within 30 minutes.",
     "session_closed" to "The app that receives it was away for 10 minutes.",
+    "polling_stopped" to "The app that keeps it stopped checking for firings.",
 )
 
 /** How a watch is named in a sentence: its label, else the agent's own condition. */
