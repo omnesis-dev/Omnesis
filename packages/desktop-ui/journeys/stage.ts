@@ -26,6 +26,8 @@ const EDGE = 16;
 const REACTION_MS = 10_000;
 /** A click that takes longer than this to show is worth knowing about. */
 const SLOW_MS = 3_000;
+/** How long a click on a control that moved may take to show before it counts as a miss. */
+const MISS_MS = 2_000;
 /** How long a list gets to load before the page is searched for what it does not show. */
 const LOAD_MS = 3_000;
 /** GTK says this of a session without a desktop portal, then opens the link without one. */
@@ -375,8 +377,11 @@ export class Stage {
       if (took || moved || outline(now) !== shape) {
         // A page that goes on scrolling changes as well, without its control having been clicked.
         if (!took && moved) {
-          await delay(LOOK_MS);
-          if (!(await heard())) return false;
+          const missed = Date.now() + MISS_MS;
+          while (!(await heard())) {
+            if (Date.now() >= missed) return false;
+            await delay(LOOK_MS);
+          }
         }
         const taken = Date.now() - clicked;
         if (taken > SLOW_MS) this.slow.push(`"${name}" took ${taken} ms to react`);
