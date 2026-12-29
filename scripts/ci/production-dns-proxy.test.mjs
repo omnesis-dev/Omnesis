@@ -231,8 +231,8 @@ describe("the Windows CI DNS proxy", () => {
 
   test("answers through an upstream that loses the first copies of a question", async () => {
     scratch = mkdtempSync(join(tmpdir(), "omnesis-dns-proxy-"));
-    // Two lost datagrams once made the proxy answer SERVFAIL to both of c-ares'
-    // first attempts, and c-ares then gave up on a name the upstream knew.
+    // A proxy that asked only once would answer SERVFAIL to both of c-ares'
+    // first attempts here, and c-ares would give up on a name the upstream knows.
     const upstream = await lossyUpstream(2);
     let started;
     try {
