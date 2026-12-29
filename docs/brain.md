@@ -1537,8 +1537,14 @@ order. The same check covers recognized calendar terms so that a question
 about Friday cannot reuse a Monday lookup. The shortcut and highlights use
 the same list of supported weekday languages and relative days. Switching from
 Italian _oggi_ to _domani_ drops the old route, even when both appointments
-have the same title. This is a conservative word check. It does not resolve arbitrary date expressions. Longer questions and ambiguous matches use ordinary retrieval. The
-gateway opens all the originals again, checking current permissions, versions,
+have the same title. Capitalized words inside a sentence, such as names
+and abbreviations, must also match. This conservative check can miss
+lowercase names and scripts without case. It can also decline a paraphrase.
+Long questions and ambiguous matches use ordinary retrieval. If another
+conversation supplies a competing answer before delivery, the gateway checks
+the choice again. Each group of one to three records also needs stable links.
+An incoming replacement can invalidate a group without changing any original.
+The gateway opens all the originals again, checking current permissions, versions,
 tombstones, exclusions and the ingest counters for independent sources.
 Even an unrelated new document can suppress the shortcut. A changed record
 elsewhere may correct an old one whose own text is unchanged. The complete

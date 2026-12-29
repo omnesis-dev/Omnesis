@@ -210,6 +210,52 @@ it("counts equally ranked evidence groups once regardless of question or citatio
   expect((await f.prepare()).sourcePassages).toBeUndefined();
 });
 
+it("withdraws a staged repeat if another session finds a competing answer", async () => {
+  const f = fixture();
+  await f.learn([f.ids[0]!]);
+  const prepared = await f.prepare(question);
+  const packet = prepared.sourcePassages!()!;
+  const allowed = prepared.guardStart!();
+  // Reconfirming the same originals in another conversation is harmless.
+  await f.learn([f.ids[0]!]);
+  expect(allowed()).toBe(true);
+  await f.learn([f.ids[1]!]);
+  expect(allowed()).toBe(false);
+  expect(prepared.sourcePassages?.()).toBeUndefined();
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it.each([1, 2, 3])(
+  "rejects a superseding link resolved after staging %i original(s)",
+  async (size) => {
+    const f = fixture();
+    const ids = [...f.ids, insert("extra", "Glaze XZ482 also needs a test tile.")].slice(0, size);
+    const newer = insert("correction", "Do not fire this batch.");
+    const edge = db
+      .prepare(
+        `INSERT INTO document_links
+    (source_doc_id,link_type,raw_target,normalized_target,created_at) VALUES(?, 'succeeds', ?, ?, ?)`,
+      )
+      .run(newer, "earlier", "earlier", then);
+    await f.learn(ids);
+    const prepared = await f.prepare(question);
+    const packet = prepared.sourcePassages!()!;
+    const allowed = prepared.guardStart!();
+    expect(allowed()).toBe(true);
+    db.prepare("UPDATE document_links SET target_doc_id=? WHERE id=?").run(
+      ids.at(-1)!,
+      edge.lastInsertRowid,
+    );
+    expect(allowed()).toBe(false);
+    packet.confirm();
+    expect(f.citations.snapshot(next)).toEqual([]);
+    expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+    await f.learn(ids);
+    expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+  },
+);
+
 it("accepts paraphrases with shared substance and rejects incidental single terms", async () => {
   const f = fixture();
   await f.learn([f.ids[0]!], { query: "How do I fire the speckled clay?" });
@@ -1515,14 +1561,47 @@ it("expires a queued repeat and its unconfirmed read exactly six hours after the
   expect(f.citations.snapshot(next)).toEqual([]);
   expect((await f.prepare(question)).sourcePassages?.()).toBeUndefined();
 });
-it("does not re-open a cited group if a short name is the only changed word", async () => {
+it.each([
+  ["Pia", "Jo"],
+  ["Leona", "Tobias"],
+  ["Éloïse", "Béatrice"],
+  ["Кира", "Марина"],
+])("does not reopen a cited group for a different person than %s", async (before, after) => {
   const f = fixture();
-  const row = insert("badges", "Pia put the exhibit badges in the green case.");
-  await f.learn([row], { query: "Where did Pia put the exhibit badges?" });
+  const row = insert("badges", before + " put the exhibit badges in the green case.");
+  await f.learn([row], { query: "Where did " + before + " put the exhibit badges?" });
   expect(
-    (await f.prepare("Where exactly did Pia put the exhibit badges?")).sourcePassages?.()?.section,
+    (await f.prepare("Where exactly did " + before + " put the exhibit badges?")).sourcePassages?.()
+      ?.section,
   ).toContain("green case");
+  const fetch = vi.spyOn(f.documents, "fetch");
   expect(
-    (await f.prepare("Where did Jo put the exhibit badges?")).sourcePassages?.(),
+    (await f.prepare("Where did " + after + " put the exhibit badges?")).sourcePassages?.(),
   ).toBeUndefined();
+  expect(
+    (await f.prepare("Where did I put the exhibit badges?")).sourcePassages?.(),
+  ).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps the person on a paired lookup even with a shared reference", async () => {
+  const f = fixture();
+  const row = insert("report", "Camille confirme la cuisson XZ482.");
+  await f.learn([row, f.ids[0]!], { query: "Quelle cuisson pour Camille XZ482 ?" });
+  expect(
+    (await f.prepare("Et pour Camille, la cuisson XZ482 ?")).sourcePassages?.()?.section,
+  ).toContain(content);
+  expect(
+    (await f.prepare("Quelle cuisson pour Lucien XZ482 ?")).sourcePassages?.(),
+  ).toBeUndefined();
+  expect((await f.prepare("Quelle cuisson pour moi XZ482 ?")).sourcePassages?.()).toBeUndefined();
+});
+
+it("accepts different opening words in a Spanish question about the same person", async () => {
+  const f = fixture();
+  const row = insert("entry", "El taller de Leonor abre por la puerta verde.");
+  await f.learn([row], { query: "¿Dónde está la entrada del taller de Leonor?" });
+  expect(
+    (await f.prepare("¿Cuál es la entrada del taller de Leonor?")).sourcePassages?.()?.section,
+  ).toContain("puerta verde");
 });

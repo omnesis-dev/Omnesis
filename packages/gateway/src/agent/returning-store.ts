@@ -32,7 +32,7 @@ function originalLinks(db: Database.Database) {
   let list: Database.Statement<[string, string], { id: number }> | undefined;
   let read: Database.Statement<[number], Edge> | undefined;
   const sample = (reads: readonly OriginalRead[]) => {
-    if (reads.length !== 2) return;
+    if (!reads.length || reads.length > 3) return;
     list ??=
       db.prepare(`SELECT id FROM document_links INDEXED BY idx_document_links_source WHERE source_doc_id=?
       UNION ALL

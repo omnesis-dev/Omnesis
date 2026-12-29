@@ -214,16 +214,17 @@ export class ReturningEvidence {
       if (word === "this") return namedDate(words[i + 1] ?? "");
       return /\p{Nd}/u.test(word) || namedDate(word);
     });
-    // The cue index drops short words in many scripts. A capitalized
-    // name or abbreviation inside a question may still be the one
-    // distinction that matters. Preserve it only in the qualifier hash.
+    // Shared words or a reference can survive a change of person.
+    // Preserve capitalized names and abbreviations inside a sentence
+    // in the qualifier hash, even when they also count as ranking terms.
     const original = text.normalize("NFKC");
     for (const token of original.matchAll(
-      /(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}]{1,2}(?![\p{L}\p{M}\p{N}]|[-_/‐‑–]\p{N})/gu,
+      /(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}]+(?![\p{L}\p{M}\p{N}]|[-_/‐‑–]\p{N})/gu,
     )) {
       if (namedDate(token[0].toLowerCase())) continue;
       const before = original.slice(0, token.index).trimEnd();
-      if (before && !/[.?!]$/u.test(before)) labels.push("short:" + token[0].toLowerCase());
+      if (before && !/[\p{Sentence_Terminal}¿¡]$/u.test(before))
+        labels.push("name:" + token[0].toLowerCase());
     }
     // Never discard a conflicting qualifier at the end of a long question.
     if (normalized.length > MAX_QUESTION_TERMS || labels.length > MAX_QUALIFIERS) return;
@@ -264,8 +265,18 @@ export class ReturningEvidence {
       return edges ? key(edges) : undefined;
     };
     const connected = (r: Route) => !r.links || links(r.rows) === r.links;
-    const candidate = select(this.routes, scope, terms, refs, start);
+    let selectedFrom = this.routes;
+    const candidate = select(selectedFrom, scope, terms, refs, start);
     const route = candidate && connected(candidate) ? candidate : undefined;
+    // A concurrent answer can change the winner without any database
+    // write. Routes are immutable, so only reconsider a replaced list.
+    const stillSelected = () => {
+      if (!route || selectedFrom === this.routes) return true;
+      const winner = select(this.routes, scope, terms, refs, clock());
+      if (!winner || !sameGroup(route.rows, winner.rows)) return false;
+      selectedFrom = this.routes;
+      return true;
+    };
     // A new group or place qualifies the question even if the old
     // citation omitted it. Exact repeats and groups keep the parallel read.
     const compare = route?.rows.length === 1 && [...terms].some((t) => !route.terms.has(t));
@@ -288,7 +299,7 @@ export class ReturningEvidence {
           generation === this.generation &&
           clock() >= start &&
           clock() - start < HOUR &&
-          (!route || (clock() - route.at < 6 * HOUR && connected(route))) &&
+          (!route || (clock() - route.at < 6 * HOUR && stillSelected() && connected(route))) &&
           // Even a continuation must recheck these exact source versions.
           // Only the *new* instructions and quotes also depend on all the
           // other sources having stayed still throughout the tool call.
@@ -475,9 +486,8 @@ export class ReturningEvidence {
               return;
             }
             const prior = answers.find((r) => r.scope === scope && same(r));
-            const paired = rows.length === 2 && !!fence.links;
-            const edges = paired ? links(rows) : undefined;
-            if ((paired || learned) && !edges) return;
+            const edges = links(rows);
+            if ((fence.links || learned) && !edges) return;
             const entry = {
               questionFingerprint: ownerQuestion,
               links: edges,
