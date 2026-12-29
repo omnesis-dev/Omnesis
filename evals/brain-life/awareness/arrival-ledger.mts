@@ -11,6 +11,7 @@ import { checkModel, modelStamp, withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { candidate } from "./arrival-candidate.mjs";
 import { snapshots } from "./arrival-story.mjs";
+import { freshSnapshots } from "./arrival-fresh.mjs";
 import { fixture } from "./arrival-fixture.mjs";
 import {
   exchange,
@@ -24,7 +25,7 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v8";
+const version = "arrival-v10";
 // Each arm comes first three times. Every ordered pair of consecutive
 // presentations also occurs three times across these twelve histories.
 export const orders = [
@@ -40,6 +41,8 @@ const contract = () =>
   sources([
     ...[
       "story",
+      "fresh",
+      "fresh-keys",
       "fixture",
       "gateway",
       "ledger",
@@ -67,20 +70,25 @@ const contract = () =>
     "../gateway.mts",
     "../../watch/codex.ts",
   ]);
-export function command(args: string[], env: NodeJS.ProcessEnv) {
+export function command(argv: string[], env: NodeJS.ProcessEnv) {
+  const fresh = argv.at(-1) === "--fresh";
+  const directOnly = fresh || argv.at(-1) === "--direct";
+  const args = directOnly ? argv.slice(0, -1) : argv;
   const [stage, root, third, fourth] = args;
   if (!root || !isAbsolute(root) || env.CI || env.VITEST || env.NODE_ENV === "test")
     throw Error("Manual arrivals only");
-  if (stage === "report" && args.length === 2) return { stage, root } as const;
+  const roster = { root, directOnly, fresh };
+  if (stage === "report" && args.length === 2) return { stage, ...roster } as const;
   const size = (n = "2") => {
     if (!/^(?:[1-9]|[1-3]\d|4[0-8])$/.test(n)) throw Error("Expected 1 to 48 exchanges");
+    if (directOnly && Number(n) > 12) throw Error("Expected 1 to 12 owner exchanges");
     return Number(n);
   };
-  if (stage === "dry" && args.length <= 3) return { stage, root, max: size(third) } as const;
+  if (stage === "dry" && args.length <= 3) return { stage, ...roster, max: size(third) } as const;
   if (!third || !isAbsolute(third)) throw Error("Missing absolute quota guard");
-  if (stage === "freeze" && args.length === 3) return { stage, root, guard: third } as const;
+  if (stage === "freeze" && args.length === 3) return { stage, ...roster, guard: third } as const;
   if (stage === "live" && args.length <= 4)
-    return { stage, root, guard: third, max: size(fourth) } as const;
+    return { stage, ...roster, guard: third, max: size(fourth) } as const;
   throw Error("Invalid arrival command");
 }
 
@@ -95,6 +103,8 @@ const assignment = z.strictObject({
   version: z.literal(version),
   mode: z.enum(["dry", "live"]),
   model: z.literal(MODEL),
+  directOnly: z.boolean(),
+  fresh: z.boolean(),
   catalog: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -152,6 +162,8 @@ export function verifyRehearsal(id: string, arm: string, result: z.infer<typeof 
  * including a launch without an observed usage result. */
 export async function manual(config: Config, drive = withModel, perform = exchange) {
   const { root, stage } = config;
+  if (config.fresh && !config.directOnly) throw Error("Second life requires the direct arm");
+  const roster = config.fresh ? freshSnapshots : snapshots;
   if (
     stage === "live" &&
     drive === withModel &&
@@ -169,7 +181,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
     };
     if (stage === "freeze" || stage === "dry") {
       const revision = candidate();
-      const worlds = snapshots.map((id) => {
+      const worlds = roster.map((id) => {
         const snap = fixture(id);
         const pack = (name: string, { image, rows, blank }: typeof snap.originals) => {
           const packed = gzipSync(image, { level: 1 });
@@ -184,6 +196,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
       put("assignment", {
         version,
         model: MODEL,
+        directOnly: config.directOnly,
+        fresh: config.fresh,
         mode: stage === "dry" ? "dry" : "live",
         guard: pin(config),
         catalog: stage === "freeze" && drive === withModel ? await modelStamp() : null,
@@ -207,6 +221,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
       };
       const plan = assignment.parse(take("assignment"));
       if (
+        plan.directOnly !== config.directOnly ||
+        plan.fresh !== config.fresh ||
         plan.contract !== contract() ||
         plan.location !== location ||
         (stage !== "report" &&
@@ -219,13 +235,15 @@ export async function manual(config: Config, drive = withModel, perform = exchan
       let pending = false;
       const rows: Case[] = plan.worlds.flatMap((w, i) => {
         if (
-          w.id !== snapshots[i] ||
+          w.id !== roster[i] ||
           w.question !== question(w.id) ||
           take(w.id + ".db.gz", true) !== w.maintained.image ||
           take(w.id + "-originals.db.gz", true) !== w.originals.image
         )
           throw Error("Unbound snapshot");
-        const order = orders[i % orders.length]!;
+        const order: readonly Case["arm"][] = plan.directOnly
+          ? ["direct"]
+          : orders[i % orders.length]!;
         return order.map((arm) => {
           const id = w.id + "-" + arm;
           const exposures: Case["exposures"] = [];

@@ -27,7 +27,8 @@ import {
 import { readQualifiedKnowledgeSupport } from "@omnesis/gateway/src/brain/knowledge/qualified-support.js";
 import { dialogueRoster, type Projection } from "../dialogue-documents.mjs";
 import { writeSource } from "./replay.mjs";
-import { arrivalNow, at, history, overview } from "./arrival-story.mjs";
+import { arrivalNow, at, history, overview as originalOverview } from "./arrival-story.mjs";
+import { freshHistory, freshOverview, freshSnapshots } from "./arrival-fresh.mjs";
 import type Database from "better-sqlite3";
 import type { SaveKnowledgeNodeInput } from "@omnesis/gateway/src/brain/knowledge/types.js";
 
@@ -61,8 +62,11 @@ function save(db: Db, input: SaveKnowledgeNodeInput) {
 // Only the verifier is scripted. Both the stored claim fingerprint and the
 // projected body are produced by production code. Each page cites separate
 // standing and operational originals. No launch receives a prior chat.
-function populate(db: Db, id: string) {
-  const { events, pages } = history(id);
+function populate(
+  db: Db,
+  { events, pages }: ReturnType<typeof history>,
+  overview: readonly string[],
+) {
   for (const event of events) writeSource(db, event, arrivalNow - 300_000);
   const delayed: SaveKnowledgeNodeInput[] = [];
   const guides = new Map<string, string>();
@@ -100,7 +104,7 @@ function populate(db: Db, id: string) {
     });
     guides.set(page.id, page.guide);
   }
-  // Source the standing narrative as well as the seven page pointers.
+  // Source the standing narrative as well as its page pointers.
   // Keep the same non-question-specific biography in every world.
   const paragraphs = overview
     .join("\n\n")
@@ -218,6 +222,7 @@ export function inventory(db: Db, originalsOnly = false) {
     } else originals.set(id, { id: external, sourceId, content });
     library.push({ id, key: external, body: content, qualified });
   }
+  // Both lives have the same number of originals and maintained pages.
   const { events, pages } = history("s1a");
   if (
     views.size !== (originalsOnly ? 0 : pages.length + 1) ||
@@ -235,13 +240,16 @@ export function fixture(id: string) {
   try {
     const db = createFreshTestDatabase(join(dir, "image.db"));
     try {
-      const originals = populate(db, id);
+      const fresh = freshSnapshots.includes(id);
+      const overview = fresh ? freshOverview : originalOverview;
+      const story = (fresh ? freshHistory : history)(id);
+      const originals = populate(db, story, overview);
       const { rows } = inventory(db);
       const blank = captureOwnerOrientation(db, request(""));
       if (
         !blank.overview.includes(overview.at(-1)!) ||
-        !blank.overview.includes("wiki:w44") ||
-        !blank.overview.includes("wiki:w21") ||
+        !blank.overview.includes("wiki:" + story.pages.at(-1)!.id) ||
+        !blank.overview.includes("wiki:" + story.pages[0]!.id) ||
         blank.text === blank.overview
       )
         throw Error("Incomplete arrival orientation");

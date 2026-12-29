@@ -9,7 +9,7 @@ export const at = (hm: string, day = 18) =>
 export const changes = ["q18", "c34", "b29", "v72", "j23", "x85"] as const;
 export const snapshots = changes.flatMap((_, i) => ["a", "b"].map((side) => "s" + (i + 1) + side));
 
-function meeting(id: string, start: string, end: string, title: string, day = 18) {
+export function meeting(id: string, start: string, end: string, title: string, day = 18) {
   return {
     form: "event",
     id,

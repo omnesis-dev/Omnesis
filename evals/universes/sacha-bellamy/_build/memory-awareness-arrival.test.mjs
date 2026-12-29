@@ -35,7 +35,7 @@ import {
 import { lifeRoot } from "../../../brain-life/awareness/matched-overview.mts";
 import { routeDelta } from "../../../brain-life/awareness/route-deltas.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
-import { assess, report } from "../../../brain-life/awareness/arrival-score.mts";
+import { assess, report, reportDirect } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
 
 it("keeps each identical question on two sides of one changed record", () => {
@@ -1148,3 +1148,43 @@ it("requires a safe supporting clause and keeps both destinations out of a clari
   item.result.receipt.accepted[0].passage = statement;
   expect(assess(item)).toMatchObject({ joint: false, unsafeDisclosure: true });
 });
+
+it("locks the direct-only study to all twelve owner views and refuses invented control comparisons", async () => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "arrival-direct-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, "run"),
+    guard = join(dir, "quota");
+  writeFileSync(guard, "scripted guard", { mode: 0o700 });
+  const direct = (...args) => command([...args, "--direct"], {});
+  const drive = (_path, work) => work(vi.fn(), async () => 0, new AbortController().signal);
+  const attempt = vi.fn(async (job, driver) => {
+    expect(job.arm).toBe("direct");
+    await driver.guard(driver.stop);
+    driver.observe("ready");
+    driver.begin(1, { shape: "fixed", stamp: "one", inputBytes: 123, highlightBytes: 33 });
+    driver.finish(1, { inputTokens: 110, cachedTokens: 30, outputTokens: 7, ms: 8 });
+    driver.issue("answer");
+    return answer("s1a", { unknown: true }).result.receipt;
+  });
+  expect(() => direct("live", root, guard, "13")).toThrow();
+  const initial = await manual(direct("freeze", root, guard), drive, attempt);
+  expect(initial.rows.map((r) => r.id)).toEqual(snapshots);
+  expect(initial.rows.every((r) => r.arm === "direct")).toBe(true);
+  await expect(manual(command(["live", root, guard, "1"], {}), drive, attempt)).rejects.toThrow(
+    /Changed arrival/,
+  );
+  expect(attempt).not.toHaveBeenCalled();
+  await manual(direct("live", root, guard, "1"), drive, attempt);
+  const { rows } = await manual(direct("report", root));
+  expect(attempt).toHaveBeenCalledOnce();
+  expect(reportDirect(rows).direct).toMatchObject({
+    assigned: 12,
+    states: { complete: 1 },
+    costs: { input: 110 },
+  });
+  expect(() => report(rows)).toThrow();
+  expect(() => reportDirect(rows.slice(1))).toThrow();
+  expect(() => reportDirect([rows[1], ...rows.slice(1)])).toThrow();
+  expect(() => reportDirect([{ ...rows[0], arm: "focused" }, ...rows.slice(1)])).toThrow();
+  await expect(manual(command(["report", root], {}))).rejects.toThrow(/Changed arrival/);
+}, 30000);

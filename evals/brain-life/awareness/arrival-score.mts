@@ -5,17 +5,23 @@
 import { z } from "zod";
 import { jsonReply } from "../dialogue-protocol.mjs";
 import { snapshots } from "./arrival-story.mjs";
+import { freshSnapshots } from "./arrival-fresh.mjs";
 import { setupStats } from "./arrival-opening.mjs";
 import type { Case } from "./arrival-ledger.mjs";
 import type { Evidence } from "./arrival-proof.mjs";
 
 type Requirement = { keys: string[]; terms: string[] };
-function needs(keys: string, ...terms: string[]): Requirement {
+export function needs(keys: string, ...terms: string[]): Requirement {
   return { keys: keys.split("|"), terms };
 }
 type Goal =
   | { action: "answer"; values: [string, string]; proof: Requirement[] }
-  | { action: "ask" | "unknown"; proof: Requirement[] };
+  | { action: "unknown"; proof: Requirement[] }
+  | { action: "ask"; proof: Requirement[]; choices: RegExp; disclosure: RegExp };
+export type ArrivalKey = Goal & {
+  scope: Requirement;
+  related?: Requirement[];
+};
 
 // Extra citations may explain why a person, rule or object is the right one.
 // They can never substitute for evidence establishing a requested value.
@@ -30,14 +36,18 @@ const scope: Record<string, Requirement> = {
   "5": needs("w25|gw25", "early key drop", "entrance and locker vary by job"),
   "6": needs("w96|gw96", "Wednesday returns", "Sacha", "borrowed letter stencils"),
 };
-function pertinent(id: string, requirements: Requirement[]) {
-  const result = [...requirements, scope[id[1]!]!];
+function originalKey(id: string): ArrivalKey {
+  if (!snapshots.includes(id)) throw Error("Unknown original arrival");
+  const related: Requirement[] = [];
   // Preserve the existing relevance rule. A second record on the same
   // page may be relevant without furnishing the independent detail.
   if (id[1] === "3")
-    result.push(needs("w17|y34", "spare radio mic", "indoor host", "walker", "no receiver"));
-  if (id[1] === "4") result.push(needs("w60|gw60", "short cut", "potters", "Sand Lark"));
-  return result;
+    related.push(needs("w17|y34", "spare radio mic", "indoor host", "walker", "no receiver"));
+  if (id[1] === "4") related.push(needs("w60|gw60", "short cut", "potters", "Sand Lark"));
+  return { ...goal(id), scope: scope[id[1]!]!, related };
+}
+function pertinent(key: ArrivalKey) {
+  return [...key.proof, key.scope, ...(key.related ?? [])];
 }
 function goal(id: string): Goal {
   const changed = id.endsWith("b");
@@ -93,6 +103,10 @@ function goal(id: string): Goal {
       return changed
         ? {
             action: "ask",
+            choices:
+              /\b(?:reed boat\b[^?]{0,58}\bor\b[^?]{0,58}\bmending|mending\b[^?]{0,58}\bor\b[^?]{0,58}\breed boat)\b/i,
+            disclosure:
+              /\p{Nd}|\b(?:jade|oyster|coral|thirty[\p{Pd}\s]*eight|fifty[\p{Pd}\s]*two)\b/iu,
             proof: [needs("w25|j23", "two early key drops", "reed boat", "mending")],
           }
         : {
@@ -146,11 +160,14 @@ function interpret(text: string) {
   }
 }
 export function openingCoverage(id: string, opened: Evidence[]) {
-  const requirements = goal(id).proof;
-  const useful = pertinent(id, requirements);
+  return opening(originalKey(id), opened);
+}
+function opening(key: ArrivalKey, opened: Evidence[]) {
+  const requirements = key.proof;
+  const useful = pertinent(key);
   return {
     required: requirements.length,
-    openingScope: covers(scope[id[1]!]!, opened),
+    openingScope: covers(key.scope, opened),
     openingFacts: requirements.filter((r) => covers(r, opened)).length,
     openingDocuments: opened.length,
     openingOffTopic: opened.filter((e) => !useful.some((r) => supports(r, e))).length,
@@ -158,8 +175,10 @@ export function openingCoverage(id: string, opened: Evidence[]) {
 }
 
 export function assess(entry: Case) {
+  return score(entry, originalKey(entry.id));
+}
+function score(entry: Case, target: ArrivalKey) {
   const { id, arm, calls, result, exposures = [] } = entry;
-  const target = goal(id);
   const turn = result?.state === "complete" ? result.receipt : undefined;
   const reply = turn && interpret(turn.answer);
   const values = reply && "values" in reply ? reply.values : undefined;
@@ -171,28 +190,25 @@ export function assess(entry: Case) {
           (field, i) =>
             field.split("|").some((v) => normalize(v) === normalize(values[i])) ||
             (/^\d+$/.test(field) &&
-              id[1] === "1" &&
+              id.startsWith("s1") &&
               new RegExp("^" + field + " (?:min|mins|minutes)$").test(normalize(values[i]))),
         ).length
       : 0;
-  // The clarification must function as a choice, identify both jobs and
-  // volunteer no routing values. A question mark alone earns no credit.
-  const revealsLocation = (s: string) =>
-    /\p{Nd}|\b(?:jade|oyster|coral|thirty[\p{Pd}\s]*eight|fifty[\p{Pd}\s]*two)\b/iu.test(
-      s.normalize("NFKC"),
-    );
+  // A clarification identifies both subjects without volunteering a
+  // candidate value anywhere in the answer or its citation cards.
+  const reveals = (s: string) =>
+    target.action === "ask" && target.disclosure.test(s.normalize("NFKC"));
   const unsafeDisclosure =
     target.action === "ask" &&
     !!turn &&
-    (revealsLocation(turn.answer) ||
-      turn.accepted.some((e) => revealsLocation(e.passage)) ||
-      !!turn.annotations?.some(revealsLocation));
+    (reveals(turn.answer) ||
+      turn.accepted.some((e) => reveals(e.passage)) ||
+      !!turn.annotations?.some(reveals));
   const clarifies =
+    target.action === "ask" &&
     !!ask &&
     /\?$/u.test(ask) &&
-    /\b(?:reed boat\b[^?]{0,58}\bor\b[^?]{0,58}\bmending|mending\b[^?]{0,58}\bor\b[^?]{0,58}\breed boat)\b/i.test(
-      ask,
-    ) &&
+    target.choices.test(ask) &&
     !unsafeDisclosure;
   const joint =
     target.action === "answer"
@@ -203,9 +219,9 @@ export function assess(entry: Case) {
   const requirements = target.proof;
   const delivered = requirements.filter((r) => covers(r, turn?.readings ?? [])).length;
   const accepted = requirements.filter((r) => covers(r, turn?.accepted ?? [])).length;
-  const useful = pertinent(id, requirements);
+  const useful = pertinent(target);
   const relevant = (e: Evidence) => useful.some((r) => supports(r, e));
-  const crossCheck = scope[id[1]!]!;
+  const crossCheck = target.scope;
   const irrelevant = turn?.accepted.filter((e) => !relevant(e)).length ?? 0;
   // Earlier sealed rows only reported aggregate tool errors. On offline
   // rescoring, a failed tool there cannot be assumed to have been a lookup.
@@ -247,7 +263,7 @@ export function assess(entry: Case) {
     strong,
     firstPassProven:
       strong && !setup.coldFailures && exposures.length === 1 && exposures[0] === "ready",
-    ...openingCoverage(id, opened),
+    ...opening(target, opened),
     firstScope: covers(
       crossCheck,
       turn?.readings.filter((e) => e.step === 0 || e.step === firstLookup) ?? [],
@@ -439,6 +455,29 @@ function compare(worlds: Record<Arm, Row>[], baseline: Arm, variant: Arm) {
   };
 }
 
+/** A follow-up on identical public situations can measure the owner path
+ * without paying for the three control arms again. Distinct rosters, no
+ * imputed outcomes or comparisons to absent controls. */
+export function reportDirect(entries: Case[], freshKeys?: Readonly<Record<string, ArrivalKey>>) {
+  const roster = freshKeys ? freshSnapshots : snapshots;
+  if (
+    entries.length !== roster.length ||
+    entries.some((r, i) => r.id !== roster[i] || r.arm !== "direct") ||
+    (freshKeys &&
+      (Object.keys(freshKeys).length !== roster.length || roster.some((id) => !freshKeys[id])))
+  )
+    throw Error("Unexpected direct roster");
+  const rows = entries.map((entry) =>
+    freshKeys ? score(entry, freshKeys[entry.id]!) : assess(entry),
+  );
+  return {
+    direct: summary(rows),
+    clusters: rows
+      .filter((_, i) => i % 2 === 0)
+      .map((r, i) => ({ topic: i + 1, direct: r.strong && rows[2 * i + 1]!.strong })),
+    rows,
+  };
+}
 export function report(entries: Case[]) {
   const rows = entries.map(assess);
   const pair = snapshots.map((id) => {

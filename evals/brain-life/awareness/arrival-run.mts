@@ -11,6 +11,8 @@
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts live "$RUN" "$GUARD" 48
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts report "$RUN"
  *
+ * For a direct-only follow-up add --direct to every command, maximum 12.
+ * For the independent second life use --fresh instead, also maximum 12.
  * Only live invokes Luna. At most four model requests per owner exchange
  * (192 across four arms), each separately guarded and reserved. Stop on a
  * failed request. Reusing the run skips all started exchanges. A malformed
@@ -38,6 +40,8 @@ async function main() {
   const counts = {
     fingerprint,
     mode: plan.mode,
+    directOnly: plan.directOnly,
+    fresh: plan.fresh,
     exchanges: rows.length,
     complete: completed.length,
     pending: rows.filter((r) => !r.calls.length).length,
@@ -59,8 +63,10 @@ async function main() {
       ),
     };
   if (config.stage !== "report") return counts;
-  const { report } = await import("./arrival-score.mjs");
-  return { ...counts, ...report(rows) };
+  const { report, reportDirect } = await import("./arrival-score.mjs");
+  // The ledger binds the module bytes, but never imports a scoring key.
+  const keys = plan.fresh ? (await import("./arrival-fresh-keys.mjs")).freshKeys : undefined;
+  return { ...counts, ...(plan.directOnly ? reportDirect(rows, keys) : report(rows)) };
 }
 
 if (import.meta.main) {
