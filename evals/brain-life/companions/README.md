@@ -158,3 +158,91 @@ reusing past relevance judgments to reduce repeated ranking work.
 holding the current task and budget fixed while changing the prior help.
 The mechanisms here are deterministic and do not reproduce the papers'
 models or claim their performance.
+
+## Optional owner chat comparison
+
+Can this also save a lookup when the agent decides how to ask? The manual
+chat comparison uses the same 25 development stories in four conditions.
+One pair gets an unrelated note from a new source. The other gets a correction
+from that source, with the previous answer still searchable. Each pair
+compares a fresh question with the identical question after an earlier
+successful chat. Their order alternates across stories. Each cell boots a
+separate experimental gateway with the Brain enabled, background processing
+parked and no generated pages. Physical IDs can vary. Ties in search order
+can change even when the input text is identical.
+
+The earlier chat is scripted. It asks `knowledge_recall` the exact question,
+then searches the shared label if the first batch contains just the first
+witness. The gateway must deliver both bodies and accept both exact quotes.
+The script can use an explicit fetch to complete a missing read.
+`prior.second` counts the two-search cases, `prior.complete` cases needing
+one search and `prior.fallback` cases needing an explicit fetch.
+A successful rehearsal alone does not prove the shortcut applied.
+
+The measured chat starts in a new owner session after the delivery. It has
+no access to the earlier transcript. The agent sees its ordinary question
+and the benchmark's read and citation tools. It can choose its search,
+cite, answer directly, or ask for clarification. It has five responses,
+including the answer. Only the optional `live` command sends the fictional
+chat to `gpt-6-luna` through the managed Codex CLI.
+
+Run from the repository root. Use a new directory under a private parent.
+Set `GUARD` to an absolute executable path. It takes no arguments and must
+exit zero to permit the next model call.
+
+```sh
+runner=evals/brain-life/companions/chat.mts
+parent=$(mktemp -d)
+study="$parent/study"
+node --import tsx "$runner" dry "$study"
+node --import tsx "$runner" live "$study" "$GUARD" 4
+node --import tsx "$runner" report "$study"
+```
+
+`dry` uses only scripts. It checks all four conditions for the quarry story,
+a diagnostic case where the prescribed follow-up can save a lookup.
+Pass a final story count from 1 to 25 to extend the rehearsal. Each story
+costs four gateway starts. The paid order always includes every story. The
+last live argument limits new chats in this invocation, default one. The
+full comparison costs at most 100 measured chats and 500 model calls.
+The adapter checks the guard before every call. Resuming skips every
+reserved chat, including failures and interruptions. Keep the scratch
+directory intact and outside version control. The run checks the roster,
+source, runtime and guard across batches. Only aggregate results belong
+in a published report.
+
+### Reading the result
+
+- `first` records the first action, `firstSearch` the first retrieval.
+  `noSearch` includes a citation-only turn and `noTools` a direct answer.
+  `sameFirstAction` checks the tool and arguments across completed pairs.
+  Direct answers count as the same action irrespective of their wording.
+  `sameFirstLookup` compares only pairs with matching first retrieval calls.
+- `exact` counts the first retrieval calls where the recall question matches
+  the owner's text after trimming. `direct` also requires one distinct query,
+  no survey, no leads and no skipped records. `usual` also requires six
+  places. `warmRecoveryAndMatchingRequest` combines `prior.second` and
+  `direct`. This is an upper bound on first-lookup opportunities. The order
+  of the initial matches, citations, sources and links still have to qualify.
+- `firstCovered` requires both passages on the first retrieval. `pairRead`
+  allows later reads. `quoted` requires accepted quotes on the two actual
+  original IDs. `anchored` and `sourceQuoted` check the connecting phrase
+  and answer span respectively. `cleanPair` also requires every requested
+  citation to have succeeded with the appropriate span. Corrections use
+  the initial clue and the new record as the pair. `previousFirst` and
+  `previousQuoted` count exposure to and citation of the old value.
+- `target` checks a literal value in the answer after case and whitespace
+  normalization. `value` excludes replies containing the alternative value.
+  `otherOnly` and `mixed` separate an obsolete value from mentions of both
+  on correction trials. `grounded` requires `value` and the clean pair.
+  `oneLookup` also requires exactly one retrieval. This deliberately
+  narrow rubric can miss a paraphrase, a helpful comparison or a sufficient
+  correction cited alone. A negated value can match. Some spans test one
+  detail, such as cabinet width or the posted teardown time. Inspect the
+  retrieval and citation scores alongside the literal checks.
+- `tools` includes annotation calls. `lookups` counts retrieval calls,
+  including failed attempts, with a batch counting once. `reads` counts
+  delivered bodies. Token `input` includes `cached`. A hard interruption
+  can lose usage, so recorded cost is a lower bound. Compare assigned,
+  started, finished, failed and interrupted counts before drawing conclusions.
+  Paired gains, losses and saved lookups include only completed pairs.
