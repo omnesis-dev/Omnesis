@@ -103,7 +103,17 @@ function timing(heading: string, entries: readonly Item[], zone: string) {
 /** Greedy marginal coverage in a hard prompt budget. Deduplicate identical
  * evidence and events across both views. Different activities compete
  * before a second item from an already represented subject. */
-export function renderOrientationBriefs(input: readonly Item[], w: OrientationWindow) {
+export function renderOrientationBriefs(
+  input: readonly Item[],
+  w: OrientationWindow,
+): {
+  briefs: { today: Item[]; week: Item[] };
+  text: string;
+  proposals: ReturnType<typeof proposeOriginals>;
+  earlier?: string[];
+  timing?: string[];
+  validUntil?: number;
+} {
   const query = words(w.query.slice(0, 1024));
   const clock = clockFor(w.timeZone);
   const rows = input.flatMap((item) => {
