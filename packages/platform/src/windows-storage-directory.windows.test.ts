@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
@@ -102,15 +102,21 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
   });
-  it("accepts the top folder of a drive that every account may modify, and no folder below it", () => {
+  it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
     const disk = join(root, "disk.vhdx"),
       mount = join(root, "disk.txt");
-    const diskpart = (...lines: string[]): void => {
+    /** What diskpart says went wrong, if anything did. */
+    const diskpart = (...lines: string[]): string | undefined => {
       writeFileSync(mount, lines.join("\r\n"));
-      execFileSync("diskpart", ["/s", mount], { windowsHide: true, timeout: 60_000 });
+      const { status, stdout } = spawnSync("diskpart", ["/s", mount], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 60_000,
+      });
+      return status === 0 ? undefined : `diskpart ended with ${status}: ${stdout}`;
     };
     const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
-    diskpart(
+    const attached = diskpart(
       `create vdisk file="${disk}" maximum=64 type=expandable`,
       `select vdisk file="${disk}"`,
       "attach vdisk",
@@ -119,6 +125,7 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
       `assign letter=${letter}`,
     );
     try {
+      expect(attached).toBeUndefined();
       const top = `${letter}:\\`,
         directory = join(top, "library");
       prepareWindowsPrivateStorageDirectorySync(directory);
@@ -128,7 +135,11 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
         prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
       ).toThrow();
     } finally {
-      diskpart(`select vdisk file="${disk}"`, "detach vdisk");
+      // Windows looks at a new volume by itself, and holds it for a moment.
+      await vi.waitFor(
+        () => expect(diskpart(`select vdisk file="${disk}"`, "detach vdisk")).toBeUndefined(),
+        { timeout: 20_000, interval: 1_000 },
+      );
     }
   });
   it("never creates a missing suffix through an intermediate junction", () => {

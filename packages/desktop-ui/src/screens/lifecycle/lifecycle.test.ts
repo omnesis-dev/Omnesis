@@ -637,6 +637,8 @@ describe("removal", () => {
 });
 
 describe("recovery key", () => {
+  // These tests write real files and wait until the disk holds them.
+  const DISK = { timeout: 15_000 };
   const none = { available: true, hasEnvelope: false, envelopeValid: false };
   const draft = () => ({
     draftId: id,
@@ -659,7 +661,7 @@ describe("recovery key", () => {
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
     const saved = (step: string) =>
-      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }));
+      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }), DISK);
     await saved("recovery-step-file");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 });
     ui.results.set("saveFile", [code]);
@@ -668,7 +670,7 @@ describe("recovery key", () => {
     expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n");
     if (process.platform !== "win32") expect(statSync(code).mode & 0o777).toBe(0o600);
     await ui.act("recovery-separate", "change", true);
-    await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy());
+    await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy(), DISK);
     await ui.act("recovery-confirm");
     expect(ui.find("recovery-saved")).toBeDefined();
     expect(commands()).toContain("recoveryCommit");
@@ -710,7 +712,10 @@ describe("recovery key", () => {
     writeFileSync(file, "mine");
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
-    await vi.waitFor(() => expect(ui.get("recovery-error").props.title).toContain("already there"));
+    await vi.waitFor(
+      () => expect(ui.get("recovery-error").props.title).toContain("already there"),
+      DISK,
+    );
     expect(readFileSync(file, "utf8")).toBe("mine");
   });
 

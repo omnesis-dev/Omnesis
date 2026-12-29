@@ -363,9 +363,11 @@ export class Stage {
     await this.#input.click(x, y, options.button, options.count);
     const clicked = Date.now();
     while (Date.now() < clicked + this.#reactionMs) {
-      const took = await heard();
       const now = await this.look();
       const after = now.nodes.find(({ id }) => id === node.id);
+      // A list of choices that opens says so by offering them, and reports no event.
+      const opened = !options.part && (after?.parts.length ?? 0) > node.parts.length;
+      const took = opened || (await heard());
       const place = options.part
         ? after?.parts.find(({ id }) => id === options.part)?.bounds
         : after?.bounds;
