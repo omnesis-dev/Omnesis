@@ -1,0 +1,6 @@
+{
+  "journeys": ["settings/configuration"],
+  "notNeeded": {
+    "phones": "The portal greys out settings a phone's own source cannot use, from a list that gained the new Describe pictures setting. The phones' configuration pages have no such list: they show each setting from the gateway's description of it, and the new one appears there by itself."
+  }
+}
