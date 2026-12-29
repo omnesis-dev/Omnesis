@@ -3,6 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { appendFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,14 +114,21 @@ function inputOf(chosen: Target["input"]): Input {
   }
 }
 
-function outsideOf(on: Target, automation: Automation, hand: Input): Outside | undefined {
+function outsideOf(
+  on: Target,
+  automation: Automation,
+  hand: Input,
+  folder: string,
+): Outside | undefined {
   const { desk, shortcut } = on;
   if (!desk || !shortcut) return undefined;
+  const note = (line: string): void =>
+    appendFileSync(join(folder, "desk.log"), `${new Date().toISOString()} ${line}\n`);
   return {
     desk:
       desk.type === "panel"
         ? linuxPanel(desk.socket)
-        : windowsDesk(hand as WindowsDesktop, automation),
+        : windowsDesk(hand as WindowsDesktop, automation, note),
     shortcut: (name) => execute([...shortcut, name]),
   };
 }
@@ -151,7 +159,12 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
     await execute(on.start[journey.starts]!, elsewhere?.environment);
     automation = await attach(on.automation);
     input ??= inputOf(on.input);
-    const stage = new Stage(automation, input, pictures, outsideOf(on, automation, input));
+    const stage = new Stage(
+      automation,
+      input,
+      pictures,
+      outsideOf(on, automation, input, pictures),
+    );
     try {
       await stage.open(size);
       if (journey.starts === "account") await journey.run(stage, elsewhere!);

@@ -11,17 +11,19 @@ function harness(render: () => UiNode) {
   const sent: ToApplication[] = [];
   const work: (() => void)[] = [];
   const onError = vi.fn();
+  const onNote = vi.fn();
   const runtime = new UiRuntime({
     channel: { send: (message) => void sent.push(message) },
     render,
     onError,
+    onNote,
     schedule: (next) => void work.push(next),
   });
   const flush = () => {
     for (const next of work.splice(0)) next();
     return sent.splice(0);
   };
-  return { runtime, flush, onError };
+  return { runtime, flush, onError, onNote };
 }
 
 const hello = {
@@ -44,6 +46,23 @@ describe("UiRuntime", () => {
     expect(flush()).toEqual([
       { type: "patch", seen: 7, operations: [{ op: "update", node: 1, props: { title: "Two" } }] },
     ]);
+  });
+
+  it("notes an event for a node it no longer shows", () => {
+    let shown = true;
+    const { runtime, flush, onNote } = harness(() =>
+      shown ? ui.row({ title: "One", onActivate: () => {} }) : ui.divider({}),
+    );
+    runtime.start();
+    runtime.invalidate();
+    flush();
+    runtime.receive({ type: "event", seq: 1, node: 1, name: "activate" });
+    expect(onNote).not.toHaveBeenCalled();
+    shown = false;
+    runtime.invalidate();
+    flush();
+    runtime.receive({ type: "event", seq: 2, node: 1, name: "activate" });
+    expect(onNote).toHaveBeenCalledWith("event activate reached no handler");
   });
 
   it("settles host calls and rejects the ones still open when it closes", async () => {

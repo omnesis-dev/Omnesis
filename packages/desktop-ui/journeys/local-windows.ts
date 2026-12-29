@@ -72,6 +72,25 @@ async function run(argv: string[], options: SpawnOptions): Promise<number> {
   return code ?? 1;
 }
 
+/**
+ * Runs the interface, whose error stream goes to the application as before and also to
+ * `interface.log`, so that what it noted reaches the journey's folder whatever the application does
+ * with it.
+ */
+async function runKeepingErrors(state: string, argv: string[], options: SpawnOptions) {
+  const child = spawn(argv[0]!, argv.slice(1), {
+    ...options,
+    stdio: ["inherit", "inherit", "pipe"],
+  });
+  const kept = join(state, "interface.log");
+  child.stderr!.on("data", (chunk: Buffer) => {
+    process.stderr.write(chunk);
+    appendFileSync(kept, chunk);
+  });
+  const [code] = (await once(child, "close")) as [number | null];
+  return code ?? 1;
+}
+
 /** Whether to offer the `account` journeys, which need a hosted runner. */
 const roles = process.env.OMNESIS_JOURNEYS_ROLES === "1";
 
@@ -161,6 +180,7 @@ async function start(state: string, kind: string): Promise<void> {
   if (!application) throw new Error("Build the application for automation first (README.md).");
   if (kind === "fresh") await keepNamesHere();
   const log = openSync(join(state, "application.log"), "w");
+  writeFileSync(join(state, "interface.log"), "");
   const child = spawn(application, [], {
     detached: true,
     stdio: ["ignore", log, log],
@@ -185,9 +205,8 @@ function runInterface(state: string, kind: string): Promise<number> {
     scenes: "scenes/player.ts",
   }[kind];
   if (pages)
-    return run([process.execPath, "--import", tsx, pages], {
+    return runKeepingErrors(state, [process.execPath, "--import", tsx, pages], {
       cwd: join(root, "packages/desktop-ui"),
-      stdio: "inherit",
       env,
     });
   // It meets a relay of its own, and the computer's resolver tells of any other question.
@@ -197,9 +216,8 @@ function runInterface(state: string, kind: string): Promise<number> {
   const home = mkdtempSync(join(state, "home-"));
   const local = join(home, "AppData/Local");
   mkdirSync(local, { recursive: true });
-  return run([process.execPath, "--import", tsx, entry, "desktop", "ui"], {
+  return runKeepingErrors(state, [process.execPath, "--import", tsx, entry, "desktop", "ui"], {
     cwd: root,
-    stdio: "inherit",
     env: { ...env, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(home, "AppData/Roaming") },
   });
 }
@@ -222,6 +240,11 @@ function stop(state: string, output: string): void {
       spawnSync("taskkill.exe", ["/T", "/F", "/PID", readFileSync(pid, "utf8")]);
       rmSync(pid);
       copyFileSync(join(state, "application.log"), join(output, "application.log"));
+    }
+    const kept = join(state, "interface.log");
+    if (existsSync(kept)) {
+      copyFileSync(kept, join(output, "interface.log"));
+      rmSync(kept);
     }
     if (disposable) endLibrary();
     keepLogs(state, output);

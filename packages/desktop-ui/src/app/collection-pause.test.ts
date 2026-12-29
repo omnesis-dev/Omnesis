@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { LibraryApi } from "../library/api.js";
 import { Library } from "../library/library.js";
@@ -23,6 +23,7 @@ let library: Library;
 let rows: ReturnType<typeof row>[];
 let preferences: Preferences;
 let pause: CollectionPause;
+let notes: string[];
 const saved = () =>
   preferences.get("pausedSources", z.record(z.string(), z.array(z.string())), {})["home-1"];
 
@@ -33,7 +34,12 @@ beforeEach(() => {
     new LibraryApi({ url: "https://library.example.com", token: "t", collectorDeviceId: "here" }),
   );
   preferences = new Preferences();
-  pause = new CollectionPause(preferences, () => {});
+  notes = [];
+  pause = new CollectionPause(
+    preferences,
+    () => {},
+    (line) => void notes.push(line),
+  );
 });
 afterEach(() => {
   library.dispose();
@@ -111,4 +117,24 @@ it("still reads as paused while a source did not resume", async () => {
   await pause.resume("home-1", library);
   expect(saved()).toEqual(["tasks"]);
   expect(pause.isPaused("home-1", library.sources!)).toBe(true);
+});
+
+it("notes a resume chosen while a pause is still under way, and acts on nothing", async () => {
+  rows = [row("notes"), row("tasks")];
+  allow("tasks");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  stub.on("PATCH", "/admin/sources/notes", async ({ body }: { body: unknown }) => {
+    await held;
+    const { enabled } = body as { enabled: boolean };
+    rows = rows.map((entry) => (entry.id === "notes" ? { ...entry, enabled } : entry));
+    return {};
+  });
+  await library.refresh();
+  const pausing = pause.pause("home-1", library);
+  await vi.waitFor(() => expect(pause.working).toBe(true));
+  await pause.resume("home-1", library);
+  release();
+  await pausing;
+  expect(notes).toEqual(["resume: ignored, a change is under way", "pause: 2 of 2 sources paused"]);
 });

@@ -50,7 +50,7 @@ test("only the inspected pinned runtime may normalize the executor beneath the d
       MANAGED_CODEX_QUALIFIED_VERSION,
     ),
   ).resolves.toBeUndefined();
-  for (const version of [undefined, "0.171.0", "0.172.0", "0.173.0", "0.180.0"])
+  for (const version of [undefined, "0.171.0", "0.172.0", "0.179.0", "0.181.0"])
     await expect(
       assertManagedCodexEffectiveFeatures(async () => ({ data }), undefined, version),
     ).rejects.toThrow(/process policy/u);

@@ -93,11 +93,11 @@ Omnesis's AGPL. The dependency distributions retain their upstream notices.
 
 ## Codex runtime
 
-The desktop runtime includes **OpenAI Codex 0.179.0**, under **Apache-2.0**.
+The desktop runtime includes **OpenAI Codex 0.180.0**, under **Apache-2.0**.
 Its audited source is commit
-[`def35dcf1e9d26e96d542cbe87d9db15d088cb6b`](https://github.com/openai/codex/tree/def35dcf1e9d26e96d542cbe87d9db15d088cb6b).
-The unmodified upstream [license](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/LICENSE)
-and [notice](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/NOTICE)
+[`cc8ab2ea5654c15673ca3095fee461c88429a0c3`](https://github.com/openai/codex/tree/cc8ab2ea5654c15673ca3095fee461c88429a0c3).
+The unmodified upstream [license](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/LICENSE)
+and [notice](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/NOTICE)
 are retained under `scripts/desktop/licenses/codex/` and copied to the bundled
 runtime's `licenses/codex/`. The notice includes the upstream Ratatui attribution.
 These third-party texts are not relicensed under Omnesis's AGPL.
