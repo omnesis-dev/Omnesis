@@ -48,7 +48,7 @@ fetch_model() {
   if [[ -f "$path" && "$(sha256_of "$path")" == "$MODEL_SHA256" ]]; then
     return
   fi
-  echo "→ Downloading $MODEL_REPO@$MODEL_REVISION/$MODEL_FILE…"
+  echo "→ Downloading $MODEL_REPO@$MODEL_REVISION/${MODEL_FILE}…"
   curl -fL --retry 3 --retry-delay 5 -o "$path.partial" \
     "https://huggingface.co/$MODEL_REPO/resolve/$MODEL_REVISION/$MODEL_FILE"
   local actual
