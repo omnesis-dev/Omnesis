@@ -29,6 +29,7 @@
         "bench/*.ts",
         "evals/brain-life/{run,compare,captured-recall,cold,cold-model,wiki,wiki-review,wiki-adjudicate,paired-report,semantic-cache,dialogue,dialogue-grade,dialogue-choices,dialogue-choice-grade,dialogue-dated,dialogue-qualification,judge-controls}.mts",
         "evals/brain-life/{bridges,interrupt,passages}.mts",
+        "evals/brain-life/archive/run.mts",
         "evals/brain-life/{standing,selectors,route-growth}/trial.mts",
         "evals/brain-life/consequences/{index,visibility}.mts",
         "evals/brain-life/open/{pilot,stream,transfer}.mts",

@@ -680,3 +680,11 @@ NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/interru
 ```
 
 The extended splits have already informed design decisions. Treat them as regression cases. Reserve fresh histories before claiming independent improvement. Freeze the comparison in trusted, clean checkouts and match the fixture digests. A high success count can conceal a loss of coverage. Report misses, wrong suggestions, changes in permission, cost and distinct histories separately. None of these counts grade the model's answer.
+
+## Can one search recover a whole answer across languages?
+
+The [archive study](archive/) groups 81 development questions by story. It checks all the passages the agent actually receives and can quote, counts distracting alternatives and reports whether a follow-up survey could find a missing lead. The reference lane uses keyword search. A second lane can also use the local test embedder. No chat model participates. New comparisons can freeze their own independently written archive outside the repository.
+
+```sh
+NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive/run.mts --survey
+```
