@@ -16,7 +16,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { syncIssueSchema } from "@omnesis/core";
+import { boundSyncIssues } from "@omnesis/core";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { heldIssue, pendingIssue } from "./deletions.js";
@@ -103,7 +103,7 @@ describe("files deleted from an indexed folder", () => {
     expect(noticed.issues).toEqual([
       expect.objectContaining({ code: "local-files-pending-deletion", count: 1, severity: "info" }),
     ]);
-    expect(noticed.issues![0]!.remediation!.steps[0]).toContain("gone.txt");
+    expect(noticed.issues![0]!.message).toContain("gone.txt");
 
     later(DELETION_CONFIRM_MS - 1);
     expect((await page()).deletedExternalIds).toEqual([]);
@@ -260,7 +260,7 @@ describe("files deleted from an indexed folder", () => {
       expect(away.deletedExternalIds).toEqual([]);
       expect(away.presentExternalIds).toEqual([idOf(first, "stays.txt")]);
       expect(codes(away)).toEqual(["local-files-held-deletion"]);
-      expect(away.issues![0]!.remediation!.steps[0]).toContain("nas");
+      expect(away.issues![0]!.message).toContain("nas");
       later(HOUR);
     }
     mount.mockRestore();
@@ -355,11 +355,14 @@ describe("files deleted from an indexed folder", () => {
 });
 
 // A remedy over the wire's limits is dropped whole, leaving a notice with no explanation.
-test("both notices fit the wire however long the paths are", () => {
-  const long = (file: string) => `/srv/${"a very long folder name/".repeat(40)}${file}`;
-  const paths = ["one", "two", "three", "four"].map((name) => long(`${name}/${name}.txt`));
-  for (const issue of [pendingIssue(paths), heldIssue(paths), pendingIssue(["/srv/a.txt"])]) {
-    expect(syncIssueSchema.parse(issue)).toEqual(issue);
+test("a notice's remedy fits the wire however long the paths are", () => {
+  const paths = ["one", "two", "three", "four"].map(
+    (name) => `/srv/${"a very long folder name/".repeat(40)}${name}/${name}.txt`,
+  );
+  for (const issue of [pendingIssue(paths), heldIssue(paths)]) {
+    expect(boundSyncIssues([issue])[0]!.remediation).toEqual(issue.remediation);
   }
-  expect(pendingIssue(paths).remediation!.steps[0]).toMatch(/one\.txt, .*three\.txt and 1 more\.$/);
+  expect(pendingIssue(["/srv/a.txt", "/srv/b.txt"]).message).toMatch(
+    /: \/srv\/a\.txt, .*b\.txt\.$/,
+  );
 });

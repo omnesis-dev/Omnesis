@@ -1699,10 +1699,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <li>
             <strong>Deletion, folder by folder.</strong> A file removed from disk leaves the index
             once two scans, at least ten minutes apart, have read its folder from end to end without
-            finding it: usually within about an hour, since the source syncs hourly and after a
-            change. Until then the source's page counts the files on their way out, and one that
-            returns keeps its document. A folder that could not be read — an unmounted drive, a
-            changed permission — is left alone until it can be, and the other folders are
+            finding it. The source syncs hourly, and when it sees a file change, so that is usually
+            within an hour or two. Until then the source's page counts the files on their way out,
+            and one that returns keeps its document. A folder that could not be read — an unmounted
+            drive, a changed permission — is left alone until it can be, and the other folders are
             unaffected.
           </li>
           <li>

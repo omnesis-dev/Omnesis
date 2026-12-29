@@ -253,7 +253,7 @@ describe("files deleted from a folder the local-files source indexes", () => {
         severity: "info",
         title: expect.stringMatching(new RegExp(`^${OLD_FILES} deleted files will leave search`)),
         detail: expect.stringContaining("looks twice"),
-        steps: expect.arrayContaining([expect.stringMatching(/^Files: .* and \d+ more\.$/)]),
+        steps: [expect.stringMatching(/^Nothing needs doing/)],
       }),
     ]);
 
@@ -294,7 +294,7 @@ describe("files deleted from a folder the local-files source indexes", () => {
           new RegExp(`^${KEPT_FILES} files are missing from a folder that is empty`),
         ),
         detail: expect.stringContaining("in case the disk comes back"),
-        steps: expect.arrayContaining([expect.stringMatching(/^Folder: /)]),
+        steps: [expect.stringContaining("reconnect it"), expect.any(String)],
       }),
     ]);
     rmSync(root, { recursive: true });

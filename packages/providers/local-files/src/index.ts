@@ -64,7 +64,7 @@ import { exactFileIdentity, fileIdentityKey } from "./identity.js";
 import { applyWindowsEntryFlags } from "./windows-entries.js";
 import { createUnsafePathMatcher } from "./unsafe-paths.js";
 import { containsLocalPath, sameLocalPath } from "./path-boundary.js";
-import { displayLocalFilePath as displayPath } from "./paths.js";
+import { displayLocalFilePath as displayPath, nameSome } from "./paths.js";
 import { localFilesIconDataUri } from "./icons.js";
 import {
   LOCAL_FILES_FOLDER_FIELD,
@@ -142,12 +142,6 @@ function comparePass(a: PassPosition, b: PassPosition): number {
 /** The tracked files a sync left out for one reason. */
 function skippedPaths(fileMap: Record<string, LocalFileState>, reason: string): string[] {
   return Object.keys(fileMap).filter((path) => fileMap[path]!.skipped === reason);
-}
-
-/** The first few of some paths, and how many more there are. */
-function nameSome(paths: readonly string[]): string {
-  const named = paths.slice(0, 3).map((path) => displayPath(path));
-  return named.join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
 }
 
 /** The tracked files left out as too large to read, as the issue an operator sees. */

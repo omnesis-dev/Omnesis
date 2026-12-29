@@ -17,3 +17,9 @@ export function displayLocalFilePath(
   const insideHome = rel !== ".." && !rel.startsWith(`..${api.sep}`) && !api.isAbsolute(rel);
   return (insideHome ? `~${api.sep}${rel}` : absolutePath).split(api.sep).join("/");
 }
+
+/** The first few of some paths, and how many more there are. */
+export function nameSome(paths: readonly string[]): string {
+  const named = paths.slice(0, 3).map((path) => displayLocalFilePath(path));
+  return named.join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
+}
