@@ -57,20 +57,6 @@ describe("the addresses to register", () => {
     },
   );
 
-  test.each(["list", "domain"] as const)(
-    "an install that offers no list shows none (%s)",
-    (takes) => {
-      const { returnAddresses: _none, ...plain } = spec(takes);
-      const { template: _template, choose: _choose, ...step } = plain.wizard.steps[0]!;
-      expect(presentReturnAddresses(serializeCredentialsSpec(spec(takes)), null)).toEqual(
-        serializeCredentialsSpec({
-          ...plain,
-          wizard: { ...plain.wizard, steps: [step, plain.wizard.steps[1]!] },
-        }),
-      );
-    },
-  );
-
   test("a gateway with no address of its own names localhost and the sign-in page", () => {
     const shown = presentReturnAddresses(serializeCredentialsSpec(spec("list")), []);
     expect(shown.wizard.steps[0]!.body).toBe(
@@ -130,7 +116,6 @@ describe("the addresses to register", () => {
     const { returnAddresses: _none, ...plain } = spec("list");
     const serialized = serializeCredentialsSpec(plain);
     expect(presentReturnAddresses(serialized, [HOME])).toBe(serialized);
-    expect(presentReturnAddresses(serialized, null)).toBe(serialized);
     expect(serialized.fields.map(({ name }) => name)).toEqual(["client_id"]);
   });
 

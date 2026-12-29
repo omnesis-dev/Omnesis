@@ -872,6 +872,20 @@ export default defineSource({
           code pasted by hand carries none.
         </p>
         <p>
+          A provider whose user registers redirect addresses declares
+          <code>returnAddresses</code> in its credentials spec: its <code>localhost</code> address,
+          and whether the provider takes a <code>list</code> of addresses or one
+          <code>domain</code>. A setup step then carries two texts. <code>template</code> is the one
+          shown, with this install's addresses written in place of <code>{returnAddresses}</code> or
+          <code>{returnDomains}</code>, one per line and each with its own copy button, or of
+          <code>{returnDomain}</code>. <code>body</code> names only the <code>localhost</code>
+          address, for a gateway from before templates. For a provider that takes one
+          <code>domain</code>, the step also sets <code>choose</code> to
+          <code>"return_addresses"</code>, and the user picks the name to register there. The list
+          is saved with the credentials. For each sign-in, <code>signInEnd(session)</code> says
+          where it ends and so which redirect to begin it with.
+        </p>
+        <p>
           For API-key providers, where the pasted value is the account's own credential rather than
           a shared app credential, <code>authenticate(session)</code> receives the fields, verifies
           them, resolves which account they belong to, and only then stores them under that account,

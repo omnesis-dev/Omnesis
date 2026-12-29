@@ -69,7 +69,6 @@ describe("DirectMcpService", () => {
       watches: true,
       recordings: true,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     };
     const invoke = vi.fn(async () => success);

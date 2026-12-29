@@ -53,7 +53,6 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     wsServer,
     resolveCollectorDeviceIdForType,
     publicBaseUrl,
-    signInAnywhere,
     signInAddresses,
     collectorDescriptors,
     isOnThisComputer,
@@ -82,12 +81,11 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!authFlows || !wsServer)
       throw new ServiceUnavailableError("auth orchestration unavailable");
 
-    const fromAnyDevice = signInAnywhere?.() === true;
     // A client that says nothing about its browser could not switch to another
     // way back either, so its sign-in ends where the provider always ended it.
     const { returns } = body;
     const gateways =
-      fromAnyDevice && returns && (await registersReturns(deviceId, body.sourceType))
+      returns && (await registersReturns(deviceId, body.sourceType))
         ? await signInAddresses?.forClient(c.req.header("host"))
         : undefined;
 
@@ -99,7 +97,6 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       accountId: body.accountId as Parameters<
         NonNullable<typeof authFlows>["start"]
       >[0]["accountId"],
-      fromAnyDevice,
     });
 
     try {
