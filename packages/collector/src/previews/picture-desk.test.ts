@@ -469,7 +469,7 @@ describe("PictureDesk", () => {
     };
     for (let i = 0; i < 3; i++) {
       const outbox = new PreviewOutbox({
-        uploader: { putDocumentPreview: async () => ({ outcome: "stored" }) },
+        uploader: { putDocumentPreview: () => Promise.resolve({ outcome: "stored" }) },
         renderer: { render: () => new Promise<PictureRendering>(() => {}) },
       });
       void outbox.picturesFor(source).consider(picture("a"));
