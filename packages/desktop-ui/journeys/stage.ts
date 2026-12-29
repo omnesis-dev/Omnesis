@@ -9,6 +9,8 @@ import type { Automation, Bounds, SeenNode, SeenPart, Snapshot } from "./automat
 import type { Input, MouseButton } from "./input.js";
 
 const LOOK_MS = 100;
+/** How often a control that moves away is aimed at. */
+const CLICKS = 3;
 const WAIT_MS = 15_000;
 /** How often a window is asked to fill the screen before that counts as a failure. */
 const OPENINGS = 5;
@@ -346,18 +348,37 @@ export class Stage {
   }
 
   async click(name: string, options: ClickOptions = {}): Promise<void> {
+    for (let attempt = 1; !(await this.#clickOnce(name, options)); attempt++)
+      if (attempt === CLICKS) throw new Error(`"${name}" kept moving away from the pointer.`);
+  }
+
+  /** False when the control was still moving, so that the pointer missed it. */
+  async #clickOnce(name: string, options: ClickOptions): Promise<boolean> {
     const { node, bounds } = await this.#reach(name, options.part);
     const before = await this.#automation.events(0);
+    const heard = async (): Promise<boolean> =>
+      (await this.#automation.events(before.length)).some((event) => event.node === node.id);
     const shape = outline(await this.look());
     const { x, y } = await this.#onScreen(centre(bounds));
     await this.#input.click(x, y, options.button, options.count);
     const clicked = Date.now();
     while (Date.now() < clicked + this.#reactionMs) {
-      const events = await this.#automation.events(before.length);
-      if (events.some((event) => event.node === node.id) || outline(await this.look()) !== shape) {
+      const took = await heard();
+      const now = await this.look();
+      const after = now.nodes.find(({ id }) => id === node.id);
+      const place = options.part
+        ? after?.parts.find(({ id }) => id === options.part)?.bounds
+        : after?.bounds;
+      const moved = place !== undefined && !same(place, bounds);
+      if (took || moved || outline(now) !== shape) {
+        // A page that goes on scrolling changes as well, without its control having been clicked.
+        if (!took && moved) {
+          await delay(LOOK_MS);
+          if (!(await heard())) return false;
+        }
         const taken = Date.now() - clicked;
         if (taken > SLOW_MS) this.slow.push(`"${name}" took ${taken} ms to react`);
-        return;
+        return true;
       }
       await delay(LOOK_MS);
     }

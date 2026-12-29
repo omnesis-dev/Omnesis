@@ -79,10 +79,11 @@ async function restrictToOwner(path: string): Promise<void> {
   if (process.platform === "win32") secureWindowsPrivatePathSync(path, "directory");
 }
 
-/** Throws, in words for the owner, when a folder cannot hold a library. */
-export async function validateDesktopLibraryParent(folder: string): Promise<void> {
-  const info = isAbsolute(folder) ? await lstat(folder).catch(() => undefined) : undefined;
-  if (!info?.isDirectory() || (await realpath(folder)) !== folder) {
+/** The folder itself, for one that can hold a library. Throws, in words for the owner, when not. */
+export async function resolveDesktopLibraryParent(chosen: string): Promise<string> {
+  // A folder reached through a link counts as the one it leads to, which is what gets recorded.
+  const folder = isAbsolute(chosen) ? await realpath(chosen).catch(() => undefined) : undefined;
+  if (folder === undefined || !(await lstat(folder)).isDirectory()) {
     throw refused("Choose a folder on a disk connected to this computer.");
   }
   await access(folder, constants.W_OK | constants.X_OK).catch(() => {
@@ -96,14 +97,15 @@ export async function validateDesktopLibraryParent(folder: string): Promise<void
   if (existsSync(join(folder, WRAPPER))) {
     throw refused("That folder already has an Omnesis library. Choose another one.");
   }
+  return folder;
 }
 
 /**
- * Records that the library lives in `parent`. The complete record appears in one rename, so a setup
+ * Records that the library lives in the `chosen` folder. The complete record appears in one rename, so a setup
  * started at the same time in the default place either comes first or finds the choice made.
  */
-export async function selectDesktopLibraryLocation(parent: string): Promise<void> {
-  await validateDesktopLibraryParent(parent);
+export async function selectDesktopLibraryLocation(chosen: string): Promise<void> {
+  const parent = await resolveDesktopLibraryParent(chosen);
   const anchor = anchorDirectory();
   if (existsSync(anchor)) throw refused("Setup has already started on this computer.");
   const id = randomUUID();

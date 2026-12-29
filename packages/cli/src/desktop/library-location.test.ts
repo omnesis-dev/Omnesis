@@ -20,7 +20,7 @@ import {
   desktopLibraryLocation,
   leaveMissingDesktopLibrary,
   selectDesktopLibraryLocation,
-  validateDesktopLibraryParent,
+  resolveDesktopLibraryParent,
 } from "./library-location.js";
 
 let root: string;
@@ -91,12 +91,17 @@ describe("library location", () => {
     await expect(selectDesktopLibraryLocation(disk)).rejects.toThrow("already started");
   });
 
-  it("refuses folders that cannot hold a library", async () => {
-    await expect(validateDesktopLibraryParent("relative")).rejects.toThrow("connected");
-    await expect(validateDesktopLibraryParent(join(root, "missing"))).rejects.toThrow("connected");
+  it("follows a link to the folder it leads to", async () => {
     symlinkSync(disk, join(root, "link"));
-    await expect(validateDesktopLibraryParent(join(root, "link"))).rejects.toThrow("connected");
+    await expect(resolveDesktopLibraryParent(join(root, "link"))).resolves.toBe(disk);
+    await selectDesktopLibraryLocation(join(root, "link"));
+    expect(selectedDesktopDirectory(anchor)).toBe(join(disk, "Omnesis Library", "Data"));
+  });
+
+  it("refuses folders that cannot hold a library", async () => {
+    await expect(resolveDesktopLibraryParent("relative")).rejects.toThrow("connected");
+    await expect(resolveDesktopLibraryParent(join(root, "missing"))).rejects.toThrow("connected");
     mkdirSync(join(disk, "Omnesis Library"));
-    await expect(validateDesktopLibraryParent(disk)).rejects.toThrow("already has");
+    await expect(resolveDesktopLibraryParent(disk)).rejects.toThrow("already has");
   });
 });

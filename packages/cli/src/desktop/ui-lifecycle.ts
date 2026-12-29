@@ -20,7 +20,7 @@ import {
   desktopLibraryLocation,
   leaveMissingDesktopLibrary,
   selectDesktopLibraryLocation,
-  validateDesktopLibraryParent,
+  resolveDesktopLibraryParent,
 } from "./library-location.js";
 import type { Duplex } from "node:stream";
 
@@ -99,8 +99,7 @@ export class BridgeLifecycle implements Lifecycle {
   }
 
   async setLocation(folder: string | null): Promise<LibraryLocation> {
-    if (folder !== null) await validateDesktopLibraryParent(folder);
-    this.#folder = folder ?? undefined;
+    this.#folder = folder === null ? undefined : await resolveDesktopLibraryParent(folder);
     return this.location();
   }
 
