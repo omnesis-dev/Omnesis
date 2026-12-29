@@ -446,7 +446,7 @@ and the successfully recorded quotations match the proposal. Old journals
 remain available for replay and grading. Start a new directory to measure
 the new protocol so latency and token counts keep a common meaning.
 Version 4 also records a fingerprint of the owner prompt, model bridge,
-reader, CLI parser, HTTP transport and citation code. This rejects changes to those files between
+reader, CLI parser, HTTP transport and citation code. Current captures also check the life overview, short briefs, passage delivery and repeat lookup. This rejects changes to those files between
 batches. Freeze the complete checkout for each arm. The fingerprint
 does not cover the rest of the gateway or the installed CLI.
 Version 5 also binds reservations, completed chats and judgments to a fresh run identifier. Compare separate preparations. Historical runs remain readable with their original evidence limits.
