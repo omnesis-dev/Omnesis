@@ -25,6 +25,7 @@ export function protocol() {
     "../../packages/agent/src/codex-managed-model-catalog.ts",
     "../../packages/gateway/src/indexer/embedder-prefixes.ts",
     "../../packages/gateway/src/brain/knowledge/cue-index.ts",
+    "../../packages/gateway/src/brain/knowledge/routing-terms.ts",
   ]);
 }
 export function nightPlan(split: Split): Plan<Notes> {

@@ -4,6 +4,7 @@
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
+import { originalVisibilityClause } from "./storage-source-fence.js";
 import { prepareMessageParents } from "./message-replies.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
@@ -95,7 +96,7 @@ export function originalHeader(db: Database.Database, excluded: readonly string[
   >(`SELECT d.source_id AS source,json_extract(d.metadata,'$.documentType') AS kind,
       ${joinedKnowledgeSourceRevisionSql()} AS revision
     FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-    WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${boundedOriginalHeaderSql}
+    WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${boundedOriginalHeaderSql}${originalVisibilityClause(db)}
     ${removals ? "AND NOT EXISTS(SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`);
   return (id: string) => {
     const row = endpoint.get(id);

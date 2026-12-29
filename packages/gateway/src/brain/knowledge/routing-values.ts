@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { weekday } from "./calendar-cues.js";
-import { isRoutingReference, routingTerms } from "./cue-index.js";
+import { isRoutingReference, routingTerms } from "./routing-terms.js";
 
 // These are literal comparisons for selecting a review. Do not infer a
 // calendar date, time zone, exchange rate or unit conversion from them.

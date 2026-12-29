@@ -748,8 +748,20 @@ it can also check threads with up to eight entries, including ineligible
 ones. A match needs the same account and stream. Ordinary navigation keeps
 its larger limit.
 
+When neither link nor thread identifies a screened reply, the reader can
+reconsider one short status from another channel. It tries up to two open
+questions, each with one original as context. The question, request title
+and response title must share a distinctive reference and at least two
+subject words. It looks among the latest 32 screened organization decisions
+across all sources, once per batch of cue updates. A single candidate
+must postdate the request and contain a one-word outcome such as “Agreed.”
+Competing candidates, an explicit parent (even unresolved), a different
+code or uncertain timing keep the ordinary schedule in place. The normal
+review still has to read the originals and decide what, if anything,
+changed.
+
 At most two previously gated replies per page can become due. The writer
-rechecks the ticket, page revision, both originals, connection, prior review
+rechecks the ticket, page revision, both originals, any link, prior review
 and deadline. The only change is to the deadline. These limits mean older
 and crowded conversations can still be missed.
 

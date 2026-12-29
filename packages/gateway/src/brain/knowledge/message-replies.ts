@@ -89,6 +89,37 @@ export function messageReplies(
   return peers;
 }
 
+/** A missing parent in a thread is not evidence of a standalone message.
+ * Check only the seed's own declaration, even when the thread id or
+ * referenced original is missing. Called on an authorized original. */
+export function prepareStandaloneMessage(db: Db, excluded: readonly string[]) {
+  const source = messageSource(db);
+  if (!source) return () => false;
+  const profiles = new Map<string, Profile>();
+  const read = db
+    .prepare<[string], string>(
+      `
+ SELECT d.metadata FROM documents d WHERE d.id=? AND ${boundedOriginalHeaderSql}`,
+    )
+    .pluck();
+  return (id: string) => {
+    const row = source.get(id);
+    if (!row || isBrainExcludedSource(excluded, row.source_id)) return false;
+    const type = sourceTypeOf(row.source_id);
+    if (!profiles.has(type)) profiles.set(type, getSourceDocumentProfile(db, type));
+    const spec = profiles.get(type)?.messageReply;
+    if (!spec) return true;
+    const raw = read.get(id);
+    if (!raw || !spec.inReplyToPath || spec.inReplyToPath.length > 256) return false;
+    const meta: unknown = JSON.parse(raw);
+    if (value(meta, "documentType") !== spec.documentType) return true;
+    const draft = spec.draftPath ? value(meta, spec.draftPath) : undefined;
+    return (
+      (draft === undefined || draft === false) && value(meta, spec.inReplyToPath) === undefined
+    );
+  };
+}
+
 /** One snapshot only. Share the resolved identifiers within a cohort and
  * cap the total number of headers on the writer, including seed probes.
  * Undefined means the caller must keep the sources eligible. */

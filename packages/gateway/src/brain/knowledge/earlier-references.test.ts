@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { expect, it, onTestFinished } from "vitest";
+import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
+import { upsertSourceDocumentProfiles } from "../../data/repositories/SourceDocumentProfileRepository.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
+import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
+import { listOrganizationAdmissions } from "./organization.js";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { saveKnowledgeNode } from "./storage.js";
+import { queryPlan, recordStatements } from "./test-utils.js";
+import { matchWorldChanges } from "./world-routing.js";
+
+const replyTitle = "Optics permit NX-0841";
+function scene(
+  opts: {
+    title?: string;
+    body?: string;
+    at?: string;
+    request?: string;
+    question?: string;
+    genericFirst?: boolean;
+    parent?: string;
+  } = {},
+) {
+  const db = createFreshTestMemoryDatabase();
+  onTestFinished(() => {
+    db.close();
+  });
+  const put = db.prepare(`INSERT INTO documents
+    (id,provider_id,source_id,external_id,title,content,content_hash,metadata,
+    source_created_at,source_updated_at,ingested_at,updated_at)
+    VALUES(?1,'fixture',?2,?1,?3,?4,?1,'{}',?5,?5,?5,?5)`);
+  const version = (id: string) => readKnowledgeSourceRevision(db, id)!;
+  const gate = (id: string, title: string, body: string, at = "2026-05-28") => {
+    put.run({ 1: id, 2: "messages:test", 3: title, 4: body, 5: at });
+    if (opts.parent)
+      db.prepare("UPDATE documents SET metadata=? WHERE id=?").run(
+        JSON.stringify({
+          documentType: "letter",
+          extra: { stamp: "letter1", parent: opts.parent },
+        }),
+        id,
+      );
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: id,
+        inputRevision: version(id),
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "gated",
+        reconsiderAt: 9000,
+      },
+      1,
+    );
+  };
+  gate("status", opts.title ?? replyTitle, opts.body ?? "Confirmed.", opts.at);
+  put.run({
+    1: "request",
+    2: "papers:test",
+    3: opts.request ?? "Optics permit NX0841",
+    4: "Please approve the application.",
+    5: "2026-05-26",
+  });
+  function ask(expectedRevision = 0) {
+    saveKnowledgeNode(
+      db,
+      {
+        id: "optics",
+        kind: "wiki",
+        expectedRevision,
+        title: "Optics permit",
+        markdown: `${opts.genericFirst ? '<claim id="initial" refs="source:request">Any news on this?</claim>\n\n' : ""}<claim id="permit" refs="source:request">${opts.question ?? "Has the optics permit NX/0841 been granted?"}</claim>`,
+        claims: [
+          ...(opts.genericFirst
+            ? [
+                {
+                  id: "initial",
+                  modality: "question" as const,
+                  epistemicStatus: "unsupported" as const,
+                  relations: { "source:request": "context" as const },
+                },
+              ]
+            : []),
+          {
+            id: "permit",
+            modality: "question",
+            epistemicStatus: "unsupported",
+            relations: { "source:request": "context" },
+          },
+        ],
+        inputVersions: { "source:request": version("request") },
+      },
+      2,
+    );
+  }
+  const status = () =>
+    db
+      .prepare(
+        "SELECT status,reconsider_at AS due FROM knowledge_discovery_coverage WHERE subject_id='status'",
+      )
+      .get();
+  const match = () =>
+    matchWorldChanges(db, {
+      id: "status",
+      revision: version("status"),
+      excluded: [],
+      tasks: false,
+    });
+  return { db, gate, ask, status, match };
+}
+
+it("revisits a later answer screened before the wiki existed, leaving the question and evidence intact", () => {
+  const { db, gate, ask, status, match } = scene();
+  expect(match()).toEqual([]);
+  for (let i = 0; i < 31; i++) gate("z" + i, "Routine", "Seen.");
+  ask();
+  const { statements, stop } = recordStatements(db);
+  const updates = prepareKnowledgeCues(db);
+  stop();
+  const plan = [...statements]
+    .filter(([sql]) => sql.includes("knowledge_coverage_organization"))
+    .flatMap(([sql, params]) => queryPlan(db, sql, params));
+  expect(plan).toContainEqual(
+    expect.stringContaining(
+      "USING INDEX knowledge_coverage_organization (phase=? AND policy_version=? AND status=?)",
+    ),
+  );
+  expect(plan.some((s) => /TEMP B-TREE|SCAN d\b|SCAN knowledge_discovery_coverage/.test(s))).toBe(
+    false,
+  );
+  expect(updates.flatMap((u) => u.replies ?? [])).toMatchObject([
+    { id: "status", parent: "request", via: "reference" },
+  ]);
+  expect(JSON.stringify(updates)).not.toMatch(/optics permit|confirmed|NX-?0841/i);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+  publishKnowledgeCues(db, updates);
+  expect(status()).toEqual({ status: "gated", due: 0 });
+  expect(listOrganizationAdmissions(db, { now: 3, limit: 10, retryMs: 9000 })).toMatchObject([
+    { kind: "coverage", id: "status" },
+  ]);
+  expect(match()).toMatchObject([{ nodeId: "optics", claimId: "permit", reason: "open_question" }]);
+  expect(
+    db
+      .prepare("SELECT target_id,relation FROM knowledge_dependencies WHERE node_id='optics'")
+      .all(),
+  ).toEqual([{ target_id: "request", relation: "context" }]);
+  expect(db.prepare("SELECT 1 FROM knowledge_discovery_targets").get()).toBeUndefined();
+});
+
+it("checks a specific second question on the same request and accepts a shortened subject", () => {
+  const { db, ask, status } = scene({
+    question: "Has the optics permit application NX0841 been granted?",
+    request: "Optics permit application NX0841",
+    genericFirst: true,
+  });
+  ask();
+  const updates = prepareKnowledgeCues(db);
+  expect(updates.flatMap((u) => u.replies ?? [])).toMatchObject([
+    { id: "status", parent: "request", via: "reference" },
+  ]);
+  publishKnowledgeCues(db, updates);
+  expect(status()).toEqual({ status: "gated", due: 0 });
+});
+
+it("counts competing short titles even if they omit different words", () => {
+  const { db, ask, status, gate } = scene({
+    question: "Has the optics permit application NX0841 been granted?",
+    request: "Optics permit application NX0841",
+    title: "Optics permit application NX0841",
+  });
+  gate("other", "Permit application NX0841", "Declined.");
+  ask();
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
+it.each(["未確認。", "请确认。", "確認済！"])(
+  "matches only complete one-word outcomes (%s)",
+  (body) => {
+    const { db, ask, status } = scene({ body });
+    ask();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(status()).toEqual({ status: "gated", due: body === "確認済！" ? 0 : 9000 });
+  },
+);
+
+it.each(["before", "after"] as const)(
+  "keeps an unresolved profile parent when its declaration arrives %s selection",
+  (when) => {
+    const { db, ask, status } = scene({ parent: "different" });
+    const publish = () =>
+      upsertSourceDocumentProfiles(
+        db,
+        [
+          {
+            sourceType: "messages",
+            profile: {
+              documentTypes: ["letter"],
+              personRoles: [],
+              metadataFields: [],
+              messageReply: {
+                documentType: "letter",
+                messageIdPath: "extra.stamp",
+                inReplyToPath: "extra.parent",
+              },
+            },
+          },
+        ],
+        3,
+      );
+    ask();
+    if (when === "before") publish();
+    const updates = prepareKnowledgeCues(db);
+    expect(updates.flatMap((u) => u.replies ?? [])).toHaveLength(when === "before" ? 0 : 1);
+    if (when === "after") publish();
+    publishKnowledgeCues(db, updates);
+    expect(status()).toEqual({ status: "gated", due: 9000 });
+  },
+);
+
+it.each([
+  { title: "Optics permit NX0841A" },
+  { title: "Optics permit NX0841 and NX768" },
+  { title: "Ceramics permit NX0841" },
+  { request: "Optics permit NX084" },
+  { question: "Has the optics permit been granted?" },
+  { body: "Confirmed?" },
+  { body: "Last year this was confirmed." },
+  { body: "Received." },
+  { at: "2026-05-24" },
+  { at: "2026-05-26" },
+  { at: "undated" },
+  {
+    title: "Optics permit NX2026",
+    request: "Optics permit NX2026",
+    question: "Has the optics permit NX2026 been granted?",
+  },
+])("leaves an ambiguous or unrelated answer on its ordinary schedule (%j)", (opts) => {
+  const { db, ask, status } = scene(opts);
+  ask();
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
+it.each(["two answers", "outside window", "explicit link", "existing target"] as const)(
+  "prefers bounded, unambiguous new work (%s)",
+  (mode) => {
+    const { db, ask, status, gate } = scene();
+    if (mode === "two answers") gate("other", replyTitle, "Cancelled.");
+    if (mode === "outside window") for (let i = 0; i < 32; i++) gate("z" + i, "Routine", "Seen.");
+    if (mode === "explicit link") {
+      gate("direct", "Consent", "Yes.");
+      db.exec(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,created_at)
+      VALUES('direct','replies-to','request','request','request','2026-05-28')`);
+    }
+    ask();
+    if (mode === "existing target")
+      db.exec("INSERT INTO knowledge_discovery_targets VALUES('status','status','optics',1)");
+    const updates = prepareKnowledgeCues(db);
+    const picked = updates.flatMap((u) => u.replies ?? []);
+    if (mode === "explicit link") expect(picked).toMatchObject([{ id: "direct", via: "graph" }]);
+    else expect(picked).toEqual([]);
+    publishKnowledgeCues(db, updates);
+    expect(status()).toEqual({ status: "gated", due: 9000 });
+  },
+);
+
+it.each([
+  "status",
+  "request",
+  "page",
+  "suppression",
+  "explicit parent",
+  "rescheduled",
+  "excluded input",
+  "excluded request",
+] as const)("rechecks the selected revisions and eligibility at publication (%s)", (mode) => {
+  const { db, ask, status } = scene();
+  ask();
+  const selected = prepareKnowledgeCues(db);
+  expect(selected.flatMap((u) => u.replies ?? [])).toHaveLength(1);
+  const excluded =
+    mode === "excluded input" ? ["messages"] : mode === "excluded request" ? ["papers:test"] : [];
+  if (excluded.length)
+    expect(prepareKnowledgeCues(db, excluded).some((u) => u.replies)).toBe(false);
+  if (mode === "page") ask(1);
+  if (mode === "status" || mode === "request")
+    db.prepare("UPDATE documents SET title='Other' WHERE id=?").run(mode);
+  if (mode === "explicit parent") {
+    db.exec(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,created_at)
+      VALUES('status','replies-to','other','other','2026-05-28')`);
+    expect(prepareKnowledgeCues(db).some((u) => u.replies)).toBe(false);
+  }
+  if (mode === "suppression")
+    db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,removed_at)
+      VALUES('fixture','messages:test','status',2)`);
+  if (mode === "rescheduled") db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=5000");
+  publishKnowledgeCues(db, selected, excluded);
+  expect(status()).toEqual({ status: "gated", due: mode === "rescheduled" ? 5000 : 9000 });
+});

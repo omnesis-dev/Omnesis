@@ -64,7 +64,19 @@ const route = z.array(
 const packing = (id: string) =>
   `<claim id="packing" refs="source:${id}">The paddles travel separately in the mesh bag.</claim>`;
 
-function startCanoeBench() {
+const numberedKit = email({
+  sourceId: kitAccount,
+  providerId: kitAccount,
+  externalId: checklist.externalId,
+  title: "Equipment list EQ841",
+  content: checklist.content,
+});
+
+function startCanoeBench(byReference = false) {
+  const kitRequest = byReference ? numberedKit : checklist;
+  const claspQuestion = byReference
+    ? "Should the spare clasps from equipment list EQ841 go in the zipped pocket?"
+    : "Should the spare clasps go in the zipped pocket?";
   const originals = new Map<string, { id: string; version: string }>();
   // No source plan names a target. Only the engine can bring the page back
   // with a claim-level reason and the new original needed to revise it.
@@ -84,9 +96,13 @@ function startCanoeBench() {
       const consent = z
         .array(z.object({ sourceId: z.string(), claimId: z.string(), reason: z.string() }))
         .safeParse(item.reconciliation)
-        .data?.find((r) => r.claimId === "clasps" && r.reason === "linked_evidence");
+        .data?.find(
+          (r) =>
+            r.claimId === "clasps" &&
+            r.reason === (byReference ? "open_question" : "linked_evidence"),
+        );
       if (consent && !item.node.markdown.includes(claspAnswer)) {
-        const parent = originals.get(checklist.title)!.id;
+        const parent = originals.get(kitRequest.title)!.id;
         return {
           calls: [
             list,
@@ -166,7 +182,7 @@ function startCanoeBench() {
     },
     organize(cohort) {
       const booking = originals.get(request.title)!;
-      const kit = originals.get(checklist.title)!;
+      const kit = originals.get(kitRequest.title)!;
       if (![booking, kit].every((doc) => cohort.sourceIds.includes(doc.id))) return { calls: [] };
       return {
         calls: [
@@ -193,7 +209,7 @@ function startCanoeBench() {
               markdown: [
                 `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
                 packing(kit.id),
-                `<claim id="clasps" refs="source:${kit.id}">Should the spare clasps go in the zipped pocket?</claim>`,
+                `<claim id="clasps" refs="source:${kit.id}">${claspQuestion}</claim>`,
               ].join("\n\n"),
               claims: [
                 {
@@ -318,6 +334,7 @@ async function checkConsentReview(
   bench: BrainBench,
   ack: string,
   phase: "interpretation" | "review",
+  reason: "linked_evidence" | "open_question" = "linked_evidence",
 ) {
   const runs = await bench.obs.runsForSource(ack);
   const reviews = await Promise.all(runs.map((run) => bench.obs.executedTools(run.id)));
@@ -342,9 +359,7 @@ async function checkConsentReview(
     expect.arrayContaining([
       expect.objectContaining({
         id: page,
-        reconciliation: expect.arrayContaining([
-          { sourceId: ack, claimId: "clasps", reason: "linked_evidence" },
-        ]),
+        reconciliation: expect.arrayContaining([{ sourceId: ack, claimId: "clasps", reason }]),
       }),
     ]),
   );
@@ -553,14 +568,28 @@ describe("page first", () => {
   }, 360_000);
 });
 
-it.each(["initial", "late"] as const)(
-  "reopens a screened reply after the parent acquires a page (%s profile)",
+it.each(["initial", "late", "reference"] as const)(
+  "reopens a screened response after the request acquires a page (%s)",
   async (profile) => {
-    const bench = await startCanoeBench();
+    // Dispatch can send a standalone confirmation on a different account.
+    // The request arrived second but was written first.
+    const kit = profile === "reference" ? { ...numberedKit, at: Date.now() - 60_000 } : checklist;
+    const bench = await startCanoeBench(profile === "reference");
     try {
-      // Simulate a newer slice of a mailbox arriving before the older one.
-      // There is no page or parent to justify reading this isolated ‘Yes’.
-      const ack = await deliverConsent(bench, profile);
+      let ack: string;
+      if (profile === "reference") {
+        const answer = email({
+          externalId: "equipment-approved",
+          providerId: dispatch,
+          sourceId: dispatch,
+          title: "Notice equipment list EQ-841",
+          content: "Agreed.",
+        });
+        await bench.push(answer);
+        ack = await bench.docId(answer.externalId);
+      } else {
+        ack = await deliverConsent(bench, profile);
+      }
       const coverage = bench.sql.prepare<[string], { status: string }>(
         "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='organization'",
       );
@@ -568,7 +597,7 @@ it.each(["initial", "late"] as const)(
       await bench.drainUntilQuiet();
       expect(pageState(bench)).toBeUndefined();
       expect(await bench.obs.runsForSource(ack)).toEqual([]);
-      await bench.pushAll([request, rehearsal, checklist]);
+      await bench.pushAll([request, rehearsal, kit]);
       if (profile === "late") {
         await expect
           .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
@@ -599,7 +628,12 @@ it.each(["initial", "late"] as const)(
       expect(first?.markdown).not.toContain(ack);
       // The two discovery phases already settled on the first arrival.
       // Organization admission schedules a review with no new phase to settle.
-      await checkConsentReview(bench, ack, "review");
+      await checkConsentReview(
+        bench,
+        ack,
+        "review",
+        profile === "reference" ? "open_question" : "linked_evidence",
+      );
       expect(pageState(bench).markdown).toContain("source:" + ack);
       const attempts = bench.sql
         .prepare<[string], { n: number }>(

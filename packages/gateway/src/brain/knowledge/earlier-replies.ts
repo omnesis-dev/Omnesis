@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { messageReplies } from "./message-replies.js";
+import { earlierReferenceReader } from "./earlier-references.js";
+import { messageReplies, prepareStandaloneMessage } from "./message-replies.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { LINK_WINDOW, originalHeader, replyRead } from "./reply-links.js";
@@ -16,7 +17,7 @@ export interface EarlierReply {
   revision: string;
   parentRevision: string;
   pageRevision: number;
-  via: "graph" | "profile";
+  via: "graph" | "profile" | "reference";
   reviewed: number;
   due: number | null;
 }
@@ -40,6 +41,15 @@ function incomingMessages(
     .map((peer) => peer.documentId);
 }
 
+// An explicit parent, even an unresolved declaration, outranks a
+// matching title. Check only the original, without opening its thread.
+function standalone(db: Database.Database, excluded: readonly string[]) {
+  const read = replyRead(db);
+  let resolve: ReturnType<typeof prepareStandaloneMessage> | undefined;
+  return (id: string) =>
+    read && !read.get(id, 1) && (resolve ??= prepareStandaloneMessage(db, excluded))(id);
+}
+
 export function earlierReplyReader(db: Database.Database, excluded: readonly string[]) {
   const read = replyRead(db);
   if (
@@ -57,6 +67,8 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
   )
     return;
   const header = originalHeader(db, excluded);
+  const unlinked = standalone(db, excluded);
+  let byReference: ReturnType<typeof earlierReferenceReader> | undefined;
   // Bound both legs before filtering. Resolve the claims in the same
   // priority order as the cue reader, with unanswered questions first.
   const dependencies = db.prepare<
@@ -82,16 +94,21 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
     node: string,
     pageRevision: number,
     changedAt: number,
-    claims: readonly { id: string; question: number }[],
+    claims: readonly { id: string; question: number; text: string }[],
   ) => {
     const parents = new Set<string>();
-    const sampled = claims.slice(0, 12).map((claim) => ({
-      claim,
-      refs: dependencies.all(node, claim.id).filter((d) => d.target_kind === "source"),
-    }));
+    const sampled = claims.slice(0, 12).map((claim) => {
+      const all = dependencies.all(node, claim.id);
+      return {
+        claim,
+        single: all.length === 1,
+        refs: all.filter((d) => d.target_kind === "source"),
+      };
+    });
     // A citation in another sampled claim already brought it to this page.
     const seen = new Set(sampled.flatMap(({ refs }) => refs.map((d) => d.target_id)));
     const result: EarlierReply[] = [];
+    const questions: Array<() => void> = [];
     // One indexed join per small window. Return only eligible ids, in
     // input order, with the two timestamps the writer must still see.
     const screen = (ids: string[]) => {
@@ -104,16 +121,14 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
       );
       return next.flatMap((id) => eligible.get(id) ?? []);
     };
-    for (const { claim, refs } of sampled) {
+    sample: for (const { claim, single, refs } of sampled) {
       for (const dep of refs) {
         if (dep.relation !== "supports" && !(claim.question && dep.relation === "context"))
           continue;
         const parent = dep.target_id;
-        if (parents.has(parent)) continue;
-        if (parents.size >= LINK_WINDOW) return result;
+        if (!parents.has(parent) && parents.size >= LINK_WINDOW) break sample;
         const original = header(parent);
         if (!original || JSON.stringify(original.revision) !== dep.input_version_json) continue;
-        parents.add(parent);
         const consider = (
           { id, ...entry }: ReturnType<typeof screen>[number],
           via: EarlierReply["via"],
@@ -135,6 +150,18 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
             ...entry,
           });
         };
+        if (
+          single &&
+          claim.question &&
+          dep.relation === "context" &&
+          questions.length < MAX_EARLIER_REPLIES
+        )
+          questions.push(() => {
+            const id = (byReference ??= earlierReferenceReader(db, header))(claim.text, parent);
+            if (id && unlinked(id)) for (const entry of screen([id])) consider(entry, "reference");
+          });
+        if (parents.has(parent)) continue;
+        parents.add(parent);
         for (const entry of screen(inbound.all(parent, LINK_WINDOW).map((row) => row.id))) {
           consider(entry, "graph");
           if (result.length === MAX_EARLIER_REPLIES) return result;
@@ -151,6 +178,12 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
         }
       }
     }
+    // Explicit replies take priority. At most one unlinked record may
+    // wake a page, and only while the question is still open.
+    for (const attempt of questions) {
+      if (result.length) break;
+      attempt();
+    }
     return result;
   };
 }
@@ -159,6 +192,7 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
  * A changed edge or endpoint invalidates this particular suggestion. */
 export function earlierReplyWriter(db: Database.Database, excluded: readonly string[] = []) {
   const header = originalHeader(db, excluded);
+  const unlinked = standalone(db, excluded);
   const read = replyRead(db);
   const due = db.prepare(`UPDATE knowledge_discovery_coverage SET reconsider_at=0
     WHERE subject_id=? AND input_revision=? AND phase='organization' AND policy_version=?
@@ -175,11 +209,15 @@ export function earlierReplyWriter(db: Database.Database, excluded: readonly str
       header(r.id)?.revision !== r.revision
     )
       return;
-    if (
-      r.via === "profile"
-        ? incomingMessages(db, parent.source, r.parent).includes(r.id)
-        : read?.all(r.id, LINK_WINDOW).some((row) => row.target_doc_id === r.parent)
-    )
+    // The ticket and both original revisions bind the question, titles,
+    // event order and one-word answer. A new parent can still supersede it.
+    const current =
+      r.via === "reference"
+        ? unlinked(r.id)
+        : r.via === "profile"
+          ? incomingMessages(db, parent.source, r.parent).includes(r.id)
+          : read?.all(r.id, LINK_WINDOW).some((row) => row.target_doc_id === r.parent);
+    if (current)
       due.run(
         r.id,
         r.revision,
