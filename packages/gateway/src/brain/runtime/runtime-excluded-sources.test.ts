@@ -56,7 +56,11 @@ function runtime(clock = () => NOW) {
     writeGate: directWriteGate(db),
     searchPipeline: {} as unknown as CognitionRuntimeDeps["searchPipeline"],
     syncStatus: {} as unknown as CognitionRuntimeDeps["syncStatus"],
-    analyticsDb: {} as unknown as CognitionRuntimeDeps["analyticsDb"],
+    analyticsDb: {
+      queryTemporalProjections: async () => [],
+      getTemporalProjectionCoverage: async () => [],
+      getTemporalSpecialistSources: async () => [],
+    } as unknown as CognitionRuntimeDeps["analyticsDb"],
     getSettings: () => resolveBrainSettings({ excludedSources }),
     clock,
     log,
@@ -68,6 +72,54 @@ function run(kind: ClaimedCognitionRun["kind"], payload: unknown): ClaimedCognit
 }
 
 describe("runs queued for an excluded subject", () => {
+  test("five pages of hidden interpretations cannot crowd a visible appointment out of the brief", async () => {
+    const hidden = 500;
+    db.transaction(() => {
+      for (let i = 0; i <= hidden; i++)
+        insertTemporalAnnotation(
+          db,
+          {
+            id: `ta_${i}`,
+            intervalStartMs: NOW + 1000 + i,
+            intervalEndMs: NOW + 2000 + i,
+            precision: "range",
+            canonical: null,
+            sentence: i < hidden ? "Hidden interpretation" : "Visible appointment",
+            createdByRun: "run_seed",
+            documentIds: i < hidden ? ["doc-session", "doc-mail"] : ["doc-mail"],
+          },
+          NOW,
+        );
+    })();
+    const rt = await runtime();
+    const digest = run("daily", { digest: true, date: "2026-07-02" });
+    expect(await rt.preflight!(digest)).toBe("continue");
+    const prompt = await rt.promptBuilder(digest);
+    expect(prompt).toContain("Visible appointment");
+    expect(prompt).not.toMatch(/Hidden interpretation|Partial calendar/);
+    const tool = rt.buildTools(digest).find((t) => t.name === "temporal_query")!;
+    const read = () =>
+      tool.invoke(
+        { from: "2026-07-02", timeZone: "UTC", limit: 1 },
+        { sessionId: "s", messageId: "m" },
+      );
+    expect(await read()).toMatchObject({
+      data: {
+        items: [{ label: "Visible appointment" }],
+        summary: { anchored: 1, spanning: 0 },
+        truncated: false,
+      },
+    });
+    excludedSources = [];
+    expect(await read()).toMatchObject({
+      data: {
+        items: [{ label: "Hidden interpretation" }],
+        summary: { anchored: hidden + 1, spanning: 0 },
+        truncated: true,
+      },
+    });
+  });
+
   test("a restricted pair stops waiting immediately after its inclusive overlap ends", async () => {
     const day = 86_400_000;
     for (const [id, offset] of [

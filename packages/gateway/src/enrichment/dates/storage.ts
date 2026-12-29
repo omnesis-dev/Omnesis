@@ -21,6 +21,7 @@
  * the main read handle for {@link getExtractedDatesForDocument} and the counts.
  */
 
+import { brainSourceInclusionSql } from "../../brain/source-exclusion.js";
 import { createMentionJudgementsTable } from "./mention-judgements.js";
 import type Database from "better-sqlite3";
 type Db = Database.Database;
@@ -401,14 +402,21 @@ export function getExtractedDatesForDocument(db: Db, documentId: string): Extrac
  * Count documents that still need date extraction (progress denominator),
  * optionally only those of some sources.
  */
-export function countPendingDateExtraction(db: Db, sourceIds?: readonly string[]): number {
+export function countPendingDateExtraction(
+  db: Db,
+  sourceIds?: readonly string[],
+  excludedSources: readonly string[] = [],
+): number {
+  const allowed = brainSourceInclusionSql(excludedSources, "source_id");
   const bySource = sourceIds?.length
     ? ` AND source_id IN (${sourceIds.map(() => "?").join(", ")})`
     : "";
   return (
     db
-      .prepare(`SELECT COUNT(*) AS c FROM documents WHERE dates_extracted_at IS NULL${bySource}`)
-      .get(...(sourceIds ?? [])) as { c: number }
+      .prepare(
+        `SELECT COUNT(*) AS c FROM documents WHERE dates_extracted_at IS NULL${bySource} AND ${allowed.sql}`,
+      )
+      .get(...(sourceIds ?? []), ...allowed.params) as { c: number }
   ).c;
 }
 

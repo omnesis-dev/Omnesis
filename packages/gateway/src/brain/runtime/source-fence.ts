@@ -128,11 +128,20 @@ export function fenceTemporalResult(
           item.annotation.documentIds.some((id) => excludedDocs.has(id)))
       ),
   );
-  const anchored = items.filter((item) => item.anchored).length;
+  // The service counts permitted rows across every page. If provenance
+  // changed during the read, a cursor could now encode a hidden item's id.
+  // Only a complete window can be safely recounted here.
+  let summary = result.summary;
+  if (items.length !== result.items.length) {
+    if (result.truncated || summary.anchored + summary.spanning > result.items.length)
+      throw new Error("Temporal visibility changed during pagination");
+    const anchored = items.filter((item) => item.anchored).length;
+    summary = { anchored, spanning: items.length - anchored };
+  }
   return {
     ...result,
     items,
-    summary: { anchored, spanning: items.length - anchored },
+    summary,
     coverage: {
       ...result.coverage,
       projectionSources: result.coverage.projectionSources.filter(

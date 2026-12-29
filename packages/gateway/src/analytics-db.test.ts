@@ -446,6 +446,18 @@ describe("AnalyticsDb", () => {
       modality: "scheduled",
       status: "active",
     });
+    const visible = (excludedSources: readonly string[]) =>
+      db.queryTemporalProjections({
+        fromMs: Date.parse("2026-07-23T00:00:00.000Z"),
+        toMs: Date.parse("2026-07-24T00:00:00.000Z"),
+        sourceIds: [sourceId],
+        statuses: ["active"],
+        excludedSources,
+        limit: 1,
+      });
+    expect(await visible(["calendar"])).toEqual([]);
+    expect(await visible(["other", sourceId])).toEqual([]);
+    expect(await visible(["calendar:other", "cal"])).toEqual(rows);
     const stableId = rows[0].id;
 
     await db.ingestPage({

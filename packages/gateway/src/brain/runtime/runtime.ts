@@ -740,13 +740,19 @@ export async function createCognitionRuntime(
     ...(labFeatureEnabled(deps.db, "tasks") ? [] : ["open-loops"]),
   ];
   const sourceFence = createBrainSourceFence(deps.db, excludedSources);
+  // Prompts and tool calls must page the same visible records. Keep the
+  // interactive toolset on its own port, outside the background exclusions.
+  const backgroundTemporalOptions = {
+    ...(temporalStoreReads ? { storeReads: temporalStoreReads } : {}),
+    getWindowExclusions: excludedSources,
+  };
   const temporalQuery = fenceTemporalReader(
-    new TemporalQueryService(
-      deps.db,
-      deps.analyticsDb,
-      temporalStoreReads ? { storeReads: temporalStoreReads } : {},
-    ),
+    new TemporalQueryService(deps.db, deps.analyticsDb, backgroundTemporalOptions),
     sourceFence,
+  );
+  const backgroundTemporal = withTaskTemporalPolicy(
+    createGatewayTemporalPort(deps.db, deps.analyticsDb, undefined, backgroundTemporalOptions),
+    deps.db,
   );
   /** A run whose subject is a document or source excluded from the Brain. */
   const concernsExcludedSource = (run: ClaimedCognitionRun): boolean => {
@@ -883,6 +889,7 @@ export async function createCognitionRuntime(
         basePorts: fenceReadPorts(
           {
             ...basePorts,
+            temporal: backgroundTemporal,
             // Spend scarce compact slots on citable originals. Apply this
             // before ranking and keep the live source fence around both reads.
             document: reflection?.compact

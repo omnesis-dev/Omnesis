@@ -1033,7 +1033,9 @@ any source of it is installed. Every consumer reads the list live
   maintenance seeds exclude them. When a temporal annotation combines
   permitted and excluded evidence, its whole entry is withheld, including
   its sentence and dates, inline hints, and prompts to refile it. Filtering
-  precedes pagination and the displayed counts cover the remaining items.
+  precedes pagination. Hidden items use none of the morning brief's calendar
+  allowance. Window totals count visible entries across pages. Changing source
+  exclusions requires the background reader to start over with a fresh query.
 - **Citation.** Every tool call of a background run is refused with
   `excluded_source` when its arguments name an excluded document, as an id, a
   list entry, an object key or a `source:<id>` reference in text; arguments too

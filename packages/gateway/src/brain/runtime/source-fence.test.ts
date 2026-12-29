@@ -395,6 +395,9 @@ describe("fenceTemporalResult", () => {
     const fenced = fenceTemporalResult(result, fence);
     expect(fenced.items).toEqual([]);
     expect(fenced.summary).toEqual({ anchored: 0, spanning: 0 });
+    expect(() =>
+      fenceTemporalResult({ ...result, truncated: true, nextCursor: "hidden" }, fence),
+    ).toThrow("Temporal visibility changed during pagination");
     result.items[2]!.annotation!.documentIds = ["doc-mail"];
     expect(fenceTemporalResult(result, fence).items.map((item) => item.id)).toEqual(["annotation"]);
     expect(fenced.coverage.projectionSources.map((s) => s.sourceId)).toEqual([
