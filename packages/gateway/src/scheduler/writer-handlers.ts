@@ -2826,8 +2826,8 @@ export const writerYieldableHandlers = {
    * mistaken for a finished one. A preempted document comes back carrying
    * how far it got and resumes there; a crashed one comes back carrying
    * nothing and is redone from the delete, which is idempotent.
-   * `markLinkStatsDirty` fires per document so the link-stats refresh
-   * picks up partial progress.
+   * Each chunk that changes links marks the graph dirty in the same
+   * transaction so readers see partial progress before a yield.
    */
   "links.upsertExtractedLinksBatch": (
     db: Db,

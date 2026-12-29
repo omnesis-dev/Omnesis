@@ -11,7 +11,9 @@ import { withdrawKnowledgeOwner } from "../brain/knowledge/owner-withdrawal.js";
 import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
 import { PreemptBuffer } from "../scheduler/preempt.js";
 import { setDocumentCaption, hideReplacedCaptions } from "../data/document-captions.js";
+import { computeLinkStats, upsertLinkStats } from "../data/repositories/LinkStatsRepository.js";
 import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
+import { extractLinksForBatch, upsertExtractedLinksBatch } from "../domain/LinkExtraction.js";
 import { createFreshTestMemoryDatabase } from "../testing/fresh-database.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
 import { BRIEF_HEADER, BRIEF_CHARACTERS } from "../brain/knowledge/orientation-briefs.js";
@@ -1236,8 +1238,36 @@ it("keeps the selected brief citable through unrelated writes during the model r
   expect(f.citations.resolve(next, doc, content)).toBeNull();
 });
 
-it("withdraws a pending selection if the graph or page authority moves before delivery", async () => {
+it("keeps the delivered highlight and its quote when background link checks find nothing", async () => {
   const f = highlights();
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  c.dataVersion = ownerDataVersion(db);
+  const prepared = await f.prepare(question);
+  const packet = prepared.sourcePassages!()!;
+  const doc = (await f.documents.fetch(f.documentId))!;
+  const valid = prepared.guardStart!();
+  const work = extractLinksForBatch(db, 20, [], [], true, [], true);
+  expect(work.length).toBeGreaterThan(0);
+  expect(upsertExtractedLinksBatch(db, work)).toMatchObject({ applied: work.length, extracted: 0 });
+  expect(valid()).toBe(true);
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  await prepared.refresh!();
+  expect(prepared.sourcePassages?.()?.section).toBe(packet.section);
+});
+
+it("withdraws a pending selection when link replacement yields after deleting an older edge", async () => {
+  const f = highlights();
+  // The latest edge and both documents stay unchanged. Only the graph
+  // version can flag the deletion before this batch resumes.
+  const link = db.prepare(`INSERT INTO document_links
+   (source_doc_id,link_type,raw_target,normalized_target,created_at)
+   VALUES (?, 'url', ?, ?, '2026-06-25')`);
+  for (const id of f.ids) link.run(id, "https://example.org/art", "https://example.org/art");
+  const latest = () => db.prepare("SELECT max(id) FROM document_links").pluck().get();
+  const edge = latest();
+  const stats = computeLinkStats(db);
   const c = f.reads.ownerOrientation!;
   c.dispatchStamp = ownerDispatchStamp(db);
   const prepared = await f.prepare(question);
@@ -1245,7 +1275,14 @@ it("withdraws a pending selection if the graph or page authority moves before de
   const packet = prepared.sourcePassages!()!;
   expect(packet.section).toContain(content);
   const doc = (await f.documents.fetch(f.documentId))!;
-  db.exec("UPDATE refresh_meta SET dirty_version=dirty_version+1 WHERE job='link_graph'");
+  const work = extractLinksForBatch(db, 20, [], [], true, [], true).filter(
+    (row) => row.docId === f.documentId,
+  );
+  const paused = upsertExtractedLinksBatch(db, work, { token: { requested: () => true } });
+  expect(paused.remaining).toHaveLength(1);
+  expect(upsertLinkStats(db, stats).updated).toBe(0);
+  expect(latest()).toBe(edge);
+  expect(db.prepare("SELECT COUNT(*) FROM document_links").pluck().get()).toBe(1);
   expect(fresh()).toBe(false);
   packet.confirm();
   expect(f.citations.resolve(next, doc, content)).toBeNull();

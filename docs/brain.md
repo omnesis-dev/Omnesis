@@ -1450,8 +1450,11 @@ extend the deadline for choosing a highlight.
 An unrelated write can change the database version while the agent checks
 a highlight. After two interrupted reads the gateway briefly samples that
 version before spending another full read. Each check still has 200 ms and
-at most four reads. The version must stay stable for a full read. Later
-requests in the same turn must also reproduce the original text exactly.
+at most four reads. The version must stay stable for a full read. Each background
+batch that changes links invalidates the graph snapshot in the same
+transaction, including when it yields partway through an original.
+Finishing a scan without changing links leaves the snapshot current.
+Later requests in the same turn must also reproduce the original text exactly.
 If that fails, the agent continues without the optional context.
 
 Opening uses the same transport, permission and quote checks as repeat
