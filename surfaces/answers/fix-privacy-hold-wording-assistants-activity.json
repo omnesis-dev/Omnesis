@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "macos": "The Mac audit page shows the decision through privacyExchangeDecisionCopy in the shared PrivacyPresentation.swift, so it already says when a check was unsure or could not run. Its held-answer page names no cause of the hold, so no sentence there is wrong."
+  }
+}
