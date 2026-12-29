@@ -9,7 +9,8 @@
  * Added as it comes, the source reads text only and asks Immich for no
  * picture. Once the owner turns copies on, a new photo gets one by itself and
  * those from before are offered; including them copies, describes and finds
- * them. With image understanding off again, a new photo is text only.
+ * them. Keeping the photos from the description model leaves the copies as
+ * they are. With image understanding off again, a new photo is text only.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -68,6 +69,7 @@ const photo = (background: string) =>
 
 /** Answers the gateway's check of the model, and says what a photo shows by its main colour. */
 async function startVisionServer() {
+  let photosSeen = 0;
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -87,6 +89,7 @@ async function startVisionServer() {
       if (url.startsWith("data:image/png")) {
         answer = colourOf(bytes);
       } else {
+        photosSeen += 1;
         const [red, , blue] = (await sharp(bytes).stats()).channels;
         answer = blue!.mean > red!.mean ? DESCRIPTIONS.blue : DESCRIPTIONS.yellow;
       }
@@ -98,6 +101,7 @@ async function startVisionServer() {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
+    photosSeen: () => photosSeen,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
       server.closeAllConnections();
@@ -242,6 +246,7 @@ describe("the pictures of an Immich library", () => {
     immich.pictures.set(assetId(2), await photo("#c49a3a"));
     immich.pictures.set(assetId(3), await photo("#3a9ac4"));
     immich.pictures.set(assetId(4), await photo("#3a9ac4"));
+    immich.pictures.set(assetId(5), await photo("#c49a3a"));
     vision = await startVisionServer();
     harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
@@ -344,6 +349,41 @@ describe("the pictures of an Immich library", () => {
       width: 768,
       height: 576,
     });
+  });
+
+  test("kept from the description model, a new photo still gets its copy, and Immich's own words", async () => {
+    const { revision } = await harness.json<{ revision: string }>(`${source()}/settings`);
+    await send("PATCH", `${source()}/settings`, {
+      expectedRevision: revision,
+      set: { describePictures: false },
+    });
+    const { shared } = await harness.json<{ shared: Record<string, unknown> }>(
+      `${source()}/settings`,
+    );
+    expect(shared.describePictures).toEqual({ value: false, origin: "source" });
+    const seen = vision.photosSeen();
+    immich.upsertAsset({ ...asset(5), exifInfo: { description: "A heron beside the canal" } });
+    await vi.waitFor(async () => {
+      await sync();
+      expect((await stored()).get(5)?.preview).toBeDefined();
+    }, WAIT);
+    // The queue has taken the new picture in once a described one can be asked for again.
+    await send("POST", "/admin/image-captions/redescribe", {});
+    await vi.waitFor(
+      async () =>
+        expect(await harness.json("/admin/image-captions")).toMatchObject({
+          state: "ready",
+          images: 3,
+          described: 3,
+          waiting: 0,
+        }),
+      WAIT,
+    );
+    const photos = await stored();
+    expect(photos.get(5)).toMatchObject({ title: "A heron beside the canal" });
+    expect(photos.get(5)).not.toHaveProperty("caption");
+    expect(photos.get(2)!.caption!.text).toBe(DESCRIPTIONS.yellow);
+    expect(vision.photosSeen()).toBe(seen);
   });
 
   test("with image understanding off, a new photo is text only", async () => {

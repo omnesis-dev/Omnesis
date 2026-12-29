@@ -33,6 +33,7 @@ const ATTACHMENTS = [
 const PICTURES = [
   "extractAttachments",
   "documentPreviews",
+  "describePictures",
   "attachmentTypes",
   "attachmentMaxSizeBytes",
   "attachmentMaxTextLength",
@@ -67,7 +68,7 @@ const EXPECTED: Record<string, string[]> = {
   // what arrives is still aged out.
   hermes: ["maxAge"],
   imap: [...SCHEDULED, ...PICTURES],
-  immich: [...SCHEDULED, "documentPreviews"],
+  immich: [...SCHEDULED, "documentPreviews", "describePictures"],
   kondo: SCHEDULED,
   "local-files": [...SCHEDULED, ...ATTACHMENTS],
   "lunchflow-accounts": SCHEDULED,
@@ -112,7 +113,11 @@ describe("Omnesis's settings for every source", () => {
     expect(offered).toEqual(EXPECTED[id]);
     // Without the experiment, only a source that makes previews offers the choice.
     expect(names(false)).toEqual(
-      offered.filter((name) => name !== "documentPreviews" || descriptor.documentPreviews === true),
+      offered.filter(
+        (name) =>
+          name !== "describePictures" &&
+          (name !== "documentPreviews" || descriptor.documentPreviews === true),
+      ),
     );
     // Each one offered is one the source acts on: the interval only for a
     // source the collector schedules (the sync engine never arms a timer for
@@ -121,6 +126,7 @@ describe("Omnesis's settings for every source", () => {
     expect(offered.includes("syncInterval")).toBe(isDrivenByHost(descriptor));
     expect(offered.includes("extractAttachments")).toBe(descriptor.readsAttachments === true);
     expect(offered.includes("documentPreviews")).toBe(keepsPictureCopies(descriptor, true));
+    expect(offered.includes("describePictures")).toBe(keepsPictureCopies(descriptor, true));
     expect(offered.includes("maxAge")).toBe(descriptor.maxAgeApplies !== false);
   });
 });

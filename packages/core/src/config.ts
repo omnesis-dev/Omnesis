@@ -45,6 +45,8 @@ export interface SourceConfig {
    * `"opt-in"`, off unless set to `true`.
    */
   documentPreviews?: boolean;
+  /** Whether the image description model is sent this source's pictures. On unless set to `false`. */
+  describePictures?: boolean;
   /**
    * Per-source override of `dataRetention.maxAge`. Falls back to
    * `sources.default.maxAge`, then `dataRetention.maxAge` when unset.

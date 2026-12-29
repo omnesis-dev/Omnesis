@@ -403,6 +403,7 @@ const INERT_PUSH_SOURCE_KNOBS = new Set([
   "attachmentTypes",
   "attachmentMaxTextLength",
   "documentPreviews",
+  "describePictures",
   "maxAge",
 ]);
 

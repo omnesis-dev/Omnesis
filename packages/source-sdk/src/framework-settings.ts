@@ -82,6 +82,14 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     change: "resync",
   },
   {
+    name: "describePictures",
+    kind: "boolean",
+    label: "Describe pictures",
+    help: "Sends each small copy to the Image descriptions model, while one is set, which writes what the picture shows. Off, no picture of this source goes to that model. Pictures are still found by what they show, and descriptions the source itself provides are still read.",
+    default: true,
+    change: "next-sync",
+  },
+  {
     name: "attachmentTypes",
     kind: "list",
     of: { kind: "string", label: "Type" },
@@ -164,7 +172,8 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
  *   synced, so only a source whose items it never skips has none;
  * - attachment settings only reach a source that reads attachments;
  * - previews only reach a source that makes them, which more sources do while
- *   the Image Understanding experiment is on.
+ *   the Image Understanding experiment is on, and only then can their
+ *   pictures be described.
  *
  * A descriptor that does not say whether its source reads attachments came
  * from a collector that predates the declaration; the attachment settings
@@ -187,6 +196,8 @@ export function frameworkSettingsFor(
         return descriptor.maxAgeApplies !== false;
       case "documentPreviews":
         return keepsPictureCopies(descriptor, imageUnderstanding);
+      case "describePictures":
+        return imageUnderstanding && keepsPictureCopies(descriptor, true);
       default:
         return ATTACHMENT_SETTINGS.has(setting.name) && readsAttachments;
     }

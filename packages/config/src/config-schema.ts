@@ -2478,6 +2478,12 @@ const sourceSettings = z
         "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
       )
       .optional(),
+    describePictures: z
+      .boolean()
+      .describe(
+        "Have the image description model describe this source's pictures, while one is assigned. Off, the model is sent none of them, and they are still found by what they show; descriptions already written stay. Default true.",
+      )
+      .optional(),
     /**
      * Per-source override of `dataRetention.maxAge`. Documents older than this
      * are rejected at ingest and skipped during indexing for this specific
@@ -4780,6 +4786,7 @@ export const SOURCE_SETTINGS_KEYS = [
   "attachmentTypes",
   "attachmentMaxTextLength",
   "documentPreviews",
+  "describePictures",
   "maxAge",
 ] as const;
 
