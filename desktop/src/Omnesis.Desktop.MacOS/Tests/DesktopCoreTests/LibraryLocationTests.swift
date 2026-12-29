@@ -38,6 +38,32 @@ final class LibraryLocationTests: XCTestCase {
         XCTAssertFalse(try profile.completedErase())
     }
 
+    func testALibraryIsLeftOnlyWhileItsDiskIsGone() throws {
+        let fm = FileManager.default
+        let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        XCTAssertNil(DesktopLibraryLocation.missing(home: home))
+        try DesktopLibraryLocation.select(parent: home, home: home)
+        let wrapper = home.appendingPathComponent("Omnesis Library")
+        let detached = home.appendingPathComponent("Detached")
+        XCTAssertNil(DesktopLibraryLocation.missing(home: home))
+        XCTAssertThrowsError(try DesktopLibraryLocation.leaveMissing(home: home)) {
+            XCTAssertEqual($0.localizedDescription, "Omnesis can reach your library again, so nothing was changed.")
+        }
+        try fm.moveItem(at: wrapper, to: detached)
+        XCTAssertEqual(DesktopLibraryLocation.missing(home: home)?.path, wrapper.path)
+        try DesktopLibraryLocation.leaveMissing(home: home)
+        XCTAssertNil(DesktopLibraryLocation.missing(home: home))
+        XCTAssertNil(try DesktopLibraryLocation.selectedParent(home: home))
+        XCTAssertTrue(DesktopLibraryLocation.canSelect(home: home))
+        XCTAssertTrue(fm.fileExists(atPath: detached.appendingPathComponent("identity.json").path))
+        let kept = try fm.contentsOfDirectory(atPath: home.appendingPathComponent("Library/Application Support").path)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertTrue(kept[0].hasPrefix("Omnesis Desktop.missing-"))
+    }
+
     func testSelectionPersistsAndFailsClosedOnReplacement() throws {
         let fm = FileManager.default
         let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)

@@ -259,6 +259,7 @@ struct DesktopPairingRepairStep: View {
 /// The runtime stopped at a step: one plain sentence and the one action that continues.
 struct DesktopOnboardingErrorStep: View {
     @Environment(DesktopStore.self) private var store
+    @State private var leaving = false
 
     var body: some View {
         let needsSearch = store.state.searchModel?.state == "needs-download"
@@ -267,17 +268,28 @@ struct DesktopOnboardingErrorStep: View {
             DesktopStatusCard(
                 kind: needsSearch ? .attention : .failed,
                 title: needsSearch ? "Search isn’t installed yet" : explanation,
-                message: needsSearch ? "Omnesis downloads it to this Mac." : nil
+                message: needsSearch ? "Omnesis downloads it to this Mac." : refusal == nil ? store.state.folder : nil
             ).accessibilityIdentifier("onboarding-error-explanation")
             if needsSearch {
                 Button("Install Search") { store.command("prepare", params: ["mode": .string("home")]) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
             } else {
-                Button("Try Again") { store.command("status") }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                Button("Try Again") { store.checkAgain() }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
             }
-            if store.state.mode != nil {
+            if store.state.libraryMissing == true {
+                Button("Set Up Without It…") { leaving = true }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("missing-library-leave")
+                    .confirmationDialog("Set up Omnesis without this library?", isPresented: $leaving, titleVisibility: .visible) {
+                        Button("Set Up Again", role: .destructive) { store.leaveMissingLibrary() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text(Self.leavingMessage(store.state.folder)) }
+                DesktopSetupSettingsLink()
+            } else if store.state.mode != nil {
                 DesktopLeaveLibraryLink()
                 DesktopSetupSettingsLink()
             }
@@ -285,7 +297,18 @@ struct DesktopOnboardingErrorStep: View {
         .onAppear { if let message = store.state.message { DesktopFailureNotice.record(message) } }
     }
 
+    static func leavingMessage(_ folder: String?) -> String {
+        "Do this only if the disk is lost or broken. You can then create a library, restore a backup or use a library on another computer. Omnesis won’t open the library on that disk on this Mac again. Nothing on the disk is changed."
+            + (folder.map { "\n\n\($0)" } ?? "")
+    }
+
+    /// Why the library could not be left behind.
+    private var refusal: String? {
+        store.state.libraryMissing == true ? store.failure : nil
+    }
+
     private var explanation: String {
+        if let refusal { return DesktopFailureNotice.message(for: refusal, libraryOpen: false) }
         guard let message = store.state.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty
         else { return "Omnesis couldn’t finish this step." }
         return DesktopFailureNotice.isPlain(message) ? message : "Omnesis couldn’t finish this step."

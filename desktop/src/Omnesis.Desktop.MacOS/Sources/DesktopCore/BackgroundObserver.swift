@@ -34,6 +34,27 @@ public enum DesktopBackgroundObserver {
         }
     }
 
+    public struct StillClosing: LocalizedError {
+        public var errorDescription: String? {
+            "Omnesis is still closing your old library, so nothing was changed. Try again in a moment."
+        }
+    }
+
+    /// Asks the helper to quit, which stops the library it was started for. A helper that can't confirm
+    /// that keeps running, and this throws.
+    public static func quitHelper() async throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.omnesis.desktop.background")
+        for helper in running {
+            helper.terminate()
+        }
+        // The helper takes up to 80 seconds to stop the library.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(90))
+        while running.contains(where: { !$0.isTerminated }) {
+            guard ContinuousClock.now < deadline else { throw StillClosing() }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     public static func openHelper(appBundle: URL, arguments: [String] = []) async throws -> NSRunningApplication {
         let helper = appBundle.appendingPathComponent("Contents/Library/LoginItems/OmnesisBackground.app")
         guard FileManager.default.fileExists(atPath: helper.appendingPathComponent("Contents/Info.plist").path) else {

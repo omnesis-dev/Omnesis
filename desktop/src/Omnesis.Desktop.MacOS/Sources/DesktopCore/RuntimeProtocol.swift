@@ -101,6 +101,10 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let pairingRepairRequired: Bool?
     /// Why a library kept on this Mac does not start, when the runtime knows. See `startProblem`.
     public let startFailure: String?
+    /// The folder the message is about.
+    public let folder: String?
+    /// The library was put in a folder that is not there now, as when its disk is unplugged.
+    public let libraryMissing: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -140,7 +144,9 @@ public struct DesktopState: Codable, Equatable, Sendable {
         pending: String? = nil,
         collecting: Bool? = nil,
         pairingRepairRequired: Bool? = nil,
-        startFailure: String? = nil
+        startFailure: String? = nil,
+        folder: String? = nil,
+        libraryMissing: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -164,6 +170,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.collecting = collecting
         self.pairingRepairRequired = pairingRepairRequired
         self.startFailure = startFailure
+        self.folder = folder
+        self.libraryMissing = libraryMissing
     }
 
     /// A separate setup may already be collecting from this Mac. The person can still opt in.
@@ -190,7 +198,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
             encrypted: encrypted, signup: signup, searchModel: searchModel, retired: retired, retirement: retirement,
             installationId: installationId, storageAdmission: storageAdmission, remoteRoute: remoteRoute, nearby: nearby,
             stopped: stopped, pending: pending, collecting: known, pairingRepairRequired: pairingRepairRequired,
-            startFailure: startFailure
+            startFailure: startFailure, folder: folder, libraryMissing: libraryMissing
         )
     }
 

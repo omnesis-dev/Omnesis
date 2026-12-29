@@ -546,6 +546,7 @@ final class DesktopStore {
             startupStep = step
         }
         runtime.onFailure = { [weak self] message in self?.runtimeLost(message) }
+        runtime.onOrderlyEnd = { [weak self] in self?.handOverRuntime() == true }
         collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
         if monitorPrerequisites ?? startRuntime {
             prerequisiteMonitor = DesktopPrerequisiteMonitor(
@@ -581,6 +582,75 @@ final class DesktopStore {
         runtimeIsLost = true
         let recovers = scheduleRecovery()
         runtimeControlClosed(message, reportFailure: !recovers)
+    }
+
+    /// Between two services that take over in a row, when the reason does not go away.
+    @ObservationIgnored var handOverPause: Duration = .seconds(60)
+    @ObservationIgnored private var handedOverAt: ContinuousClock.Instant?
+
+    /// A service that could not start says why, and ends in good order once it could. Another one takes
+    /// over, and the reason stays on screen until that one has answered.
+    private func handOverRuntime() -> Bool {
+        guard !launchingRuntime, !cancellingStartup, !shuttingDownRuntime, runtimeCleanupFailure == nil,
+              state.phase == .error, state.connection == nil else { return false }
+        let reason = state
+        runtimeIsLost = true
+        runtimeControlClosed("Omnesis is starting again. Try again in a moment.", reportFailure: false)
+        state = reason
+        let now = ContinuousClock.now
+        let next = handedOverAt.map { max($0.advanced(by: handOverPause), now) } ?? now
+        handedOverAt = next
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+            guard let self, canReopenRuntime else { return }
+            start()
+        }
+        return true
+    }
+
+    /// Asks again whether what stopped Omnesis is gone.
+    func checkAgain() {
+        if canReopenRuntime {
+            failure = nil
+            start()
+        } else { command("status") }
+    }
+
+    // MARK: A library whose disk is gone
+
+    @ObservationIgnored var missingLibrary: () -> URL? = { DesktopLibraryLocation.missing() }
+    @ObservationIgnored var missingLibraryChecks: Duration = .seconds(5)
+    @ObservationIgnored var leaveLibrary: @MainActor () async throws -> Void = {
+        try await DesktopBackgroundObserver.quitHelper()
+        try DesktopLibraryLocation.leaveMissing()
+    }
+
+    /// The service can't start without the library's folder, so this Mac says so itself and starts it
+    /// as soon as the disk is back.
+    private func waitForMissingLibrary(_ folder: URL) {
+        runtimeIsLost = true
+        state = DesktopState(
+            phase: .error,
+            message: "Omnesis can’t find your library. If it is on an external disk, connect that disk, then try again.",
+            folder: folder.path,
+            libraryMissing: true
+        )
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            while let self, missingLibrary() != nil {
+                do { try await Task.sleep(for: missingLibraryChecks) } catch { return }
+            }
+            guard !Task.isCancelled, let self, canReopenRuntime else { return }
+            start()
+        }
+    }
+
+    /// Starts again on a Mac whose library was on a disk that is lost.
+    func leaveMissingLibrary() {
+        guard state.libraryMissing == true, !busy else { return }
+        failure = nil
+        start(leavingLibrary: true)
     }
 
     private func scheduleRecovery() -> Bool {
@@ -727,9 +797,9 @@ final class DesktopStore {
         command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
     }
 
-    func start() { start(selecting: nil, epoch: nil) }
+    func start() { start(selecting: nil) }
 
-    private func start(selecting parent: URL?, epoch: String?) {
+    private func start(selecting parent: URL? = nil, epoch: String? = nil, leavingLibrary: Bool = false) {
         if let blocked = runtimeCleanupFailure { failure = blocked
             return
         }
@@ -766,6 +836,22 @@ final class DesktopStore {
                         selectionFailed = true
                     }
                 }
+                if leavingLibrary {
+                    statusTask?.cancel()
+                    statusTask = nil
+                    // The service holds on to the library it was started for.
+                    try await runtime.disconnectAndJoin()
+                    try Task.checkCancellation()
+                    requests = BridgeCommandTracker()
+                    try await leaveLibrary()
+                    try Task.checkCancellation()
+                    setupMemory.clear()
+                    state = DesktopState(phase: .welcome)
+                }
+                if let folder = missingLibrary() {
+                    guard startupGeneration == generation else { return }
+                    return waitForMissingLibrary(folder)
+                }
                 // The connection that ended is still closing; a new one waits for it.
                 if reopening { try await runtime.disconnectAndJoin() }
                 _ = try DesktopLibraryLocation.selectedParent()
@@ -785,6 +871,11 @@ final class DesktopStore {
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
+                if leavingLibrary, state.libraryMissing == true {
+                    runtimeIsLost = true
+                    failure = error.localizedDescription
+                    return
+                }
                 if reopening, scheduleRecovery() { return }
                 failure = error.localizedDescription
             }

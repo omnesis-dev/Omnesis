@@ -9,8 +9,13 @@ import Foundation
 public enum DesktopLibraryLocation {
     public enum Failure: LocalizedError {
         case unavailable
+        case reachable
         public var errorDescription: String? {
-            "Omnesis can’t open the library folder. Reconnect the original disk and check folder permissions, then retry."
+            switch self {
+            case .unavailable:
+                "Omnesis can’t open the library folder. Reconnect the original disk and check folder permissions, then retry."
+            case .reachable: "Omnesis can reach your library again, so nothing was changed."
+            }
         }
     }
 
@@ -42,6 +47,26 @@ public enum DesktopLibraryLocation {
                   NSDictionary(dictionary: marker).isEqual(to: value) else { throw Failure.unavailable }
             return wrapper.deletingLastPathComponent()
         } catch { throw Failure.unavailable }
+    }
+
+    /// The folder of a library that was put elsewhere and is not there now, as when its disk is unplugged.
+    public static func missing(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let pointer = anchor(home).appendingPathComponent("library-location.json")
+        guard let value = try? DesktopBackgroundManagedProfile.record(pointer), value["version"] as? Int == 1,
+              let path = value["path"] as? String else { return nil }
+        let wrapper = URL(fileURLWithPath: path, isDirectory: true)
+        var info = stat()
+        guard wrapper.lastPathComponent == "Omnesis Library", lstat(path, &info) != 0, errno == ENOENT else { return nil }
+        return wrapper
+    }
+
+    /// Lets go of a library whose disk is gone, so that Omnesis can be set up again here. The record of
+    /// where it was is kept beside the new one: a disk that turns up again is as it was left.
+    public static func leaveMissing(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        guard missing(home: home) != nil else { throw Failure.reachable }
+        let local = anchor(home).path
+        guard renamex_np(local, "\(local).missing-\(UUID().uuidString.lowercased())", UInt32(RENAME_EXCL)) == 0
+        else { throw Failure.unavailable }
     }
 
     static func configPath(home: URL) throws -> String {
