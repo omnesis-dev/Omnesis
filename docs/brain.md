@@ -741,18 +741,20 @@ the gateway moves its next review forward. An ordinary organization pass
 still checks eligibility, exclusions and the current revision.
 
 A reply can also arrive before its page. On a current wiki publication the
-reader samples the first 12 priority claims, up to six references per claim
-and 12 distinct originals. It checks up to 12 reply links per original in
-reverse insertion order. Where a source describes exact message identifiers
+reader selects up to 12 of the first 48 priority claims, taking unsupported
+questions first. It checks up to six references per claim and 12 distinct
+originals, following at most 12 reply links per original in reverse insertion
+order. Where a source describes exact message identifiers
 it can also check threads with up to eight entries, including ineligible
 ones. A match needs the same account and stream. Ordinary navigation keeps
 its larger limit.
 
 When neither link nor thread identifies a screened reply, the reader can
 reconsider one short status from another channel. It tries up to two open
-questions, each with one original as context. The question, request title
-and response title must share a distinctive reference and at least two
-subject words. It looks among the latest 32 screened organization decisions
+questions that each cite a single original as context and contain a distinctive
+reference and at least two subject words. Generic questions use neither of
+these lookups. Both the request and response titles must share the reference
+and two of those words. It looks among the latest 32 screened organization decisions
 across all sources, once per batch of cue updates. A single candidate
 must postdate the request and contain a one-word outcome such as “Agreed.”
 Competing candidates, an explicit parent (even unresolved), a different

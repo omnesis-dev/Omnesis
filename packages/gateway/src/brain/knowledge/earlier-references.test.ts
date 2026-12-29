@@ -4,7 +4,7 @@
 import { expect, it, onTestFinished } from "vitest";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { upsertSourceDocumentProfiles } from "../../data/repositories/SourceDocumentProfileRepository.js";
-import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
+import { cueKey, prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
 import { listOrganizationAdmissions } from "./organization.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
@@ -20,7 +20,7 @@ function scene(
     at?: string;
     request?: string;
     question?: string;
-    genericFirst?: boolean;
+    before?: { text: string; modality?: "question" | "observation" }[];
     parent?: string;
   } = {},
 ) {
@@ -65,6 +65,18 @@ function scene(
     5: "2026-05-26",
   });
   function ask(expectedRevision = 0) {
+    const entries = [
+      ...(opts.before ?? []).map(({ text, modality }, i) => ({
+        id: "initial" + i,
+        text,
+        modality: modality ?? ("question" as const),
+      })),
+      {
+        id: "permit",
+        text: opts.question ?? "Has the optics permit NX/0841 been granted?",
+        modality: "question" as const,
+      },
+    ];
     saveKnowledgeNode(
       db,
       {
@@ -72,25 +84,15 @@ function scene(
         kind: "wiki",
         expectedRevision,
         title: "Optics permit",
-        markdown: `${opts.genericFirst ? '<claim id="initial" refs="source:request">Any news on this?</claim>\n\n' : ""}<claim id="permit" refs="source:request">${opts.question ?? "Has the optics permit NX/0841 been granted?"}</claim>`,
-        claims: [
-          ...(opts.genericFirst
-            ? [
-                {
-                  id: "initial",
-                  modality: "question" as const,
-                  epistemicStatus: "unsupported" as const,
-                  relations: { "source:request": "context" as const },
-                },
-              ]
-            : []),
-          {
-            id: "permit",
-            modality: "question",
-            epistemicStatus: "unsupported",
-            relations: { "source:request": "context" },
-          },
-        ],
+        markdown: entries
+          .map(({ id, text }) => `<claim id="${id}" refs="source:request">${text}</claim>`)
+          .join("\n\n"),
+        claims: entries.map(({ id, modality }) => ({
+          id,
+          modality,
+          epistemicStatus: "unsupported",
+          relations: { "source:request": "context" },
+        })),
         inputVersions: { "source:request": version("request") },
       },
       2,
@@ -154,13 +156,68 @@ it("checks a specific second question on the same request and accepts a shortene
   const { db, ask, status } = scene({
     question: "Has the optics permit application NX0841 been granted?",
     request: "Optics permit application NX0841",
-    genericFirst: true,
+    before: [{ text: "Any news on this?" }],
   });
   ask();
   const updates = prepareKnowledgeCues(db);
   expect(updates.flatMap((u) => u.replies ?? [])).toMatchObject([
     { id: "status", parent: "request", via: "reference" },
   ]);
+  publishKnowledgeCues(db, updates);
+  expect(status()).toEqual({ status: "gated", due: 0 });
+});
+
+it("spends neither title lookup on generic questions", () => {
+  const { db, ask, status, match } = scene({
+    before: [
+      { text: "Any news on this?" },
+      { text: "Who should I ask about access?" },
+      { text: "Is the optics permit NX0842 active?" },
+    ],
+  });
+  ask();
+  const updates = prepareKnowledgeCues(db);
+  expect(updates.flatMap((u) => u.replies ?? [])).toMatchObject([
+    { id: "status", parent: "request", via: "reference" },
+  ]);
+  publishKnowledgeCues(db, updates);
+  expect(status()).toEqual({ status: "gated", due: 0 });
+  expect(match()).toMatchObject([{ claimId: "permit", reason: "open_question" }]);
+});
+
+it("tries only two plausible references without reading the recent window for a third", () => {
+  const { db, ask, status } = scene({
+    before: [
+      { text: "Is the optics permit NX0842 active?" },
+      { text: "Is the optics permit NX0843 active?" },
+    ],
+  });
+  ask();
+  const { statements, stop } = recordStatements(db);
+  const updates = prepareKnowledgeCues(db);
+  stop();
+  expect(
+    [...statements.keys()].some((sql) =>
+      sql.includes("INDEXED BY knowledge_coverage_organization"),
+    ),
+  ).toBe(false);
+  expect(updates.flatMap((u) => u.replies ?? [])).toEqual([]);
+  publishKnowledgeCues(db, updates);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
+it("looks at open questions ahead of unsettled observations without reordering the cue index", () => {
+  const { db, ask, status } = scene({
+    before: Array.from({ length: 12 }, (_, i) => ({
+      text: "Inspection checklist item " + i + " pending.",
+      modality: "observation",
+    })),
+  });
+  ask();
+  const updates = prepareKnowledgeCues(db);
+  expect(updates[0]?.keys.slice(0, 4)).toEqual(
+    ["optics", "permit", "inspection", "nx0841"].map(cueKey),
+  );
   publishKnowledgeCues(db, updates);
   expect(status()).toEqual({ status: "gated", due: 0 });
 });

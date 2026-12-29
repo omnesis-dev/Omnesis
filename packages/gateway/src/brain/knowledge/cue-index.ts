@@ -247,17 +247,18 @@ export function prepareKnowledgeCues(db: Db, excluded: readonly string[] = []): 
     return pending.map(({ ticket, id, title, withdrawn, wiki, changedAt, revision }) => {
       if (withdrawn) return { ticket, revision, id, keys: [] };
       const keys = new Set(routingTerms(title).slice(0, 12));
-      const current = claims.all(id);
-      const replies = wiki ? revisit?.(id, revision, changedAt, current) : undefined;
-      const rows = current.map((row) =>
-        routingTerms(row.text).sort(
+      const rows = claims.all(id).map(({ id, question, text }) => ({
+        id,
+        question,
+        terms: routingTerms(text).sort(
           (a, b) =>
             Number(isRoutingReference(b)) - Number(isRoutingReference(a)) || b.length - a.length,
         ),
-      );
+      }));
+      const replies = wiki ? revisit?.(id, revision, changedAt, rows) : undefined;
       for (let i = 0; i < 64 && keys.size < PER_NODE; i++) {
         let found = false;
-        for (const terms of rows) {
+        for (const { terms } of rows) {
           const term = terms[i];
           if (!term) continue;
           found = true;

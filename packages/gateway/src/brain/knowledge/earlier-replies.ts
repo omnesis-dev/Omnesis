@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { earlierReferenceReader } from "./earlier-references.js";
+import { earlierReferenceReader, referenceSubject } from "./earlier-references.js";
 import { messageReplies, prepareStandaloneMessage } from "./message-replies.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
@@ -69,8 +69,7 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
   const header = originalHeader(db, excluded);
   const unlinked = standalone(db, excluded);
   let byReference: ReturnType<typeof earlierReferenceReader> | undefined;
-  // Bound both legs before filtering. Resolve the claims in the same
-  // priority order as the cue reader, with unanswered questions first.
+  // Bound both legs before filtering.
   const dependencies = db.prepare<
     [string, string],
     { target_id: string; target_kind: string; input_version_json: string; relation: string }
@@ -94,17 +93,22 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
     node: string,
     pageRevision: number,
     changedAt: number,
-    claims: readonly { id: string; question: number; text: string }[],
+    claims: readonly { id: string; question: number; terms: readonly string[] }[],
   ) => {
     const parents = new Set<string>();
-    const sampled = claims.slice(0, 12).map((claim) => {
-      const all = dependencies.all(node, claim.id);
-      return {
-        claim,
-        single: all.length === 1,
-        refs: all.filter((d) => d.target_kind === "source"),
-      };
-    });
+    // Preserve the posting order. Only the bounded dependency walk needs
+    // unsupported questions ahead of other unsettled claims.
+    const sampled = claims
+      .toSorted((a, b) => b.question - a.question)
+      .slice(0, 12)
+      .map((claim) => {
+        const all = dependencies.all(node, claim.id);
+        return {
+          claim,
+          single: all.length === 1,
+          refs: all.filter((d) => d.target_kind === "source"),
+        };
+      });
     // A citation in another sampled claim already brought it to this page.
     const seen = new Set(sampled.flatMap(({ refs }) => refs.map((d) => d.target_id)));
     const result: EarlierReply[] = [];
@@ -155,11 +159,17 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
           claim.question &&
           dep.relation === "context" &&
           questions.length < MAX_EARLIER_REPLIES
-        )
-          questions.push(() => {
-            const id = (byReference ??= earlierReferenceReader(db, header))(claim.text, parent);
-            if (id && unlinked(id)) for (const entry of screen([id])) consider(entry, "reference");
-          });
+        ) {
+          // A generic question cannot identify an unlinked reply. Use its
+          // existing cue terms before spending either title lookup.
+          const asked = referenceSubject(claim.terms);
+          if (asked)
+            questions.push(() => {
+              const id = (byReference ??= earlierReferenceReader(db, header))(asked, parent);
+              if (id && unlinked(id))
+                for (const entry of screen([id])) consider(entry, "reference");
+            });
+        }
         if (parents.has(parent)) continue;
         parents.add(parent);
         for (const entry of screen(inbound.all(parent, LINK_WINDOW).map((row) => row.id))) {

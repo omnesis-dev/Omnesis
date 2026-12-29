@@ -9,8 +9,7 @@ import type Database from "better-sqlite3";
 
 // A one-word answer can arrive through another channel before the
 // question exists. Never rely on a year, a bare number or competing codes.
-function subject(text: string) {
-  const terms = routingTerms(text);
+export function referenceSubject(terms: readonly string[]) {
   const [code, other] = terms.filter(isRoutingReference);
   if (other || !code || !/^\p{L}{2,}\p{Nd}{3}/u.test(code) || /^\p{L}+(?:19|20)\d{2}$/u.test(code))
     return;
@@ -49,7 +48,7 @@ export function earlierReferenceReader(
     WHERE id=? AND octet_length(title)<=512 AND octet_length(source_created_at)<=64`);
   function lookup(id: string) {
     const row = read.get(id);
-    const labels = row && subject(row.title);
+    const labels = row && referenceSubject(routingTerms(row.title));
     return row && labels && { id, ...labels, at: Date.parse(row.at ?? "") };
   }
   function readRecent() {
@@ -59,9 +58,7 @@ export function earlierReferenceReader(
       .flatMap(({ id, revision }) => (header(id)?.revision === revision ? (lookup(id) ?? []) : []));
   }
   let candidates: ReturnType<typeof readRecent> | undefined;
-  return (question: string, parent: string) => {
-    const asked = subject(question);
-    if (!asked) return;
+  return (asked: NonNullable<ReturnType<typeof referenceSubject>>, parent: string) => {
     const request = lookup(parent);
     if (request?.code !== asked.code) return;
     const topics = request.topic.filter((t) => asked.topic.includes(t));
