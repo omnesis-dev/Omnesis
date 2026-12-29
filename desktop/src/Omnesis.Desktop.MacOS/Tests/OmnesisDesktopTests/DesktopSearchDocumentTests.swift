@@ -21,6 +21,19 @@ final class DesktopSearchDocumentTests: XCTestCase {
         XCTAssertEqual(DesktopPlainFailure.message(other, fallback: "Failed"), "Failed")
     }
 
+    func testAFullLibraryDiskIsNamedWithoutTheLibrarysFigures() {
+        let figures = "need ~4.8 MB, but only 0 B is free in /Volumes/Example Disk"
+        let refused = DesktopAPIError.refusal(status: 507, code: nil, message: figures)
+        let served = GatewayClient.Error.serverError(status: 507, body: figures)
+        let expected = "The computer that keeps your library doesn’t have enough free space. Free some space, then try again."
+        XCTAssertEqual(refused.localizedDescription, expected)
+        XCTAssertEqual(DesktopFailureNotice.message(for: refused.localizedDescription, libraryOpen: true), expected)
+        XCTAssertEqual(DesktopPlainFailure.message(refused, fallback: "Failed"), expected)
+        XCTAssertEqual(DesktopPlainFailure.message(served, fallback: "Failed"), expected)
+        let plain = DesktopAPIError.refusal(status: 507, code: nil, message: "Storage limit reached.")
+        XCTAssertEqual(DesktopPlainFailure.message(plain, fallback: "Failed"), "Storage limit reached.")
+    }
+
     func testSearchResultWithoutOriginalLinkOpensTheCompleteIndexedDocument() async throws {
         let fixture = try await ScriptedAgentFixture.start()
         defer { fixture.stop() }

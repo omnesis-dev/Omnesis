@@ -11,7 +11,10 @@ import UniformTypeIdentifiers
 struct DesktopRecoveryView: View {
     var loadStatus = true
     @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var importing = false
+    /// Opened because this Mac's key is gone: using a saved recovery key is all this page can do.
+    @State private var withoutKey = false
     @State private var importFile: BridgeValue?
     @State private var importFileName: String?
     @State private var importCode = ""
@@ -26,12 +29,12 @@ struct DesktopRecoveryView: View {
 
     var body: some View {
         DesktopPage(
-            title: importing ? "Restore with a recovery file" : "Recovery key",
-            subtitle: importing ? "Use the recovery file and code you saved for this library." :
+            title: restoring ? "Restore with a recovery file" : "Recovery key",
+            subtitle: restoring ? "Use the recovery file and code you saved for this library." :
                 "Lets you unlock a backup if this Mac’s key is ever lost.",
             width: DesktopDesignTokens.Layout.formWidth
         ) {
-            if pending == nil, !importing, error == nil, let failure = store.failure {
+            if pending == nil, !restoring, error == nil, let failure = store.failure {
                 DesktopStatusCard(
                     kind: .failed,
                     title: DesktopFailureNotice.isPlain(failure) ? failure : "Omnesis couldn’t check your recovery key."
@@ -43,7 +46,7 @@ struct DesktopRecoveryView: View {
                 .accessibilityIdentifier("recovery-protection-error")
             } else {
                 content
-                if let message = error ?? store.failure {
+                if let message = error ?? shownFailure {
                     DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.isPlain(message) ? message : retryMessage)
                         .accessibilityIdentifier("recovery-protection-error")
                 }
@@ -65,11 +68,16 @@ struct DesktopRecoveryView: View {
             codeSaved = false
             error = "That took longer than five minutes, so nothing was changed. Start again when you’re ready."
         }
-        .onAppear { if loadStatus { store.command("recoveryStatus") } }
-        .onAppear { store.recoveryImportOutcome = nil }
+        .onAppear {
+            store.recoveryImportOutcome = nil
+            store.recoveryImportFailure = nil
+            // Without the library's key there is no recovery key to check or create, only one to use.
+            withoutKey = store.state.libraryKeyMissing
+            if withoutKey { importing = true } else if loadStatus { store.command("recoveryStatus") }
+        }
         .onDisappear { importCode = ""
             importFile = nil
-            if importing, store.busy { store.command("cancel") }
+            if pending == "import", store.recoveryImportOutcome == nil, store.busy { store.command("cancel") }
             cancelDraft()
         }
         .alert("Replace your recovery key?", isPresented: $confirmReplace) {
@@ -78,6 +86,16 @@ struct DesktopRecoveryView: View {
         } message: {
             Text("New backups use the new key. Keep your old file and code for older backups.")
         }
+    }
+
+    private var restoring: Bool {
+        importing || store.state.libraryKeyMissing
+    }
+
+    /// The reason the page before this one gives for the missing key is not a failure of this page.
+    private var shownFailure: String? {
+        if restoring, let refusal = store.recoveryImportFailure { return refusal }
+        return store.state.libraryKeyMissing && store.failure == store.state.message ? nil : store.failure
     }
 
     private var retryMessage: String {
@@ -97,7 +115,7 @@ struct DesktopRecoveryView: View {
             ) {
                 Button("Reconnect") { store.command("connect") }.buttonStyle(DesktopButtonStyle(primary: true))
             }
-        } else if importing {
+        } else if restoring {
             restore
         } else if store.recoverySaved {
             DesktopStatusCard(kind: .ready, title: "Your recovery key is saved", message: "Keep the file and the code in separate safe places.")
@@ -212,14 +230,16 @@ struct DesktopRecoveryView: View {
                     importFileName = nil
                     error = nil
                     if pending == "import" { store.failure = nil }
+                    store.recoveryImportFailure = nil
                     pending = nil
-                    importing = false
+                    if withoutKey { dismiss() } else { importing = false }
                 }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
                     .accessibilityIdentifier("recovery-import-cancel")
                 Spacer()
                 Button(working("import", "Restore Access", "Restoring…")) {
                     guard let importFile, !store.busy else { return }
                     pending = "import"
+                    store.recoveryImportFailure = nil
                     store.command("recoveryImport", params: ["envelope": importFile, "recoveryCode": .string(importCode)])
                     importCode = ""
                 }
@@ -270,7 +290,9 @@ struct DesktopRecoveryView: View {
 
     private func report(_ failure: Error) {
         DesktopFailureNotice.record(failure.localizedDescription)
-        error = "That file couldn’t be saved there. Choose another place."
+        error = (failure as? POSIXError)?.code == .EEXIST
+            ? "A file with that name is already there. Choose another name."
+            : "That file couldn’t be saved there. Choose another place."
     }
 
     private func cancelDraft() {

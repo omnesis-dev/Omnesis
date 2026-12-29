@@ -179,7 +179,7 @@ final class DesktopImageSearchTests: XCTestCase {
          "timing":{"totalMs":41},"stages":{"image":{"status":"ok","candidates":12}}}
         """.utf8))
         XCTAssertEqual(response.results.map(\.imageMatch), [true, false, false])
-        XCTAssertTrue(DesktopSearchView.report(response).contains("12 picture matches"))
+        XCTAssertEqual(DesktopSearchDiagnostics(response).stages.map { "\($0.title): \($0.text)" }, ["Image: 12 candidates"])
         let page = DesktopSearchView(
             initialQuery: "boats",
             initialCompletedQuery: "boats",

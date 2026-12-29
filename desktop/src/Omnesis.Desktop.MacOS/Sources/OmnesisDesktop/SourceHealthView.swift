@@ -135,7 +135,7 @@ struct DesktopSourceHealthView: View {
 }
 
 /// The notes collection left for one source, one group per computer.
-private struct DesktopSourceNotesPage: View {
+struct DesktopSourceNotesPage: View {
     let source: DesktopSource
     let reports: [DesktopSourceHealth]
     let name: (String?) -> String

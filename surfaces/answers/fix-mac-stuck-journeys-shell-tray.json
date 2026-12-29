@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/tray"],
-  "owed": {
-    "linux-windows": "Say in the tray menu that Sync Now or Pause did not work. The Mac app shows it as the status until the next try; collection-pause.ts only records the refusal."
-  }
-}

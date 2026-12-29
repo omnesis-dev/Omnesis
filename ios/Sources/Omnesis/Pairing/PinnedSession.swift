@@ -455,7 +455,7 @@ extension URLSessionConfiguration {
     /// loader queue, while the session's work queue may be releasing that timer. The app then
     /// crashes in `URLConnectionLoader::loadWithWhatToDo` (#2273). Without a cache both happen on
     /// the work queue. What the app wants to keep, it stores itself.
-    func withoutResponseCache() -> URLSessionConfiguration {
+    public func withoutResponseCache() -> URLSessionConfiguration {
         urlCache = nil
         requestCachePolicy = .reloadIgnoringLocalCacheData
         return self

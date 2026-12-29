@@ -21,6 +21,8 @@ final class RuntimeBridge {
     typealias InputClosure = @MainActor (FileHandle) throws -> Void
     var onEnvelope: ((BridgeEnvelope) -> Void)?
     var onFailure: ((String) -> Void)?
+    /// A process that answered and then ended in good order. Returns whether another one takes over.
+    var onOrderlyEnd: (() -> Bool)?
     var onApplicationOwnership: ((DesktopBackgroundApplicationOrigin.Evidence) -> Void)?
     var onStartupBlocked: ((DesktopBackgroundObserver.StartupBlock?) -> Void)?
     var onStartupStep: ((DesktopStartupStep) -> Void)?
@@ -88,6 +90,7 @@ final class RuntimeBridge {
         var reader: Task<Void, Never>?
         var active = true
         var reportedFailure = false
+        var answered = false
         var inputCloseAttempted = false
         var inputCloseError: Error?
         init(process: Process, incoming: Pipe, outgoing: Pipe, close: @escaping InputClosure) {
@@ -238,7 +241,7 @@ final class RuntimeBridge {
                 guard let owned else { return }
                 if let self, self.session === owned {
                     self.lastTermination = termination
-                    self.fail(owned, message: "Omnesis lost its background connection. Your library stays on disk.")
+                    self.ended(owned, termination)
                 }
                 owned.exit.finish(termination)
             }
@@ -283,6 +286,7 @@ final class RuntimeBridge {
                             let envelope = try JSONDecoder().decode(BridgeEnvelope.self, from: line)
                             let accepted = await MainActor.run { [weak self, owned] in
                                 guard let self, self.session === owned, owned.active else { return false }
+                                if envelope.id != nil { owned.answered = true }
                                 self.onEnvelope?(envelope)
                                 // An envelope callback can synchronously disconnect this session.
                                 return self.session === owned && owned.active
@@ -304,9 +308,16 @@ final class RuntimeBridge {
                     }
                 }
                 if !revoked {
+                    // Its output closes a moment before the process ends, and how it ended decides what follows.
+                    for _ in 0 ..< 20 {
+                        guard await MainActor.run(body: { owned.active && owned.process.isRunning }) else { break }
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
                     await MainActor.run { [weak self, owned] in
                         guard let self, self.session === owned else { return }
-                        self.fail(owned, message: "Omnesis lost its background connection. Your library stays on disk.")
+                        self.ended(owned, owned.process.isRunning ? nil : Termination(
+                            status: owned.process.terminationStatus, exitedNormally: owned.process.terminationReason == .exit
+                        ))
                     }
                 }
             } catch {
@@ -322,6 +333,19 @@ final class RuntimeBridge {
             }
         }
     }
+
+    private func ended(_ owned: Session, _ termination: Termination?) {
+        guard owned.active, !owned.reportedFailure else { return }
+        if termination?.clean == true, owned.answered, let onOrderlyEnd {
+            owned.reportedFailure = true
+            disconnect()
+            if !onOrderlyEnd() { onFailure?(Self.lost) }
+            return
+        }
+        fail(owned, message: Self.lost)
+    }
+
+    private static let lost = "Omnesis lost its background connection. Your library stays on disk."
 
     private func fail(_ owned: Session, message: String) {
         guard owned.active, !owned.reportedFailure else { return }

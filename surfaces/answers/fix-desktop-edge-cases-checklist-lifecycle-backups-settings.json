@@ -1,6 +1,0 @@
-{
-  "journeys": ["checklist", "lifecycle/backups", "settings"],
-  "owed": {
-    "macos": "Name why a copy could not be saved (app/files.ts writeProblem), and offer Reconnect in the checklist on a computer whose collecting the library no longer accepts."
-  }
-}

@@ -195,7 +195,7 @@ enum DesktopFailureNotice {
 
     /// A sentence the app wrote for people: short, one line, ending in a full stop, with no codes,
     /// paths, addresses or programmer punctuation.
-    static func isPlain(_ text: String) -> Bool {
+    nonisolated static func isPlain(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (8 ... 200).contains(trimmed.count), let first = trimmed.first, first.isUppercase,
               let last = trimmed.last, ".…!?".contains(last), !trimmed.contains("\n") else { return false }

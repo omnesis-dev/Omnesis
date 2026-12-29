@@ -15,7 +15,7 @@ struct DesktopSearchView: View {
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
     @State private var verbose = false
-    @State private var diagnostics: String?
+    @State private var diagnostics: DesktopSearchDiagnostics?
     @State private var searchTask: Task<Void, Never>?
     @State private var searchAttempt: UUID?
     @State private var error: String?
@@ -32,6 +32,7 @@ struct DesktopSearchView: View {
         initialQuery: String = "",
         initialCompletedQuery: String? = nil,
         initialResults: [SearchResultItem] = [],
+        initialDiagnostics: DesktopSearchDiagnostics? = nil,
         initialImageMatches: Int? = nil,
         context: DesktopAPIContext? = nil
     ) {
@@ -39,6 +40,8 @@ struct DesktopSearchView: View {
         _query = State(initialValue: initialQuery)
         _completedQuery = State(initialValue: initialCompletedQuery)
         _results = State(initialValue: initialResults)
+        _diagnostics = State(initialValue: initialDiagnostics)
+        _verbose = State(initialValue: initialDiagnostics != nil)
         _imageMatches = State(initialValue: initialImageMatches)
         _completedTerms = State(initialValue: DesktopHighlight.terms(initialCompletedQuery ?? ""))
     }
@@ -120,10 +123,6 @@ struct DesktopSearchView: View {
                         if completedQuery == trimmedQuery || searching { submit(imagesOnly: imagesOnly) }
                     }
             }
-            if let diagnostics, verbose, !searching, error == nil {
-                Text(diagnostics).font(DesktopDesignTokens.Typography.metadata)
-                    .foregroundStyle(DesktopTheme.secondary).textSelection(.enabled)
-            }
         }
     }
 
@@ -184,18 +183,19 @@ struct DesktopSearchView: View {
                 .accessibilityLabel("Searching")
         } else if results.isEmpty {
             if let completedQuery {
-                DesktopEmptyState(
-                    symbol: "text.magnifyingglass",
-                    title: "No results for “\(completedQuery)”",
-                    message: selectedTypes.isEmpty
-                        ? "Try fewer or different words, or a person’s name."
-                        : "Try fewer words, or search every source."
-                ) {
-                    if !selectedTypes.isEmpty {
-                        Button("Search every source") {
-                            select([])
-                        }.buttonStyle(DesktopButtonStyle())
+                if let diagnostics, verbose {
+                    ScrollView {
+                        VStack(spacing: DesktopDesignTokens.Space.section) {
+                            DesktopSearchDiagnosticsView(diagnostics: diagnostics)
+                            nothingFound(completedQuery)
+                        }
+                        .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
+                        .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+                        .padding(.bottom, DesktopDesignTokens.Layout.wideMargin)
+                        .frame(maxWidth: .infinity)
                     }
+                } else {
+                    nothingFound(completedQuery)
                 }
             } else if store.sourcesLoaded, store.sources.isEmpty {
                 DesktopEmptyState(
@@ -217,12 +217,16 @@ struct DesktopSearchView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                    if let diagnostics, verbose {
+                        DesktopSearchDiagnosticsView(diagnostics: diagnostics).padding(.bottom, DesktopDesignTokens.Space.medium)
+                    }
                     Text(results.count == 1 ? "1 result" : "\(results.count) results")
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         .padding(.leading, DesktopDesignTokens.Space.xSmall)
                     pictureMatches
                     DesktopRowList(items: results) { result in
-                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context) {
+                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context,
+                                               scores: verbose ? DesktopSearchDiagnostics.scores(result.scoreBreakdown) : "") {
                             navigator?.open(.document(DesktopDocumentSelection(
                                 id: result.documentId,
                                 title: result.title,
@@ -240,6 +244,22 @@ struct DesktopSearchView: View {
                 .frame(maxWidth: .infinity)
             }
             .opacity(searching ? 0.6 : 1)
+        }
+    }
+
+    private func nothingFound(_ query: String) -> some View {
+        DesktopEmptyState(
+            symbol: "text.magnifyingglass",
+            title: "No results for “\(query)”",
+            message: selectedTypes.isEmpty
+                ? "Try fewer or different words, or a person’s name."
+                : "Try fewer words, or search every source."
+        ) {
+            if !selectedTypes.isEmpty {
+                Button("Search every source") {
+                    select([])
+                }.buttonStyle(DesktopButtonStyle())
+            }
         }
     }
 
@@ -288,16 +308,6 @@ struct DesktopSearchView: View {
         ([query] + types.sorted().map { "source:\($0)" }).joined(separator: " ")
     }
 
-    static func report(_ response: SearchResponse) -> String {
-        var lines: [String] = []
-        if let ms = response.timing?.totalMs { lines.append("\(ms.formatted(.number.precision(.fractionLength(0...1)))) ms") }
-        if let count = response.timing?.bm25Candidates { lines.append("\(count.formatted()) keyword matches") }
-        if let count = response.timing?.vectorCandidates { lines.append("\(count.formatted()) semantic matches") }
-        if let count = response.stages?.image?.candidates { lines.append("\(count.formatted()) picture matches") }
-        if let model = response.models?.embedding ?? response.model { lines.append(model) }
-        return lines.isEmpty ? "No diagnostics were returned." : lines.joined(separator: " · ")
-    }
-
     private func search(imagesOnly: Bool) async {
         guard !Task.isCancelled, let context, context.isCurrent else { return }
         let searched = trimmedQuery
@@ -315,7 +325,7 @@ struct DesktopSearchView: View {
             let answer: DesktopSearchAnswer = try await context.request("POST", "search", body: body)
             let response = answer.response
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
-            diagnostics = detailed ? Self.report(response) : nil
+            diagnostics = detailed ? DesktopSearchDiagnostics(response) : nil
             results = response.results
             imageMatches = answer.imageMatches
             self.imagesOnly = imagesOnly
@@ -350,6 +360,8 @@ struct DesktopSearchResultRow: View {
     let terms: [String]
     let source: DesktopSourceIdentity
     var context: DesktopAPIContext?
+    /// The ranks and scores behind the result, while diagnostics are shown.
+    var scores = ""
     let open: () -> Void
     @State private var hovered = false
 
@@ -391,6 +403,10 @@ struct DesktopSearchResultRow: View {
                         if matched { DesktopImageMatchBadge() }
                         Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
                     }
+                    if !scores.isEmpty {
+                        Text(scores).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
                 // With Image Understanding the picture stands in for the icon instead.
@@ -405,7 +421,7 @@ struct DesktopSearchResultRow: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("Read \(result.title)")
-        .accessibilityValue([snippet, matched ? DesktopImageMatchBadge.label : "", metadata].filter { !$0.isEmpty }
+        .accessibilityValue([snippet, matched ? DesktopImageMatchBadge.label : "", metadata, scores].filter { !$0.isEmpty }
             .joined(separator: ", "))
         .accessibilityIdentifier("search-document-" + result.documentId)
     }

@@ -139,8 +139,8 @@ struct DesktopSwitchLibraryLink: View {
     @State private var flow: DesktopResetFlow
     private let title: String
 
-    init(role: DesktopResetRole) {
-        title = role == .home ? "Use a Library on Another Computer…" : "Use a Different Library…"
+    init(role: DesktopResetRole, title: String? = nil) {
+        self.title = title ?? (role == .home ? "Use a Library on Another Computer…" : "Use a Different Library…")
         _flow = State(initialValue: DesktopResetFlow(role: role, purpose: .switchLibrary))
     }
 

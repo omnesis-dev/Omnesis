@@ -116,8 +116,7 @@ struct DesktopRestoreBackupView: View {
                     if needsStart, let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if flow.busy || flow
-                .cancelling { DesktopActivityIndicator(flow.cancelling ? "Cancelling and checking the operation…" : "Working on the backup…") }
+            if let progress = flow.progress { DesktopActivityIndicator(progress) }
             HStack {
                 Button(flow.busy ? "Cancel operation" : needsStart ? "Finish Later" : "Close") {
                     let wasRunning = flow.busy

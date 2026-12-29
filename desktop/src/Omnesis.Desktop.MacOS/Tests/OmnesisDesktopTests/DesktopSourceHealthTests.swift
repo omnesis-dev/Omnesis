@@ -33,6 +33,20 @@ final class DesktopSourceHealthTests: XCTestCase {
         XCTAssertEqual(unknown.progress?.message, "Reading available items")
     }
 
+    func testACollectorsCodeForItsPassIsNotShown() throws {
+        func label(_ progress: String) throws -> String? {
+            try health(#"{"sourceId":"s","state":"syncing","progress":\#(progress)}"#).collectionProgress
+        }
+        let many = 10000.formatted()
+        XCTAssertEqual(try label(#"{"phase":"bootstrap","processed":900,"total":10000}"#), "900 of \(many)")
+        XCTAssertEqual(try label(#"{"phase":"edit-sweep"}"#), "Starting…")
+        XCTAssertEqual(
+            try label(#"{"phase":"reading","message":"Reading your library","processed":900,"total":10000}"#),
+            "Reading your library · 900 of \(many)"
+        )
+        XCTAssertEqual(try label(#"{"phase":"Checking files","message":" ","processed":3,"total":10}"#), "Checking files · 3 of 10")
+    }
+
     func testCollectionProgressStaysWithItsDevice() async throws {
         let source = try JSONDecoder().decode(DesktopSource.self, from: Data(
             #"{"id":"s","type":"invented","accountId":"a","enabled":true,"deviceId":"one","members":["one","two"]}"#.utf8

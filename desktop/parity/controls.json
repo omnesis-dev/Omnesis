@@ -88,23 +88,15 @@
   "macosOnly": [
     {
       "reason": "Why an answer failed, what to do about it and the technical text are three lines the Mac driver reads one by one; the shared pages show them as one failed turn.",
-      "controls": ["chat-failure-message", "chat-failure-remedy", "chat-failure-details"]
+      "controls": ["chat-failure-message", "chat-failure-details"]
     },
     {
-      "reason": "The shared account page has the same choice in a change of its own.",
-      "controls": ["account-other-library"]
+      "reason": "The shared notes page shows what came through a phone's share sheet in a change of its own.",
+      "controls": ["notes-shared-*", "notes-shared-retry"]
     },
     {
       "reason": "The shared checklist and Add a source lead to reconnecting in a change of their own.",
       "controls": ["setup-reconnect-collector", "finding-sources-reconnect"]
-    },
-    {
-      "reason": "The shared Welcome has the same choice in a change of its own.",
-      "controls": ["welcome-restore"]
-    },
-    {
-      "reason": "A page can be opened to let this Mac collect while no computer can take the source; the shared page has it in a change of its own.",
-      "controls": ["source-setup-start-collecting"]
     },
     {
       "reason": "The shared conversation item carries its menu itself, so the button has no name of its own.",
@@ -121,10 +113,6 @@
     {
       "reason": "Only the Mac app can cancel its own start, so only it has a page for a cancelled one.",
       "controls": ["startup-cancelled", "startup-cancelled-retry"]
-    },
-    {
-      "reason": "The Linux and Windows applications say why a library cannot start in a change of their own, under the same names. Remove this entry with it.",
-      "controls": ["library-start-failure", "library-start-restore"]
     },
     {
       "reason": "The Linux and Windows applications still owe a way to finish without collecting: surfaces/answers names it.",

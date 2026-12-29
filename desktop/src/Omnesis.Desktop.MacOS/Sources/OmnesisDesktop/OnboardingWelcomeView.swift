@@ -213,8 +213,7 @@ struct DesktopHomeChoiceStep: View {
         panel.directoryURL = parent
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         do {
-            try DesktopLibraryLocation.validateParent(folder)
-            parent = folder
+            parent = try DesktopLibraryLocation.resolveParent(folder)
         } catch {
             invalidFolder = true
         }

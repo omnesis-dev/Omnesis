@@ -12,7 +12,8 @@ struct SourceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceFlow
-    var fromCatalog = false
+    /// This page as the Add a source page opened it; nil when another page did.
+    var catalogPage: AnyHashable?
 
     private var preparing: Bool {
         !flow.complete && !flow.hasNoComputer && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
@@ -36,10 +37,8 @@ struct SourceSetupView: View {
         }
         .disabled(store.api !== flow.api)
         .onAppear {
-            let context = store.apiContext
-            flow.isCurrentAPI = { [weak owner = store, weak api = flow.api, weak context] in
-                api != nil && owner?.api === api && context?.isCurrent == true
-            }
+            flow.pages += 1
+            flow.isCurrentAPI = store.isCurrent(flow)
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.invalidatePresentation()
@@ -65,7 +64,14 @@ struct SourceSetupView: View {
             return .handled
         })
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
-        .onDisappear { Task { await flow.leave() } }
+        .onDisappear {
+            flow.pages -= 1
+            Task {
+                // A window that is made again for the same library opens this page again a moment later.
+                if store.isChosen(flow) { try? await Task.sleep(for: .seconds(2)) }
+                if flow.pages == 0 { await flow.leave() }
+            }
+        }
     }
 
     private var setup: some View {
@@ -253,11 +259,7 @@ struct SourceSetupView: View {
         return DesktopStatusCard(kind: .ready, title: outcome.title, message: outcome.message) {
             Button("Done") {
                 // Leave setup and the catalog together, preserving the page that opened them.
-                if fromCatalog, let navigator, navigator.path.count >= 2 {
-                    navigator.path.removeLast(2)
-                } else {
-                    dismiss()
-                }
+                guard let catalogPage, navigator?.closeWithOpener(id: catalogPage) == true else { return dismiss() }
             }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
         }.accessibilityIdentifier("source-setup-added")
     }

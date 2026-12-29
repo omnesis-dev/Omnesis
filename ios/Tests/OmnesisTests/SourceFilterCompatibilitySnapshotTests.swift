@@ -94,6 +94,7 @@ extension PreviewSnapshotTests {
             items: [
                 .init(id: "fictional-older", title: "Example project outline", reason: "older"),
                 .init(id: "fictional-unknown", title: "Example workshop notes", reason: "unknown"),
+                .init(id: "fictional-long", title: String(repeating: "A subject that never ends ", count: 40), reason: "unknown"),
             ],
             nextCursor: "fictional-page-two"
         )

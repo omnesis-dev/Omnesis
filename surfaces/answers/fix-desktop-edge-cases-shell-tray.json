@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/tray"],
-  "owed": {
-    "macos": "Say in the menu when Sync Now or Pause did not work. The change to DesktopStatusMenu.swift is in the open pull request fix/mac-stuck-journeys."
-  }
-}

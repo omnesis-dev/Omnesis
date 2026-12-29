@@ -51,6 +51,7 @@ final class DesktopStuckJourneyTests: XCTestCase {
             ("settings", "Your library’s settings are damaged", true),
             ("forbidden", "Omnesis can’t save in your library’s folder", false),
             ("full", "There isn’t enough free space on this Mac", false),
+            ("newer", "Your library needs a newer version of Omnesis", false),
         ] {
             let memory = DesktopSetupMemory(defaults: nil)
             memory.markCompleted()
@@ -64,6 +65,7 @@ final class DesktopStuckJourneyTests: XCTestCase {
                 XCTAssertTrue(try self.enabled("setup-settings", in: view))
                 XCTAssertEqual(try self.has("library-start-restore", in: view), restores)
                 if restores { XCTAssertTrue(try self.enabled("library-start-restore", in: view)) }
+                XCTAssertEqual(try self.has("update-get-omnesis", in: view), reason == "newer")
             }
         }
     }
