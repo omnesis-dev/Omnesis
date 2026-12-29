@@ -314,6 +314,13 @@ export function renderOrientationBriefs(input: readonly Item[], w: OrientationWi
     : [];
   // The optional calculation must never displace even one original.
   const earlier = background?.prior?.line;
+  // Only selected claims contribute a deadline. Several claims can cite
+  // the same source or use identifiers that are prefixes of one another.
+  const expiry = Math.min(
+    ...chosen.map((row) => row.entry.validUntil ?? Infinity),
+    background?.prior?.entry.validUntil ?? Infinity,
+  );
+  const validity = Number.isFinite(expiry) ? { validUntil: expiry } : {};
   const relations = [
     ...timing("Today", briefs.today, w.timeZone),
     ...timing("This week", briefs.week, w.timeZone),
@@ -321,7 +328,7 @@ export function renderOrientationBriefs(input: readonly Item[], w: OrientationWi
   if (relations.length) {
     const text = render(relations);
     if (text.length <= BRIEF_CHARACTERS)
-      return { briefs, text, proposals, earlier, timing: relations };
+      return { briefs, text, proposals, earlier, timing: relations, ...validity };
   }
-  return { briefs, text: render(), proposals, earlier };
+  return { briefs, text: render(), proposals, earlier, ...validity };
 }

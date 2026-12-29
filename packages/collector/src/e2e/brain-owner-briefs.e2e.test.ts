@@ -83,6 +83,12 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(initial).toContain(draft);
   expect(initial).toContain("loop:" + first);
   expect(initial).not.toContain(later);
+  // A one-turn request to use only the supplied material must suppress
+  // even an eligible task. The next turn still gets the live version.
+  const bare = await ask("Only use this message.");
+  expect(bare).not.toContain(draft);
+  expect(bare).not.toContain("loop:" + first);
+  expect(bare).not.toContain("## Brain highlights");
   await update(first, { action: "edit", title: revised });
   const second = await ask("second");
   expect(second).toContain(revised);
@@ -119,6 +125,6 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(after).not.toContain(draft);
   expect(after).not.toContain("## Brain highlights");
   expect(bench.conversationCalls.filter((c) => c.context.message.includes(greeting))).toHaveLength(
-    8,
+    9,
   );
 }, 180_000);

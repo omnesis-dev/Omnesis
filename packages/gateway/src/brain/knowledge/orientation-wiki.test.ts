@@ -5,11 +5,14 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
+import { PreemptBuffer } from "../../scheduler/preempt.js";
+import { prepareTurnContext, type TurnContextReads } from "../../agent/turn-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { orientationSourceBudget } from "./orientation-claims.js";
 import { orientationWindow } from "./orientation-clock.js";
+import { KNOWLEDGE_CONTEXT_READS } from "./context-reads.js";
 import { captureOwnerOrientation } from "./owner-orientation.js";
 import { ownerLifeOverview } from "./orientation-root.js";
 import { wikiCandidates } from "./orientation-wiki.js";
@@ -630,3 +633,43 @@ it("can consider an older topic via the cue index but cannot display it on its o
   db.prepare("UPDATE knowledge_nodes SET title='Moved elsewhere' WHERE id='address'").run();
   expect(candidates()).toEqual([]);
 });
+
+it.each(["brief", "overview", "dependency"] as const)(
+  "the %s expires in the dispatched prompt without a proposal or database write",
+  async (kind) => {
+    const end = now + 12000;
+    original("notice", recent);
+    const premise = ["source:notice"];
+    if (kind !== "overview") page("directory", premise, { validUntil: end });
+    if (kind === "overview") page("overview", premise, { validUntil: end }, "root");
+    if (kind === "dependency") page("overview", ["wiki:directory#claim:move"], {}, "root");
+    const flag = new PreemptBuffer().share();
+    const ownerRead = KNOWLEDGE_CONTEXT_READS.knowledgeOwnerOrientation;
+    let clock = now;
+    const reads: TurnContextReads = {
+      ownerClock: () => clock,
+      contextErasureGeneration: () => 0,
+      ownerOrientation: {
+        read: async (request) => ownerRead(db, request, flag),
+        retained: async (request) => ownerRead(db, { ...request, retainedOnly: true }, flag),
+        dataVersion: () => 1,
+        settings: () => ({ excludedSources: [], rootMaxChars: 8000 }),
+      },
+    };
+    const enabled = (feature: string) => feature === "brain" && kind === "brief";
+    const context = await prepareTurnContext(reads, { kind: "operator" }, "Hello", enabled, "UTC")!(
+      new AbortController().signal,
+    );
+    const allowed = context.guardStart!();
+    expect(context.systemPromptSection).toContain(statement);
+    expect(allowed()).toBe(true);
+    clock = end - 1;
+    expect(context.systemPromptSection).toContain(statement);
+    clock = end;
+    expect(context.systemPromptSection).not.toContain(statement);
+    expect(allowed()).toBe(false);
+    await context.refresh!();
+    clock = now;
+    expect(context.systemPromptSection).not.toContain(statement);
+  },
+);

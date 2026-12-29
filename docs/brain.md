@@ -1352,6 +1352,29 @@ calendar, communication and task capabilities. The full attribution,
 sensitive-data, operator and verification rules still apply. A request
 for live outside information stops at the limits of the indexed records.
 
+### Choosing an answer from the current message alone
+
+When the gateway recognizes an explicit request such as “Only use this
+message”, it omits the automatic profile, page suggestions, overview,
+highlights, reopened originals and live task, note or morning brief
+attachment for that owner turn. It learns no repeat shortcut from the
+exchange. The next ordinary question is eligible again. Recognition uses
+common phrases before a model runs and can miss or misinterpret a request.
+The conversation history, standing instructions, clock and normal tool
+permissions still apply. This wording cannot erase an earlier turn or
+replace access controls.
+
+The gateway checks selected profile statements and page suggestions
+separately from the overview, even if no highlights qualified. A source
+change, new challenge, withdrawal or time limit can withhold text before
+dispatch. Pending messages can be canceled. When a provider already holds
+the previous request, a continuation can confirm that the same profile
+and page text are still available. It cannot use a replacement as proof that
+the old text was valid. The checks cover requests up to the handoff to
+the network client. They cannot retract text already sent. Configure a
+direct Anthropic endpoint for dynamic turns, as redirects of those
+requests are refused.
+
 ### Opening an original on the first question
 
 On supported owner text turns, up to three relevant highlights can carry
@@ -1401,9 +1424,12 @@ source IDs, document IDs, revisions and keyed term digests in memory. It
 stores no extra copies of questions, answers or passages. Popularity decays
 by half each hour. Each group expires after six hours or at the local date
 boundary. A gateway restart clears the set. Deleting a conversation clears
-these hints across the service. A refused tool call, a failed part of a
+these hints across the service. A change to Lab permissions clears them too.
+A refused tool call, a failed part of a
 batch, a request for clarification or an analytics row citation disqualifies the exchange. Only complete
-groups of original documents can be reopened.
+groups of original documents can be reopened. Each citation must have
+come from the delivered body at the recorded revision. An excerpt alone,
+a title, a preview or a generated image description cannot teach a shortcut.
 
 A repeated reference number or overlapping terms can select one unambiguous
 group. At least one shared cue must also match a cited quote or title.

@@ -530,6 +530,25 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     invalidatesSourceCursors: false,
     up: createOrientationDeadlineIndex,
   },
+  {
+    key: "2026-12-29-knowledge-route-revision",
+    description: "Invalidate bound owner context on changed evidence routes",
+    invalidatesSourceCursors: false,
+    up(db) {
+      // A familiar document can challenge a second claim without a new
+      // source, discovery or wiki revision. Count decisions monotonically
+      // even when a transaction deletes and reuses the same key.
+      db.exec(
+        "INSERT OR IGNORE INTO knowledge_reconciliation_revisions(collection) VALUES('owner_routes')",
+      );
+      for (const op of ["INSERT", "UPDATE", "DELETE"]) {
+        db.exec(`CREATE TRIGGER IF NOT EXISTS knowledge_route_clock_${op.toLowerCase()}
+          AFTER ${op} ON knowledge_routing_hints BEGIN
+            UPDATE knowledge_reconciliation_revisions SET revision=revision+1 WHERE collection='owner_routes';
+          END`);
+      }
+    },
+  },
 ];
 
 /**

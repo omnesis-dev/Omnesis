@@ -57,6 +57,7 @@ export function pendingProofMarker(
     )
   )
     return WAITING_FOR_PROOF;
+  return;
 }
 
 /** An old verdict is equivalent only when neither its asserted meaning nor

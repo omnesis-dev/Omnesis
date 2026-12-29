@@ -2189,6 +2189,13 @@
           independent of your morning brief.
         </p>
         <p>
+          You can ask the agent to work from the message alone. When it recognizes a request such as
+          “Only use this message”, it skips automatic context for that turn, including the lists,
+          profile, live task or note details and previously cited originals. It can miss a request.
+          Earlier messages, standing instructions and tool permissions still apply. Start a new
+          conversation to leave the earlier messages behind.
+        </p>
+        <p>
           In ordinary text chat, the Brain can include the full text of up to three short originals
           inside the highlights when they match your question. A short calendar entry can include
           its location and any caveat on the last line. The agent can quote those records without
@@ -2199,8 +2206,9 @@
           reopen up to three short documents you saw cited earlier that day. It checks for changes
           before including their text in the model request. The gateway keeps these links in memory
           for up to six hours. This works in ordinary text conversations with HTTP chat, Responses
-          and Anthropic models. Deleting a conversation clears the links. A clarification request
-          creates no shortcut. A change of weekday can trigger a fresh lookup.
+          and Anthropic models. Deleting a conversation or changing Lab permissions clears the
+          links. A clarification request creates no shortcut. A change of weekday can trigger a
+          fresh lookup.
         </p>
         <p>
           The answering agent can retrieve maintained pages through its document tools. Page reads

@@ -693,6 +693,7 @@ describe("seeded-state artifacts", () => {
       "2026-12-28-knowledge-answer-witnesses",
       "2026-12-28-knowledge-answer-source-seeks",
       "2026-12-28-knowledge-compact-cues",
+      "2026-12-29-knowledge-route-revision",
     ];
     const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_cue_owners"];
     const first = {

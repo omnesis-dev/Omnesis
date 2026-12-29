@@ -463,6 +463,8 @@ export interface TurnInput {
     /** Bounded host revalidation of the original snapshot after a wait.
      * Never call on a continuation that inherits model input. */
     refresh?: () => Promise<void>;
+    /** Confirm access to inherited text. Never attach a new passage here. */
+    confirmInherited?: () => Promise<void>;
     /** Guard the bound prompt, or the portion carried by a previous response. */
     guardStart?: (scope?: "inherited") => () => boolean;
   };

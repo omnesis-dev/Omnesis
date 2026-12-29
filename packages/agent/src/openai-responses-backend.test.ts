@@ -278,6 +278,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       let allowed = true;
       let continuing = false;
       const refreshPhases: boolean[] = [];
+      let confirmed = false;
       for await (const event of newBackend().runTurn(
         baseInput({
           tools: [tool],
@@ -285,6 +286,9 @@ describe("OpenAIResponsesBackend.runTurn", () => {
           [dispatchContext]: {
             refresh: async () => {
               refreshPhases.push(continuing);
+            },
+            confirmInherited: async () => {
+              confirmed = true;
             },
             read: () => ({
               systemPrompt: "owner",
@@ -294,7 +298,9 @@ describe("OpenAIResponsesBackend.runTurn", () => {
               const atAdmission = continuing;
               return () =>
                 allowed &&
-                (scope === "inherited" || outcome !== "ingest" || atAdmission === continuing);
+                (outcome !== "ingest" ||
+                  atAdmission === continuing ||
+                  (scope === "inherited" && confirmed));
             },
             ...(outcome === "ingest"
               ? {
@@ -316,6 +322,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       }
       expect(refreshPhases).toContain(false);
       expect(refreshPhases).not.toContain(true);
+      if (outcome === "ingest") expect(confirmed).toBe(true);
       if (outcome === "revoked") {
         // The provider still has the old hint. Do not send a continuation
         // or count carrying that previous_response_id.

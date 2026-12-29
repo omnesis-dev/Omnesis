@@ -10,6 +10,7 @@ type Turn = Pick<ToolContext, "sessionId" | "messageId">;
 type Span = { offset: number; length: number };
 type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]> & {
   projection?: true;
+  bodyOnly?: true;
   captionDigest?: string;
 };
 // A reserved selector counts against capacity immediately. It has no proof
@@ -26,7 +27,7 @@ const MAX_FOCUSED_REFS_PER_TURN = 64;
 
 export type CitationReadResolution =
   /** Without `quote`: none was given, or it is from the picture's description and not the document. */
-  | { ok: true; quote?: string }
+  | { ok: true; quote?: string; bodyOnly?: true }
   | {
       ok: false;
       reason:
@@ -49,6 +50,7 @@ export class CitationReads {
       /** Optional live authority for a pre-opened body. Explicit reads stand alone. */
       valid?: () => boolean;
       sourceRevision?: string;
+      bodyOnly?: true;
       projection?: true;
       captionDigest?: string;
       projectionScope?: Snapshot["projectionScope"];
@@ -172,11 +174,13 @@ export class CitationReads {
   /** A search result, declined delivery or empty range cannot suppress
    * a later read. The gateway compares this with the live revision after
    * its searches finish. Citation resolution still checks the full view. */
-  deliveredSourceRevision(ctx: Turn, id: string): string | undefined {
+  deliveredSourceRevision(ctx: Turn, id: string, scope?: "whole"): string | undefined {
     const read = this.reads.get(this.key(ctx, id));
     return read &&
       (!read.valid || read.valid()) &&
-      (read.full || read.spans.some((span) => span.length > 0))
+      // A partial read may satisfy same-turn deduplication. It must
+      // never earn automatic disclosure of the rest on another turn.
+      (read.full || (scope !== "whole" && read.spans.some((span) => span.length > 0)))
       ? read.sourceRevision
       : undefined;
   }
@@ -223,7 +227,7 @@ export class CitationReads {
     ctx: ToolContext,
     result: DocumentPortResult,
     full: boolean,
-    span?: Span,
+    span?: Span & { bodyOnly?: true },
     valid?: () => boolean,
   ): boolean {
     const read = result.readSnapshot;
@@ -239,8 +243,15 @@ export class CitationReads {
         document.knowledgeContext)
         ? { ...read, projection: true }
         : read;
-    const digest = captionDigest(document);
-    if (digest) snapshot = { ...snapshot, captionDigest: digest };
+    if (span?.bodyOnly) {
+      // Metadata outside a selected quote stays out of later citation
+      // results, including the reference passed back to the model.
+      snapshot = { ...snapshot, bodyOnly: true };
+      span = { offset: span.offset, length: span.length };
+    } else {
+      const digest = captionDigest(document);
+      if (digest) snapshot = { ...snapshot, captionDigest: digest };
+    }
     const focused = snapshot.focusedAuthorities;
     const guarded = ctx.recallSnippets !== undefined || focused !== undefined;
     if (ctx.abortSignal?.aborted && (guarded || this.requiresRead(ctx, snapshot.documentId)))
@@ -338,6 +349,7 @@ export class CitationReads {
     this.reads.set(key, {
       version: snapshot.version,
       ...(valid ? { valid } : {}),
+      ...(snapshot.bodyOnly || (same && prior.bodyOnly) ? { bodyOnly: true } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(snapshot.projection ? { projection: true } : {}),
       ...(snapshot.captionDigest ? { captionDigest: snapshot.captionDigest } : {}),
@@ -387,7 +399,8 @@ export class CitationReads {
         reason: read.full ? "quote_mismatch" : "quote_required",
         full: read.full,
       };
-    return matchDocumentQuote(result.document, quote, read);
+    const matched = matchDocumentQuote(result.document, quote, read);
+    return matched.ok && read.bodyOnly ? { ...matched, bodyOnly: true } : matched;
   }
 }
 

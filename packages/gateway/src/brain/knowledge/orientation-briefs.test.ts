@@ -279,6 +279,10 @@ describe("historical context and original selection", () => {
     expect(show([update, older], ask).earlier?.[2]).toBe(older.text);
     const unrelated = dated("The weaver will visit the museum at noon.", "visit", false, "trip");
     expect(show([update, unrelated, older], ask).earlier).toBeUndefined();
+    const end = update.at + 120_000;
+    const timed = { ...older, validUntil: end };
+    expect(show([update, timed], ask).validUntil).toBe(end);
+    expect(show([update, unrelated, timed], ask).validUntil).toBeUndefined();
     for (const text of [
       "The weaver left the swatch on the front step.",
       "The weaver finished pressing the mottled swatch.",

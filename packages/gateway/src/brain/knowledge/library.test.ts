@@ -413,6 +413,16 @@ it.each([
   },
 );
 
+it("keeps an unchanged library cursor across updates to owner routes and unrelated collections", () => {
+  wiki("one");
+  wiki("two");
+  const first = readKnowledgeLibrary(db, { limit: 1 });
+  db.exec(`UPDATE knowledge_reconciliation_revisions SET revision=revision+1 WHERE collection='owner_routes';
+           INSERT INTO knowledge_reconciliation_revisions(collection) VALUES('another_consumer')`);
+  const next = readKnowledgeLibrary(db, { limit: 1, cursor: first.pageInfo.nextCursor! });
+  expect(next.items.map((row) => row.id)).toEqual(["one"]);
+});
+
 it("continues opt-in live paging while unrelated brain writes invalidate default strict cursors", () => {
   for (let i = 0; i < 6; i++) wiki(`page-${i}`);
   const firstLive = readKnowledgeLibrary(db, { consistency: "live", kind: "wiki", limit: 2 });

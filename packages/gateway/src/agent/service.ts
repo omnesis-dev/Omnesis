@@ -1196,6 +1196,7 @@ export class AgentService {
     this.knowledgeReads = this.useBrainKnowledgeMode !== "off";
     this.turnReads = {
       contextErasureGeneration: deps.contextErasureGeneration,
+      contextDispatchStamp: deps.contextDispatchStamp,
       profileSection: deps.profileSection,
       ownerClock: deps.ownerClock,
       ownerOrientation: this.knowledgeReads ? deps.ownerOrientation : undefined,
@@ -1651,9 +1652,13 @@ export class AgentService {
   private chatSessionContext(sessionId: string, base: string, origin?: ConversationOrigin) {
     const latest = latestDailyBrief(origin);
     return {
-      systemPrompt:
-        latest && this.dailyBriefContext ? `${base}\n\n${this.dailyBriefContext(latest)}` : base,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      systemPrompt: base,
+      // Keep the live brief inside the same optional boundary as a
+      // session's task or note. History keeps its original cutoff.
+      systemPromptSection: () =>
+        latest && this.dailyBriefContext
+          ? this.dailyBriefContext(latest)
+          : this.originPromptSection(sessionId),
       ...(origin?.kind === "daily_brief"
         ? {
             historyView: (history: ReadonlyArray<ChatMessage>) =>
@@ -1721,6 +1726,9 @@ export class AgentService {
 
   /** Text turns can adopt new tools on the next turn. A live provider cannot. */
   async refreshLabFeatures(): Promise<void> {
+    // A new grant cannot revive hints from before an opt-out, even
+    // if no owner chat took place while the feature was disabled.
+    this.returningEvidence.clear();
     const generation = ++this.labRefreshGeneration;
     this.refreshingLab = true;
     try {

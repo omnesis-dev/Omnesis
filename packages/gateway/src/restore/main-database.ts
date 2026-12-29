@@ -354,7 +354,7 @@ function olderCueSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean
     missing.every((name) => cues.has(name)) &&
     !db
       .prepare(
-        "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues')",
+        "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues','2026-12-29-knowledge-route-revision')",
       )
       .get()
   );

@@ -39,6 +39,8 @@ export interface OrientationCandidate {
   kind: "scheduled" | "deadline" | "update" | "task" | "open" | "fact";
   at: number;
   until?: number;
+  /** Exclusive assertion validity, independent of the event interval. */
+  validUntil?: number;
   allDay?: boolean;
   text: string;
   refs: string[];
@@ -59,6 +61,8 @@ export interface HighlightCandidate {
   companionId?: string;
 }
 export interface HighlightContext {
+  /** Exclusive expiry of a displayed assertion. Not part of the prompt. */
+  validUntil?: number;
   text: string;
   highlights: string;
   timing?: readonly string[];

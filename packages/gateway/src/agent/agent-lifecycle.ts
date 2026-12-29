@@ -65,7 +65,7 @@ import {
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
 import { readAnalyticsSchedule } from "../brain/knowledge/orientation-analytics.js";
-import { originalFence } from "./returning-store.js";
+import { originalFence, ownerDataVersion, ownerDispatchStamp } from "./returning-store.js";
 import {
   createExternalAnswerTools,
   resolveExternalAnswerContext,
@@ -432,7 +432,6 @@ export function createAgentService(
   const knowledgeReads = useBrainKnowledgeMode !== "off";
   const knowledgeContextReads =
     deps.knowledgeContextReads ?? directReadPort(KNOWLEDGE_CONTEXT_READS, db);
-  const dataVersion = db.prepare<[], { data_version: number }>("PRAGMA data_version");
   const allowVerifiedAnswers = useBrainKnowledgeMode === "check_stale_claims";
   /** The configured source types a run may reach; every type when unscoped. */
   const permittedSourceTypes = (authorization?: CorpusAuthorization): string[] => [
@@ -506,14 +505,17 @@ export function createAgentService(
     });
     return prompt;
   };
+  const contextDispatchStamp = ownerDispatchStamp(db);
   return new AgentService({
+    contextDispatchStamp,
     labEnabled: (id) => labFeatureEnabled(db, id),
     contextErasureGeneration: prepareDecisionPayloadErasureReader(db),
     ownerClock: deps.brainClock ?? Date.now,
     ownerOrientation: knowledgeReads
       ? {
           originalFence: originalFence(db),
-          dataVersion: () => dataVersion.get()?.data_version ?? -1,
+          dispatchStamp: contextDispatchStamp,
+          dataVersion: ownerDataVersion(db),
           settings: () => ({
             rootMaxChars:
               deps.getKnowledgeRootMaxChars?.() ?? BRAIN_DEFAULTS.knowledge.rootMaxChars,
@@ -528,15 +530,18 @@ export function createAgentService(
       : undefined,
     backendFactory,
     useBrainKnowledgeMode,
-    profileSection: async (query, signal) =>
-      renderProfileSection(
-        await readOwnerProfile(
-          knowledgeContextReads,
-          query,
-          deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
-          signal,
-        ),
-      ),
+    profileSection: async (query, signal) => {
+      const profile = await readOwnerProfile(
+        knowledgeContextReads,
+        query,
+        deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
+        signal,
+        (deps.brainClock ?? Date.now)(),
+      );
+      return typeof profile === "string"
+        ? renderProfileSection(profile)
+        : { ...profile, text: renderProfileSection(profile.text) };
+    },
     relatedOriginals: knowledgeReads
       ? (ids, focus, signal) => readRelatedOriginals(knowledgeContextReads, ids, focus, signal)
       : undefined,

@@ -204,10 +204,14 @@ export interface SendOptions {
     turn?: Pick<TurnInput, "sessionId" | "messageId">,
   ) => Promise<{
     systemPromptSection?: string;
+    /** Omit live conversation attachments such as the task being discussed. */
+    omitSessionSection?: boolean;
     modelNote?: string;
     sourcePassages?: SourcePassages;
     /** Revalidate the same private context after an admission or token-count wait. */
     refresh?: () => Promise<void>;
+    /** Confirm access to inherited text. Never attach a new passage here. */
+    confirmInherited?: () => Promise<void>;
     /** For inherited input, guard access separately from fresh instructions. */
     guardStart?: (scope?: "inherited") => () => boolean;
   }>;
@@ -387,8 +391,12 @@ export class AgentSession {
     return this.history;
   }
 
-  private turnPrompt(message: string, section?: string): string {
-    return [this.systemPrompt, section, this.systemPromptSection?.(message)]
+  private turnPrompt(message: string, section?: string, omitSessionSection = false): string {
+    return [
+      this.systemPrompt,
+      section,
+      omitSessionSection ? "" : this.systemPromptSection?.(message),
+    ]
       .filter(Boolean)
       .join("\n\n");
   }
@@ -647,7 +655,11 @@ export class AgentSession {
         // obligation to read again, even if the next turn has no Brain.
         turn.offeredOriginals = this.speaksFor?.kind === "operator" && !!context?.sourcePassages;
         const read = () => {
-          const systemPrompt = this.turnPrompt(text, context?.systemPromptSection);
+          const systemPrompt = this.turnPrompt(
+            text,
+            context?.systemPromptSection,
+            context?.omitSessionSection,
+          );
           const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
           return {
             systemPrompt,
@@ -668,6 +680,7 @@ export class AgentSession {
                     sourcePassages:
                       this.speaksFor?.kind === "operator" ? context.sourcePassages : undefined,
                     refresh: context.refresh,
+                    confirmInherited: context.confirmInherited,
                     guardStart: context.guardStart,
                   },
                 }

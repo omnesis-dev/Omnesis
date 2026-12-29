@@ -6,6 +6,7 @@ import { hostTimeZone, normalizeTimeZone, type AgentEvent } from "@omnesis/core"
 import { normalizeClockLabels } from "../brain/knowledge/calendar-cues.js";
 import { isRoutingReference, routingTerms } from "../brain/knowledge/cue-index.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
+import { withoutOwnerContext } from "./optional-context.js";
 import { openOriginals } from "./open-originals.js";
 import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
 import type { OriginalRead } from "./returning-store.js";
@@ -171,7 +172,7 @@ export class ReturningEvidence {
   }
 
   private start({ callerId, text, reads, allowed, documents, citations, timeZone }: Access) {
-    if (text.length > MAX_QUESTION_CHARS) return;
+    if (text.length > MAX_QUESTION_CHARS || withoutOwnerContext(text)) return;
     const source = reads.ownerOrientation;
     const fence = source?.originalFence;
     if (!source || !fence || !reads.contextErasureGeneration || !callerId || !allowed()) return;
@@ -188,6 +189,17 @@ export class ReturningEvidence {
       if (word === "this") return namedDates.has(words[i + 1] ?? "");
       return /\p{Nd}/u.test(word) || namedDates.has(word);
     });
+    // The cue index drops short words in many scripts. A capitalized
+    // name or abbreviation inside a question may still be the one
+    // distinction that matters. Preserve it only in the qualifier hash.
+    const original = text.normalize("NFKC");
+    for (const token of original.matchAll(
+      /(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}]{1,2}(?![\p{L}\p{M}\p{N}]|[-_/‐‑–]\p{N})/gu,
+    )) {
+      if (namedDates.has(token[0].toLowerCase())) continue;
+      const before = original.slice(0, token.index).trimEnd();
+      if (before && !/[.?!]$/u.test(before)) labels.push("short:" + token[0].toLowerCase());
+    }
     // Never discard a conflicting qualifier at the end of a long question.
     if (normalized.length > MAX_QUESTION_TERMS || labels.length > MAX_QUALIFIERS) return;
     const qualifiers = key(JSON.stringify(labels));
@@ -213,6 +225,7 @@ export class ReturningEvidence {
           qualifiers,
           generation,
           excludedSources,
+          day.resolvedOptions().timeZone,
           day.format(clock()),
           corpus,
         ]),
@@ -228,6 +241,7 @@ export class ReturningEvidence {
           generation === this.generation &&
           clock() >= start &&
           clock() - start < HOUR &&
+          (!route || clock() - route.at < 6 * HOUR) &&
           // Even a continuation must recheck these exact source versions.
           // Only the *new* instructions and quotes also depend on all the
           // other sources having stayed still throughout the tool call.
@@ -246,8 +260,24 @@ export class ReturningEvidence {
             openOriginals(turn, signal, documents, citations, current, route.rows)
         : undefined,
       excerpts: !route
-        ? (turn: Turn, signal: AbortSignal, view: HighlightContext) =>
-            openOriginals(turn, signal, documents, citations, current, view.candidates, view)
+        ? (
+            turn: Turn,
+            signal: AbortSignal,
+            view: HighlightContext,
+            selected: (mode?: "inherited") => boolean,
+          ) => {
+            // A dated assertion must qualify again on each later turn.
+            if (view.validUntil !== undefined) invalid = true;
+            return openOriginals(
+              turn,
+              signal,
+              documents,
+              citations,
+              (rows, mode) => current(rows, mode) && selected(mode),
+              view.candidates,
+              view,
+            );
+          }
         : undefined,
       observe: (event: AgentEvent) => {
         if (invalid) return;
@@ -273,7 +303,7 @@ export class ReturningEvidence {
           }
           if (event.type === "agent.citation") {
             const { documentId, ref, quote } = event.payload;
-            const revision = citations.deliveredSourceRevision(event.payload, documentId);
+            const revision = citations.deliveredSourceRevision(event.payload, documentId, "whole");
             if (
               !revision ||
               !quote?.trim() ||
@@ -313,7 +343,8 @@ export class ReturningEvidence {
             if (
               rows.some(
                 (r) =>
-                  citations.deliveredSourceRevision(event.payload, r.documentId) !== r.revision,
+                  citations.deliveredSourceRevision(event.payload, r.documentId, "whole") !==
+                  r.revision,
               )
             )
               return;

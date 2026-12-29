@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
 import {
@@ -555,6 +555,234 @@ describe("AnthropicBackend", () => {
       expect(calls[1]![1]).not.toHaveProperty("maxRetries");
       expect(Object.getOwnPropertySymbols(calls[0]![0])).toEqual([]);
     }
+  });
+
+  describe("SDK transport", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    function endpoint(url: string | URL | Request) {
+      return (url instanceof Request ? url.url : String(url)).endsWith("/count_tokens")
+        ? "count"
+        : "generate";
+    }
+
+    // Exercise SDK serialization, asynchronous request preparation and SSE parsing.
+    // Only the final fetch is replaced. Never capture authentication headers.
+    function scriptedSdk(scripts: RawMessageStreamEvent[][], redirect = false) {
+      const sent: { endpoint: string; redirect: RequestInit["redirect"]; body: string }[] = [];
+      vi.stubEnv("ANTHROPIC_BASE_URL", "https://example.invalid");
+      vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", undefined);
+      vi.stubEnv("ANTHROPIC_LOG", "off");
+      vi.stubGlobal("fetch", async (url: URL | string | Request, init?: RequestInit) => {
+        const method = endpoint(url);
+        sent.push({ endpoint: method, redirect: init?.redirect, body: String(init?.body) });
+        // Fetch in error mode rejects before replaying a 307/308 body.
+        if (redirect && init?.redirect === "error") throw new TypeError("redirect rejected");
+        if (method === "count") return Response.json({ input_tokens: 30 });
+        const events = scripts.shift();
+        if (!events) throw new Error("script exhausted");
+        return new Response(
+          events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      });
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test" });
+      return { backend, sent };
+    }
+
+    it.each([
+      { stage: "count", plan: ["count"] },
+      { stage: "recount", plan: ["count", "count"] },
+      { stage: "generation", plan: ["count", "generate"] },
+      { stage: "tool count", plan: ["count", "generate", "count"] },
+      { stage: "tool continuation", plan: ["count", "generate", "count", "generate"] },
+    ])("stops a revoked $stage after serialization and before fetch", async ({ stage, plan }) => {
+      const { backend, sent } = scriptedSdk([
+        toolUseStream("read", { query: "fixture" }),
+        textOnlyStream(["done"]),
+      ]);
+      const { default: Anthropic } = await import("@anthropic-ai/sdk");
+      const build = Anthropic.prototype.buildRequest;
+      let revision = 0;
+      let withheld = "";
+      const built: string[] = [];
+      vi.spyOn(Anthropic.prototype, "buildRequest").mockImplementation(async function (
+        this: InstanceType<typeof Anthropic>,
+        ...args
+      ) {
+        const result = await build.call(this, ...args);
+        // Revoke exactly once. A fallback generation after a denied count
+        // would acquire a new stamp and be visible on the wire.
+        built.push(endpoint(result.url));
+        if (built.length === plan.length) {
+          withheld = String(result.req.body);
+          revision++;
+        }
+        return result;
+      });
+      const confirm = vi.fn();
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        ctx.deliverDocumentRead!("document", delivered);
+        return {
+          kind: "document",
+          ref: { documentId: "document", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "document", content: "original text" },
+        };
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            tools: [tool],
+            [dispatchContext]: {
+              guardStart() {
+                const admitted = revision;
+                return () => revision === admitted;
+              },
+              read: () => ({
+                systemPrompt: stage === "recount" && sent.length ? "updated" : "initial",
+                userMessage: "question",
+              }),
+              sourcePassages: () => ({ section: "private passage", confirm }),
+            },
+          }),
+        ),
+      );
+      expect(built).toEqual(plan);
+      expect(withheld).toContain("private passage");
+      if (stage === "recount") expect(withheld).toContain("updated");
+      if (stage.startsWith("tool")) expect(withheld).toContain("original text");
+      expect(sent.map((request) => request.endpoint)).toEqual(plan.slice(0, -1));
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      expect(JSON.stringify(events)).not.toContain("private passage");
+      expect(confirm).toHaveBeenCalledTimes(stage.startsWith("tool") ? 1 : 0);
+      expect(delivered).not.toHaveBeenCalled();
+    });
+
+    it("isolates simultaneous permissions on one backend and preserves ordinary fetch", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["first"]), textOnlyStream(["ok"])]);
+      await Array.fromAsync(backend.runTurn(baseInput()));
+      expect(sent.map((call) => call.redirect)).toEqual([undefined, undefined]);
+      sent.length = 0;
+      const timeline: string[] = [];
+      const run = (name: string, allowed: boolean) =>
+        Array.fromAsync(
+          backend.runTurn(
+            baseInput({
+              sessionId: name,
+              [dispatchContext]: {
+                read: () => ({ systemPrompt: name, userMessage: "question" }),
+                guardStart() {
+                  timeline.push(name);
+                  return () => {
+                    timeline.push("checked");
+                    return allowed;
+                  };
+                },
+              },
+            }),
+          ),
+        );
+      const [withheld, delivered] = await Promise.all([
+        run("withdrawn", false),
+        run("valid", true),
+      ]);
+      expect(timeline.slice(0, 2)).toEqual(["withdrawn", "valid"]);
+      expect(withheld.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      expect(delivered.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(sent.map((call) => call.endpoint)).toEqual(["count", "generate"]);
+      for (const call of sent) {
+        expect(call.body).toContain("valid");
+        expect(call.body).not.toMatch(/withdrawn|dispatchContext|guardStart/);
+        expect(call.redirect).toBe("error");
+      }
+    });
+
+    it("binds fresh permission for a changed recount and the eventual generation", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["ok"])]);
+      let updated = false;
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                updated = sent.length > 0;
+              },
+              guardStart() {
+                const start = sent.length;
+                return () => start === sent.length;
+              },
+              read: () => ({
+                systemPrompt: updated ? "updated" : "initial",
+                userMessage: "hi",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(sent.map((call) => call.endpoint)).toEqual(["count", "count", "generate"]);
+      expect(sent.map((call) => call.body.includes("updated"))).toEqual([false, true, true]);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    });
+
+    it.each(["snapshot", "read", "revocation", "check"])(
+      "fails closed at the injected boundary on a permission failure during %s",
+      async (phase) => {
+        const { client, calls, countCalls } = stubClient([textOnlyStream(["unexpected"])], [30]);
+        const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+        let revision = 0;
+        const events = await Array.fromAsync(
+          backend.runTurn(
+            baseInput({
+              [dispatchContext]: {
+                guardStart() {
+                  if (phase === "snapshot") throw new Error("private detail");
+                  const admitted = revision;
+                  return () => {
+                    if (phase === "check") throw new Error("private detail");
+                    return admitted === revision;
+                  };
+                },
+                read() {
+                  if (phase === "read") throw new Error("private detail");
+                  if (phase === "revocation") revision++;
+                  return { systemPrompt: "private detail", userMessage: "hi" };
+                },
+              },
+            }),
+          ),
+        );
+        expect(countCalls).toHaveLength(0);
+        expect(calls).toHaveLength(0);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+        expect(JSON.stringify(events)).not.toContain("private detail");
+      },
+    );
+
+    it("rejects redirects for both count and generation, including after count failure", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["unexpected"])], true);
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private label", userMessage: "question" }),
+              guardStart: () => () => true,
+            },
+          }),
+        ),
+      );
+      expect(sent).toMatchObject([
+        { endpoint: "count", redirect: "error" },
+        { endpoint: "generate", redirect: "error" },
+      ]);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(JSON.stringify(events)).not.toContain("private label");
+    });
   });
 
   it.each(["system", "note", "still large", "moving"] as const)(

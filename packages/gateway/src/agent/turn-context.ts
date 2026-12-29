@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
 import { createLogger, hostTimeZone, normalizeTimeZone } from "@omnesis/core";
+import { withoutOwnerContext } from "./optional-context.js";
 import { renderCallerZoneBlock } from "./system-prompt.js";
 import type {
   HighlightContext,
@@ -34,10 +36,96 @@ interface OwnerOrientation {
   ) => Promise<string | HighlightContext>;
   /** Always sampled on the same gateway reader, outside the worker transaction. */
   dataVersion: () => number;
+  /** Optional narrower generation for an already bound transport. */
+  dispatchStamp?: () => string | undefined;
   settings: () => Pick<OwnerOrientationRequest, "rootMaxChars" | "excludedSources">;
 }
 
+function dispatchStamp(source: OwnerOrientation) {
+  try {
+    return source.dispatchStamp?.();
+  } catch {
+    // A partial store has no precise stamp. Keep its stronger
+    // connection-wide check rather than rejecting a bare request.
+    return;
+  }
+}
+
+type TimedSection = { text: string; validFrom?: number; validUntil?: number };
+type SectionRead = (stop: AbortSignal) => string | TimedSection | Promise<string | TimedSection>;
+
+// Profile and page leads are independent of the overview. In particular,
+// turning the Brain off cannot freeze a profile or defeat its expiry.
+// Capture a dispatch stamp across the read, not after waiting for peers.
+async function prepareSection(
+  read: SectionRead,
+  stamp: (() => string | undefined) | undefined,
+  clock: () => number,
+  allowed: () => boolean,
+  signal: AbortSignal,
+  lifetime: AbortSignal,
+) {
+  const generation = () => (stamp ? stamp() : "");
+  const capture = async (stop: AbortSignal) => {
+    if (stop.aborted || !allowed()) return;
+    const revision = generation();
+    if (revision === undefined) return;
+    const result = await read(stop);
+    const section = typeof result === "string" ? { text: result } : result;
+    if (!section.text || stop.aborted || !allowed() || revision !== generation()) return;
+    return { ...section, revision };
+  };
+  const initial = await capture(signal);
+  if (!initial) return;
+  let snapshot: typeof initial | undefined = initial;
+  const inTime = (now: number) =>
+    (initial.validFrom === undefined || now >= initial.validFrom) &&
+    (initial.validUntil === undefined || now < initial.validUntil);
+  const visible = () => {
+    try {
+      return !!snapshot && allowed() && inTime(clock()) && snapshot.revision === generation();
+    } catch {
+      return false;
+    }
+  };
+  return {
+    read: () => (visible() ? initial.text : ""),
+    guard(inherited: boolean) {
+      if (!visible()) return;
+      const bound = snapshot;
+      // A provider may already hold this text. For that chain alone,
+      // revalidating the identical section and deadlines is sufficient.
+      return () => (inherited || bound === snapshot) && visible();
+    },
+    async refresh() {
+      if (!snapshot || visible()) return;
+      snapshot = undefined;
+      try {
+        if (!allowed() || !inTime(clock())) return;
+        const stop = AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
+        const same = await Promise.race([
+          capture(stop),
+          new Promise<undefined>((resolve) =>
+            stop.addEventListener("abort", () => resolve(undefined), { once: true }),
+          ),
+        ]);
+        if (
+          same &&
+          same.text === initial.text &&
+          same.validFrom === initial.validFrom &&
+          same.validUntil === initial.validUntil
+        )
+          snapshot = same;
+      } catch {
+        // An inconclusive refresh permanently drops just this section.
+      }
+    },
+  };
+}
+
 export interface TurnContextReads {
+  /** Brackets live profile and page reads, including sessions with no overview. */
+  contextDispatchStamp?: () => string | undefined;
   /** Changes on a source removal, deletion or purge, even if later undone. */
   contextErasureGeneration?: () => number;
   /** A model-only reminder to open any maintained pages the message names. */
@@ -47,7 +135,7 @@ export interface TurnContextReads {
     signal: AbortSignal,
   ) => string | Promise<string>;
   /** An unscoped profile is for the operator alone, independently of Brain or Tasks. */
-  profileSection?: (message: string, signal: AbortSignal) => Promise<string>;
+  profileSection?: (message: string, signal: AbortSignal) => Promise<string | TimedSection>;
   /** Only attended owner prompts with this clock defer their date to dispatch. */
   ownerClock?: () => number;
   ownerOrientation?: OwnerOrientation;
@@ -125,9 +213,17 @@ async function prepareOrientation(
       const snapshot = await Promise.race([capture(at, stop), expired]);
       const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
       if (stop.aborted || !permitted() || (expected !== undefined && section !== expected)) return;
+      // Bind the narrower post-delivery generation *inside* the stable
+      // read. Sampling it later could miss a change before the first send.
+      const dispatch = section ? dispatchStamp(source) : undefined;
       if (version !== source.dataVersion()) continue;
       if (section)
-        return { version, section, excerpts: typeof snapshot === "object" ? snapshot : undefined };
+        return {
+          version,
+          dispatch,
+          section,
+          excerpts: typeof snapshot === "object" ? snapshot : undefined,
+        };
       return;
     }
     return;
@@ -135,29 +231,42 @@ async function prepareOrientation(
   const initial = await stable(request.now, signal);
   if (!initial) return;
   const { section, excerpts } = initial;
-  let version = initial.version;
+  const inTime = (now: number) => excerpts?.validUntil === undefined || now < excerpts.validUntil;
+  let { version, dispatch } = initial;
   let withdrawn = false;
+  function active(now: number, delivered: boolean, scope?: "inherited") {
+    try {
+      return (
+        !withdrawn &&
+        !lifetime.aborted &&
+        inTime(now) &&
+        calendar.format(now) === day &&
+        permitted() &&
+        // Inherited responses may continue with fresh tools after
+        // unrelated ingest. Permission, the day, expiry and all exact
+        // selected revisions are still checked. This cannot grant a quote.
+        (scope === "inherited" ||
+          (delivered && dispatch !== undefined
+            ? dispatch === dispatchStamp(source)
+            : version === source.dataVersion()))
+      );
+    } catch {
+      return false;
+    }
+  }
   return {
     excerpts,
-    read(now: number) {
-      try {
-        return !withdrawn &&
-          !lifetime.aborted &&
-          calendar.format(now) === day &&
-          permitted() &&
-          version === source.dataVersion()
-          ? section
-          : "";
-      } catch {
-        return "";
-      }
-    },
+    read: (now: number) => (active(now, false) ? section : ""),
+    // A receipt may be confirmed much later than the bind. Do not
+    // revoke it on token accounting. Reopening still checks the exact
+    // selected source revisions as well as this generation.
+    selected: (now: number, scope?: "inherited") => active(now, true, scope),
     async refresh(now: number) {
       // Only the originally admitted text may return. Once a recheck
       // fails, keep this private section out of every later dispatch.
       try {
         if (withdrawn || lifetime.aborted) return;
-        if (!permitted() || calendar.format(now) !== day) {
+        if (!permitted() || !inTime(now) || calendar.format(now) !== day) {
           withdrawn = true;
           return;
         }
@@ -165,8 +274,12 @@ async function prepareOrientation(
         withdrawn = true;
         const stop = AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
         const verified = await stable(now, stop, section);
-        if (verified) {
+        // A review can withdraw a whole proof or one optional body
+        // without changing any of the words in the brief. Recheck
+        // the complete selection before restoring its authority.
+        if (verified && isDeepStrictEqual(verified.excerpts, excerpts)) {
           version = verified.version;
+          dispatch = verified.dispatch;
           withdrawn = false;
         }
       } catch {
@@ -193,12 +306,23 @@ export function prepareTurnContext(
   const pages = reads.namedPagesNote;
   const clock = owner ? reads.ownerClock : undefined;
   const orientation = owner ? reads.ownerOrientation : undefined;
-  if (!profile && !pages && !clock && !orientation) return undefined;
+  const omit = owner && withoutOwnerContext(text);
+  if (!profile && !pages && !clock && !orientation && !omit) return undefined;
   return async (signal, turn) => {
     signal.throwIfAborted();
     const generation = erasureGeneration(reads);
-    if (generation < 0)
+    if (generation < 0 || omit)
       return {
+        omitSessionSection: true,
+        guardStart() {
+          const tasks = enabled("tasks"),
+            brain = enabled("brain");
+          return () =>
+            !signal.aborted &&
+            tasks === enabled("tasks") &&
+            brain === enabled("brain") &&
+            generation === erasureGeneration(reads);
+        },
         get systemPromptSection() {
           return clock ? renderCallerZoneBlock(timeZone, new Date(clock())) : "";
         },
@@ -249,15 +373,41 @@ export function prepareTurnContext(
               );
             })
           : undefined;
+      const section = (load: SectionRead, allowed = current) =>
+        read(() =>
+          prepareSection(
+            load,
+            reads.contextDispatchStamp,
+            clock ?? Date.now,
+            allowed,
+            stop,
+            signal,
+          ),
+        );
       const [facts, modelNote, originals, overview] = await Promise.all([
-        profile ? read(() => profile(query, stop)) : "",
-        pages ? read(() => pages(text, suggest, stop)) : "",
+        profile ? section((s) => profile(query, s)) : undefined,
+        pages
+          ? section(
+              (s) => pages(text, suggest, s),
+              () => current() && tasks === enabled("tasks") && (!suggest || enabled("brain")),
+            )
+          : undefined,
         brain && orientation && turn && returning
           ? returning.prepare
             ? read(() => returning.prepare!(turn, signal))
             : overviewRead?.then((view) =>
                 !stop.aborted && view?.excerpts && returning.excerpts
-                  ? read(() => returning.excerpts!(turn, signal, view.excerpts!))
+                  ? read(() =>
+                      returning.excerpts!(
+                        turn,
+                        signal,
+                        view.excerpts!,
+                        // A passage can be staged before a refresh removes
+                        // its authority, or confirmed after expiry. Recheck
+                        // on commit and on every later use of the receipt.
+                        (scope) => view.selected((clock ?? Date.now)(), scope),
+                      ),
+                    )
                   : undefined,
               )
           : undefined,
@@ -270,7 +420,7 @@ export function prepareTurnContext(
       const day = new Intl.DateTimeFormat("en-CA", {
         timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
       });
-      const permission = (scope?: "inherited") => {
+      const permission = (bound: boolean, scope?: "inherited") => {
         try {
           const revision = erasureGeneration(reads);
           // An unavailable erasure stamp at admission permits a bare prompt
@@ -282,6 +432,15 @@ export function prepareTurnContext(
             enabled("brain"),
             enabled("tasks"),
             orientation?.settings(),
+            // The request may already contain the overview, even when
+            // the model was offered no citation. Reading it again cannot
+            // redact the bytes awaiting their first transport.
+            scope === "inherited" || !bound || !overview || !orientation
+              ? null
+              : (dispatchStamp(orientation) ?? !!overview.read((clock ?? Date.now)())),
+            !bound ||
+              overview?.excerpts?.validUntil === undefined ||
+              (clock ?? Date.now)() < overview.excerpts.validUntil,
             scope === "inherited" ? originals?.canContinue() : originals?.valid(),
             day.format((clock ?? Date.now)()),
           ]);
@@ -293,15 +452,41 @@ export function prepareTurnContext(
         sourcePassages: originals
           ? () => (current() && enabled("brain") ? originals.packet() : undefined)
           : undefined,
-        refresh: overview ? () => overview.refresh((clock ?? Date.now)()) : undefined,
+        refresh:
+          overview || facts || modelNote
+            ? async () => {
+                await Promise.all([
+                  overview?.refresh((clock ?? Date.now)()),
+                  facts?.refresh(),
+                  modelNote?.refresh(),
+                ]);
+              }
+            : undefined,
+        confirmInherited:
+          facts || modelNote
+            ? async () => {
+                // Never recapture the overview or open another original here.
+                await Promise.all([facts?.refresh(), modelNote?.refresh()]);
+              }
+            : undefined,
         guardStart(scope) {
-          const admitted = permission(scope);
-          return () => !signal.aborted && admitted !== undefined && admitted === permission(scope);
+          // Capture inclusion once. A view dropped before binding
+          // never contributed text and need not cancel a plain request.
+          const bound = !!overview?.read((clock ?? Date.now)());
+          const profileValid = facts?.guard(scope === "inherited");
+          const noteValid = modelNote?.guard(scope === "inherited");
+          const admitted = permission(bound, scope);
+          return () =>
+            !signal.aborted &&
+            admitted !== undefined &&
+            admitted === permission(bound, scope) &&
+            (profileValid?.() ?? true) &&
+            (noteValid?.() ?? true);
         },
         get systemPromptSection() {
           const now = (clock ?? Date.now)();
           return [
-            facts && current() ? facts : "",
+            facts?.read(),
             overview?.read(now),
             clock ? renderCallerZoneBlock(timeZone, new Date(now)) : "",
           ]
@@ -309,8 +494,7 @@ export function prepareTurnContext(
             .join("\n\n");
         },
         get modelNote() {
-          if (!modelNote || !current()) return "";
-          return tasks === enabled("tasks") && (!suggest || enabled("brain")) ? modelNote : "";
+          return modelNote?.read() ?? "";
         },
       };
     } finally {

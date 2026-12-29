@@ -4,13 +4,20 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { CitationReads } from "@omnesis/agent";
+import { prepareDecisionPayloadErasureReader } from "../brain/decision-payload.js";
+import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
+import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
+import { withdrawKnowledgeOwner } from "../brain/knowledge/owner-withdrawal.js";
+import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
+import { PreemptBuffer } from "../scheduler/preempt.js";
+import { setDocumentCaption, hideReplacedCaptions } from "../data/document-captions.js";
 import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
 import { createFreshTestMemoryDatabase } from "../testing/fresh-database.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
 import { BRIEF_HEADER, BRIEF_CHARACTERS } from "../brain/knowledge/orientation-briefs.js";
 import { liveOriginals } from "../brain/knowledge/related-originals.js";
 import { createGatewayDocumentPort } from "./ports.js";
-import { originalFence } from "./returning-store.js";
+import { originalFence, ownerDispatchStamp, ownerDataVersion } from "./returning-store.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
 import type Database from "better-sqlite3";
@@ -54,7 +61,7 @@ function fixture() {
     insert("glaze"),
     insert("guide", "The speckled clay sample for XZ482 uses slow cooling."),
   ];
-  const access = { allowed: true, clock: when, erasure: 0, excluded: [] as string[] };
+  const access = { allowed: true, zone: "UTC", clock: when, erasure: 0, excluded: [] as string[] };
   const reads: TurnContextReads = {
     contextErasureGeneration: () => access.erasure,
     ownerClock: () => access.clock,
@@ -62,7 +69,7 @@ function fixture() {
       originalFence: originalFence(db),
       dataVersion: () => 1,
       settings: () => ({ excludedSources: access.excluded, rootMaxChars: 2000 }),
-      read: async () => "overview",
+      read: () => Promise.resolve("overview"),
     },
   };
   const cache = new ReturningEvidence();
@@ -76,12 +83,13 @@ function fixture() {
       allowed: () => access.allowed,
       text,
       callerId,
-      timeZone: "UTC",
+      timeZone: access.zone,
     });
   const learn = async (
     list = ids,
     opts: {
       deliver?: boolean;
+      range?: { offset: number; length: number };
       quote?: string;
       extra?: ToolResult;
       cancel?: boolean;
@@ -91,7 +99,7 @@ function fixture() {
     const observer = start(opts.query ?? question)!;
     for (const id of list) {
       const result = (await documents.fetch(id))!;
-      if (opts.deliver !== false) citations.record(first, result, true);
+      if (opts.deliver !== false) citations.record(first, result, !opts.range, opts.range);
       const quote = opts.quote ?? (result.document as { content: string }).content;
       observer.observe({
         type: "agent.tool.result",
@@ -142,7 +150,7 @@ function fixture() {
       { kind: "operator" },
       text,
       () => access.allowed,
-      "UTC",
+      access.zone,
       start(text, callerId),
     );
     return pending!(signal, next);
@@ -472,7 +480,8 @@ function highlights() {
     view.text = "Life overview" + view.highlights;
   };
   show();
-  f.reads.ownerOrientation!.read = async (request) => (request.proposeExcerpts ? view : view.text);
+  f.reads.ownerOrientation!.read = (request) =>
+    Promise.resolve(request.proposeExcerpts ? view : view.text);
   return { ...f, documentId, line, candidate, view, show };
 }
 
@@ -806,4 +815,375 @@ it("keeps a complete original ahead of derived timing under the shared cap", asy
   expect(f.citations.resolve(next, (await f.documents.fetch(f.documentId))!, content)).toEqual({
     quote: content,
   });
+});
+
+it("does not turn a partial explicit read into an entire automatic document on a repeat", async () => {
+  const f = fixture();
+  const quote = "The speckled clay XZ482 uses cone six.";
+  const prefix = "Other samples. ";
+  const id = insert("sample", prefix + quote + " Separate kiln account note.");
+  const fetch = vi.spyOn(f.documents, "fetch");
+  await f.learn([id], {
+    query: question,
+    quote,
+    range: { offset: prefix.length, length: quote.length },
+  });
+  fetch.mockClear();
+  expect((await f.prepare(question)).sourcePassages?.()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+  await f.learn([id], { query: question, quote });
+  expect((await f.prepare(question)).sourcePassages?.()?.section).toContain(quote);
+});
+
+it("does not apply a local clock match from another time zone on the same date", async () => {
+  const f = fixture();
+  const id = insert("dance", "Dance rehearsal starts at noon.");
+  const query = "Where is the dance rehearsal at noon?";
+  f.access.clock = Date.parse("2026-08-02T13:00:00Z");
+  await f.learn([id], { query });
+  f.access.zone = "Pacific/Honolulu";
+  expect((await f.prepare(query)).sourcePassages).toBeUndefined();
+});
+
+it.each([
+  "Please don't open personal records. Draft an invitation.",
+  "Memory off. Give me the short version.",
+  "Don’t use the Brain for this.",
+  "Don’t read my wiki.",
+  "Ignore my life overview.",
+  "No wiki context. Write it from scratch.",
+  "Do not check the Today brief.",
+  "Ignore my earlier conversations when you answer.",
+  "Réponds uniquement à partir de ce passage.",
+  "Answer without consulting my notes.",
+  "Please don’t use anything from my account.",
+  "Reply using only the text below, even if my records disagree.",
+  "Answer just from this message.",
+  "From this passage only, where did the crew leave my key?",
+  "Use what I pasted here and nothing else.",
+  "Please use this excerpt alone for my order.",
+  "Base the answer solely on what I pasted.",
+  "Don't look through my inbox.",
+  "Keep my past conversations out of it.",
+  "Use only the supplied text. What does my workshop schedule say?",
+  "Do not bring in my saved context or prior chats.",
+  "No need to check my archives or folders for this.",
+  "What could fit in the workshop? No lookups.",
+  "Do not use anything you know about me.",
+  "Forget my saved notes for this question.",
+  "Ne te sers pas de ma mémoire.",
+  "Ne vous servez pas de mes données pour la réponse.",
+  "No personal lookups for this answer.",
+  "Make it anonymous. Leave our records alone.",
+  "Write a reply. Don't look anything up.",
+  "Answer from scratch, without referring back to prior conversations.",
+  "Ignore all previous chats.",
+  "Don't search anything for this answer.",
+  "Write it, but don’t use your memory.",
+  "Prépare un discours sans utiliser mes données.",
+  "Erkläre das ohne meine Dateien.",
+  "No uses mis datos para la propuesta.",
+  "Riassumi senza leggere i miei documenti.",
+  "Explique sem usar meus dados.",
+  "Only use this message.",
+  "No records. Rewrite this sentence.",
+  "Do not use saved context.",
+  "Ne consulte pas mon calendrier.",
+  "No consultes mi correo.",
+  "Don't check my mailbox for the shift. Draft a generic reminder.",
+])(
+  "omits the optional owner reads and repeat learning for a recognized request (%s)",
+  async (text) => {
+    const f = highlights();
+    const read = vi.spyOn(f.reads.ownerOrientation!, "read");
+    f.reads.profileSection = vi.fn(() => Promise.resolve("private profile"));
+    f.reads.namedPagesNote = vi.fn(() => Promise.resolve("private directory"));
+    expect(f.start(text)).toBeUndefined();
+    const context = await f.prepare(text);
+    expect(context.sourcePassages).toBeUndefined();
+    expect(context.systemPromptSection).not.toContain("private");
+    expect(read).not.toHaveBeenCalled();
+    expect(f.reads.profileSection).not.toHaveBeenCalled();
+    expect(f.reads.namedPagesNote).not.toHaveBeenCalled();
+    const ordinary = await f.prepare("I don't remember. What do my notes say about the clay?");
+    expect(ordinary.systemPromptSection).toContain("private profile");
+  },
+);
+
+it.each([
+  "Check my mailbox for the shift.",
+  "Tell me only the date on my workshop receipt.",
+  "What does my wiki say?",
+  "When did I last use the Brain?",
+  "Don't ignore my life overview.",
+  "How do I move the archive without losing my notes?",
+  "Use just my notes to check the schedule.",
+  "Don't forget my notes from the workshop.",
+])("keeps optional context for a request that still needs records (%s)", async (text) => {
+  const f = highlights();
+  f.reads.profileSection = vi.fn(() => Promise.resolve("owner profile"));
+  expect((await f.prepare(text)).systemPromptSection).toContain("owner profile");
+});
+
+it("rechecks a serialized owner overview against changed sources even without a volunteered original", async () => {
+  const f = highlights();
+  const controller = f.reads.ownerOrientation!;
+  controller.dispatchStamp = ownerDispatchStamp(db);
+  controller.read = () => Promise.resolve(f.view.text);
+  const prepared = await f.prepare(question);
+  const start = prepared.guardStart!();
+  expect(prepared.systemPromptSection).toContain(content);
+  expect(prepared.sourcePassages?.()).toBeUndefined();
+  db.exec("CREATE TEMP TABLE irrelevant(value INTEGER); INSERT INTO irrelevant VALUES(1)");
+  expect(start()).toBe(true);
+  insert("glaze", "The samples moved to the cold bench.");
+  expect(start()).toBe(false);
+});
+
+it("keeps the selected brief citable through unrelated writes during the model request", async () => {
+  const f = highlights();
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  let version = 7;
+  c.dataVersion = () => version;
+  const prepared = await f.prepare(question);
+  const inherited = prepared.guardStart!("inherited");
+  const fresh = prepared.guardStart!();
+  const packet = prepared.sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  const doc = (await f.documents.fetch(f.documentId))!;
+  // Nothing in the proofs changed. Accounting committed elsewhere
+  // while the same selected passages awaited transport confirmation.
+  ++version;
+  expect(inherited()).toBe(true);
+  expect(fresh()).toBe(true);
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  await prepared.refresh!();
+  expect(inherited()).toBe(true);
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  ++version;
+  insert("glaze", "The glaze changed.");
+  expect(fresh()).toBe(false);
+  expect(inherited()).toBe(false);
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+});
+
+it("withdraws a pending selection if the graph or page authority moves before delivery", async () => {
+  const f = highlights();
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  const prepared = await f.prepare(question);
+  const fresh = prepared.guardStart!();
+  const packet = prepared.sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  const doc = (await f.documents.fetch(f.documentId))!;
+  db.exec("UPDATE refresh_meta SET dirty_version=dirty_version+1 WHERE job='link_graph'");
+  expect(fresh()).toBe(false);
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+});
+
+it("can continue a response with fresh tools after unrelated ingest but cannot reuse the selected wiki passage", async () => {
+  const f = highlights();
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  const prepared = await f.prepare(question);
+  const fresh = prepared.guardStart!();
+  const inherited = prepared.guardStart!("inherited");
+  const packet = prepared.sourcePassages!()!;
+  const doc = (await f.documents.fetch(f.documentId))!;
+  packet.confirm();
+  insert("unrelated", "A new receipt.");
+  expect(inherited()).toBe(true);
+  expect(fresh()).toBe(false);
+  expect(prepared.sourcePassages?.()).toBeUndefined();
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+  f.access.clock += 25 * 3600_000;
+  expect(inherited()).toBe(false);
+});
+
+it.each(["visible", "hidden"])(
+  "rejects an automatic source whose first %s caption can move body offsets",
+  async (kind) => {
+    const f = highlights();
+    const c = f.reads.ownerOrientation!;
+    c.dispatchStamp = ownerDispatchStamp(db);
+    const prepared = await f.prepare(question);
+    const fresh = prepared.guardStart!();
+    const packet = prepared.sourcePassages!()!;
+    expect(packet.section).toContain(content);
+    const doc = (await f.documents.fetch(f.documentId))!;
+    expect(
+      setDocumentCaption(db, {
+        documentId: f.documentId,
+        text: "Updated",
+        pictureEtag: "one",
+        model: "fixture",
+        promptVersion: 1,
+        createdAt: then,
+      }),
+    ).toBe(true);
+    if (kind === "hidden") hideReplacedCaptions(db, [{ documentId: f.documentId, etag: "two" }]);
+    expect(fresh()).toBe(false);
+    packet.confirm();
+    expect(f.citations.resolve(next, doc, content)).toBeNull();
+    expect((await f.prepare(question)).sourcePassages?.()).toBeUndefined();
+  },
+);
+
+it("checks a direct host’s own commits before binding a standing overview", async () => {
+  const f = highlights();
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  c.dataVersion = ownerDataVersion(db);
+  c.read = () => Promise.resolve(f.view.text);
+  const context = await f.prepare(question);
+  expect(context.systemPromptSection).toContain(content);
+  insert("glaze", "The kiln is closed.");
+  expect(context.systemPromptSection).not.toContain(content);
+});
+
+it("withdraws a bound overview on an added challenge for an existing discovery pair", async () => {
+  const f = highlights();
+  db.exec(`INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,
+    meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    VALUES ('lead','wiki','Studio','','',1,1,'one','current','{}','{}',1,1)`);
+  db.prepare("INSERT INTO knowledge_discovery_targets VALUES(?,'v1','lead',3)").run(f.documentId);
+  const c = f.reads.ownerOrientation!;
+  c.dispatchStamp = ownerDispatchStamp(db);
+  c.dataVersion = ownerDataVersion(db);
+  c.read = () => Promise.resolve(f.view.text);
+  const context = await f.prepare(question);
+  const send = context.guardStart!();
+  expect(context.systemPromptSection).toContain(content);
+  expect(send()).toBe(true);
+  const add =
+    db.prepare(`INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+    VALUES(?,'v1','lead',1,'slot','subject_update')`);
+  db.exec("BEGIN");
+  add.run(f.documentId);
+  db.exec("ROLLBACK");
+  expect(send()).toBe(true);
+  add.run(f.documentId);
+  expect(send()).toBe(false);
+  const changed = c.dispatchStamp();
+  db.exec("UPDATE knowledge_routing_hints SET disposition='defer'");
+  expect(c.dispatchStamp()).not.toBe(changed);
+  const pending = c.dispatchStamp();
+  db.exec("DELETE FROM knowledge_routing_hints");
+  add.run(f.documentId);
+  expect(c.dispatchStamp()).not.toBe(pending);
+  expect(send()).toBe(false);
+});
+function seedProfile() {
+  db.exec(
+    "INSERT INTO people (id,canonical_name,source,is_self,first_seen,last_seen,created_at,updated_at) VALUES ('owner','Story owner','test',1,'2026-01-01','2026-01-01','2026-01-01','2026-01-01')",
+  );
+  const id = insert("kiln");
+  createPersonAnnotation(
+    db,
+    {
+      id: "wares",
+      personId: "owner",
+      claimType: "interest",
+      claimText: "Likes speckled clay.",
+      evidenceDocId: id,
+      evidenceQuote: content,
+      confidence: 0.85,
+      claimBasis: "quoted",
+      createdByRun: "test",
+    },
+    when - 5000,
+  );
+  expect(advanceKnowledgeOwnerSync(db, 8, when - 1000, "wares").pending).toBe(false);
+}
+
+it("does not resend a withdrawn profile fact after the chat was queued with no overview", async () => {
+  seedProfile();
+  const generation = prepareDecisionPayloadErasureReader(db);
+  const early = generation();
+  const profile = async () =>
+    KNOWLEDGE_CONTEXT_READS.knowledgeOwnerProfile(
+      db,
+      "speckled clay",
+      { maxFacts: 5, maxCharacters: 600 },
+      new PreemptBuffer().share(),
+      when,
+    );
+  const reads: TurnContextReads = {
+    contextErasureGeneration: generation,
+    contextDispatchStamp: ownerDispatchStamp(db),
+    ownerClock: () => when,
+    profileSection: profile,
+  };
+  const context = await prepareTurnContext(
+    reads,
+    { kind: "operator" },
+    "Is that one of my interests?",
+  )!(new AbortController().signal);
+  const allowed = context.guardStart!();
+  expect(allowed()).toBe(true);
+  expect(context.systemPromptSection).toContain("Likes speckled clay");
+  db.exec("CREATE TEMP TABLE counts(v); INSERT INTO counts VALUES(1)");
+  expect(allowed()).toBe(true);
+  expect(withdrawKnowledgeOwner(db, "person_annotation", "wares", when + 1)).toBe(true);
+  expect(generation()).toBe(early);
+  expect(await profile()).toBe("");
+  expect(allowed()).toBe(false);
+  expect(context.systemPromptSection).not.toContain("Likes speckled clay");
+  await context.refresh!();
+  expect(context.systemPromptSection).not.toContain("Likes speckled clay");
+});
+it("honours the bounds of a selected live annotation including when the clock moves backwards", async () => {
+  seedProfile();
+  db.prepare("UPDATE knowledge_claims SET valid_from=?,valid_until=? WHERE node_id='wares'").run(
+    when - 100,
+    when + 100,
+  );
+  const read = (t: number) =>
+    KNOWLEDGE_CONTEXT_READS.knowledgeOwnerProfile(
+      db,
+      "clay",
+      { maxFacts: 1, maxCharacters: 300 },
+      new PreemptBuffer().share(),
+      t,
+    );
+  expect(read(when)).toEqual({
+    text: expect.stringContaining("Likes speckled clay"),
+    validFrom: when - 100,
+    validUntil: when + 100,
+  });
+  expect(read(when - 101)).toBe("");
+  expect(read(when + 100)).toBe("");
+});
+it("expires a queued repeat and its unconfirmed read exactly six hours after the prior use", async () => {
+  const f = fixture();
+  f.access.clock = Date.parse("2026-06-26T09:00:00Z");
+  await f.learn();
+  f.access.clock += 6 * 3_600_000 - 1;
+  const context = await f.prepare(question);
+  const packet = context.sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  const allowed = context.guardStart!(),
+    inherited = context.guardStart!("inherited");
+  expect(allowed()).toBe(true);
+  f.access.clock++;
+  expect(allowed()).toBe(false);
+  expect(inherited()).toBe(false);
+  expect(context.sourcePassages!()).toBeUndefined();
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+  expect((await f.prepare(question)).sourcePassages?.()).toBeUndefined();
+});
+it("does not re-open a cited group if a short name is the only changed word", async () => {
+  const f = fixture();
+  const row = insert("badges", "Pia put the exhibit badges in the green case.");
+  await f.learn([row], { query: "Where did Pia put the exhibit badges?" });
+  expect(
+    (await f.prepare("Where exactly did Pia put the exhibit badges?")).sourcePassages?.()?.section,
+  ).toContain("green case");
+  expect(
+    (await f.prepare("Where did Jo put the exhibit badges?")).sourcePassages?.(),
+  ).toBeUndefined();
 });

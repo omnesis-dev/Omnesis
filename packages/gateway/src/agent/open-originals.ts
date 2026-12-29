@@ -191,7 +191,7 @@ export async function openOriginals(
             ctx,
             result,
             false,
-            { offset: 0, length: passage.content.length },
+            { offset: 0, length: passage.content.length, bodyOnly: true },
             valid,
           )
         )

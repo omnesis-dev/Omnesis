@@ -185,6 +185,7 @@ it.each(["erasure", "brain", "tasks", "exclusion", "day"] as const)(
       "America/Los_Angeles",
     )!;
     const context = await prepare(new AbortController().signal);
+    reads.ownerOrientation!.dispatchStamp = () => "same source, page and task state";
     const allowed = context.guardStart!();
     state.version++;
     expect(allowed()).toBe(true);
@@ -985,3 +986,171 @@ it.each(["unchanged", "task edit", "new erasure", "concurrent", "exclusion", "er
     expect(read).toHaveBeenCalledTimes(mutation === "concurrent" ? 4 : unchanged ? 3 : 2);
   },
 );
+
+it("expires the original authorization without a write or a change of day", async () => {
+  const { state, reads, read } = orientationFixture();
+  const validUntil = state.clock + 35_000;
+  read.mockResolvedValue({
+    text: "studio packet",
+    highlights: "",
+    candidates: [],
+    validUntil,
+  });
+  const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  state.clock = validUntil - 1;
+  expect(context.systemPromptSection).toContain("studio packet");
+  state.clock++;
+  expect(context.systemPromptSection).not.toContain("studio packet");
+  await context.refresh!();
+  state.clock -= 15_000;
+  expect(context.systemPromptSection).not.toContain("studio packet");
+});
+
+it.each(["full store", "minimal adapter"])(
+  "does not dispatch an already serialized overview after a source edit (%s)",
+  async (kind) => {
+    const { state, reads } = orientationFixture();
+    let revision = 0;
+    if (kind === "full store") reads.ownerOrientation!.dispatchStamp = () => String(revision);
+    const context = await prepareTurnContext(reads, owner, "inventory", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    const allowed = context.guardStart!();
+    expect(context.systemPromptSection).toContain("private orientation");
+    expect(allowed()).toBe(true);
+    state.version++;
+    revision++;
+    expect(allowed()).toBe(false);
+    expect(context.systemPromptSection).not.toContain("private orientation");
+  },
+);
+
+it("doesn't guard an already withdrawn overview across an unrelated ingest", async () => {
+  const { state, reads, read } = orientationFixture();
+  reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+  const context = await prepareTurnContext(reads, owner, "inventory", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  expect(context.systemPromptSection).toContain("private orientation");
+  read.mockResolvedValueOnce("");
+  ++state.version;
+  await context.refresh!();
+  const allowed = context.guardStart!();
+  expect(context.systemPromptSection).not.toContain("private orientation");
+  ++state.version;
+  expect(allowed()).toBe(true);
+  ++state.erasures;
+  expect(allowed()).toBe(false);
+});
+
+it("uses the view check if an optional dispatch stamp cannot be read", async () => {
+  const { reads, state } = orientationFixture();
+  reads.ownerOrientation!.dispatchStamp = () => {
+    throw Error("missing auxiliary table");
+  };
+  const context = await prepareTurnContext(reads, owner, "inventory", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  const allowed = context.guardStart!();
+  expect(allowed()).toBe(true);
+  expect(context.systemPromptSection).toContain("private orientation");
+  ++state.version;
+  expect(allowed()).toBe(false);
+});
+it.each(["profile", "page"] as const)(
+  "rechecks an independent %s without an overview, retaining only byte-identical sections",
+  async (kind) => {
+    let stamp = 0;
+    const section = (id: typeof kind) =>
+      id === kind && stamp === 2 ? "replacement" : "initial " + id;
+    const read = vi.fn(async () => section("profile"));
+    const page = vi.fn(() => section("page"));
+    const context = await prepareTurnContext(
+      { contextDispatchStamp: () => String(stamp), profileSection: read, namedPagesNote: page },
+      owner,
+      "turn",
+      () => true,
+      "UTC",
+    )!(new AbortController().signal);
+    const ok = context.guardStart!();
+    const inherit = context.guardStart!("inherited");
+    expect(context.systemPromptSection).toContain("initial profile");
+    expect(context.modelNote).toBe("initial page");
+    await context.refresh!();
+    expect(read).toHaveBeenCalledTimes(1);
+    stamp++;
+    expect(context.systemPromptSection).not.toContain("initial");
+    expect(context.modelNote).toBe("");
+    expect(ok()).toBe(false);
+    expect(inherit()).toBe(false);
+    await context.confirmInherited!();
+    expect(inherit()).toBe(true);
+    // A new validation cannot revive an old, unsent packet.
+    expect(ok()).toBe(false);
+    expect(context.systemPromptSection).toContain("initial profile");
+    expect(context.modelNote).toBe("initial page");
+    expect(read).toHaveBeenCalledTimes(2);
+    const rebound = context.guardStart!();
+    stamp++;
+    expect(rebound()).toBe(false);
+    await context.confirmInherited!();
+    expect(inherit()).toBe(false);
+    const fields = () => [context.systemPromptSection, context.modelNote].join(" ");
+    expect(fields()).not.toContain("initial " + kind);
+    expect(fields()).not.toContain("replacement");
+    expect(fields()).toContain(kind === "page" ? "initial profile" : "initial page");
+    stamp++;
+    await context.refresh!();
+    expect(fields()).not.toContain("initial " + kind);
+  },
+);
+it("rejects a profile that expires without another write, including on inherited calls", async () => {
+  let now = 150;
+  const context = await prepareTurnContext(
+    {
+      ownerClock: () => now,
+      contextDispatchStamp: () => "v1",
+      profileSection: async () => ({ text: "just valid", validUntil: 151 }),
+    },
+    owner,
+    "turn",
+  )!(new AbortController().signal);
+  const admitted = context.guardStart!();
+  const inherited = context.guardStart!("inherited");
+  expect(context.systemPromptSection).toContain("just valid");
+  expect(admitted()).toBe(true);
+  now++;
+  expect(context.systemPromptSection).not.toContain("just valid");
+  expect(admitted()).toBe(false);
+  expect(inherited()).toBe(false);
+  await context.refresh!();
+  now--;
+  expect(context.systemPromptSection).not.toContain("just valid");
+});
+it("does not bless a page or fact that changed during its initial read", async () => {
+  let stamp = 1;
+  const prepare = prepareTurnContext(
+    {
+      contextDispatchStamp: () => String(stamp),
+      profileSection: async () => {
+        await Promise.resolve();
+        stamp++;
+        return "early profile";
+      },
+      namedPagesNote: async () => {
+        await Promise.resolve();
+        stamp++;
+        return "old title";
+      },
+    },
+    owner,
+    "turn",
+    () => true,
+    "UTC",
+  )!;
+  const context = await prepare(new AbortController().signal);
+  expect(context.systemPromptSection).not.toContain("early profile");
+  expect(context.modelNote).not.toContain("old title");
+});

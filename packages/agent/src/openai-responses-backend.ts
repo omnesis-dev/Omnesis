@@ -286,6 +286,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
       // A response chain already owns its input. Never recapture for a continuation.
       const refresh = previousResponseId === undefined ? context?.refresh : undefined;
       if (refresh && !signal?.aborted) await refresh();
+      if (previousResponseId !== undefined && !signal?.aborted) await context?.confirmInherited?.();
       if (signal?.aborted || revoked()) {
         yield wrapEvent("agent.message.end", {
           sessionId,

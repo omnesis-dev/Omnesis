@@ -189,7 +189,14 @@ export function createAnnotateTool(
         // A short clarification can cite a safe span of a document containing
         // several private values. Never attach its unrelated preview to the
         // citation card, even in the first child event. Keep search hits intact.
-        const ref = { ...fetched.ref };
+        const ref: DocumentPortResult["ref"] =
+          "bodyOnly" in checked && checked.bodyOnly
+            ? {
+                documentId: fetched.ref.documentId,
+                sourceId: fetched.ref.sourceId,
+                sourceType: fetched.ref.sourceType,
+              }
+            : { ...fetched.ref };
         if (ownerRecall) {
           // Connections can expose other records or tasks. They belong to
           // the read, outside the authority of this one citation.

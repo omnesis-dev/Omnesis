@@ -495,7 +495,7 @@ const SAFE_ROW_FILTERS = new Map([
   // migrations outstanding so the gateway queues them on first boot.
   [
     "applied_migrations",
-    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues')`,
+    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues','2026-12-29-knowledge-route-revision')`,
   ],
   // Keep an empty schema. Recreate pending challenges over locally
   // retained pairs only, without ever exporting a routing decision.

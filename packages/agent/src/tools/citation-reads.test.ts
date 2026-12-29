@@ -321,6 +321,40 @@ it.each(["current", "removed", "withdrawn", "replaced", "failure", "off", "cance
   },
 );
 
+it("does not expand a body-only excerpt through a citation card, including after a second span", async () => {
+  const f = fixture();
+  const fetch = f.port.fetch.bind(f.port);
+  f.port.fetch = async (key) => {
+    const row = (await fetch(key))!;
+    return {
+      ...row,
+      ref: {
+        ...row.ref,
+        title: "Other work",
+        url: "https://example.org/extra",
+        people: ["Another party"],
+        appUrl: "https://example.org/extra",
+        snippet: "Outside the range.",
+      },
+    };
+  };
+  const row = (await f.port.fetch("sample"))!;
+  const valid = () => true;
+  f.citationReads.requireSurveyReads(ctx, ["sample"]);
+  for (const offset of [0, 28])
+    f.citationReads.record(ctx, row, false, { offset, length: 14, bodyOnly: true }, valid);
+  expect(f.citationReads.snapshot(ctx)[0]!.spans).toEqual([
+    { offset: 0, length: 14 },
+    { offset: 28, length: 14 },
+  ]);
+  const item = await cite(f, "sample", "Prism assembly", { ...ctx, caller: { kind: "operator" } });
+  expect(item?.kind).toBe("annotate.recorded");
+  if (item?.kind !== "annotate.recorded") throw Error("citation");
+  expect(item.ref).toEqual({ documentId: "sample", sourceId: "fixture", sourceType: "fixture" });
+  f.citationReads.record(ctx, row, true);
+  expect(await cite(f, "sample", "Prism assembly")).toMatchObject({ ref: { title: "Other work" } });
+});
+
 it("reveals a source revision only to same-turn deduplication after a body reaches the caller", () => {
   const reads = new CitationReads(1);
   const result = (id: string, version = "v") => ({
@@ -340,12 +374,14 @@ it("reveals a source revision only to same-turn deduplication after a body reach
   expect(check()).toBeUndefined();
   callbacks[0]!();
   expect(check()).toBe("host-only");
+  expect(reads.deliveredSourceRevision(ctx, "one", "whole")).toBeUndefined();
   expect(reads.deliveredSourceRevision({ ...ctx, sessionId: "parallel" }, "one")).toBeUndefined();
   expect(JSON.stringify(reads.snapshot(ctx))).not.toContain("host-only");
   reads.record(ctx, result("one", "newer"), false);
   expect(check()).toBeUndefined();
   reads.record(ctx, result("one", "newer"), true);
   expect(check()).toBe("host-only");
+  expect(reads.deliveredSourceRevision(ctx, "one", "whole")).toBe("host-only");
   reads.record(ctx, result("two"), true);
   expect(check()).toBeUndefined();
 });

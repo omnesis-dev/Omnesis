@@ -14,6 +14,7 @@ import type { ProfileContext } from "../profile-selection.js";
 import type Database from "better-sqlite3";
 
 type ProfileBudget = Required<ProfileContext>["budget"];
+type LiveProfile = string | { text: string; validFrom?: number; validUntil?: number };
 
 class ReadCanceled extends Error {}
 
@@ -81,11 +82,33 @@ export const KNOWLEDGE_CONTEXT_READS = {
     query: string,
     budget: ProfileBudget,
     cancellation: SharedArrayBuffer,
+    now?: number,
   ) {
-    return whileActive(
-      cancellation,
-      "",
-      () => resolveSelfMemory(db, true, undefined, { query, budget }).selfMemory,
+    return whileActive<LiveProfile>(cancellation, "", () =>
+      db.transaction(() => {
+        const { selfMemory, annotationIds } = resolveSelfMemory(db, true, undefined, {
+          query,
+          budget,
+          now,
+        });
+        if (!selfMemory || !annotationIds.length) return "";
+        // Validity follows the selected annotations. A sibling which did
+        // not fit the budget cannot expire an otherwise usable profile.
+        const bounds = db
+          .prepare<[string], { start: number | null; end: number | null }>(
+            `
+        SELECT max(c.valid_from) start, min(c.valid_until) end
+        FROM json_each(?) a CROSS JOIN knowledge_claims c WHERE c.node_id=a.value
+      `,
+          )
+          .get(JSON.stringify(annotationIds));
+        if (!bounds || (bounds.start === null && bounds.end === null)) return selfMemory;
+        return {
+          text: selfMemory,
+          ...(bounds.start === null ? {} : { validFrom: bounds.start }),
+          ...(bounds.end === null ? {} : { validUntil: bounds.end }),
+        };
+      })(),
     );
   },
 };
@@ -116,8 +139,11 @@ export function readOwnerProfile(
   query: string,
   budget: ProfileBudget,
   signal: AbortSignal,
-): Promise<string> {
-  return optionalRead(signal, "", (flag) => reads.knowledgeOwnerProfile(query, budget, flag));
+  now?: number,
+): Promise<LiveProfile> {
+  return optionalRead<LiveProfile>(signal, "", (flag) =>
+    reads.knowledgeOwnerProfile(query, budget, flag, now),
+  );
 }
 
 /** Owner-only dynamic tail, never part of shared prompts or history. */

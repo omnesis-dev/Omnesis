@@ -24,6 +24,7 @@ import { runSchemaSetup } from "../data/schema.js";
 import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { createDatabase, upsertDocuments } from "../db.js";
+import { ownerDispatchStamp } from "../agent/returning-store.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
@@ -550,6 +551,51 @@ test("real encrypted empty current schema has exactly the reviewed ordinary tabl
   ).toMatchObject({ devices: 0, sources: 0, documents: 0 });
 });
 
+test("re-seeds the evidence route counter when restoring a backup from before the counter existed", () => {
+  source.exec(`
+    DROP TRIGGER knowledge_route_clock_insert;
+    DROP TRIGGER knowledge_route_clock_update;
+    DROP TRIGGER knowledge_route_clock_delete;
+    DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-route-revision';
+    DELETE FROM knowledge_reconciliation_revisions WHERE collection='owner_routes';
+  `);
+  reconcile();
+  const restored = result();
+  try {
+    const db = restored as unknown as Db;
+    const stamp = ownerDispatchStamp(db);
+    const initial = stamp();
+    expect(initial).toBeDefined();
+    db.exec("CREATE TEMP TABLE tally(v); INSERT INTO tally VALUES(1)");
+    expect(stamp()).toEqual(initial);
+    saveKnowledgeNode(
+      db,
+      {
+        id: "clock",
+        kind: "wiki",
+        title: "Millhouse identifiers",
+        markdown: '<claim id="paint" refs="source:doc-invented">The sign is green.</claim>',
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100,
+    );
+    db.exec("INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','clock',123)");
+    const versions = new Set([stamp()]);
+    db.exec(
+      "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','clock',1,'paint','subject_update')",
+    );
+    versions.add(stamp());
+    db.exec("UPDATE knowledge_routing_hints SET disposition='defer' WHERE node_id='clock'");
+    versions.add(stamp());
+    db.exec("DELETE FROM knowledge_routing_hints WHERE node_id='clock'");
+    versions.add(stamp());
+    expect(versions.size).toBe(4);
+  } finally {
+    restored.close();
+  }
+});
+
 const removeCueTables = `
   DROP TRIGGER knowledge_cues_new;
   DROP TRIGGER knowledge_cues_changed;
@@ -567,6 +613,7 @@ const cueMigrations = [
   "2026-12-28-knowledge-answer-witnesses",
   "2026-12-28-knowledge-answer-source-seeks",
   "2026-12-28-knowledge-compact-cues",
+  "2026-12-29-knowledge-route-revision",
 ];
 
 function removeCueMigrationStamps(except?: string) {

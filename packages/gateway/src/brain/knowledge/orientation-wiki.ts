@@ -200,6 +200,7 @@ export function wikiCandidates(
           .join(" · "),
         priority: 70,
         subject: entry.ref,
+        ...(validUntil === undefined ? {} : { validUntil }),
       });
     }
   }

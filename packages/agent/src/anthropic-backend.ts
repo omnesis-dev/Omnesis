@@ -66,6 +66,7 @@ import {
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { describeHttpStatus } from "./http-error.js";
 import type { ModelTokenLimits } from "@omnesis/core/models";
+import type { Anthropic as AnthropicSdk } from "@anthropic-ai/sdk";
 import type {
   ContentBlockParam,
   MessageCountTokensParams,
@@ -126,8 +127,8 @@ export interface AnthropicBackendOptions {
    */
   adaptiveThinking?: boolean;
   /**
-   * Injectable Anthropic client. Defaults to `new Anthropic({ apiKey })`.
-   * Tests pass in a stub whose `messages.create` returns a canned stream.
+   * Test seam. Injected methods are treated as the dispatch boundary and
+   * must never defer sending a private request. Omit to use the guarded SDK.
    */
   client?: AnthropicClientLike;
 }
@@ -149,6 +150,28 @@ export interface AnthropicClientLike {
   };
 }
 
+interface BackendClient extends AnthropicClientLike {
+  checkedMessages?(check: () => void): AnthropicClientLike["messages"];
+}
+
+function sdkClient(sdk: AnthropicSdk): BackendClient {
+  // The SDK awaits request preparation after receiving the body. Bind the
+  // check to this request's fetch, never to mutable state on a shared client.
+  const send = globalThis.fetch;
+  return {
+    messages: sdk.messages,
+    checkedMessages(check) {
+      return sdk.withOptions({
+        fetch(url, init) {
+          check();
+          // A native redirect could replay the body without another check.
+          return send(url, { ...init, redirect: "error" });
+        },
+      }).messages;
+    },
+  };
+}
+
 export class AnthropicBackend implements ChatBackend {
   readonly supportsSourcePassages = true;
   readonly name = "anthropic";
@@ -156,7 +179,7 @@ export class AnthropicBackend implements ChatBackend {
 
   private readonly apiKey: string;
   /** The injected client, or the SDK client once a request has built it. */
-  private clientInstance: AnthropicClientLike | undefined;
+  private clientInstance: BackendClient | undefined;
   private readonly maxTokens: number;
   private readonly maxToolIterations: number;
   private readonly modelLimits: ModelTokenLimits;
@@ -208,12 +231,10 @@ export class AnthropicBackend implements ChatBackend {
    * Anthropic also load. The dynamic import shares the ES module build that
    * any other module of the process has already loaded.
    */
-  private async anthropicClient(): Promise<AnthropicClientLike> {
+  private async anthropicClient(): Promise<BackendClient> {
     if (!this.clientInstance) {
       const { default: Anthropic } = await import("@anthropic-ai/sdk");
-      this.clientInstance ??= new Anthropic({
-        apiKey: this.apiKey,
-      }) as unknown as AnthropicClientLike;
+      this.clientInstance ??= sdkClient(new Anthropic({ apiKey: this.apiKey }));
     }
     return this.clientInstance;
   }
@@ -297,6 +318,28 @@ export class AnthropicBackend implements ChatBackend {
     // permission check. Leave the default retry policy for fixed prompts.
     const context = input[dispatchContext];
     const requestOptions = context ? { signal, maxRetries: 0 } : { signal };
+    // The SDK wraps fetch failures. A denied count must cancel the turn
+    // instead of falling through to an uncounted generation.
+    let denied = false;
+    const deny = (): never => {
+      denied = true;
+      throw new Error("Request context changed before dispatch.");
+    };
+    const messagesFor = (allowed?: () => boolean) => {
+      if (!context) return client.messages;
+      const check = () => {
+        try {
+          if (!signal?.aborted && (!allowed || allowed())) return;
+        } catch {
+          // An unreadable permission stamp cannot authorize this packet.
+        }
+        deny();
+      };
+      if (client.checkedMessages) return client.checkedMessages(check);
+      // An injected test client is itself the dispatch boundary.
+      check();
+      return client.messages;
+    };
 
     const totalUsage = {
       inputTokens: 0,
@@ -356,21 +399,31 @@ export class AnthropicBackend implements ChatBackend {
       };
 
       const bind = (purpose: "count" | "compare" | "generate") => {
-        const prompt = context?.read();
-        if (!prompt) return false;
-        const system = passages.bind(prompt.systemPrompt, purpose);
-        const changed = requestInput.system[0]!.text !== system || user.text !== prompt.userMessage;
-        requestInput.system[0]!.text = system;
-        user.text = prompt.userMessage;
-        return changed;
+        if (!context) return { changed: false, allowed: undefined };
+        try {
+          // Take the stamp before reading any content it must protect.
+          const allowed = purpose === "compare" ? undefined : context.guardStart?.();
+          const prompt = context.read();
+          const system = passages.bind(prompt.systemPrompt, purpose);
+          const changed =
+            requestInput.system[0]!.text !== system || user.text !== prompt.userMessage;
+          requestInput.system[0]!.text = system;
+          user.text = prompt.userMessage;
+          return { changed, allowed };
+        } catch {
+          return deny();
+        }
       };
       if (client.messages.countTokens) {
-        bind("count");
         try {
+          let bound = bind("count");
           // Recount once if a refresh restored text missing from the count,
           // or an over-limit count would close the chat on an obsolete prompt.
           for (let attempt = 0; attempt < 2; attempt++) {
-            const count = await client.messages.countTokens(requestInput, requestOptions);
+            const count = await messagesFor(bound.allowed).countTokens!(
+              requestInput,
+              requestOptions,
+            );
             if (attempt === 0 && context?.refresh && !signal?.aborted) await context.refresh();
             if (signal?.aborted) {
               yield canceledEnd();
@@ -382,12 +435,11 @@ export class AnthropicBackend implements ChatBackend {
               this.contextSafetyMarginTokens,
               this.modelLimits,
             );
-            if (
-              (exceeds || (attempt === 0 && (context?.refresh || passages.enabled))) &&
+            if (exceeds || (attempt === 0 && (context?.refresh || passages.enabled))) {
               // The last comparison cannot authorize a third, uncounted packet.
-              bind(attempt === 0 ? "count" : "compare")
-            )
-              continue;
+              bound = bind(attempt === 0 ? "count" : "compare");
+              if (bound.changed) continue;
+            }
             contextAssessment = recordContextInput(
               contextAssessment,
               count.input_tokens,
@@ -419,8 +471,8 @@ export class AnthropicBackend implements ChatBackend {
           }
         } catch (err) {
           // A failed count may have waited just as long as a successful one.
-          if (context?.refresh && !signal?.aborted) await context.refresh();
-          if (signal?.aborted) {
+          if (!denied && context?.refresh && !signal?.aborted) await context.refresh();
+          if (denied || signal?.aborted) {
             yield canceledEnd();
             return;
           }
@@ -436,8 +488,7 @@ export class AnthropicBackend implements ChatBackend {
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
         // A token count can itself wait, so recheck before handing over the request.
-        bind("generate");
-        const streamMaybe = client.messages.create(
+        const streamMaybe = messagesFor(bind("generate").allowed).create(
           {
             ...requestInput,
             max_tokens: this.maxTokens,
@@ -450,7 +501,7 @@ export class AnthropicBackend implements ChatBackend {
         // The request was attempted but produced no stream: close the span
         // without tokens so the wall time is still accounted.
         llmReq.end();
-        if (signal?.aborted) {
+        if (denied || signal?.aborted) {
           yield canceledEnd();
           return;
         }

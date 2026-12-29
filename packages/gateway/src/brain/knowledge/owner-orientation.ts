@@ -34,8 +34,22 @@ export function captureOwnerOrientation(
       check();
       const overview = root.text + otherPages(root.linked);
       check();
+      let validUntil = root.validUntil ?? Infinity;
+      // Dispatch can cross an expiry even if no excerpt was requested
+      // and the database saw no writes. Keep the deadline on the host.
+      const deadlineOnly = (text: string) =>
+        Number.isFinite(validUntil)
+          ? {
+              excerpts: { text, validUntil, highlights: "", candidates: [] },
+            }
+          : {};
       if (request.retainedOnly)
-        return { overview, briefs: { today: [], week: [] }, text: overview };
+        return {
+          overview,
+          briefs: { today: [], week: [] },
+          text: overview,
+          ...deadlineOnly(overview),
+        };
       const window = orientationWindow(request);
       const tasks = taskCandidates(db, window, check);
       const calendar = calendarCandidates(db, window, check);
@@ -45,11 +59,10 @@ export function captureOwnerOrientation(
         ...wikiCandidates(db, window, check, canOpen, calendar),
       ];
       check();
-      const { text, briefs, proposals, timing, earlier } = renderOrientationBriefs(
-        candidates,
-        window,
-      );
-      const view = { overview, briefs, text: overview + text };
+      const rendered = renderOrientationBriefs(candidates, window);
+      const { text, briefs, proposals, timing, earlier } = rendered;
+      validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
+      const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
       if (!proposals.length) return view;
       check();
       const rows = liveOriginals(
@@ -60,6 +73,7 @@ export function captureOwnerOrientation(
         ...view,
         excerpts: {
           text: view.text,
+          ...(Number.isFinite(validUntil) ? { validUntil } : {}),
           highlights: text,
           ...(timing ? { timing } : {}),
           ...(earlier ? { earlier } : {}),

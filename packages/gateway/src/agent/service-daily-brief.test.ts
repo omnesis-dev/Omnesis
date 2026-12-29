@@ -169,6 +169,23 @@ describe("Morning brief conversation", () => {
     expect(await store.load(conversationId)).not.toBeNull();
   });
 
+  it("withholds the live items on a context-free request without rewriting the conversation", async () => {
+    const { service, store, seen } = makeService();
+    service.setDailyBriefContextProvider(() => "private item notes");
+    const { conversationId } = await service.appendMorningBrief(brief("2026-03-10"));
+    await service.createSession("token:t1", {
+      resumeFromId: conversationId,
+      caller: { kind: "operator" },
+    });
+    service.sendMessage("token:t1", conversationId, "Use only this message.");
+    await waitFor(
+      () => store.load(conversationId),
+      (r) => (r?.messages.length ?? 0) >= 3,
+    );
+    const input = seen.at(-1)!;
+    expect(input.systemPrompt).not.toContain("private item notes");
+    expect(JSON.stringify(input.history)).toContain("2026-03-10");
+  });
   it("a reply sees only the latest brief, with its context in the system prompt", async () => {
     const { service, store, seen } = makeService();
     const contexts: Array<{ day: string; messageId: string }> = [];

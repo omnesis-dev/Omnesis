@@ -49,7 +49,7 @@ function capturingBackend(seen: TurnInput[]): ChatBackend {
 
 function makeService(
   knowledgeReads = true,
-  context: Pick<AgentServiceDeps, "labEnabled" | "namedPagesNote"> = {},
+  context: Pick<AgentServiceDeps, "labEnabled" | "namedPagesNote" | "profileSection"> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-task-conversation-test-"));
   tempDirs.push(dir);
@@ -102,6 +102,26 @@ async function sendAndSettle(
 }
 
 describe("task conversations", () => {
+  it("omits live task details on a context-free turn, and reads them again on the next turn", async () => {
+    const { service, store, seen } = makeService(true, {
+      profileSection: async () => "standing facts",
+    });
+    service.setTaskContextProvider(() => "latest estimate");
+    try {
+      const { id } = await service.openTaskConversation("token:t1", {
+        taskId: "loop_lease",
+        snapshot: SNAPSHOT,
+      });
+      await service.createSession("token:t1", { resumeFromId: id, caller: { kind: "operator" } });
+      await sendAndSettle(service, store, id, "Only use this message. Rewrite it.", 2);
+      expect(seen.at(-1)!.systemPrompt).not.toMatch(/latest estimate|standing facts/);
+      await sendAndSettle(service, store, id, "What is new here?", 4);
+      expect(seen.at(-1)!.systemPrompt).toContain("latest estimate");
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it.each(["edit", "opt-out"])(
     "uses the live task at dispatch after a mid-read %s",
     async (change) => {
