@@ -371,7 +371,11 @@ export class PrivacyReviewer {
       parsed.findings,
       parsed.rationale,
     );
-    if (parsed.confidence < this.confidenceThreshold) {
+    const decision = reconcileDecision(parsed.decision, parsed.findings);
+    // A reduction releases nothing by itself: the reduced answer needs a confident
+    // "allow" of its own. Dropping a hesitant one would hold the unreduced text
+    // beside notes that describe the removal as made.
+    if (parsed.confidence < this.confidenceThreshold && decision !== "reduce") {
       return {
         decision: "ask",
         reductions: [],
@@ -380,7 +384,6 @@ export class PrivacyReviewer {
         audit: makeModelAudit(envelope, envelopeDigest, raw, parsed, "low_confidence"),
       };
     }
-    const decision = reconcileDecision(parsed.decision, parsed.findings);
     return {
       decision,
       ...(decision === "reduce"

@@ -932,6 +932,18 @@ describe("AnswerService", () => {
       expect(notify).not.toHaveBeenCalled();
     });
 
+    it("releases it to a caller that has no way to ask for approval", async () => {
+      const { service } = makeService([
+        reduce("The lead singer confirmed Thursday"),
+        reduce("Someone confirmed Thursday"),
+        { decision: "allow" },
+      ]);
+      await expect(service.answer({ ...request, approvalMode: "never" })).resolves.toMatchObject({
+        status: "released_with_reductions",
+        answer: "Someone confirmed Thursday",
+      });
+    });
+
     it("applies a further reduction that only changes a citation", async () => {
       const citation = { documentId: "doc_budget", sourceType: "gmail", title: "Q4 budget review" };
       const dated = { ...citation, timestamp: 1_000 };

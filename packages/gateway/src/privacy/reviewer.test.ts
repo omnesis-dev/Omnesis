@@ -574,6 +574,56 @@ describe("PrivacyReviewer", () => {
     });
   });
 
+  describe("a hesitant review", () => {
+    const hesitant = (
+      decision: "allow" | "reduce" | "deny",
+      disposition: "reduce" | "approval" | "deny" = "reduce",
+    ) =>
+      new PrivacyReviewer({
+        resolveBackend: () =>
+          new JsonBackend(
+            JSON.stringify({
+              decision,
+              confidence: 0.72,
+              findings: [
+                {
+                  category: "message_identifier",
+                  detailLevel: "exact",
+                  subject: "user",
+                  disposition,
+                  description: "A citation carries a precise time.",
+                },
+              ],
+              rationale: "The time is withheld.",
+              ...(decision === "reduce" ? { reducedAnswer: "You are free on Friday." } : {}),
+            }),
+          ),
+      }).review({ ...input, reviewStage: "reduction" });
+
+    it("keeps the reduction it asked for, which is reviewed again before release", async () => {
+      const result = await hesitant("reduce");
+      expect(result).toMatchObject({
+        decision: "reduce",
+        reducedAnswer: "You are free on Friday.",
+        review: { confidence: 0.72, fallbackCause: null },
+      });
+    });
+
+    it.each([
+      ["allow", "reduce"],
+      ["deny", "deny"],
+      ["reduce", "approval"],
+      ["reduce", "deny"],
+    ] as const)("asks for approval on %s with a %s finding", async (decision, disposition) => {
+      const result = await hesitant(decision, disposition);
+      expect(result).toMatchObject({
+        decision: "ask",
+        review: { fallbackCause: "low_confidence" },
+      });
+      expect(result).not.toHaveProperty("reducedAnswer");
+    });
+  });
+
   it.each([
     ["allow", null],
     ["ask", ""],
