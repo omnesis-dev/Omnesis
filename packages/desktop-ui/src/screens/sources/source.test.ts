@@ -51,11 +51,21 @@ describe("the page of a source", () => {
       id: `d${index}`,
       title: index === 0 ? " " : `Trail notes ${index}`,
       contentPreview: "# Trail",
+      ...(index === 1
+        ? {
+            sourceCreatedAt: "2020-01-01T00:00:00Z",
+            sourceUpdatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            preview: { url: "/documents/d1/preview", width: 40, height: 20 },
+          }
+        : {}),
     }));
+    library.on("GET", "/documents/d1/preview", "picture");
     library.on("GET", "/sources/notes:local/recent", { documents });
     await open();
     expect(ui.get("source-recent-d0").props.title).toBe("Untitled");
     expect(ui.text()).not.toContain("# Trail");
+    // The last change counts, and nothing says that a picture could not be drawn.
+    expect(ui.get("source-recent-d1").props.subtitle).toBe("1 hour ago");
     expect(ui.find("source-recent-d5")).toBeUndefined();
     await ui.act("source-recent-more");
     expect(ui.find("source-recent-d5")).toBeDefined();
@@ -78,24 +88,21 @@ describe("the page of a source", () => {
     ]);
   });
 
-  it("shows pictures only while Image Understanding is on, also when it changes", async () => {
+  it("shows a picture in its own shape, and like the others in Image Understanding", async () => {
     const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
     library.on("GET", "/sources/notes:local/recent", {
       documents: [{ id: "d0", title: "Harbour", preview }],
     });
     library.on("GET", "/documents/d0/preview", null);
-    const pictures = () => ui.all().filter(({ kind }) => kind === "image").length;
+    const picture = () => ui.all().find(({ kind }) => kind === "image")?.props;
     await open();
-    expect(ui.find("source-recent-d0")).toBeDefined();
-    expect(pictures()).toBe(0);
-    expect(library.to("GET", "/documents/d0/preview")).toEqual([]);
+    expect(picture()).toMatchObject({ aspectRatio: 1.5, description: "" });
     await library.switchImageUnderstanding(app, true);
     await ui.settle();
-    expect(pictures()).toBe(1);
-    expect(library.to("GET", "/documents/d0/preview")).toHaveLength(1);
+    expect(picture()).toMatchObject({ aspectRatio: 4 / 3, description: "Preview of Harbour" });
     await library.switchImageUnderstanding(app, false);
     await ui.settle();
-    expect(pictures()).toBe(0);
+    expect(picture()).toMatchObject({ aspectRatio: 1.5, description: "" });
   });
 
   it("shows a reading of only its PDFs, and stops it", async () => {
@@ -147,16 +154,14 @@ describe("the page of a source", () => {
     });
   });
 
-  it("says that it waits for news until its computer reported", async () => {
+  it("claims no state and no number until its computer reported", async () => {
     library.health = [];
     await open();
     expect(ui.find("source-settings-status")).toBeUndefined();
-    expect(ui.get("source-settings-unknown").props.message).toBe(
-      "Omnesis hasn’t heard from this computer yet.",
-    );
+    expect(ui.text()).not.toContain("Waiting for news");
+    expect(ui.text()).toContain("—");
     library.health = [{ sourceId: "notes:local", state: "synced" }];
     await pass(ui, 30_000);
-    expect(ui.find("source-settings-unknown")).toBeUndefined();
     expect(ui.get("source-settings-status").props.text).toBe("Up to date");
   });
 
@@ -166,7 +171,6 @@ describe("the page of a source", () => {
     library.health = [{ sourceId: "notes:local", state: "unavailable" }];
     await open();
     expect(ui.get("source-settings-offline").props.title).toBe("Omnesis can’t reach Studio");
-    expect(ui.find("source-settings-unknown")).toBeUndefined();
   });
 
   it("shows how far its collection is", async () => {
@@ -182,7 +186,48 @@ describe("the page of a source", () => {
       label: "Reading notes · 10 of 40",
       value: 0.25,
     });
-    expect(ui.get("source-settings-status").props.text).toBe("Collecting 25%");
+    expect(ui.get("source-settings-status").props.text).toBe("Collecting");
+  });
+
+  it("shows a source at work: its numbers, what is new, then its settings", async () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    library.kinds = [kind("notes", "Notes", { unitName: "notes" })];
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "syncing",
+        unitName: "notes",
+        lastSyncAt: ago(60),
+        progress: { total: 100, processed: 42, phase: "Reading notes" },
+      },
+    ];
+    library.on("GET", "/status", { documents: { total: 412, bySource: { "notes:local": 412 } } });
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: ["Q4 budget review", "Marathon entry form", "Garden plan"].map((title, index) => ({
+        id: `d${index}`,
+        title,
+        sourceCreatedAt: ago(39 + index * 90),
+      })),
+    });
+    library.on("GET", SETTINGS, {
+      sourceId: "notes:local",
+      revision: "r1",
+      providerSettings: "declared",
+      fields: [
+        { name: "depth", kind: "number", label: "Depth", default: 2 },
+        { name: "every", kind: "string", label: "Sync every", owner: "omnesis" },
+      ],
+      shared: { every: { value: "12h", origin: "default" } },
+      members: [],
+    });
+    await open();
+    expect(ui.get("source-recent-d0").props.subtitle).toBe("39 minutes ago");
+    const names = ui.all().flatMap(({ name }) => name ?? []);
+    const order = ["source-settings-stats", "source-settings-progress", "source-recent-d0"];
+    const at = [...order, "source-settings-omnesis"].map((name) => names.indexOf(name));
+    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(at).not.toContain(-1);
+    expect(ui.text()).toContain('"412"');
   });
 
   it("shows how far each computer is when several collect it", async () => {
@@ -209,7 +254,7 @@ describe("the page of a source", () => {
     expect(ui.get(`source-settings-computer-${HERE}`).props).toMatchObject({
       subtitle: "Checking files · 3 of 10",
       progress: 0.3,
-      status: { kind: "working", label: "Collecting 30%" },
+      status: { kind: "working", label: "Collecting" },
     });
     expect(ui.get(`source-settings-computer-${THERE}`).props).toMatchObject({
       subtitle: "Reading folders · 25 so far",
@@ -553,7 +598,7 @@ describe("the page of a source", () => {
       message: "It is locked. Unlock it.",
     });
     expect(ui.get("source-settings-notice-p1-0").props).toMatchObject({
-      kind: "info",
+      kind: "off",
       title: "On Pocket: Waiting for a connection",
       message: "The device couldn’t connect. Sync will retry automatically.",
     });
@@ -695,9 +740,8 @@ describe("the settings of a source", () => {
     library.sources = [source("notes", { archived: true })];
     library.on("GET", SETTINGS, settings({ fields: [], shared: {}, members: [] }));
     await open();
-    expect(ui.get("source-settings-history-only").props.title).toBe(
-      "No computer collects Notes any more",
-    );
+    expect(ui.get("source-settings-history-only").props.title).toBe("History only");
+    expect(ui.find("source-settings-no-computers")).toBeDefined();
     expect(ui.get("source-settings-status").props).toMatchObject({
       text: "History only",
       status: "off",
@@ -800,7 +844,7 @@ describe("the settings of a source", () => {
       throw refusal(404);
     });
     await open();
-    expect(ui.get("source-settings-outdated").props.title).toContain("Update Omnesis");
+    expect(ui.get("source-settings-outdated").props.message).toContain("Update Omnesis");
     expect(ui.find("source-settings-omnesis-error")).toBeUndefined();
     const asked = library.to("GET", SETTINGS).length;
     await pass(ui, 30_000);

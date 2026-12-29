@@ -43,6 +43,7 @@ export const symbolName = oneOf(
   "cloud",
   "code",
   "collection",
+  "compose",
   "computer",
   "connection",
   "copy",
@@ -64,8 +65,10 @@ export const symbolName = oneOf(
   "home",
   "hourglass",
   "image",
+  "inbox",
   "info",
   "key",
+  "laptop",
   "library",
   "link",
   "location",
@@ -81,6 +84,7 @@ export const symbolName = oneOf(
   "note",
   "notification",
   "off",
+  "offline",
   "pause",
   "people",
   "performance",
@@ -271,6 +275,13 @@ export const step = shape("Step", {
 });
 export type Step = ShapeOf<(typeof step)["fields"]>;
 
+export const fact = shape("Fact", {
+  label: required(string),
+  value: required(string),
+  status: optional(statusKind, "Draw the sign of this state before the value."),
+});
+export type Fact = ShapeOf<(typeof fact)["fields"]>;
+
 export const alignment = oneOf("Alignment", "start", "center", "end", "fill");
 export const column = shape("Column", {
   id: required(string),
@@ -283,6 +294,7 @@ export const column = shape("Column", {
 export type Column = ShapeOf<(typeof column)["fields"]>;
 export const cell = shape("Cell", {
   text: optional(string),
+  strong: optional(boolean, "The text names the record."),
   detail: optional(string),
   icon: optional(icon),
   status: optional(status),

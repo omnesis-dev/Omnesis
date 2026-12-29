@@ -16,7 +16,7 @@ import {
   type ModelsOverview,
   type Preset,
 } from "./ai-schema.js";
-import { backendOf, type ModelChoice } from "./ai-choices.js";
+import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
 import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
 import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { paced } from "./shared.js";
@@ -125,7 +125,7 @@ export class AiSettings extends Model {
   }
 
   /** A provider's logo once it is here, and a plain symbol until then or without one. */
-  icon(brand: string, symbol: SymbolName = "model"): Icon {
+  icon(brand: string, symbol: SymbolName = "sparkle"): Icon {
     if (!this.#logos.has(brand)) {
       this.#logos.add(brand);
       // Drawing asks for a logo; reading it starts afterwards.
@@ -168,6 +168,21 @@ export class AiSettings extends Model {
     }
     this.#chosen.set(role, Date.now());
     await this.#reload(role);
+  }
+
+  /**
+   * The first service connected starts answering with the model it recommends, so nothing more has
+   * to be chosen. A model the owner chose is never replaced.
+   */
+  async answerWith(service: string): Promise<void> {
+    const overview = this.#overview;
+    if (!overview || overview.assignmentDisplays.agent?.configured) return;
+    const choices = servicesFor("agent", overview)
+      .find(({ key }) => key === service)
+      ?.choices.filter(({ suggested, refused }) => suggested && refused === undefined);
+    const choice = choices?.find(({ recommended }) => recommended) ?? choices?.[0];
+    // Reaching the service was agreed to as its key was saved. Anything further is asked elsewhere.
+    if (choice && !this.needsPermission(choice)) await this.use("agent", choice);
   }
 
   async useNone(role: string): Promise<void> {
@@ -225,6 +240,11 @@ export class AiSettings extends Model {
       this.#awaited.delete(role);
       this.#app.run(this.use(role, choice));
     }
+  }
+
+  /** Whether this work starts to use the model once its download is here. */
+  awaits(role: string, { model }: ModelChoice): boolean {
+    return this.#awaited.get(role)?.model === model;
   }
 
   /** Another choice for the same work replaces the one that still downloads. */

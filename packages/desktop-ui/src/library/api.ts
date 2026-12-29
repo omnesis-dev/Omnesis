@@ -75,6 +75,37 @@ export function query(
   return text ? `?${text}` : "";
 }
 
+/** Whether the library is reached through the lifecycle's proxy on this computer. */
+function isProxied({ url }: LibraryConnection): boolean {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "http:" && isLoopback(hostname);
+}
+
+function trustedOrigin(connection: LibraryConnection): URL {
+  const origin = new URL(connection.url);
+  if (origin.protocol !== "https:" && !isProxied(connection)) {
+    throw new Error("Omnesis requires an encrypted connection to your library.");
+  }
+  if (origin.username || origin.password || origin.search || origin.hash) {
+    throw new Error("Omnesis received an invalid library address.");
+  }
+  return origin;
+}
+
+/**
+ * Whether a connection leads to the same library as an earlier one. The lifecycle's proxy starts on
+ * another port each time, and only the library that gave this computer its device id knows it.
+ */
+export function continues(earlier: LibraryConnection, connection: LibraryConnection): boolean {
+  if (earlier.url === connection.url) return earlier.certificatePEM === connection.certificatePEM;
+  return (
+    isProxied(earlier) &&
+    isProxied(connection) &&
+    connection.deviceId !== undefined &&
+    earlier.deviceId === connection.deviceId
+  );
+}
+
 /**
  * Requests to the library this computer is connected to. The connection's certificate is the only
  * one trusted, and no request can leave the library's own address, so its credential never can.
@@ -88,24 +119,16 @@ export function query(
  */
 export class LibraryApi {
   #connection: LibraryConnection;
-  readonly #origin: URL;
+  #origin: URL;
   readonly #agent: http.Agent;
   /** Connects to the library's own address, where that is not the one other requests use. */
   readonly #ownAddress: http.Agent | undefined;
   readonly #closed = new AbortController();
 
   constructor(connection: LibraryConnection, reach?: Lifecycle["reach"]) {
-    const origin = new URL(connection.url);
-    const proxied = origin.protocol === "http:" && isLoopback(origin.hostname);
-    if (origin.protocol !== "https:" && !proxied) {
-      throw new Error("Omnesis requires an encrypted connection to your library.");
-    }
-    if (origin.username || origin.password || origin.search || origin.hash) {
-      throw new Error("Omnesis received an invalid library address.");
-    }
     this.#connection = connection;
-    this.#origin = origin;
-    this.#agent = proxied
+    this.#origin = trustedOrigin(connection);
+    this.#agent = isProxied(connection)
       ? new http.Agent({ keepAlive: true })
       : new https.Agent({
           keepAlive: true,
@@ -127,8 +150,15 @@ export class LibraryApi {
     return this.#connection;
   }
 
-  /** Takes another credential for the library at the same address. Requests that run keep theirs. */
+  /**
+   * Takes another credential for the same library, or the port its proxy on this computer moved to.
+   * Requests that run keep theirs.
+   */
   renew(connection: LibraryConnection): void {
+    if (connection.url !== this.#connection.url && !continues(this.#connection, connection)) {
+      throw new Error("Omnesis can’t move an open library to another address.");
+    }
+    this.#origin = trustedOrigin(connection);
     this.#connection = connection;
   }
 

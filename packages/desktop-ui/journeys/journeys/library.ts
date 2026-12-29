@@ -36,9 +36,7 @@ export const libraryJourneys: readonly Journey[] = [
     async run(stage) {
       // Assistants may use the library for answers, and read nothing themselves.
       const level = await createLevel(stage, `Answers only ${Date.now() % 100_000}`, async () => {
-        await stage.click("assistant-access-sources");
         await stage.click("assistant-access-sources-allow-all");
-        await stage.back();
       });
       await stage.click("sidebar-place-search");
       await stage.fill("library-search-input", "budget");

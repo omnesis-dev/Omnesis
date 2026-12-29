@@ -439,16 +439,22 @@ export class Approvals extends Model {
 
   /** What waits on watches that already exist. */
   async #watchDecisions(): Promise<Waiting[]> {
-    const decisions = await this.#api.json(
-      "GET",
-      "/admin/watch/pending-decisions",
-      z.looseObject({
-        instructionChanges: z.number(),
-        taskConfirmations: z.number().nullish(),
-        watchIds: z.array(z.string()),
-      }),
-    );
-    if (decisions.instructionChanges === 0 && !decisions.taskConfirmations) return [];
+    const decisions = await this.#api
+      .json(
+        "GET",
+        "/admin/watch/pending-decisions",
+        z.looseObject({
+          instructionChanges: z.number(),
+          taskConfirmations: z.number().nullish(),
+          watchIds: z.array(z.string()),
+        }),
+      )
+      .catch((error: unknown) => {
+        // A library that does not count them is asked for its watches directly.
+        if (error instanceof LibraryRefusal && error.status === 404) return undefined;
+        throw error;
+      });
+    if (decisions && decisions.instructionChanges === 0 && !decisions.taskConfirmations) return [];
     const { watches } = await this.#api.json(
       "GET",
       "/admin/watch/watches",
@@ -456,7 +462,7 @@ export class Approvals extends Model {
     );
     return watches.flatMap((watch) => {
       const { id: watchId, instructionsChange: change } = watch;
-      if (!decisions.watchIds.includes(watchId)) return [];
+      if (decisions && !decisions.watchIds.includes(watchId)) return [];
       const name = watch.label ?? watch.name;
       return [
         // A change that replaced another is another request.

@@ -98,6 +98,12 @@ async function without(stage: Stage, name: string): Promise<void> {
   }
 }
 
+/** Shows the models of one service on the page of a kind of work. */
+async function chooseService(stage: Stage, role: string, service: string): Promise<void> {
+  await stage.click(`model-backend-${role}`);
+  await stage.click(`model-backend-${role}`, { part: service });
+}
+
 export const picturesJourneys: readonly Journey[] = [
   {
     id: "pictures-in-lab",
@@ -139,7 +145,7 @@ export const picturesJourneys: readonly Journey[] = [
       await holdEmbedding(true);
       await openModel(stage, SEARCH);
       await stage.read(/^Your pictures are found by their text only$/u);
-      await stage.click(`model-backend-${SEARCH}-far-pictures`);
+      await chooseService(stage, SEARCH, "far-pictures");
       // Omnesis has not heard of the scripted model, so it is not among the ones it suggests.
       await stage.click(`model-others-toggle-${SEARCH}`);
       await stage.click(model);
@@ -168,7 +174,7 @@ export const picturesJourneys: readonly Journey[] = [
       await describe(1);
       await openModel(stage, DESCRIPTIONS);
       await stage.read(/^Image descriptions are off$/u);
-      await stage.click(`model-backend-${DESCRIPTIONS}-vision`);
+      await chooseService(stage, DESCRIPTIONS, "vision");
       await stage.click(`model-choice-${DESCRIPTIONS}-vision/scripted-vision`);
       await stage.read(/^Describe the 3 existing pictures too$/u);
       await stage.picture("question");

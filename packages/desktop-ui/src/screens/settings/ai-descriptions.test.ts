@@ -87,7 +87,7 @@ describe("image descriptions", () => {
   it("ask before a model is used, and describe existing pictures unless told not to", async () => {
     const { ui, page } = await open(off, false);
     await page();
-    await ui.act(`model-backend-${ROLE}-studio`);
+    await ui.act(`model-backend-${ROLE}`, "change", "studio");
     await ui.act(`model-choice-${ROLE}-studio/see`);
     expect(ui.get("image-descriptions-confirm").props.title).toBe(
       "Use see for image descriptions?",
@@ -116,7 +116,7 @@ describe("image descriptions", () => {
   it("name who receives the pictures before a service is used", async () => {
     const { ui, page } = await open({ ...off, images: 0 }, false);
     await page();
-    await ui.act(`model-backend-${ROLE}-acme`);
+    await ui.act(`model-backend-${ROLE}`, "change", "acme");
     await ui.act(`model-choice-${ROLE}-acme/see`);
     expect(ui.get("image-descriptions-confirm").props.title).toBe(
       "Send small copies of your pictures to ai.example.com?",
@@ -137,7 +137,7 @@ describe("image descriptions", () => {
       throw refusal(400);
     });
     await page();
-    await ui.act(`model-backend-${ROLE}-studio`);
+    await ui.act(`model-backend-${ROLE}`, "change", "studio");
     await ui.act(`model-choice-${ROLE}-studio/see`);
     await ui.act("image-descriptions-use");
     expect(ui.get("settings-problem").props.title).toBe(
@@ -190,8 +190,9 @@ describe("image descriptions", () => {
   it("can be written by Claude, never by a private model, once the owner agrees", async () => {
     const { ui, page } = await open(off, false);
     await page();
-    expect(ui.find(`model-backend-${ROLE}-local`)).toBeUndefined();
-    await ui.act(`model-backend-${ROLE}-anthropic`);
+    const offered = ui.get(`model-backend-${ROLE}`).props.options as { value: string }[];
+    expect(offered.map(({ value }) => value)).not.toContain("local");
+    await ui.act(`model-backend-${ROLE}`, "change", "anthropic");
     await ui.act(`model-choice-${ROLE}-anthropic/anthropic/claude-example`);
     expect(ui.get("image-descriptions-confirm").props.title).toBe(
       "Send small copies of your pictures to Anthropic?",

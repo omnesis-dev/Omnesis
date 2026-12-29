@@ -35,8 +35,14 @@ export const browserChoice = (app: App): SourceDescriptor | undefined =>
     (descriptor) => readGuide(descriptor)?.pairing?.deviceKind === "browser",
   );
 
+/** Where the browser extension is installed from. */
+export const extensionLink = (app: App): { label: string; url: string } | undefined => {
+  const browser = browserChoice(app);
+  return browser && readGuide(browser)?.links?.[0];
+};
+
 const groups = {
-  computer: "On your computers",
+  computer: "On your computer",
   accounts: "Online accounts",
   apps: "Apps and devices",
   experimental: "Experimental",

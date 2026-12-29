@@ -33,7 +33,7 @@ import {
 } from "./filters.js";
 import { filterOf, readingPurpose, setFilter, type ReadingCapability } from "./rules.js";
 import { Loaded, plural, sentence, Trouble } from "./shared.js";
-import { accountOf } from "./sources-page.js";
+import { accountOf, sharedTerm } from "./terms.js";
 import type { App } from "../../app/app.js";
 import type { LevelSource } from "./access.js";
 import type { RulesForm } from "./rules-form.js";
@@ -293,13 +293,15 @@ export class SourceFilterScreen extends Screen {
                 title: "Cancel",
                 onActivate: () => void this.#cancel(),
               }),
-              ui.button({
-                name: "source-filter-apply",
-                title: choosing ? "Apply Filter" : "Done",
-                style: "suggested",
-                disabled: this.#problem !== undefined,
-                onActivate: () => this.#apply(),
-              }),
+              choosing
+                ? ui.button({
+                    name: "source-filter-review",
+                    title: "Review Filter",
+                    style: "suggested",
+                    disabled: this.#problem !== undefined,
+                    onActivate: () => this.#review(),
+                  })
+                : this.#applyButton("Done"),
             )
           : undefined,
       },
@@ -322,13 +324,49 @@ export class SourceFilterScreen extends Screen {
         }),
       choosing && this.#editable && this.#preparation(name),
       choosing && this.#editable && this.#builder(),
-      choosing && this.#selection(),
+      choosing && [this.#repair(), this.#selection(), !this.#editable && this.#counts()],
+    );
+  }
+
+  #applyButton(title: string): UiNode {
+    return ui.button({
+      name: "source-filter-apply",
+      title,
+      style: "suggested",
+      disabled: this.#problem !== undefined,
+      onActivate: () => this.#apply(),
+    });
+  }
+
+  #review(): void {
+    this.app.nav.push(new FilterReviewScreen(this, () => this.#reviewPage()));
+  }
+
+  /** What the filter does to the account, seen once before it is applied. */
+  #reviewPage(): UiNode {
+    const { name, icon } = sourceIdentity(this.app, this.source.id);
+    return ui.page(
+      {
+        name: "source-filter-review-page",
+        title: "Review this filter",
+        subtitle: [name, accountOf(this.app, this.source)].filter(Boolean).join(" · "),
+        icon,
+        width: "reading",
+        footer: ui.stack(
+          { direction: "horizontal", justify: "end" },
+          this.#applyButton("Apply Filter"),
+        ),
+      },
+      this.#connected && this.#counts(),
+      this.#repair(),
+      this.#selection(),
     );
   }
 
   #modes(): UiNode {
     return ui.radioGroup({
       name: "source-filter-mode",
+      style: "plain",
       label: "What should be shared?",
       value: this.#mode,
       options: [
@@ -433,50 +471,67 @@ export class SourceFilterScreen extends Screen {
       ? this.#entries
       : (this.#saved?.rules.flatMap((rule) => rule.match ?? []) ?? []);
     if (entries.length === 0) return undefined;
-    const policy = this.#policy;
-    const current = policy !== undefined && this.#counted === policyIntent(policy);
     const counts = new Map(this.#preview?.items.map((item) => [refKey(item.ref), item]));
-    return [
-      ui.group(
-        {
-          name: "source-filter-selected",
-          title: `Chosen (${this.app.formats.number(entries.length)})`,
-        },
-        entries.map((ref) => {
-          const key = refKey(ref);
-          const item = counts.get(key);
-          const unreadable = item?.unreadableIdentifiers ?? [];
-          const label =
-            this.#labels.get(key) ?? (ref.capability === "person" ? ref.label : undefined);
-          return ui.row({
-            name: `source-filter-entry-${key}`,
-            title: label ?? (item?.missing ? "No longer in this account" : "Saved selection"),
-            subtitle: [
-              this.#typeOf(ref),
-              unreadable.length > 0 && `Couldn’t check ${unreadable.join(", ")}.`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
-            value: item?.count == null ? "" : plural(this.app, item.count, "match", "matches"),
-            trailing:
-              this.#editable &&
-              ui.button({
-                name: `source-filter-remove-${key}`,
-                title: `Remove ${label ?? "this selection"}`,
-                symbol: "close",
-                iconOnly: true,
-                style: "flat",
-                onActivate: () => this.#set(toggleRef(this.#entries, ref)),
-              }),
-          });
-        }),
-      ),
-      this.#connected && this.#counts(current),
-    ];
+    const title =
+      this.#mode === "only" ? "Only these are shared" : "Everything is shared except these";
+    return ui.group(
+      { name: "source-filter-selected", title },
+      entries.map((ref) => {
+        const key = refKey(ref);
+        const item = counts.get(key);
+        const unreadable = item?.unreadableIdentifiers ?? [];
+        const label =
+          this.#labels.get(key) ?? (ref.capability === "person" ? ref.label : undefined);
+        const type = this.#typeOf(ref);
+        const addresses =
+          ref.capability === "person"
+            ? ref.identifiers.map(({ value }) => value).filter((value) => value !== label)
+            : [];
+        return ui.row({
+          name: `source-filter-entry-${key}`,
+          title: label ?? (item?.missing ? "No longer in this account" : "Saved selection"),
+          subtitle: [
+            [type, ...addresses].join(" · "),
+            unreadable.length > 0 && `Couldn’t check ${unreadable.join(", ")}.`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          value: item?.count == null ? "" : plural(this.app, item.count, "match", "matches"),
+          trailing:
+            this.#editable &&
+            ui.button({
+              name: `source-filter-remove-${key}`,
+              title: `Remove ${label ?? "this selection"}`,
+              symbol: "close",
+              iconOnly: true,
+              style: "flat",
+              onActivate: () => this.#set(toggleRef(this.#entries, ref)),
+            }),
+        });
+      }),
+    );
   }
 
-  #counts(current: boolean): Children {
-    const preview = this.#preview;
+  /** The counts of the filter as it stands, once they are known. */
+  get #current(): FilterPreview | undefined {
+    const policy = this.#policy;
+    return policy && this.#counted === policyIntent(policy) ? this.#preview : undefined;
+  }
+
+  #repair(): Children {
+    return (
+      this.#current?.needsRepair &&
+      ui.statusCard({
+        name: "source-filter-repair",
+        kind: "failed",
+        title: "Remove or replace the entries that can no longer be checked",
+        message: "All content of this account stays hidden until then.",
+      })
+    );
+  }
+
+  #counts(): Children {
+    const preview = this.#current;
     if (this.#countFailed) {
       return ui.stack(
         { direction: "horizontal", gap: "normal", align: "center" },
@@ -490,22 +545,15 @@ export class SourceFilterScreen extends Screen {
         }),
       );
     }
-    if (!preview || !current) return ui.text({ text: "Counting…", tone: "secondary" });
-    const { formats } = this.app;
+    if (!preview) return ui.progress({ label: "Counting what this shares…" });
     const older = preview.tooOld ?? 0;
     const unmatched = preview.unmatched ?? 0;
     return [
       ui.text({
         name: "source-filter-counts",
-        text: `${formats.number(preview.visible ?? 0)} shared · ${formats.number(preview.hidden ?? 0)} hidden`,
+        text: sharedTerm(this.app, preview),
+        style: "heading",
       }),
-      preview.needsRepair &&
-        ui.statusCard({
-          name: "source-filter-repair",
-          kind: "failed",
-          title: "Remove or replace the entries that can no longer be checked",
-          message: "All content of this account stays hidden until then.",
-        }),
       older + unmatched > 0 && [
         ui.text({
           name: "source-filter-unchecked",
@@ -522,7 +570,7 @@ export class SourceFilterScreen extends Screen {
         }),
         ui.button({
           name: "source-filter-inspect",
-          title: this.#unchecked ? "Hide These Items" : "Show These Items",
+          title: this.#unchecked ? "Close Hidden Items" : "Inspect Hidden Items",
           style: "link",
           busy: this.#inspecting && !this.#unchecked,
           onActivate: () => {
@@ -556,5 +604,20 @@ export class SourceFilterScreen extends Screen {
             }),
         ),
     ];
+  }
+}
+
+/** The last step of a filter. It draws what the page behind it holds, so nothing is copied. */
+class FilterReviewScreen extends Screen {
+  constructor(
+    filter: SourceFilterScreen,
+    private readonly draw: () => UiNode,
+  ) {
+    super();
+    this.own(filter.subscribe(() => this.changed()));
+  }
+
+  render(): UiNode {
+    return this.draw();
   }
 }

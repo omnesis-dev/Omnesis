@@ -208,7 +208,9 @@ describe("a question from outside the page", () => {
     await open();
     askQuestion(app, "Where is the tent?");
     await ui.settle();
-    expect(ui.get("chat-held-question").props.message).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(questions()).toEqual([]);
     expect(ui.get("chat-empty-title").props.title).toContain("Choose an AI model");
     await ui.act("chat-setup-model");
     expect(app.nav.place).toBe("settings");
@@ -237,9 +239,25 @@ describe("a question from outside the page", () => {
     library.on("GET", "/agent/model", { ...testModel, available: false });
     await open();
     await ask("Where is the tent?");
-    expect(ui.get("chat-input").props.value).toBe("");
-    await ui.act("chat-held-edit");
     expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    await ui.act("chat-input", "change", "Where is the tent, and");
+    expect(ui.find("chat-held-question")).toBeUndefined();
+
+    library.on("GET", "/agent/model", testModel);
+    app.show("ask");
+    await eventually(() => expect(ui.get("chat-empty-title").kind).toBe("landing"));
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(0);
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent, and");
+  });
+
+  it("does not send what was already being written along with it", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    await ui.act("chat-input", "change", "And who plays?");
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?\nAnd who plays?");
     expect(ui.find("chat-held-question")).toBeUndefined();
   });
 });
@@ -365,7 +383,8 @@ describe("an answer being written", () => {
     });
     await ui.settle();
     expect(ui.get("chat-plan").props.title).toBe("Plan · 1 of 2 done");
-    expect(ui.get("chat-research").kind).toBe("group");
+    expect(ui.find("chat-research")).toBeDefined();
+    expect(ui.text()).toContain("Researching");
     expect(ui.text()).toContain("Reading 1 document");
     expect(kinds("icon").map(({ props }) => props.icon)).toContainEqual(
       expect.objectContaining({ asset: expect.stringContaining("/documents/a/preview") }),
@@ -524,6 +543,8 @@ describe("a failed answer", () => {
     await begin();
     await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
     expect(ui.get("chat-input").props.disabled).toBe(true);
+    // The failed answer says why; nothing repeats it above the composer.
+    expect(ui.text().match(/too long|no longer fits/g)).toHaveLength(1);
     await ui.act("chat-start-new");
     expect(ui.get("chat-empty-title").kind).toBe("landing");
   });

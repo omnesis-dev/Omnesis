@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { vi } from "vitest";
 import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
-import { sourceMeta } from "./source-pictures.js";
+import { logoAt, sourceMeta } from "./source-pictures.js";
 import type { App } from "../app/app.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
@@ -74,8 +74,10 @@ export class StubLibrary {
     LibraryApi.prototype.send = async (method, path, options) => {
       await answer(method, path, options);
     };
-    LibraryApi.prototype.file = async (path, options) =>
-      ((await answer("GET", path, options)) ?? PICTURE) as typeof PICTURE;
+    LibraryApi.prototype.file = async (path, options) => {
+      const logo = this.#answers.has(`GET ${path}`) ? undefined : logoAt(path);
+      return (logo ?? (await answer("GET", path, options)) ?? PICTURE) as typeof PICTURE;
+    };
   }
 
   /** `path` is without its query. */

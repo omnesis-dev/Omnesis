@@ -11,6 +11,7 @@ import { Pictures, previewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { firstSource } from "../first-source.js";
 import { openDocument, showSettings } from "../links.js";
+import { failureCard } from "./failure-card.js";
 import {
   diagnosticsFields,
   scoreBreakdown,
@@ -19,7 +20,7 @@ import {
 } from "./search-diagnostics.js";
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
 import { repeatsTitle, snippetSpans } from "./snippet.js";
-import { SourcePicker } from "./source-picker.js";
+import { SourcePicker, sourceTypes } from "./source-picker.js";
 import type { App } from "../../app/app.js";
 import type { Span } from "../../protocol/shapes.js";
 
@@ -167,6 +168,7 @@ export class SearchScreen extends Screen {
       if (isAbort(error) || this.disposed || this.#searching !== request) return;
       this.#shown = undefined;
       this.#failure = plainFailure(error, "Search could not finish. Try again.");
+      this.#app.run(this.#app.call("announce", { text: this.#failure }));
     }
     this.#searching = undefined;
     this.changed();
@@ -245,22 +247,6 @@ export class SearchScreen extends Screen {
   }
 
   render(): UiNode {
-    const app = this.#app;
-    const first = firstSource(app, "Add a source, and everything in it can be found here.");
-    if (first && !this.#shown && !this.#searching) {
-      return ui.page(
-        { title: "Search", width: "wide" },
-        ui.empty(
-          {
-            name: "search-no-sources",
-            title: "Search your mail, notes and files",
-            message: first.message,
-            symbol: "search",
-          },
-          first.action,
-        ),
-      );
-    }
     return ui.page(
       { title: "Search", width: "wide", onReachEnd: () => void this.#loadMore() },
       ui.searchField({
@@ -288,58 +274,69 @@ export class SearchScreen extends Screen {
     );
   }
 
+  /** The sources to search at the start of the line, and what explains a search at its end. */
   #filters(): UiNode {
     const selected = [...this.#sources]
       .map((type) => ({ type, ...sourceIdentity(this.#app, type) }))
       .sort((left, right) => left.name.localeCompare(right.name));
-    return ui.chips({
-      name: "search-sources",
-      label: "Sources to search",
-      items: selected.map(({ type, name, icon }) => ({
-        id: type,
-        title: name,
-        icon,
-        selected: true,
-        removable: true,
-      })),
-      onRemove: (type) => this.#toggleSource(type),
-      trailing: [
-        ui.button({
-          name: "library-search-sources",
-          title: "Sources",
-          symbol: "filter",
-          style: "pill",
-          tooltip: "Choose which sources to search",
-          onActivate: () =>
-            this.#app.nav.present(
-              new SourcePicker(
-                this.#app,
-                () => this.#sources,
-                (type) => this.#toggleSource(type),
-              ),
-            ),
-        }),
-        selected.length > 1 &&
+    const choosable = selected.length > 0 || (sourceTypes(this.#app)?.length ?? 0) > 0;
+    return ui.stack(
+      {
+        key: "filters",
+        direction: "horizontal",
+        justify: choosable ? "fill" : "end",
+        align: "center",
+      },
+      choosable &&
+        ui.stack(
+          { key: "sources", direction: "horizontal", gap: "tight", align: "center", wrap: true },
           ui.button({
-            name: "search-clear-sources",
-            title: "Clear All",
-            style: "link",
-            onActivate: () => this.#clearSources(),
+            name: "library-search-sources",
+            title: "Sources",
+            symbol: "filter",
+            tooltip: "Choose which sources to search",
+            onActivate: () =>
+              this.#app.nav.present(
+                new SourcePicker(
+                  this.#app,
+                  () => this.#sources,
+                  (type) => this.#toggleSource(type),
+                ),
+              ),
           }),
-        ui.button({
-          name: "library-search-diagnostics",
-          title: "Diagnostics",
-          symbol: "performance",
-          style: "pill",
-          selected: this.#diagnostics,
-          tooltip: "Show how the search was read and why each result ranks where it does",
-          onActivate: () => {
-            this.#diagnostics = !this.#diagnostics;
-            this.changed();
-          },
-        }),
-      ],
-    });
+          selected.length > 0 &&
+            ui.chips({
+              name: "search-sources",
+              label: "Sources to search",
+              items: selected.map(({ type, name, icon }) => ({
+                id: type,
+                title: name,
+                icon,
+                selected: true,
+                removable: true,
+              })),
+              onRemove: (type) => this.#toggleSource(type),
+            }),
+          selected.length > 1 &&
+            ui.button({
+              name: "search-clear-sources",
+              title: "Clear All",
+              style: "link",
+              onActivate: () => this.#clearSources(),
+            }),
+        ),
+      ui.button({
+        name: "library-search-diagnostics",
+        title: "Show Search Diagnostics",
+        style: "flat",
+        selected: this.#diagnostics,
+        tooltip: "Show how the search was read and why each result ranks where it does",
+        onActivate: () => {
+          this.#diagnostics = !this.#diagnostics;
+          this.changed();
+        },
+      }),
+    );
   }
 
   /** Says why results may miss items that use other words, and what to do about it. */
@@ -390,7 +387,6 @@ export class SearchScreen extends Screen {
   #content(): Children {
     if (this.#failure) {
       return ui.statusCard({
-        key: "failure",
         name: "library-search-error",
         kind: "failed",
         title: this.#failure,
@@ -408,25 +404,43 @@ export class SearchScreen extends Screen {
   }
 
   #start(): Children {
-    return [
-      ui.empty(
+    const first = firstSource(
+      this.#app,
+      "Choose a source to make it searchable. Your originals stay where they are.",
+    );
+    if (first) {
+      return ui.empty(
         {
-          key: "start",
-          title: "Find something in your data",
-          message: "Start with a few words, a person or a date. Use filters to narrow the results.",
+          key: "no-sources",
+          name: "search-no-sources",
+          title: "Search your mail, notes and files",
+          message: first.message,
           symbol: "search",
         },
-        ui.chips({
-          name: "search-suggestions",
-          label: "Searches to try",
-          items: suggestions.map(({ label, query }) => ({
-            id: query,
-            title: label,
-            tooltip: query,
-          })),
-          onSelect: (query) => this.#try(query),
+        first.action,
+      );
+    }
+    return [
+      ui.stack(
+        { key: "start", gap: "tight" },
+        ui.text({ style: "title", text: "Find something in your data" }),
+        ui.text({
+          tone: "secondary",
+          text: "Start with a few words, a person or a date. Use filters to narrow the results.",
         }),
       ),
+      ui.stack(
+        { name: "search-suggestions", direction: "horizontal", gap: "tight", wrap: true },
+        suggestions.map(({ label, query }) =>
+          ui.button({
+            name: `search-suggestion-${query}`,
+            title: label,
+            tooltip: query,
+            onActivate: () => this.#try(query),
+          }),
+        ),
+      ),
+      ui.divider({ key: "rule" }),
       this.#syntax(),
     ];
   }
@@ -438,7 +452,6 @@ export class SearchScreen extends Screen {
         {
           name: "search-guide-toggle",
           title: "Search filters and syntax",
-          icon: { symbol: "info" },
           expanded: this.#guide,
           onToggle: (open) => {
             this.#guide = open;
@@ -496,29 +509,28 @@ export class SearchScreen extends Screen {
     return [
       this.#pictureMatches(shown),
       this.#explained(shown),
+      ui.text({
+        key: "count",
+        name: "search-count",
+        style: "caption",
+        tone: "secondary",
+        text: shown.complete
+          ? this.#countLabel(results.length)
+          : `First ${this.#countLabel(results.length)}`,
+      }),
       ui.group(
         {
           key: "results",
           name: "search-results",
-          title: shown.complete
-            ? this.#countLabel(results.length)
-            : `First ${this.#countLabel(results.length)}`,
           busy: this.#searching !== undefined && !this.#more,
         },
         results.map((result) => this.#result(result, shown.query)),
       ),
       this.#more && ui.skeleton({ key: "more", shape: "rows", count: 3 }),
       this.#moreFailed &&
-        ui.statusCard({
-          key: "more-failed",
-          name: "search-more-failed",
-          kind: "failed",
-          title: "More results could not be loaded.",
-          actions: ui.button({
-            name: "search-more-retry",
-            title: "Try Again",
-            onActivate: () => void this.#loadMore(),
-          }),
+        failureCard("search-more-failed", "More results could not be loaded.", {
+          name: "search-more-retry",
+          again: () => void this.#loadMore(),
         }),
     ];
   }
@@ -579,17 +591,7 @@ export class SearchScreen extends Screen {
       onActivate: () => openDocument(this.#app, result.documentId, result),
       trailing: understands
         ? this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64)
-        : preview &&
-          !this.#pictures.failed(preview) &&
-          ui.image({
-            asset: this.#pictures.asset(preview),
-            description: `Preview of ${result.title || "this item"}`,
-            ...(preview.width && preview.height
-              ? { aspectRatio: preview.width / preview.height }
-              : {}),
-            maxHeight: 64,
-            rounded: true,
-          }),
+        : this.#pictures.whole(preview, `Preview of ${result.title || "this item"}`, 64),
     });
   }
 

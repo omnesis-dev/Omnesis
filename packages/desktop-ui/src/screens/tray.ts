@@ -109,6 +109,9 @@ export class Tray extends Model {
   #choose(command: TrayCommand): void {
     const app = this.#app;
     switch (command) {
+      case "location":
+        // It only says where the library is.
+        return;
       case "open":
         return app.present();
       case "status": {

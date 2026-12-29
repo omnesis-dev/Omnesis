@@ -12,6 +12,7 @@ internal static class Symbols
     public const string Circle = "\uEA3A";
     public const string CircleCheck = "\uEC61";
     public const string CircleError = "\uEB90";
+    private const string Disc = "\uF136";
 
     public static string GlyphOf(SymbolName symbol) => symbol switch
     {
@@ -37,6 +38,7 @@ internal static class Symbols
         SymbolName.Cloud => "\uE753",
         SymbolName.Code => "\uE943",
         SymbolName.Collection => "\uE7B8",
+        SymbolName.Compose => "\uE70F",
         SymbolName.Computer => "\uE7F4",
         SymbolName.Connection => "\uE703",
         SymbolName.Copy => "\uE8C8",
@@ -47,7 +49,7 @@ internal static class Symbols
         SymbolName.Document => "\uE8A5",
         SymbolName.Download => "\uE896",
         SymbolName.Edit => "\uE70F",
-        SymbolName.Error => "\uE783",
+        SymbolName.Error => CircleError,
         SymbolName.External => "\uE8A7",
         SymbolName.Eye => "\uE890",
         SymbolName.EyeOff => "\uED1A",
@@ -58,8 +60,10 @@ internal static class Symbols
         SymbolName.Home => "\uE80F",
         SymbolName.Hourglass => "\uE916",
         SymbolName.Image => "\uE8B9",
+        SymbolName.Inbox => "\uE7B8",
         SymbolName.Info => "\uE946",
         SymbolName.Key => "\uE8D7",
+        SymbolName.Laptop => "\uE7F8",
         SymbolName.Library => "\uE8F1",
         SymbolName.Link => "\uE71B",
         SymbolName.Location => "\uE81D",
@@ -75,6 +79,7 @@ internal static class Symbols
         SymbolName.Note => "\uE70B",
         SymbolName.Notification => "\uEA8F",
         SymbolName.Off => "\uECC9",
+        SymbolName.Offline => "\uEB5E",
         SymbolName.Pause => "\uF8AE",
         SymbolName.People => "\uE716",
         SymbolName.Performance => "\uEC4A",
@@ -122,6 +127,7 @@ internal static class Symbols
     {
         SymbolName.Ask => GlyphOf(SymbolName.Edit),
         SymbolName.Assistants => GlyphOf(SymbolName.Link),
+        SymbolName.Source => "\uF0E2",
         _ => GlyphOf(symbol),
     };
 
@@ -140,21 +146,29 @@ internal static class Symbols
         StatusKind.Ready => "OmnesisMintTileBrush",
         StatusKind.Attention => "OmnesisWarningTileBrush",
         StatusKind.Failed => "OmnesisDangerTileBrush",
-        StatusKind.Working or StatusKind.Info => "OmnesisTileBrush",
-        StatusKind.Paused or StatusKind.Off => "SystemFillColorNeutralBackgroundBrush",
+        StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "OmnesisTileBrush",
     };
 
-    /// <summary>The mark of a state, or null for work under way, which moves.</summary>
-    public static string? GlyphOf(StatusKind kind) => kind switch
+    /// <summary>
+    /// The mark of a state, or null for work under way, which moves. The icon font has some of the filled circles
+    /// only as a disc and a sign to lay on it.
+    /// </summary>
+    public static (string Glyph, string? Sign)? GlyphOf(StatusKind kind) => kind switch
     {
-        StatusKind.Ready => CircleCheck,
+        StatusKind.Ready => (CircleCheck, null),
         StatusKind.Working => null,
-        StatusKind.Attention => "\uE814",
-        StatusKind.Failed => CircleError,
-        StatusKind.Paused => GlyphOf(SymbolName.Pause),
-        StatusKind.Off => GlyphOf(SymbolName.Off),
-        StatusKind.Info => "\uE946",
+        StatusKind.Attention => (Disc, "\uF13C"),
+        StatusKind.Failed => (CircleError, null),
+        StatusKind.Paused => (Disc, "\uF8AE"),
+        StatusKind.Off => (Disc, "\uE738"),
+        StatusKind.Info => (Disc, "\uF13F"),
     };
+
+    /// <summary>How large the sign on a disc is, as a share of it. Some signs are drawn for the whole disc.</summary>
+    public static double ScaleOf(StatusKind kind) => kind is StatusKind.Paused or StatusKind.Off ? 0.5 : 1;
+
+    /// <summary>The words of a state, on its tint.</summary>
+    public static string WordsOf(StatusKind kind) => Look.WordsOf(ToneOf(kind));
 
     public static TextTone ToneOf(StatusKind kind) => kind switch
     {

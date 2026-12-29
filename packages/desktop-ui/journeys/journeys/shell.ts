@@ -16,7 +16,8 @@ export const shellJourneys: readonly Journey[] = [
         await stage.click(`sidebar-place-${place}`);
         await stage.selected("navItem", `sidebar-place-${place}`);
         const { props } = await stage.see(`sidebar-place-${place}`);
-        await stage.front(String(props?.["title"]));
+        // The place to ask is where a conversation starts, and its page says so.
+        await stage.front(place === "ask" ? "Ask Omnesis" : String(props?.["title"]));
         const { nodes } = await stage.look();
         if (nodes.some((node) => node.name === "runtime-error"))
           throw new Error(`Opening ${place} failed.`);

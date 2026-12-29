@@ -5,7 +5,7 @@ import { friendlyDay } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { item as waitingItem } from "../../library/approvals.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { agentIcon, agentKind } from "./agents.js";
+import { agentIcon } from "./agents.js";
 import { openRequest, waitingGroup } from "./approvals-page.js";
 import { MOST_SESSIONS, readReviewerTrouble, type WatchReview } from "./audit.js";
 import { DirectSessionScreen } from "./audit-direct.js";
@@ -33,6 +33,8 @@ const kinds: readonly { readonly id: AuditKind | "all"; readonly title: string }
   { id: "direct", title: "Direct" },
   { id: "watches", title: "Watches" },
 ];
+
+const EVERYONE = "All assistants";
 
 const nothing: { readonly [K in AuditKind | "all"]: string } = {
   all: "No activity recorded",
@@ -210,29 +212,46 @@ export class AuditScreen extends Screen {
   }
 
   #filters(entries: readonly AuditEntry[]): Children {
-    const { app } = this;
-    const { watches } = app.library.approvals.features;
-    // Each assistant once, with the application that names a logo.
-    const agents = new Map<string, string | undefined>();
-    for (const { agent, client } of entries) {
-      const known = agents.get(agent);
-      if (!agents.has(agent) || (agentKind(known) === "other" && client)) agents.set(agent, client);
-    }
-    if (this.#agent !== undefined && !agents.has(this.#agent)) agents.set(this.#agent, undefined);
-    const names = [...agents.keys()].sort((left, right) => left.localeCompare(right));
+    const { watches } = this.app.library.approvals.features;
+    const agents = new Set(entries.map(({ agent }) => agent));
+    if (this.#agent !== undefined) agents.add(this.#agent);
+    const names = [...agents].sort((left, right) => left.localeCompare(right));
+    const kindTabs = ui.tabs({
+      name: "audit-kind",
+      style: "segments",
+      selected: this.#kind,
+      items: kinds
+        .filter(({ id }) => watches || id !== "watches")
+        .map(({ id, title }) => ({ id, title })),
+      onSelect: (id) => {
+        this.#kind = kinds.find((kind) => kind.id === id)?.id ?? "all";
+        this.changed();
+      },
+    });
     return [
-      ui.tabs({
-        name: "audit-kind",
-        style: "segments",
-        selected: this.#kind,
-        items: kinds
-          .filter(({ id }) => watches || id !== "watches")
-          .map(({ id, title }) => ({ id, title })),
-        onSelect: (id) => {
-          this.#kind = kinds.find((kind) => kind.id === id)?.id ?? "all";
-          this.changed();
-        },
-      }),
+      names.length > 1 || this.#agent !== undefined
+        ? ui.stack(
+            { direction: "horizontal", justify: "fill", align: "center" },
+            kindTabs,
+            ui.menuButton({
+              name: "audit-agent",
+              title: this.#agent ?? EVERYONE,
+              items: [
+                { id: "", title: EVERYONE, checked: this.#agent === undefined },
+                ...names.map((name, index) => ({
+                  id: name,
+                  title: name,
+                  checked: name === this.#agent,
+                  sectionStart: index === 0,
+                })),
+              ],
+              onChoose: (name) => {
+                this.#agent = name || undefined;
+                this.changed();
+              },
+            }),
+          )
+        : kindTabs,
       this.#kind === "answer" &&
         ui.chips({
           name: "audit-outcome",
@@ -243,21 +262,6 @@ export class AuditScreen extends Screen {
           })),
           onSelect: (id) => {
             this.#outcome = id;
-            this.changed();
-          },
-        }),
-      (names.length > 1 || this.#agent !== undefined) &&
-        ui.chips({
-          name: "audit-agent",
-          label: "Assistant",
-          items: names.map((name) => ({
-            id: name,
-            title: name,
-            icon: agentIcon(app, agents.get(name)),
-            selected: name === this.#agent,
-          })),
-          onSelect: (name) => {
-            this.#agent = name === this.#agent ? undefined : name;
             this.changed();
           },
         }),
@@ -276,56 +280,59 @@ export class AuditScreen extends Screen {
 
   readonly #row = (entry: AuditEntry): UiNode => {
     const { app } = this;
-    const row = (options: Omit<Parameters<typeof ui.row>[0], "icon" | "value">): UiNode =>
+    const row = (
+      kind: string,
+      about: readonly (string | false | null | undefined)[],
+      options: Omit<Parameters<typeof ui.row>[0], "icon" | "subtitle">,
+    ): UiNode =>
       ui.row({
         icon: agentIcon(app, entry.client),
-        value: app.formats.time(entry.at),
+        // Under one kind, the segment above already says it.
+        subtitle: [this.#kind === "all" && kind, ...about].filter(Boolean).join(" · "),
         maxLines: 2,
         ...options,
       });
+    const time = app.formats.time(entry.at);
     switch (entry.source) {
       case "answer": {
         const { value } = entry;
-        const connection = connectionOf(value.externalAgent);
         const about = [
           entry.agent,
-          connection,
+          connectionOf(value.externalAgent),
           value.watchFiring && "About a watch that fired",
-        ].filter(Boolean);
-        return row({
+          time,
+        ];
+        return row("Answer", about, {
           name: `audit-exchange-${value.taskId}`,
           title: value.question,
-          subtitle: about.join(" · "),
           status: outcomeStatus(value.outcome),
           onActivate: () => app.nav.push(new ExchangeScreen(app, value)),
         });
       }
       case "direct": {
         const { value } = entry;
-        return row({
+        const about = [sessionLabel(value), plural(app, value.eventCount, "call"), time];
+        return row("Direct", about, {
           name: `audit-direct-${value.id}`,
           title: `${entry.agent} read your library`,
-          subtitle: `${sessionLabel(value)} · ${plural(app, value.eventCount, "call")}`,
           status: { kind: "info", label: "No privacy review" },
           onActivate: () => app.nav.push(new DirectSessionScreen(app, value)),
         });
       }
       case "review": {
         const { value } = entry;
-        return row({
+        return row("Watch", [time, `“${value.interpretedCondition.summary}”`], {
           name: `audit-review-${value.id}`,
           title: `${entry.agent} ${value.revision > 1 ? "asked to change a watch" : "asked for a watch"}`,
-          subtitle: `“${value.interpretedCondition.summary}”`,
           status: reviewOutcome(value).status,
           onActivate: () => this.#openReview(value),
         });
       }
       case "activity": {
         const { title, detail, status, watchId } = activityText(entry.value);
-        return row({
+        return row("Watch", [time, detail], {
           name: `audit-activity-${entry.id}`,
           title,
-          ...(detail ? { subtitle: detail } : {}),
           ...(status ? { status } : {}),
           ...(watchId
             ? { onActivate: () => openWatch(app, watchId, entry.value.watch?.label ?? undefined) }

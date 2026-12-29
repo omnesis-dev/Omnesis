@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { recoveryScreen, restoreScreen } from "../lifecycle/index.js";
+import { restoreScreen } from "../lifecycle/index.js";
 import {
   Backups,
   canSave,
@@ -142,24 +142,28 @@ export class BackupsPanel extends Panel {
           : `These are kept on ${place}. Save a copy to keep one on ${words.thisComputer}.`,
       },
       copy &&
-        ui.stack(
-          { key: "copying", direction: "horizontal", align: "center" },
+        ui.card(
+          { key: "copying", padded: true },
           ui.progress({
             name: "backup-copying",
             label: "Saving a copy. Keep Settings open until it’s done.",
             // A readable copy is not as large as the encrypted file it comes from.
             detail: formats.bytes(copy.bytes),
           }),
-          ui.button({
-            name: "backup-copy-cancel",
-            title: "Cancel",
-            onActivate: () => this.#backups.stopSaving(),
-          }),
+          ui.stack(
+            { direction: "horizontal", justify: "end" },
+            ui.button({
+              name: "backup-copy-cancel",
+              title: "Cancel",
+              onActivate: () => this.#backups.stopSaving(),
+            }),
+          ),
         ),
       saved &&
         ui.row({
           name: "backup-copy-saved",
           title: `Saved ${basename(saved)}`,
+          icon: { symbol: "document" },
           status: { kind: "ready" },
           trailing: ui.button({
             name: "backup-copy-show",
@@ -170,7 +174,12 @@ export class BackupsPanel extends Panel {
         }),
       artifacts.length > 0
         ? artifacts.map((artifact) => this.#file(artifact))
-        : ui.empty({ name: "backup-none", title: "Nothing saved yet", symbol: "backup" }),
+        : ui.row({
+            name: "backup-none",
+            title: "Nothing saved yet",
+            subtitle: "Backups and exports you make are listed here.",
+            icon: { symbol: "inbox" },
+          }),
     );
   }
 
@@ -245,12 +254,19 @@ export class BackupsPanel extends Panel {
         icon: { symbol: "upload" },
         onActivate: () => nav.push(new ExportScreen(this.#app, this.#backups)),
       }),
+      ui.row({
+        name: "backup-recovery-copies",
+        title: "Recovery copies",
+        subtitle: `Copies Omnesis keeps on ${words.thisComputer} before updates and restores.`,
+        icon: { symbol: "history" },
+        onActivate: () => nav.push(new RecoveryCopiesScreen(this.#app)),
+      }),
       home &&
         ui.row({
           name: "backup-move",
           title: "Move a library to another computer",
           subtitle: "How to transfer a backup and reconnect your devices.",
-          icon: { symbol: "computer" },
+          icon: { symbol: "laptop" },
           onActivate: () => nav.push(new MoveLibraryScreen()),
         }),
       home &&
@@ -261,21 +277,6 @@ export class BackupsPanel extends Panel {
           icon: { symbol: "restore" },
           onActivate: () => nav.push(restoreScreen(this.#app)),
         }),
-      home &&
-        ui.row({
-          name: "backup-recovery-key",
-          title: "Recovery key",
-          subtitle: "Opens a backup on another computer.",
-          icon: { symbol: "key" },
-          onActivate: () => nav.push(recoveryScreen(this.#app)),
-        }),
-      ui.row({
-        name: "backup-recovery-copies",
-        title: "Recovery copies",
-        subtitle: `Copies Omnesis keeps on ${words.thisComputer} before updates and restores.`,
-        icon: { symbol: "history" },
-        onActivate: () => nav.push(new RecoveryCopiesScreen(this.#app)),
-      }),
     );
   }
 }
@@ -366,7 +367,6 @@ class ExportScreen extends Screen {
       {
         title: "Export your information",
         subtitle: "Creates files other programs can open. You then save a copy from Backups.",
-        icon: { symbol: "upload" },
       },
       this.#work.card(),
       exporting &&

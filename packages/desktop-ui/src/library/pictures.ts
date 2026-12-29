@@ -69,17 +69,38 @@ export class Pictures extends Model {
     return asset === undefined ? otherwise : { asset, symbol: otherwise.symbol ?? "image" };
   }
 
-  /** The picture at the end of an item's row; undefined for an item without one. */
+  /**
+   * The picture at the end of an item's row. Undefined for an item without one and until the
+   * picture is there: a row says nothing of one that is missing.
+   */
   thumbnail(
     preview: PreviewRef | null | undefined,
     title: string | null | undefined,
     maxHeight = 40,
   ): UiNode | undefined {
-    if (!preview || this.failed(preview)) return undefined;
+    const asset = preview && this.asset(preview);
+    if (!asset) return undefined;
     return ui.image({
-      asset: this.asset(preview),
+      asset,
       description: `Preview of ${title?.trim() || "this item"}`,
       aspectRatio: 4 / 3,
+      maxHeight,
+      rounded: true,
+    });
+  }
+
+  /** The same place, with the picture in its own shape. */
+  whole(
+    preview: PreviewRef | null | undefined,
+    description: string,
+    maxHeight: number,
+  ): UiNode | undefined {
+    const asset = preview && this.asset(preview);
+    if (!asset) return undefined;
+    return ui.image({
+      asset,
+      description,
+      ...(preview.width && preview.height ? { aspectRatio: preview.width / preview.height } : {}),
       maxHeight,
       rounded: true,
     });

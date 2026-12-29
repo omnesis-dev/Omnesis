@@ -160,7 +160,6 @@ export function sourceStatus(
   if (!source.enabled) return { kind: "paused", label: "Paused" };
   if (!health) return undefined;
   const all = reports(health);
-  const syncing = all.find(({ state }) => state === "syncing");
   const lost = app.library.devices?.filter(needsReconnecting) ?? [];
   if (lost.some(({ id }) => all.some(({ deviceId }) => deviceId === id))) {
     return { kind: "attention", label: "Needs reconnecting" };
@@ -169,19 +168,12 @@ export function sourceStatus(
   if (problems.includes("access")) return { kind: "attention", label: "Needs permission" };
   if (problems.includes("signIn")) return { kind: "attention", label: "Sign in again" };
   if (problems.includes("failure")) return { kind: "failed", label: "Needs attention" };
-  if (syncing) {
-    const fraction = progressFraction(syncing);
-    return {
-      kind: "working",
-      label:
-        fraction === undefined
-          ? "Collecting"
-          : `Collecting ${app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })}`,
-    };
+  if (all.some(({ state }) => state === "syncing")) {
+    return { kind: "working", label: "Collecting" };
   }
   if (problems.includes("expiring")) return { kind: "attention", label: "Sign in soon" };
   if (all.some((report) => waitsForConnection(report)) || health.state === "rate-limited") {
-    return { kind: "info", label: "Retrying soon" };
+    return { kind: "working", label: "Retrying soon" };
   }
   switch (health.state) {
     case "synced":
@@ -191,7 +183,7 @@ export function sourceStatus(
       // Items arrive when an app sends them, so there is no first collection to wait for.
       return source.pushBased === true
         ? { kind: "ready", label: "Automatic" }
-        : { kind: "info", label: "Starts soon" };
+        : { kind: "working", label: "Starts soon" };
     case "unavailable":
       return { kind: "off", label: "Computer offline" };
     case "paused":
@@ -203,18 +195,18 @@ export function sourceStatus(
 
 /**
  * The state to show beside a source: what the owner just asked for, unless something is wrong, which
- * a request that was only accepted does not change.
+ * a request that was only accepted does not change. Nothing while no state is known.
  */
 export function shownStatus(
   known: Status | undefined,
   progress?: { readonly label: string; readonly busy: boolean },
-): Status {
+): Status | undefined {
   if (progress?.busy) return { kind: "working", label: progress.label };
   const needsOwner = known?.kind === "attention" || known?.kind === "failed";
   if (progress && !needsOwner && progress.label !== known?.label) {
-    return { kind: "info", label: progress.label };
+    return { kind: "working", label: progress.label };
   }
-  return known ?? { kind: "off", label: "Waiting for news" };
+  return known;
 }
 
 /** One state for every source together, as far as each has reported. */

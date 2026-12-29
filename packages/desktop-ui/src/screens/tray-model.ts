@@ -4,7 +4,7 @@
 import type { LibraryStatus } from "./library-status.js";
 import type { Formats } from "../app/formats.js";
 import type { Words } from "../app/words.js";
-import type { MenuItem, StatusKind } from "../protocol/shapes.js";
+import type { MenuItem, StatusKind, SymbolName } from "../protocol/shapes.js";
 
 export interface TrayFacts {
   readonly library: LibraryStatus;
@@ -32,6 +32,7 @@ export interface TrayFacts {
 }
 
 export const trayCommands = [
+  "location",
   "open",
   "status",
   "sources",
@@ -52,6 +53,16 @@ export interface TrayModel {
   readonly items: readonly (MenuItem & { readonly id: TrayCommand })[];
 }
 
+const signs: { readonly [K in StatusKind]: SymbolName } = {
+  ready: "check",
+  working: "refresh",
+  attention: "alert",
+  failed: "error",
+  paused: "pause",
+  off: "off",
+  info: "info",
+};
+
 /** What the tray says and offers: one line of state, then what people do without the window. */
 export function trayModel(facts: TrayFacts, words: Words, formats: Formats): TrayModel {
   const { open, paused } = facts;
@@ -61,24 +72,49 @@ export function trayModel(facts: TrayFacts, words: Words, formats: Formats): Tra
     status: { kind, label },
     target,
     items: [
-      { id: "open", title: "Open Omnesis" },
-      { id: "status", title: label, disabled: target === undefined, sectionStart: true },
-      ...(open ? [{ id: "sources" as const, title: sourceSummary(facts, formats) }] : []),
-      { id: "ask", title: "Ask Omnesis…", disabled: !open, sectionStart: true },
-      { id: "search", title: "Search Anything…", disabled: !open },
-      { id: "tell", title: "Tell Omnesis…", disabled: !open },
-      { id: "sync", title: "Sync Now", disabled: !canSync, sectionStart: true },
+      ...(open
+        ? [
+            {
+              id: "location" as const,
+              title: facts.home ? "Running locally" : "Connected to remote library",
+              symbol: facts.home ? ("computer" as const) : ("cloud" as const),
+              disabled: true,
+            },
+          ]
+        : []),
+      { id: "status", title: label, symbol: signs[kind], disabled: target === undefined },
+      ...(open
+        ? [
+            {
+              id: "sources" as const,
+              title: sourceSummary(facts, formats),
+              symbol: "source" as const,
+            },
+          ]
+        : []),
+      { id: "ask", title: "Ask Omnesis…", symbol: "ask", disabled: !open, sectionStart: true },
+      { id: "search", title: "Search Anything…", symbol: "search", disabled: !open },
+      { id: "tell", title: "Tell Omnesis…", symbol: "microphone", disabled: !open },
+      { id: "open", title: "Open Omnesis", symbol: "home" },
+      {
+        id: "sync",
+        title: "Sync Now",
+        symbol: "refresh",
+        disabled: !canSync,
+        sectionStart: true,
+      },
       ...(open && facts.own > 0
         ? [
             {
               id: "pause" as const,
               title: `${paused ? "Resume" : "Pause"} Collecting on ${words.thisComputerTitle}`,
+              symbol: paused ? ("play" as const) : ("pause" as const),
               disabled: facts.changingPause,
             },
           ]
         : []),
-      { id: "settings", title: "Settings…", sectionStart: true },
-      { id: "quit", title: quitTitle(facts) },
+      { id: "settings", title: "Settings…", symbol: "settings", sectionStart: true },
+      { id: "quit", title: quitTitle(facts), symbol: "power" },
     ],
   };
 }

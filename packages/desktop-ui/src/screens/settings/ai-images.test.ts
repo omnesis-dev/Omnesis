@@ -163,7 +163,7 @@ describe("image search", () => {
     withImages(off, false);
     const { ui, page } = await open();
     await page();
-    await ui.act("model-backend-image-embedder-acme");
+    await ui.act("model-backend-image-embedder", "change", "acme");
     await ui.act("model-choice-image-embedder-acme/picture-embed");
     const { title, message } = ui.get("model-role-confirm-image-embedder").props;
     expect(title).toBe("Send small copies of your pictures to ai.example.com?");
@@ -187,7 +187,7 @@ describe("image search", () => {
     withImages(off, false);
     const { ui, page } = await open();
     await page();
-    await ui.act("model-backend-image-embedder-studio");
+    await ui.act("model-backend-image-embedder", "change", "studio");
     await ui.act("model-choice-image-embedder-studio/picture-embed");
     expect(tests.library.to("PATCH", "/admin/config")).toHaveLength(1);
   });
@@ -218,9 +218,10 @@ describe("image search", () => {
     expect(ui.get("image-search-state").props.message).toBe(
       "Your library sends the small copies to ai.example.com, which runs studio/picture-embed.",
     );
-    expect(ui.get("model-current-image-embedder").props.subtitle).toBe(
-      "studio · On your library’s computer",
-    );
+    expect(ui.get("model-current-image-embedder").props).toMatchObject({
+      title: "Using picture-embed · studio",
+      message: "It runs on your library’s computer.",
+    });
     await ui.act("image-search-reembed");
     expect(ui.get("image-search-reembed-confirm").props.message).toContain(
       "A paid service charges for every picture.",
@@ -434,10 +435,10 @@ describe("image search", () => {
     tests.library.imageUnderstanding = false;
     const { app, ui, page } = await open();
     await page();
-    const subtitle = () => ui.get("model-current-image-embedder").props.subtitle;
-    expect(subtitle()).toBe("studio");
+    const message = () => ui.get("model-current-image-embedder").props.message;
+    expect(message()).toBeUndefined();
     await tests.library.switchImageUnderstanding(app, true);
     await ui.settle();
-    expect(subtitle()).toBe("studio · On your library’s computer");
+    expect(message()).toBe("It runs on your library’s computer.");
   });
 });

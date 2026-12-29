@@ -123,7 +123,10 @@ internal sealed class ImageView : GtkView<ImageProps>
 
     public override void Update(ImageProps props, PropertyChanges changes)
     {
-        Gdk.Texture? texture = assets.Find(props.Asset) is { } asset ? Textures.Load(asset, LongestSide) : null;
+        Asset? asset = assets.Find(props.Asset);
+        Gdk.Texture? texture = asset is null ? null : Textures.Load(asset, LongestSide);
+        // What cannot be drawn leaves no hole.
+        bin.SetVisible(asset is null || texture is not null);
         picture.SetPaintable(texture);
         picture.SetAlternativeText(props.Description);
         picture.SetTooltipText(props.Description);
@@ -202,7 +205,7 @@ internal interface ITitledButton
 internal sealed class ButtonContent : IDisposable
 {
     private static readonly string[] StyleClasses =
-        ["omn-standard", "suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
+        ["omn-standard", "suggested-action", "destructive-action", "omn-removal", "flat", "omn-link", "omn-pill"];
 
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
@@ -240,6 +243,7 @@ internal sealed class ButtonContent : IDisposable
             ButtonStyle.Normal => "omn-standard",
             ButtonStyle.Suggested => "suggested-action",
             ButtonStyle.Destructive => "destructive-action",
+            ButtonStyle.Removal => "omn-removal",
             ButtonStyle.Flat => "flat",
             ButtonStyle.Link => "omn-link",
             ButtonStyle.Pill => "omn-pill",
@@ -352,6 +356,8 @@ internal sealed class MenuButtonView : GtkView<MenuButtonProps>, ITitledButton
 
 internal sealed class SearchFieldView : GtkView<SearchFieldProps>
 {
+    // In characters.
+    private const int CompactWidth = 46;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.SearchEntry entry = Gtk.SearchEntry.New();
     private readonly BusyMark busy = new();
@@ -386,6 +392,9 @@ internal sealed class SearchFieldView : GtkView<SearchFieldProps>
         updating = false;
         entry.SetPlaceholderText(props.Placeholder);
         entry.SetAccessibleLabel(props.Placeholder);
+        bool compact = props.Compact == true;
+        box.SetHalign(compact ? Gtk.Align.Start : Gtk.Align.Fill);
+        ((Gtk.Editable)entry).SetMaxWidthChars(compact ? CompactWidth : -1);
         busy.Show(props.Busy == true);
         if (changes.Has(nameof(SearchFieldProps.Focus)) && props.Focus == true) Focus.WhenShown(entry, () => entry.GrabFocus());
     }
@@ -532,6 +541,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 {
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
     private readonly Gtk.Image symbol = Gtk.Image.New();
+    private readonly Gtk.Box circle = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -545,15 +555,21 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
     public EmptyView()
     {
-        symbol.SetPixelSize(32);
+        // An image given more room than its icon draws the icon larger, so the circle is a box around it.
+        symbol.SetPixelSize(30);
+        symbol.SetHexpand(true);
         symbol.SetHalign(Gtk.Align.Center);
-        symbol.AddCssClass("omn-empty-symbol");
+        symbol.SetValign(Gtk.Align.Center);
         symbol.SetAccessibleHidden();
+        circle.SetHalign(Gtk.Align.Center);
+        circle.AddCssClass("omn-empty-symbol");
+        circle.Append(symbol);
         title.AddCssClass("omn-empty-title");
         foreach (Gtk.Label label in new[] { title, message })
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetJustify(Gtk.Justification.Center);
             label.SetMaxWidthChars(52);
         }
 
@@ -562,7 +578,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         children.Box.SetMarginTop(6);
         box.AddCssClass("omn-empty");
         box.SetValign(Gtk.Align.Center);
-        box.Append(symbol);
+        box.Append(circle);
         box.Append(title);
         box.Append(message);
         box.Append(children.Box);
@@ -574,7 +590,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
-        symbol.SetVisible(props.Symbol is not null);
+        circle.SetVisible(props.Symbol is not null);
         if (props.Symbol is { } name) symbol.ShowIcon(Symbols.NameOf(name));
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
@@ -590,7 +606,7 @@ internal sealed class LandingView : GtkView<LandingProps>
     private const int Width = 676;
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
-    private readonly Gtk.Image mark = ThemeIcons.Image("omnesis-mark");
+    private readonly Gtk.Image mark = Gtk.Image.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -603,9 +619,7 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public LandingView()
     {
-        mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
-        title.AddCssClass("omn-page-title");
         message.AddCssClass("dim-label");
         foreach (Gtk.Label label in new[] { title, message })
         {
@@ -620,11 +634,11 @@ internal sealed class LandingView : GtkView<LandingProps>
         Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         box.AddCssClass("omn-landing");
         box.SetValign(Gtk.Align.Center);
+        box.Append(caption.Box);
         box.Append(mark);
         box.Append(title);
         box.Append(message);
         box.Append(children.Box);
-        box.Append(caption.Box);
         clamp.SetMaximumSize(Width);
         clamp.SetTighteningThreshold(Width);
         clamp.SetChild(box);
@@ -642,7 +656,10 @@ internal sealed class LandingView : GtkView<LandingProps>
         for (int index = 0; index < children.Children.Count; index++)
         {
             if (children.Children[index] is ComposerView composer)
+            {
+                composer.OnLanding();
                 composer.Widget.SetMarginTop(index > 0 && children.Children[index - 1] is ButtonView ? 12 : 0);
+            }
         }
     }
 
@@ -652,11 +669,20 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool quiet = props.Quiet == true;
+        mark.SetPixelSize(quiet ? 56 : 100);
+        // Under the large mark the title is the second thing to see; on a page of setup it is the first.
+        title.SetClass("omn-page-title", quiet);
+        title.SetClass("omn-landing-title", !quiet);
+        mark.ShowIcon(quiet ? "omnesis-mark-symbolic" : "omnesis-mark");
         bool starts = props.Align == Alignment.Start;
         foreach (Gtk.Widget part in new Gtk.Widget[] { mark, title, message, caption.Box }) part.SetHalign(starts ? Gtk.Align.Start : Gtk.Align.Center);
         foreach (Gtk.Label label in new[] { title, message })
         {
             label.SetXalign(starts ? 0 : 0.5f);
+            // Centred words stay a short measure; words at the start take the width of what is below them.
+            label.SetMaxWidthChars(starts ? -1 : 52);
+            label.SetNaturalWrapMode(starts ? Gtk.NaturalWrapMode.None : Gtk.NaturalWrapMode.Inherit);
             label.SetJustify(starts ? Gtk.Justification.Left : Gtk.Justification.Center);
         }
 
@@ -731,20 +757,43 @@ internal sealed class CopyButton
 {
     private static readonly TimeSpan ConfirmationTime = TimeSpan.FromSeconds(1.5);
     private Action? pending;
+    private string? title;
 
     public CopyButton(Action copy)
     {
-        Widget = ThemeIcons.Button("edit-copy-symbolic");
-        Widget.SetTooltipText("Copy");
-        Widget.AddCssClass("flat");
+        Widget = Gtk.Button.New();
+        Name(null);
         Widget.SetValign(Gtk.Align.Start);
         Widget.OnClicked += (_, _) =>
         {
             copy();
             pending?.Invoke();
-            Widget.ShowIcon("object-select-symbolic");
-            pending = MainLoop.After(ConfirmationTime, () => Widget.ShowIcon("edit-copy-symbolic"));
+            ShowSign("object-select-symbolic");
+            pending = MainLoop.After(ConfirmationTime, () => ShowSign("edit-copy-symbolic"));
         };
+    }
+
+    /// <param name="words">Words for the button, which then stands out. Nothing leaves a small sign.</param>
+    public void Name(string? words)
+    {
+        title = words;
+        Widget.SetClass("flat", words is null);
+        Widget.SetTooltipText(words is null ? "Copy" : null);
+        ShowSign("edit-copy-symbolic");
+    }
+
+    private void ShowSign(string icon)
+    {
+        if (title is null)
+        {
+            Widget.ShowIcon(icon);
+            return;
+        }
+
+        Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        content.Append(ThemeIcons.Image(icon));
+        content.Append(Gtk.Label.New(title));
+        Widget.SetChild(content);
     }
 
     public Gtk.Button Widget { get; }
@@ -779,6 +828,8 @@ internal sealed class CodeView : GtkView<CodeProps>
         title.SetText(props.Label ?? "");
         card.Show(props.Text, language: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
         card.Compare(props.Compare == true);
+        card.Copy.Name(props.CopyTitle);
+        card.Widget.SetClass("omn-code-named", props.CopyTitle is not null && props.Compare != true);
     }
 
 #if AUTOMATION
@@ -829,6 +880,7 @@ internal sealed class CodeCard
         label.SetXalign(compares ? 0.5f : 0);
         label.SetJustify(compares ? Gtk.Justification.Center : Gtk.Justification.Left);
         Copy.Widget.SetValign(compares ? Gtk.Align.Center : Gtk.Align.Start);
+        Widget.SetClass("omn-compare-card", compares);
     }
 
     public void Show(string text, string? language, bool copyable, bool wrap)

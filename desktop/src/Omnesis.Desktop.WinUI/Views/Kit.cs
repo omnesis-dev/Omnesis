@@ -39,6 +39,9 @@ internal sealed class Kit
     /// <summary>The window became narrow or wide, or moved between setup and the library.</summary>
     public event Action? ShapeChanged;
 
+    /// <summary>Closing the window only hides it, though no library is open.</summary>
+    public bool KeepsWorking { get; set; }
+
     public WindowLayout Layout
     {
         get => layout;

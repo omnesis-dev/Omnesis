@@ -418,7 +418,9 @@ public sealed class WindowTests
         Gtk.Label[] labels = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => words.Contains(label.GetText()))];
         Assert.Equal(2, labels.Length);
         Assert.All(labels, label => Assert.False(label.GetLayout().IsEllipsized()));
-        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("What an assistant may read.")));
+        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("Access levels")));
+        Assert.True(Top(LabelOf(words[0])) < Top(LabelOf("Harbour assistant")));
+        Assert.True(Top(LabelOf("What an assistant may read.")) > Top(LabelOf("Harbour assistant")));
         Assert.True(Top(LabelOf(words[1])) > Top(LabelOf("Harbour assistant")));
 
         kit.Narrow = false;

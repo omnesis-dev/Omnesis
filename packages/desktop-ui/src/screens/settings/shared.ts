@@ -12,6 +12,9 @@ import type { App } from "../../app/app.js";
 /** One tab of Settings: its state, and what it draws on the page. */
 export abstract class Panel extends Model {
   abstract render(): Children;
+
+  /** The tab was opened, or its page came back to the front. */
+  shown(): void {}
 }
 
 export const keepsLibraryHere = (app: App): boolean => app.session.state?.mode === "home";
