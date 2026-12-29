@@ -10,8 +10,10 @@ import ImageIO
 enum PhotoCopyEncoder {
     static let maximumSide = 768
     static let maximumBytes = 512 * 1024
-    /// Tried in turn until the file fits `maximumBytes`.
-    private static let qualities = [0.7, 0.5, 0.3]
+    /// Tried in turn until the file fits `maximumBytes`. ImageIO's scale is its
+    /// own: these are about 70 and 45 on the libjpeg scale the other sources'
+    /// small copies are made with, where ImageIO's 0.7 would be about 91.
+    private static let qualities = [0.43, 0.3]
 
     struct Encoded: Equatable {
         let jpeg: Data
