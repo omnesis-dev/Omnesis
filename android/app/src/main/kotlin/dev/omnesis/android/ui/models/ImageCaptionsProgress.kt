@@ -33,6 +33,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedOutcome
@@ -57,6 +58,8 @@ internal fun ImageCaptionsProgress(
     modifier: Modifier = Modifier,
     /** Why the last of these was not done. */
     error: String? = null,
+    /** What waits for the model, from a gateway that counts it; said as on every other model's page. */
+    pending: ModelPending? = null,
 ) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
@@ -78,14 +81,20 @@ internal fun ImageCaptionsProgress(
     var asking by remember { mutableStateOf(false) }
     GroupedSection(modifier = modifier) {
         GroupedContent(Modifier.testTag("models.imageCaptions")) {
-            Text(
-                headline,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
-            )
-            if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.share)
-            if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) {
-                if (status.images > 0) {
+            val stopped = phase == ImageCaptionsStatus.Phase.UNAVAILABLE
+            val counted = pending?.waits == true
+            if (stopped || !counted) {
+                Text(headline, style = MaterialTheme.typography.bodyLarge, color = if (stopped) c.warning else c.textPrimary)
+            }
+            if (pending != null) {
+                ModelPendingLines(
+                    pending, stringResource(R.string.model_role_image_descriptions),
+                    explained = stopped || !counted, goesOnSaid = stopped,
+                )
+            }
+            if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0 && !counted) ShareBar(status.share)
+            if (stopped) {
+                if (status.images > 0 && !counted) {
                     Text(
                         pluralStringResource(R.plurals.image_captions_describing, status.total, number.format(status.described), number.format(status.total)),
                         style = MaterialTheme.typography.bodyMedium,

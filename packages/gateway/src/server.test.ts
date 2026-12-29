@@ -546,6 +546,7 @@ describe("health endpoint", () => {
         ownerActions: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
         documentItems: { min: 1, max: 1 },
+        modelPending: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -578,6 +579,7 @@ describe("health endpoint", () => {
         watchTaskConfirm: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
         documentItems: { min: 1, max: 1 },
+        modelPending: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -9886,6 +9888,7 @@ describe("GET /status", () => {
       ownerActions: { min: 1, max: 1 },
       sourceSettings: { min: 1, max: 1 },
       documentItems: { min: 1, max: 1 },
+      modelPending: { min: 1, max: 1 },
     });
   });
 

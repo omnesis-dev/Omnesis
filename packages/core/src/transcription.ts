@@ -215,6 +215,9 @@ export function transcriptionPlaceholderNote(state: TranscriptionPlaceholderStat
   }
 }
 
+/** The code of the sync issue that counts the items a source has yet to have transcribed. */
+export const TRANSCRIPTION_AWAITING_ISSUE = "transcription-awaiting";
+
 /** What a source carrying audio reports about the items it has not transcribed. */
 export interface TranscriptionBacklog {
   /** Items with no transcript yet, including those waiting for a transcriber. */
@@ -246,7 +249,7 @@ export function transcriptionSyncIssues(
   if (backlog.awaiting > 0) {
     const needsTranscriber = backlog.transcriberUnavailable > 0;
     issues.push({
-      code: "transcription-awaiting",
+      code: TRANSCRIPTION_AWAITING_ISSUE,
       scope: "item",
       kind: "transient",
       count: backlog.awaiting,

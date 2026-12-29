@@ -13,6 +13,8 @@ import { imageCaptionsProgress, imageCaptionsProgressText } from "../lib/image-s
 import { t } from "../lib/i18n.js";
 import { sourceLabel } from "../lib/format.js";
 import { formatList, formatNumber } from "../lib/locale-format.js";
+import { isWaiting, waitingText } from "../lib/model-pending.js";
+import { ModelProgressBar, WaitingWork } from "./model-pending.js";
 import { OlderPictures } from "./older-pictures.js";
 
 const describeExistingPatch = (describeExisting) => ({ inference: { imageCaptions: { describeExisting } } });
@@ -27,41 +29,32 @@ function Explanation({ status }) {
   </div>`;
 }
 
-function ProgressBar({ status }) {
-  const { done, total } = imageCaptionsProgress(status);
-  const percent = total > 0 ? Math.min(100, (done / total) * 100) : 0;
-  return html`<div
-    class="image-search-bar"
-    role="progressbar"
-    aria-label=${t("settings.models.caption.title")}
-    aria-valuemin="0"
-    aria-valuemax=${total}
-    aria-valuenow=${done}
-  ><span style=${`width: ${percent}%`}></span></div>`;
-}
-
 /**
- * The state of the assigned model: its progress, or that it cannot run now.
+ * The state of the assigned model: the work waiting for it (`pending`) or its
+ * progress, and that it cannot run now.
  * The card above gives the assignment's own reason, so it is not said twice.
  */
-function Status({ status, assignmentReason, busy, onRedescribe, onRetryFailed, onDescribeExisting }) {
+function Status({ status, pending, assignmentReason, busy, onRedescribe, onRetryFailed, onDescribeExisting }) {
   if (status.state === "unavailable") {
     const described = status.described ?? 0;
     return html`<div class="image-search-status" role="status">
       <strong>${t("settings.models.caption.unavailable")}</strong>
+      ${isWaiting(pending) ? html`<p>${waitingText(pending)}</p>` : null}
       ${described > 0 ? html`<p>${t("settings.models.caption.ready", { count: described, images: formatNumber(described) })}</p>` : null}
       ${status.again > 0 ? html`<p>${t("settings.models.caption.againKeeps")}</p>` : null}
       ${status.reason && status.reason !== assignmentReason ? html`<p class="cap-detail-desc">${status.reason}</p>` : null}
     </div>`;
   }
   return html`<div class="image-search-status">
-    <div class="image-search-line">
-      <strong role="status">${imageCaptionsProgressText(status)}</strong>
-      ${status.state === "ready" && status.images > 0
-        ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onRedescribe}>${t("settings.models.caption.redescribe")}</button>`
-        : null}
-    </div>
-    ${status.state === "describing" ? html`<${ProgressBar} status=${status} />` : null}
+    ${isWaiting(pending)
+      ? html`<${WaitingWork} entry=${pending} title=${t("settings.models.caption.title")} />`
+      : html`<div class="image-search-line">
+            <strong role="status">${imageCaptionsProgressText(status)}</strong>
+            ${status.state === "ready" && status.images > 0
+              ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onRedescribe}>${t("settings.models.caption.redescribe")}</button>`
+              : null}
+          </div>
+          ${status.state === "describing" ? html`<${ModelProgressBar} label=${t("settings.models.caption.title")} ...${imageCaptionsProgress(status)} />` : null}`}
     ${status.again > 0 ? html`<p>${t("settings.models.caption.againKeeps")}</p>` : null}
     ${status.describeExisting === false
       ? html`<div class="image-search-line">
@@ -83,7 +76,7 @@ function Status({ status, assignmentReason, busy, onRedescribe, onRetryFailed, o
   </div>`;
 }
 
-export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentReason = null }) {
+export function ImageCaptionsSection({ imageCaptions, imageSearch, pending = null, assignmentReason = null }) {
   const { status, failed, refresh } = imageCaptions;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -123,6 +116,7 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
       ? html`<${Explanation} status=${status} />`
       : html`<${Status}
           status=${status}
+          pending=${pending}
           assignmentReason=${assignmentReason}
           busy=${busy}
           onRedescribe=${() => setAsking(true)}

@@ -16,6 +16,8 @@ struct ModelPickerSheet: View {
     var imageDescriptions: ImageCaptionsStatus?
     /// The gateway's work on the pictures it keeps, for the roles that use them.
     var pictureWork: PictureWork?
+    /// The work waiting for this model (nil from a gateway that does not say).
+    var pending: ModelPending?
     let currentlyConfigured: Bool
     var busy = false
     /// How the last change asked for on this sheet went.
@@ -56,6 +58,7 @@ struct ModelPickerSheet: View {
         imageSearch: ImageSearchStatus? = nil,
         imageDescriptions: ImageCaptionsStatus? = nil,
         pictureWork: PictureWork? = nil,
+        pending: ModelPending? = nil,
         currentlyConfigured: Bool,
         busy: Bool = false,
         outcome: ActionOutcome? = nil,
@@ -75,6 +78,7 @@ struct ModelPickerSheet: View {
         self.imageSearch = imageSearch
         self.imageDescriptions = imageDescriptions
         self.pictureWork = pictureWork
+        self.pending = pending
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.outcome = outcome
@@ -98,6 +102,7 @@ struct ModelPickerSheet: View {
         imageSearch: ImageSearchStatus? = nil,
         imageDescriptions: ImageCaptionsStatus? = nil,
         pictureWork: PictureWork? = nil,
+        pending: ModelPending? = nil,
         currentlyConfigured: Bool,
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
@@ -111,6 +116,7 @@ struct ModelPickerSheet: View {
             imageSearch: imageSearch,
             imageDescriptions: imageDescriptions,
             pictureWork: pictureWork,
+            pending: pending,
             currentlyConfigured: currentlyConfigured,
             outcome: outcome
         )
@@ -134,7 +140,13 @@ struct ModelPickerSheet: View {
                 Section { Text(cap.localizedDescription).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
-                PictureModelSections(role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork)
+                if PictureModelSections.shows(role: cap.role, imageSearch: imageSearch, descriptions: describing) {
+                    PictureModelSections(
+                        role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork, pending: pending
+                    )
+                } else if let pending, pending.headline != nil {
+                    Section { ModelPendingRows(pending: pending) }.groupedRows()
+                }
                 recentlyUsed
                 providers
                 clear
@@ -216,8 +228,12 @@ struct ModelPickerSheet: View {
         }
     }
 
+    private var describing: ImageCaptionsStatus? {
+        pictureWork?.descriptions ?? imageDescriptions
+    }
+
     private var picturesToDescribe: Int {
-        (pictureWork?.descriptions ?? imageDescriptions)?.images ?? 0
+        describing?.images ?? 0
     }
 
     private func pickAndReturn(_ option: ModelManagement.PickerOption) {
@@ -361,7 +377,7 @@ struct ModelPickerSheet: View {
     @ViewBuilder
     private var olderPictures: some View {
         if let work = pictureWork, let older = work.older,
-           PictureModelSections.offersOlderPictures(role: cap.role, descriptions: work.descriptions ?? imageDescriptions) {
+           PictureModelSections.offersOlderPictures(role: cap.role, descriptions: describing) {
             OlderPicturesSection(older: older, work: work, imageSearch: imageSearch)
         }
     }

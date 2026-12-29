@@ -1,0 +1,37 @@
+{
+  "roles": [
+    {
+      "role": "embedder",
+      "state": "working",
+      "pending": 1240,
+      "unit": "document",
+      "total": 98000
+    },
+    {
+      "role": "image-embedder",
+      "state": "working",
+      "pending": 5600,
+      "unit": "picture",
+      "total": 9000
+    },
+    {
+      "role": "image-captioner",
+      "state": "paused",
+      "pending": 7150,
+      "unit": "picture",
+      "total": 9000
+    },
+    {
+      "role": "transcriber",
+      "state": "working",
+      "pending": 12,
+      "unit": "recording"
+    },
+    {
+      "role": "ocr",
+      "state": "working",
+      "pending": 3,
+      "unit": "file"
+    }
+  ]
+}

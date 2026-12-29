@@ -19,6 +19,7 @@ import {
 import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
 import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
 import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
+import { ModelPending } from "./ai-pending.js";
 import { paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
@@ -36,6 +37,7 @@ export class AiSettings extends Model {
   readonly #app: App;
   readonly images: ImageSearch;
   readonly descriptions: ImageDescriptions;
+  readonly pending: ModelPending;
   readonly #logos = new Set<string>();
   #overview: ModelsOverview | undefined;
   #credentials: readonly ModelCredential[] = [];
@@ -51,6 +53,18 @@ export class AiSettings extends Model {
     this.#app = app;
     this.descriptions = this.adopt(new ImageDescriptions(app));
     this.images = this.adopt(new ImageSearch(app, () => void this.descriptions.load()));
+    this.pending = this.adopt(new ModelPending(app));
+    // Pictures start and finish waiting when their own status changes.
+    for (const work of [this.images, this.descriptions]) {
+      let state = work.state?.state;
+      this.own(
+        work.subscribe(() => {
+          if (state === work.state?.state) return;
+          state = work.state?.state;
+          void this.pending.load();
+        }),
+      );
+    }
     // The library lists the work with pictures only while the owner has it on.
     this.own(app.library.followImageUnderstanding(() => void this.load()));
     this.every(
@@ -193,6 +207,7 @@ export class AiSettings extends Model {
   async #reload(role: string): Promise<void> {
     await Promise.all([
       this.load(),
+      this.pending.load(),
       role === IMAGE_ROLE && this.images.load(),
       role === CAPTION_ROLE && this.descriptions.load(),
     ]);

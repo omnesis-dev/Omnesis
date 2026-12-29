@@ -469,6 +469,10 @@ class SessionManager @Inject constructor(
     private val _sourceSettingsAvailable = MutableStateFlow(false)
     val sourceSettingsAvailable: StateFlow<Boolean> = _sourceSettingsAvailable.asStateFlow()
 
+    /** Whether the gateway counts the work waiting for its models (`modelPending` on `/status`). Cleared on every rebuild. */
+    private val _modelPendingAvailable = MutableStateFlow(false)
+    val modelPendingAvailable: StateFlow<Boolean> = _modelPendingAvailable.asStateFlow()
+
     /** Independent note-processing verdict; null until known and reset on re-pair. */
     private val _noteAgent = MutableStateFlow<NoteAgentStatusDto?>(null)
     val noteAgent = _noteAgent.asStateFlow()
@@ -701,6 +705,7 @@ class SessionManager @Inject constructor(
         _ownerActionsAvailable.value = false
         _gatewayNotices.value = GatewayNotices()
         _sourceSettingsAvailable.value = false
+        _modelPendingAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
         _noteAgent.value = null
@@ -1122,6 +1127,7 @@ class SessionManager @Inject constructor(
         _ownerActionsAvailable.value = status.ownerActions
         _gatewayNotices.value = GatewayNotices.of(status)
         _sourceSettingsAvailable.value = status.sourceSettings
+        _modelPendingAvailable.value = status.modelPending
         _dictation.value = status.dictation
         _watchRelayStatus.value =
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())

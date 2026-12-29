@@ -162,6 +162,8 @@ export interface StatusRoutesDeps {
  * in slices: a slice without a `cursor` (and with `hasMore`) writes only its
  * documents, so a page whose parts outgrow one request commits with its last
  * slice.
+ * `modelPending`: `GET /admin/models/pending`, the work waiting for each model
+ * that enriches the library. An app asks for it only when this is advertised.
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
@@ -173,6 +175,7 @@ const GENERAL_CAPABILITIES = {
   ownerActions: { min: 1, max: 1 },
   sourceSettings: { min: 1, max: 1 },
   documentItems: { min: 1, max: 1 },
+  modelPending: { min: 1, max: 1 },
 } as const;
 
 /**

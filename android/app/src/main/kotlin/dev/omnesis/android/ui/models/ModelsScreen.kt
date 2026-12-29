@@ -54,6 +54,7 @@ import dev.omnesis.android.transport.dto.ManifestEntry
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelDisplay
 import dev.omnesis.android.transport.dto.ModelHealthWarning
+import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
@@ -81,6 +82,7 @@ fun ModelsScreen(
     vm: ModelsViewModel = hiltViewModel(),
     decisionVm: DecisionSetupViewModel = hiltViewModel(),
     picturesVm: PictureModelsViewModel = hiltViewModel(),
+    pendingVm: ModelPendingViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -109,6 +111,8 @@ fun ModelsScreen(
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { picturesVm.follow() }
         }
     }
+    val pending by pendingVm.state.collectAsStateWithLifecycle()
+    FollowModelPending(pendingVm, (state as? Loadable.Content)?.value?.inference?.assignments, imageSearch, pictures)
     val pictureActions = remember(picturesVm, vm) {
         PictureModelActions(
             catalog = picturesVm.catalog,
@@ -163,6 +167,7 @@ fun ModelsScreen(
         imageSearch = imageSearch,
         pictures = pictures,
         pictureActions = pictureActions,
+        pending = pending,
     ) }
 }
 
@@ -205,6 +210,8 @@ fun ModelsContent(
     imageSearch: ImageSearchStatus? = null,
     pictures: PictureModelsUi = PictureModelsUi(),
     pictureActions: PictureModelActions = PictureModelActions(),
+    /** What waits for each model, by role; empty when the gateway does not say. */
+    pending: Map<String, ModelPending> = emptyMap(),
 ) {
     var decisionOpen by remember { mutableStateOf(false) }
     GatewaySettingsScaffold(stringResource(R.string.models_title), onBack) { modifier ->
@@ -222,6 +229,7 @@ fun ModelsContent(
                 ModelHealthWarnings(state.value)
                 CapabilityRows(
                     overview = state.value,
+                    pending = pending,
                     enabled = !busy,
                     onOpenPicker = onOpenPicker,
                     onOpenDecision = {
@@ -268,6 +276,7 @@ fun ModelsContent(
                 imageSearch = imageSearch,
                 pictures = pictures,
                 pictureActions = pictureActions,
+                pending = pending[cap.role],
             )
         }
     }
@@ -324,7 +333,13 @@ private fun HealthWarningDetail(warning: ModelHealthWarning) {
 
 /** What models are used for, each with the model that does it now. */
 @Composable
-private fun CapabilityRows(overview: ModelsOverview, enabled: Boolean, onOpenPicker: (String) -> Unit, onOpenDecision: () -> Unit) {
+private fun CapabilityRows(
+    overview: ModelsOverview,
+    pending: Map<String, ModelPending>,
+    enabled: Boolean,
+    onOpenPicker: (String) -> Unit,
+    onOpenDecision: () -> Unit,
+) {
     val (cognition, core) = overview.capabilities.partition { it.section == "cognition" }
     if (overview.capabilities.isEmpty()) return
     GroupedSection {
@@ -332,6 +347,7 @@ private fun CapabilityRows(overview: ModelsOverview, enabled: Boolean, onOpenPic
             CapabilityRow(
                 cap,
                 overview,
+                pending[cap.role],
                 enabled,
                 // Null for a role this app cannot configure.
                 onTap = when {
@@ -345,7 +361,7 @@ private fun CapabilityRows(overview: ModelsOverview, enabled: Boolean, onOpenPic
 }
 
 @Composable
-private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, enabled: Boolean, onTap: (() -> Unit)?) {
+private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending: ModelPending?, enabled: Boolean, onTap: (() -> Unit)?) {
     val c = OmTheme.colors
     val assignment = overview.inference.assignments[cap.role]
     val display = overview.assignmentDisplays[cap.role]?.takeIf { it.configured }
@@ -359,6 +375,8 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, enabled
     val portalOnly = stringResource(R.string.models_configure_in_portal).takeIf { onTap == null }
     val model = display?.takeIf { state != ModelManagement.CapabilityState.OFF }?.let { listOf(it.providerLabel, it.modelName).filter(String::isNotBlank).joinToString(" · ") }
     val quiet = listOfNotNull(modelSourceLabel(cap, overview), behavior).joinToString(" · ").ifEmpty { null }
+    val waiting = pending?.let { modelPendingLine(it) }
+    val quietLines = listOfNotNull(quiet, portalOnly.takeIf { model != null })
     GroupedRow(
         modelRoleTitle(cap),
         caption = model ?: portalOnly,
@@ -377,8 +395,9 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, enabled
         note = assignment?.reason?.takeIf { warns && it.isNotBlank() },
         enabled = enabled,
         opensPage = onTap != null,
-        extra = listOfNotNull(quiet, portalOnly.takeIf { model != null }).takeIf { it.isNotEmpty() }?.let { lines ->
-            { lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMuted) } }
+        extra = {
+            waiting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+            quietLines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMuted) }
         },
         onClick = onTap,
     )

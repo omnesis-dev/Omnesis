@@ -74,7 +74,11 @@ class SettingsScreen extends Screen {
       case "general":
         return new GeneralPanel(this.#app, () => this.#show("storage"));
       case "ai":
-        return new AiPanel(this.#app, ai());
+        return new AiPanel(
+          this.#app,
+          ai(),
+          () => this.#section === "ai" && this.#app.nav.top === this,
+        );
       case "backups":
         return new BackupsPanel(this.#app);
       case "storage":

@@ -604,6 +604,20 @@ const SYNC_STATUS_PAGE: WireFixture = {
   },
 };
 
+const MODEL_PENDING: WireFixture = {
+  name: "model-pending",
+  note: "GET /admin/models/pending: the work waiting for each model that enriches data; `total` only where there is one.",
+  value: {
+    roles: [
+      { role: "embedder", state: "working", pending: 1240, unit: "document", total: 98000 },
+      { role: "image-embedder", state: "working", pending: 5600, unit: "picture", total: 9000 },
+      { role: "image-captioner", state: "paused", pending: 7150, unit: "picture", total: 9000 },
+      { role: "transcriber", state: "working", pending: 12, unit: "recording" },
+      { role: "ocr", state: "working", pending: 3, unit: "file" },
+    ],
+  },
+};
+
 /** Every fixture, in the order they are written to disk. */
 export const WIRE_FIXTURES: readonly WireFixture[] = [
   ...STATE_FIXTURES,
@@ -614,6 +628,7 @@ export const WIRE_FIXTURES: readonly WireFixture[] = [
   ...AGENT_TOOL_CARD_FIXTURES,
   ...MERGE_SUGGESTION_FIXTURES,
   SYNC_STATUS_PAGE,
+  MODEL_PENDING,
 ];
 
 /** The bytes a fixture becomes on disk — stable ordering, trailing newline. */

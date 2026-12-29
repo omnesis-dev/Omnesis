@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- How much work waits for each model that enriches data. -->
+<resources>
+    <plurals name="model_pending_documents">
+        <item quantity="one">%1$s Dokument wartet</item>
+        <item quantity="other">%1$s Dokumente warten</item>
+    </plurals>
+    <plurals name="model_pending_pictures">
+        <item quantity="one">%1$s Bild wartet</item>
+        <item quantity="other">%1$s Bilder warten</item>
+    </plurals>
+    <plurals name="model_pending_recordings">
+        <item quantity="one">%1$s Aufnahme wartet</item>
+        <item quantity="other">%1$s Aufnahmen warten</item>
+    </plurals>
+    <plurals name="model_pending_files">
+        <item quantity="one">%1$s Datei wartet</item>
+        <item quantity="other">%1$s Dateien warten</item>
+    </plurals>
+    <plurals name="model_pending_items">
+        <item quantity="one">%1$s Element wartet</item>
+        <item quantity="other">%1$s Elemente warten</item>
+    </plurals>
+    <plurals name="model_pending_documents_no_model">
+        <item quantity="one">%1$s Dokument wartet auf ein Modell</item>
+        <item quantity="other">%1$s Dokumente warten auf ein Modell</item>
+    </plurals>
+    <plurals name="model_pending_pictures_no_model">
+        <item quantity="one">%1$s Bild wartet auf ein Modell</item>
+        <item quantity="other">%1$s Bilder warten auf ein Modell</item>
+    </plurals>
+    <plurals name="model_pending_recordings_no_model">
+        <item quantity="one">%1$s Aufnahme wartet auf ein Modell</item>
+        <item quantity="other">%1$s Aufnahmen warten auf ein Modell</item>
+    </plurals>
+    <plurals name="model_pending_files_no_model">
+        <item quantity="one">%1$s Datei wartet auf ein Modell</item>
+        <item quantity="other">%1$s Dateien warten auf ein Modell</item>
+    </plurals>
+    <plurals name="model_pending_items_no_model">
+        <item quantity="one">%1$s Element wartet auf ein Modell</item>
+        <item quantity="other">%1$s Elemente warten auf ein Modell</item>
+    </plurals>
+    <string name="model_pending_done">%1$s von %2$s erledigt</string>
+    <string name="model_pending_nothing">Nichts wartet</string>
+    <string name="model_pending_paused">Die Arbeit geht weiter, sobald das Modell wieder verfügbar ist.</string>
+    <string name="model_pending_ocr_note">Dateien werden gelesen, während jede Quelle synchronisiert wird. Dateien in Elementen, die eine Quelle noch nicht erreicht hat, sind nicht mitgezählt.</string>
+</resources>

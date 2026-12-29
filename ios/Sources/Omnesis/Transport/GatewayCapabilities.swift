@@ -44,6 +44,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public let watchOwnerPause: GatewayCapabilityRange?
     /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
     public let sourceSettings: GatewayCapabilityRange?
+    /// Reading the work waiting for each model (`GET /admin/models/pending`).
+    public let modelPending: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -61,7 +63,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         watchTaskConfirm: GatewayCapabilityRange? = nil,
         watchCompileTranscript: GatewayCapabilityRange? = nil,
         watchOwnerPause: GatewayCapabilityRange? = nil,
-        sourceSettings: GatewayCapabilityRange? = nil
+        sourceSettings: GatewayCapabilityRange? = nil,
+        modelPending: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
@@ -76,13 +79,14 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.watchCompileTranscript = watchCompileTranscript
         self.watchOwnerPause = watchOwnerPause
         self.sourceSettings = sourceSettings
+        self.modelPending = modelPending
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
         case accessLevelEditing, ownerActions
         case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript, watchOwnerPause
-        case sourceSettings
+        case sourceSettings, modelPending
     }
 
     public init(from decoder: Decoder) throws {
@@ -107,6 +111,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         )
         watchOwnerPause = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchOwnerPause)
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
+        modelPending = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .modelPending)
     }
 
     /// Whether this gateway lets the app create and change access levels.
@@ -163,6 +168,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this app can show and change a source's settings on this gateway.
     public var supportsSourceSettings: Bool {
         sourceSettings?.contains(1) ?? false
+    }
+
+    /// Whether this gateway says how much work waits for each model.
+    public var supportsModelPending: Bool {
+        modelPending?.contains(1) ?? false
     }
 
     /// Whether this app can start a chat about a task on this gateway.

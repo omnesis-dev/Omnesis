@@ -14,16 +14,19 @@ struct ImageSearchProgressRows: View {
     let status: ImageSearchStatus
     /// Whether the page also offers the pictures from before copies were kept.
     var listsOlderPictures = false
+    var pending: ModelPending?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(headline)
-                .font(.body)
-                .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)
-            if status.state == .indexing {
-                ProgressView(value: Double(min(status.embedded, status.images)), total: Double(max(status.images, 1)))
-                    .tint(Theme.accent)
-                    .accessibilityHidden(true)
+            PictureProgressRows(pending: pending, counts: status.state == .indexing || status.state == .ready) {
+                Text(headline)
+                    .font(.body)
+                    .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)
+                if status.state == .indexing {
+                    ProgressView(value: Double(min(status.embedded, status.images)), total: Double(max(status.images, 1)))
+                        .tint(Theme.accent)
+                        .accessibilityHidden(true)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 if status.servingPrevious {

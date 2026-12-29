@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- How much work waits for each model that enriches data. -->
+<resources>
+    <plurals name="model_pending_documents">
+        <item quantity="one">%1$s document en attente</item>
+        <item quantity="many">%1$s de documents en attente</item>
+        <item quantity="other">%1$s documents en attente</item>
+    </plurals>
+    <plurals name="model_pending_pictures">
+        <item quantity="one">%1$s image en attente</item>
+        <item quantity="many">%1$s d’images en attente</item>
+        <item quantity="other">%1$s images en attente</item>
+    </plurals>
+    <plurals name="model_pending_recordings">
+        <item quantity="one">%1$s enregistrement en attente</item>
+        <item quantity="many">%1$s d’enregistrements en attente</item>
+        <item quantity="other">%1$s enregistrements en attente</item>
+    </plurals>
+    <plurals name="model_pending_files">
+        <item quantity="one">%1$s fichier en attente</item>
+        <item quantity="many">%1$s de fichiers en attente</item>
+        <item quantity="other">%1$s fichiers en attente</item>
+    </plurals>
+    <plurals name="model_pending_items">
+        <item quantity="one">%1$s élément en attente</item>
+        <item quantity="many">%1$s d’éléments en attente</item>
+        <item quantity="other">%1$s éléments en attente</item>
+    </plurals>
+    <plurals name="model_pending_documents_no_model">
+        <item quantity="one">%1$s document en attente d’un modèle</item>
+        <item quantity="many">%1$s de documents en attente d’un modèle</item>
+        <item quantity="other">%1$s documents en attente d’un modèle</item>
+    </plurals>
+    <plurals name="model_pending_pictures_no_model">
+        <item quantity="one">%1$s image en attente d’un modèle</item>
+        <item quantity="many">%1$s d’images en attente d’un modèle</item>
+        <item quantity="other">%1$s images en attente d’un modèle</item>
+    </plurals>
+    <plurals name="model_pending_recordings_no_model">
+        <item quantity="one">%1$s enregistrement en attente d’un modèle</item>
+        <item quantity="many">%1$s d’enregistrements en attente d’un modèle</item>
+        <item quantity="other">%1$s enregistrements en attente d’un modèle</item>
+    </plurals>
+    <plurals name="model_pending_files_no_model">
+        <item quantity="one">%1$s fichier en attente d’un modèle</item>
+        <item quantity="many">%1$s de fichiers en attente d’un modèle</item>
+        <item quantity="other">%1$s fichiers en attente d’un modèle</item>
+    </plurals>
+    <plurals name="model_pending_items_no_model">
+        <item quantity="one">%1$s élément en attente d’un modèle</item>
+        <item quantity="many">%1$s d’éléments en attente d’un modèle</item>
+        <item quantity="other">%1$s éléments en attente d’un modèle</item>
+    </plurals>
+    <string name="model_pending_done">Terminé : %1$s sur %2$s</string>
+    <string name="model_pending_nothing">Rien en attente</string>
+    <string name="model_pending_paused">Le travail reprendra lorsque le modèle sera de nouveau disponible.</string>
+    <string name="model_pending_ocr_note">Les fichiers sont lus pendant la synchronisation de chaque source. Les fichiers des éléments qu’une source n’a pas encore atteints ne sont pas comptés.</string>
+</resources>

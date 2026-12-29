@@ -20,6 +20,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageSearchStatus
+import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
@@ -33,10 +34,16 @@ internal const val IMAGE_EMBEDDER_ROLE = "image-embedder"
 /**
  * How far the gateway has got in making its small copies searchable, on the
  * image search model's page: how many it keeps, what the model could not read,
- * who else receives them and the room they take.
+ * who else receives them and the room they take. Work that waits is said as on
+ * every other model's page when the gateway counts it ([pending]).
  */
 @Composable
-internal fun ImageSearchProgress(status: ImageSearchStatus, offersOlder: Boolean = false, modifier: Modifier = Modifier) {
+internal fun ImageSearchProgress(
+    status: ImageSearchStatus,
+    offersOlder: Boolean = false,
+    modifier: Modifier = Modifier,
+    pending: ModelPending? = null,
+) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val headline = when {
@@ -51,12 +58,13 @@ internal fun ImageSearchProgress(status: ImageSearchStatus, offersOlder: Boolean
         else -> pluralStringResource(R.plurals.image_search_ready, status.embedded, number.format(status.embedded))
     }
     GroupedSection { GroupedContent(modifier.testTag("models.imageSearch")) {
-        Text(
-            headline,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (status.phase == ImageSearchStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
-        )
-        if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0) {
+        val stopped = status.phase == ImageSearchStatus.Phase.UNAVAILABLE
+        val counted = pending?.waits == true
+        if (stopped || !counted) {
+            Text(headline, style = MaterialTheme.typography.bodyLarge, color = if (stopped) c.warning else c.textPrimary)
+        }
+        if (pending != null) ModelPendingLines(pending, stringResource(R.string.model_role_image_search), explained = stopped || !counted)
+        if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0 && !counted) {
             ShareBar(status.embedded.toFloat() / status.images)
         }
         if (status.servingPrevious) Detail(stringResource(R.string.image_search_previous_model))

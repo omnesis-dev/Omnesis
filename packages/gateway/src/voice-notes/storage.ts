@@ -154,6 +154,13 @@ export function getPendingVoiceNote(db: Db, noteId: string): PendingVoiceNote | 
   return row ? toPending(row) : null;
 }
 
+/** How many voice notes wait on the transcriber. */
+export function countPendingVoiceNotes(db: Db): number {
+  return (
+    db.prepare<[], number>("SELECT COUNT(*) FROM voice_note_transcriptions").pluck().get() ?? 0
+  );
+}
+
 /** Which of `noteIds` are still waiting on the transcriber. */
 export function pendingVoiceNoteIds(db: Db, noteIds: readonly string[]): Set<string> {
   if (noteIds.length === 0) return new Set();
