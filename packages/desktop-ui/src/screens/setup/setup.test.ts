@@ -424,6 +424,7 @@ describe("setup", () => {
     ["damaged", "Your library is damaged", true],
     ["settings", "Your library’s settings are damaged", true],
     ["forbidden", "Omnesis can’t save in your library’s folder", false],
+    ["newer", "Your library needs a newer version of Omnesis", false],
     ["full", "There isn’t enough free space on this computer", false],
   ])("says why the library can’t start: %s", async (startFailure, title, restores) => {
     const { ui } = await open({ phase: "waiting", mode: "home", startFailure });

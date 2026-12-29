@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /** A reason the gateway cannot start that only its owner can remove. */
-export type StartFailure = "settings" | "damaged" | "forbidden" | "full";
+export type StartFailure = "settings" | "damaged" | "forbidden" | "full" | "newer";
 
 /** The exit status that reports each reason to whatever supervises the gateway, after sysexits. */
 const EXIT_CODES: Readonly<Record<StartFailure, number>> = {
   damaged: 65,
   full: 74,
+  newer: 76,
   forbidden: 77,
   settings: 78,
 };
@@ -24,12 +25,14 @@ const BY_CODE: Readonly<Record<string, StartFailure>> = {
   SQLITE_READONLY: "forbidden",
 };
 
-/** SQLite's own words, for an error that crossed a worker thread and lost its code there. */
+/** The words of an error that has no code, or crossed a worker thread and lost it there. */
 const BY_MESSAGE: readonly (readonly [string, StartFailure])[] = [
   ["database disk image is malformed", "damaged"],
   ["file is not a database", "damaged"],
   ["database or disk is full", "full"],
   ["attempt to write a readonly database", "forbidden"],
+  // `runMigrations`, for a database that a later version of Omnesis has brought up to date.
+  ["the database's schema version", "newer"],
 ];
 
 /** Operations on a port or a program, whose codes say nothing about the library's own files. */
