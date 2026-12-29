@@ -714,7 +714,7 @@ struct HomeView: View {
                       router.allowsAutomaticNavigation(since: request.navigationRevision),
                       !showCapture, !unifiedCapture,
                       !captureRouter.isFresh() else { return }
-                await store.agent.resumeConversation(id: id)
+                await store.agent.resumeConversation(id: id, automatic: true)
             }
         case .fresh:
             selection = .agent

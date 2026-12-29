@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "android": "Android's SmallCopyEncoder already compresses at quality 70 on the libjpeg scale, which is what the iPhone now matches."
-  }
-}

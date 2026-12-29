@@ -1,8 +1,0 @@
-{
-  "journeys": ["people"],
-  "notNeeded": {
-    "macos": "Only the language of \"3 days ago\" changed, for a Linux or Windows computer whose date format differs from its interface language.",
-    "portal": "Only the language of \"3 days ago\" changed, for a Linux or Windows computer whose date format differs from its interface language.",
-    "phones": "Only the language of \"3 days ago\" changed, for a Linux or Windows computer whose date format differs from its interface language."
-  }
-}

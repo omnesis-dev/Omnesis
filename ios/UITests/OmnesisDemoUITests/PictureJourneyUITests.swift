@@ -176,6 +176,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10), "the page of a cleared model stayed open")
         choose("image-embedder")
         press(app.buttons["Clear assignment"], "Clear assignment")
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 30), "image search stayed on")
+        choose("image-embedder")
         expect("6 small copies kept. Choose a model to search them.")
     }
 
