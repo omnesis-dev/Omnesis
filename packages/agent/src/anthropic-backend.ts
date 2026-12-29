@@ -1178,6 +1178,7 @@ function mapStopReason(r: AnthropicStopReason): "end_turn" | "max_tokens" | "too
     case "model_context_window_exceeded":
     case "pause_turn":
     case "refusal":
+    case "schema_enforcement_failed":
       return "error";
     default: {
       // New StopReason values from the Anthropic SDK should be classified

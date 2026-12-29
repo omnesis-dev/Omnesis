@@ -110,8 +110,9 @@ export function renderCopyableMarkdown(
     const render = renderer[kind];
     renderer[kind] = function (token) {
       const id = `agent-value-${crypto.randomUUID()}`;
-      // marked removes the final LF from fenced content for rendering.
-      // Restore it in the payload while retaining its indentation normalization.
+      // marked removes the final LF from fenced content, unless the content ends
+      // in a blank line. Restore it in the payload while retaining marked's
+      // indentation normalization.
       let text = token.text;
       const language = (token.lang ?? "").trim().split(/\s+/)[0].toLowerCase();
       const plain = kind === "code" && ["", "plain", "text", "txt", "plaintext"].includes(language)
@@ -130,7 +131,7 @@ export function renderCopyableMarkdown(
         if (!closed && !(plainValueFences && plain)) return render.call(this, token);
         if (closed) {
           lines.pop();
-          if (lines.length > 0) text += "\n";
+          if (lines.length > 0 && !text.endsWith("\n")) text += "\n";
         }
       }
       targets.push({ id, text, block: kind === "code", plain, closed });
