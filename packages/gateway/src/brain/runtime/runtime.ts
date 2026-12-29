@@ -354,6 +354,7 @@ export function buildCognitionToolset(
     }),
     ...(checkRecord ? { checkRecord } : {}),
     noticing: cognitiveWorkflowIdForRun(run.kind, run.payload) === "noticing",
+    singleDatum: run.kind === "data" || run.kind === "bootstrap",
     get seedDocIds() {
       return cognitionSeedDocIds(deps.db, run, deps.sourceFence);
     },

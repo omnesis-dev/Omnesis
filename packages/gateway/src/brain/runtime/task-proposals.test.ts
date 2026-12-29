@@ -396,6 +396,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       verifier?: boolean;
       checks?: TaskChecks;
       seedDocIds?: string[];
+      singleDatum?: boolean;
       rejectProposal?: boolean;
     } = {},
   ): void {
@@ -411,6 +412,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       runId: "run_auto_1",
       idGen: () => randomUUID(),
       taskAutoApply: options.autoApply ?? true,
+      singleDatum: options.singleDatum ?? false,
       ...(options.checks ? { taskChecks: options.checks } : {}),
       ...(options.seedDocIds ? { seedDocIds: options.seedDocIds } : {}),
       ...(options.verifier === false
@@ -539,6 +541,39 @@ describe("open_loop_update applies a verified change to the user's own task", ()
         docs: link || already ? [docId] : [],
       });
       expect(used).toEqual(link ? [docId] : []);
+    },
+  );
+
+  test.each(["link", "quote", "neither"])(
+    "a task change with %s credits only its own evidence from a maintenance batch",
+    async (citation) => {
+      updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
+      const seedDocIds = citation === "neither" ? [docId] : ["unrelated", docId];
+      build({ seedDocIds });
+      const used: string[] = [];
+      const result = structured(
+        await update(
+          {
+            id: "loop_t",
+            state: "done",
+            reason: "The receipt records payment.",
+            ...(citation === "link" ? { docs: [docId] } : {}),
+            ...(citation === "quote" ? { evidence: evidence() } : {}),
+          },
+          trackSourceUse(CTX, (ids) => used.push(...ids)),
+        ),
+      );
+      const expected = citation === "neither" ? [] : [docId];
+      expect(used).toEqual(expected);
+      if (citation === "quote") {
+        expect(result.resultType).toBe("open_loop.change_applied");
+        expect(listOpenLoopLedger(db, "loop_t").at(-1)!.event).toMatchObject({
+          evidence: expected,
+        });
+      } else {
+        expect(result.resultType).toBe("open_loop.change_proposed");
+        expect(getOpenLoop(db, "loop_t")!.proposedChange?.evidence).toEqual(expected);
+      }
     },
   );
 
@@ -842,7 +877,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       { surface: "tasks", runId: "user:tasks", kind: "accept", id: "loop_n" },
       nowMs - 50_000,
     );
-    build({ checks: taskChecks(), seedDocIds: [docId] });
+    build({ checks: taskChecks(), seedDocIds: [docId], singleDatum: true });
     scores = { same_task: 3, adds_new: 1 };
     expect(
       structured(
@@ -853,6 +888,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
         }),
       ).resultType,
     ).toBe("open_loop.change_applied");
+    expect(listOpenLoopLedger(db, "loop_n").at(-1)!.event).toMatchObject({ evidence: [docId] });
     await tools
       .find((t) => t.name === "open_loop_ledger_append")!
       .invoke({ id: "loop_n", note: "The receipt arrived." }, CTX);

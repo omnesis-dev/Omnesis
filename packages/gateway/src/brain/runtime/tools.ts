@@ -284,14 +284,14 @@ export interface CognitionToolDeps {
    */
   triggeringLoopId?: string;
   /**
-   * The documents this run is about — a data run's datum, or a loop-scoped
-   * check's target-loop docs. `open_loop_search` gathers identity-based
-   * reconcile candidates (shared people / thread / linked docs / nearby
-   * deadline) from these before the lexical overlay. Empty/absent for runs
-   * with no single datum focus (feedback, most daily) → search stays
-   * lexical + semantic exactly as before.
+   * A datum, a loop's documents or the batch's current source work.
+   * `open_loop_search` uses these to match people, threads, linked docs
+   * and nearby deadlines before the lexical overlay. Without seeds the
+   * search stays lexical and semantic.
    */
   seedDocIds?: readonly string[];
+  /** Only a data or bootstrap run has an implicit source for task changes. */
+  singleDatum?: boolean;
   /** 1-hop neighbour fanout for identity reconcile (config-derived). */
   reconcileNeighborFanout?: number;
   /** Deadline-proximity window (ms) for identity reconcile (config-derived). */
@@ -1857,12 +1857,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           [...new Set([...(docsPart?.known ?? []), ...existing.docs])],
           ctx.abortSignal,
           outcomeFence,
-          [
-            ...new Set([
-              ...(docsPart?.known ?? []).filter((docId) => !existing.docs.includes(docId)),
-              ...(deps.seedDocIds ?? []),
-            ]),
-          ],
+          newDocs,
         );
         if (refused) return refused;
       }
@@ -1910,12 +1905,13 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       let skipped = false;
       if (proposal && rest.reason && feedback) {
         const evidenceDocs = [
-          ...new Set([
-            ...(docsPart?.known ?? []).filter((docId) => !existing.docs.includes(docId)),
-            ...(deps.seedDocIds ?? []),
-            ...(evidence?.quotes.map((q) => q.docId) ?? []),
-          ]),
+          ...new Set([...newDocs, ...(evidence?.quotes.map((q) => q.docId) ?? [])]),
         ];
+        // Search seeds can belong to unrelated reviews even in a one-item batch.
+        if (!evidenceDocs.length && deps.singleDatum) {
+          const datum = deps.seedDocIds?.[0];
+          if (datum) evidenceDocs.push(datum);
+        }
         const { authored, latestEventSeq, cautious } = feedback;
         const plan = planTaskAutoApply({
           enabled: deps.taskAutoApply === true,
