@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "owed": {
-    "macos": "A library out of reach comes without word on whether this computer collects for it. The shared application then keeps the last word, so a computer that only uses the library is not told that it collects. The Mac app takes the new state as it is (`collecting` in RuntimeProtocol.swift is then empty)."
-  }
-}

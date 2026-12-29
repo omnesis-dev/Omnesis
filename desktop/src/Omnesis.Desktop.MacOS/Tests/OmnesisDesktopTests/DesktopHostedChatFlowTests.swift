@@ -589,6 +589,12 @@ final class ScriptedAgentFixture {
         _ = try await request("fixture-streams", method: "POST", body: Data(#"{"open":\#(open)}"#.utf8))
     }
 
+    /// "released" lets go of the session, as the library does with one nobody used for a while; "deleted" also
+    /// refuses to resume the conversation.
+    func setConversation(_ state: String) async throws {
+        _ = try await request("fixture-conversation", method: "POST", body: Data(#"{"state":"\#(state)"}"#.utf8))
+    }
+
     /// Ends every open stream, as the library does when a newly chosen model takes over.
     func endStreams() async throws {
         _ = try await request("fixture-end-streams", method: "POST")

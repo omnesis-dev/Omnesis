@@ -83,6 +83,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let collecting: Bool?
     /// Display-only evidence that this joined Mac needs an explicit account sign-in.
     public let pairingRepairRequired: Bool?
+    /// Why a library kept on this Mac does not start, when the runtime knows. See `startProblem`.
+    public let startFailure: String?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -121,7 +123,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         stopped: Bool? = nil,
         pending: String? = nil,
         collecting: Bool? = nil,
-        pairingRepairRequired: Bool? = nil
+        pairingRepairRequired: Bool? = nil,
+        startFailure: String? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -144,6 +147,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.pending = pending
         self.collecting = collecting
         self.pairingRepairRequired = pairingRepairRequired
+        self.startFailure = startFailure
     }
 
     /// A separate setup may already be collecting from this Mac. The person can still opt in.
@@ -160,6 +164,20 @@ public struct DesktopState: Codable, Equatable, Sendable {
         mode == "joined" && collecting == false
     }
 
+    /// A library out of reach comes without word on whether this Mac collects for it, so the last word stands.
+    public func keepingCollecting(from previous: DesktopState) -> DesktopState {
+        guard collecting == nil, let known = previous.collecting, mode == "joined", previous.mode == mode, retired != true,
+              installationId == nil || installationId == previous.installationId else { return self }
+        return DesktopState(
+            phase: phase, mode: mode, message: message, connection: connection, homeName: homeName,
+            separateLibrary: separateLibrary, commandLineSetup: commandLineSetup, pendingSignIn: pendingSignIn,
+            encrypted: encrypted, signup: signup, searchModel: searchModel, retired: retired, retirement: retirement,
+            installationId: installationId, storageAdmission: storageAdmission, remoteRoute: remoteRoute, nearby: nearby,
+            stopped: stopped, pending: pending, collecting: known, pairingRepairRequired: pairingRepairRequired,
+            startFailure: startFailure
+        )
+    }
+
     /// Opening a library requires verified protection for this Mac and its library home.
     public var canOpenLibrary: Bool {
         retired != true && phase == .ready && connection != nil && encrypted == true && ["home", "joined"].contains(mode ?? "")
@@ -174,7 +192,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         case .chooseHome: "Choose where your library lives"
         case .preparing: "Preparing your private library"
         case .ready: canOpenLibrary ? "Connected" : "Checking your library’s protection"
-        case .waiting: waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
+        case .waiting: startProblem != nil ? "Your library can’t start"
+            : waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
         case .error: searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention"
         }
     }

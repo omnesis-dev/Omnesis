@@ -45,6 +45,9 @@ struct DesktopWelcomeStep: View {
                     }
                     .font(DesktopDesignTokens.Typography.body)
                 }
+                Button("Restore from a Backup…") { store.presentRestore = true }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .accessibilityIdentifier("welcome-restore")
                 Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)

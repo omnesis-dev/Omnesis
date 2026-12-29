@@ -19,6 +19,25 @@ final class OnboardingPresentationTests: XCTestCase {
         }
     }
 
+    func testOnlyALibraryOnThisMacThatIsStartingHasAStartProblem() throws {
+        for (json, problem) in [
+            (#"{"phase":"waiting","mode":"home","startFailure":"settings"}"#, DesktopStartProblem.settings),
+            (#"{"phase":"waiting","mode":"home","startFailure":"damaged"}"#, .damaged),
+            (#"{"phase":"waiting","mode":"home","startFailure":"forbidden"}"#, .forbidden),
+            (#"{"phase":"waiting","mode":"home","startFailure":"full"}"#, .full),
+            (#"{"phase":"waiting","mode":"home","startFailure":"a-later-reason"}"#, nil),
+            (#"{"phase":"waiting","mode":"home"}"#, nil),
+            (#"{"phase":"waiting","mode":"joined","startFailure":"full"}"#, nil),
+            (#"{"phase":"waiting","mode":"home","stopped":true,"startFailure":"full"}"#, nil),
+        ] {
+            let state = try JSONDecoder().decode(DesktopState.self, from: Data(json.utf8))
+            XCTAssertEqual(state.startProblem, problem, json)
+            if state.waitingForLocalLibrary {
+                XCTAssertEqual(state.statusLabel, problem == nil ? "Starting your library" : "Your library can’t start")
+            }
+        }
+    }
+
     func testCertificateConsentRequiresReadableHTTPSAuthorityTerms() throws {
         for (url, allowed) in [
             ("https://ca.example.com/terms", true), ("http://ca.example.com/terms", false),

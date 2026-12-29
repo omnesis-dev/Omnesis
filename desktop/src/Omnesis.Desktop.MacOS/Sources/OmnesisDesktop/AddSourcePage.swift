@@ -11,7 +11,7 @@ import SwiftUI
 @Observable
 final class DesktopSourceCatalogSelection: Identifiable {
     var query: String
-    private var interrupted: ContinuousClock.Instant?
+    private var interrupted: SuspendingClock.Instant?
     private var scope: Scope?
 
     init(query: String = "") {
@@ -43,7 +43,7 @@ final class DesktopSourceCatalogSelection: Identifiable {
         }
     }
 
-    func follows(_ next: DesktopState, from previous: DesktopState, at now: ContinuousClock.Instant = .now) -> Bool {
+    func follows(_ next: DesktopState, from previous: DesktopState, at now: SuspendingClock.Instant = .now) -> Bool {
         guard next.stopped != true, next.retired != true, next.pending == nil, next.pendingSignIn == nil,
               next.pairingRepairRequired != true, next.encrypted != false, !next.usesLibraryOnly else { return false }
         if let interrupted, now - interrupted >= .seconds(45) { return false }
@@ -76,11 +76,24 @@ struct DesktopFindingSources: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        DesktopStatusCard(
-            kind: .working,
-            title: "Finding available sources",
-            message: "They appear here as soon as a computer that collects is on."
-        )
+        Group {
+            if store.collectorRefused {
+                DesktopStatusCard(
+                    kind: .attention, title: "This Mac needs to reconnect",
+                    message: "Your library no longer accepts what it collects, so its sources can’t be added."
+                ) {
+                    Button("Reconnect…") { store.openCollecting() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("finding-sources-reconnect")
+                }
+            } else {
+                DesktopStatusCard(
+                    kind: .working,
+                    title: "Finding available sources",
+                    message: "They appear here as soon as a computer that collects is on."
+                )
+            }
+        }
         .task(id: store.apiContextEpoch) {
             // Coalesce with the metadata monitor. Leaving this page stops the faster polling.
             guard let api = store.api else { return }

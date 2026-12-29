@@ -20,7 +20,7 @@ public final class PrivateSaveFile: @unchecked Sendable {
     public init(url: URL) throws {
         self.url = url
         let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { throw CocoaError(.fileWriteFileExists) }
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         var identity = stat()
         guard fstat(descriptor, &identity) == 0 else {
             _ = close(descriptor)
@@ -70,4 +70,44 @@ public final class PrivateSaveFile: @unchecked Sendable {
             _ = unlink(url.path)
         }
     }
+}
+
+/// Why a copy could not be written, in words its owner can act on.
+public enum DesktopSaveProblem {
+    public static func sentence(_ error: Error) -> String {
+        "The copy wasn’t saved. " + (reason(error as NSError) ?? "Try again.")
+    }
+
+    private static func reason(_ error: NSError) -> String? {
+        switch error.domain {
+        case NSPOSIXErrorDomain:
+            switch POSIXErrorCode(rawValue: Int32(error.code)) {
+            case .ENOSPC, .EDQUOT: return space
+            case .EFBIG: return "That disk can’t hold a file this large."
+            case .EACCES, .EPERM: return access
+            case .EROFS: return readOnly
+            case .ENOENT, .ENOTDIR, .ENODEV: return gone
+            case .EIO, .ENXIO: return "That disk doesn’t answer. It may have been disconnected."
+            case .EEXIST: return taken
+            default: return nil
+            }
+        case NSCocoaErrorDomain:
+            switch CocoaError.Code(rawValue: error.code) {
+            case .fileWriteOutOfSpace: return space
+            case .fileWriteNoPermission: return access
+            case .fileWriteVolumeReadOnly: return readOnly
+            case .fileNoSuchFile: return gone
+            case .fileWriteFileExists: return taken
+            default: return (error.userInfo[NSUnderlyingErrorKey] as? NSError).flatMap(reason)
+            }
+        // A failed download also carries system codes, which say nothing about the disk.
+        default: return nil
+        }
+    }
+
+    private static let space = "There isn’t enough free space there."
+    private static let access = "Omnesis isn’t allowed to write to that place."
+    private static let readOnly = "Nothing can be written to that disk."
+    private static let gone = "That place isn’t there any more. Its disk may have been disconnected."
+    private static let taken = "A file with that name is already there. Choose another name."
 }

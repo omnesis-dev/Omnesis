@@ -162,6 +162,8 @@ struct DesktopLibraryStatus: Equatable {
         guard store.state.canOpenLibrary else {
             if store.failure != nil || store.state.phase == .error { return .init(kind: .failed, label: "Not running") }
             if store.state.stopped == true { return .init(kind: .off, label: "Stopped") }
+            if store.startupCancelled, !store.launchingRuntime { return .init(kind: .off, label: "Not running") }
+            if store.state.startProblem != nil { return .init(kind: .failed, label: "Can’t start") }
             return .init(kind: .working, label: store.state.phase == .waiting ? "Connecting…" : "Setting up…")
         }
         if store.requiredSetupReady { return .init(kind: .ready, label: "Ready") }

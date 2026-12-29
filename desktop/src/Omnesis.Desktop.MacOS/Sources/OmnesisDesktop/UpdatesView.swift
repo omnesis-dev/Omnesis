@@ -101,7 +101,9 @@ struct DesktopUpdatesView: View {
             ) { primary(update) }
                 .accessibilityIdentifier("update-status")
         case .applicationOlder:
-            DesktopStatusCard(kind: .failed, title: "This Omnesis is older than your library", message: update.message)
+            DesktopStatusCard(kind: .failed, title: "This Omnesis is older than your library", message: update.message) {
+                DesktopGetOmnesisButton()
+            }
                 .accessibilityIdentifier("update-status")
         case .stopping, .backedUp:
             DesktopStatusCard(kind: .working, title: "Installing \(target)…", message: "Collection pauses while Omnesis switches versions.") {

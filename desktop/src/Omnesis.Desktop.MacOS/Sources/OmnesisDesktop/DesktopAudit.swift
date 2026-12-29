@@ -96,6 +96,10 @@ struct DesktopAuditExchangeView: View {
     @State private var reviewing: PrivacyApprovalSummary?
     @State private var reload = 0
     @State private var failed = false
+    @State private var confirmingDelete = false
+    @State private var deleting = false
+    @State private var deleteFailure: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         if let context, context !== store.apiContext {
@@ -107,13 +111,21 @@ struct DesktopAuditExchangeView: View {
                 .desktopPage(item: $reviewing, onDismiss: { reload += 1 }) { approval in
                     DesktopHeldAnswerView(approval: approval).environment(store)
                 }
+                .confirmationDialog("Delete this conversation from Audit?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                    Button("Delete Conversation", role: .destructive) { delete() }.accessibilityIdentifier("audit-delete-confirm")
+                } message: {
+                    Text("It removes the record of every question and answer in it. What an assistant already received stays with it. This can’t be undone.")
+                }
         }
     }
 
     private var page: some View {
         let shown = record?.exchange ?? exchange
         let status = DesktopAuditOutcome.status(shown.outcome)
-        return DesktopPage(title: status.1, subtitle: externalAgentNarrativeName(shown.externalAgent)) {
+        return DesktopPage(title: status.1, subtitle: externalAgentNarrativeName(shown.externalAgent), accessory: { actions }) {
+            if let deleteFailure {
+                DesktopInlineFailure(message: deleteFailure).accessibilityIdentifier("audit-delete-failure")
+            }
             if let firing = privacyFeedFiringDetail(shown) {
                 Label(firing, systemImage: "eye").foregroundStyle(DesktopTheme.secondary)
             }
@@ -133,6 +145,42 @@ struct DesktopAuditExchangeView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var actions: some View {
+        Menu {
+            Button("Delete Conversation…", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        } label: {
+            DesktopMoreIcon()
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(deleting)
+        .help("More")
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("audit-actions")
+    }
+
+    private func delete() {
+        guard let context, !deleting else { return }
+        deleting = true
+        deleteFailure = nil
+        Task {
+            deleteFailure = await Self.delete(conversation: exchange.conversationId, context: context)
+            deleting = false
+            if deleteFailure == nil { dismiss() }
+        }
+    }
+
+    /// Deletes the whole conversation from Audit. Returns what to show when it is still there.
+    static func delete(conversation: String, context: DesktopAPIContext) async -> String? {
+        do {
+            try await context.perform { api in
+                try await DesktopApprovalCenter.privacy(api).deleteConversation(id: conversation)
+            }
+            return nil
+        } catch {
+            return DesktopPlainFailure.message(error, fallback: "This conversation could not be deleted. Try again.")
         }
     }
 

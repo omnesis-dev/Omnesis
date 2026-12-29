@@ -16,12 +16,22 @@ final class DesktopCollectingModel {
     var reviewing = false
     var working = false
     var failure: String?
+    /// The library no longer accepts what this Mac collects, until it signs in again.
+    private(set) var disconnected = false
 
-    init(impact: DeviceForgetImpact? = nil, reviewing: Bool = false, data: DeviceForgetData = .keep, failure: String? = nil) {
+    init(impact: DeviceForgetImpact? = nil, reviewing: Bool = false, data: DeviceForgetData = .keep, failure: String? = nil, disconnected: Bool = false) {
         self.impact = impact
         self.reviewing = reviewing
         self.data = data
         self.failure = failure
+        self.disconnected = disconnected
+    }
+
+    /// Asks the library whether it still accepts this Mac. A check that fails changes nothing.
+    func checkConnection(collector: String?, context: DesktopAPIContext) async {
+        guard let collector,
+              let page: DesktopAPI.Rows<DesktopDeviceRow> = try? await context.request("GET", "admin/devices") else { return }
+        disconnected = page.items.first { $0.id == collector }.map { $0.needsPairing == true || $0.revokedAt != nil } ?? true
     }
 
     /// Reads what stopping would affect. A collector the library no longer knows affects nothing.
@@ -36,15 +46,11 @@ final class DesktopCollectingModel {
         working = true
         defer { working = false }
         do {
-            impact = try await context.perform { try await $0.admin.forgetDeviceImpact(id: collector) }
+            impact = try await DesktopDeviceLeaving.impact(of: collector, context: context)
             reviewing = true
         } catch {
-            if Self.gone(error) {
-                impact = nil
-                reviewing = true
-            } else if !DesktopPlainFailure.isCancellation(error) {
-                failure = DesktopPlainFailure.message(error, fallback: "Omnesis couldn’t check what this Mac collects. Try again.")
-            }
+            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            failure = DesktopPlainFailure.message(error, fallback: "Omnesis couldn’t check what this Mac collects. Try again.")
         }
     }
 
@@ -55,47 +61,42 @@ final class DesktopCollectingModel {
         defer { working = false }
         do {
             if let collector, let context {
-                let fingerprint = try await currentFingerprint(collector: collector, context: context)
-                if let fingerprint {
-                    let choice = impact?.hasSources == true ? data : .keep
-                    try await context.perform { try await $0.admin.forgetDevice(id: collector, data: choice, impactFingerprint: fingerprint) }
-                }
+                try await DesktopDeviceLeaving.forget(collector, impact: impact, data: data, context: context)
             }
             try await store.setCollecting(false)
             reviewing = false
             impact = nil
-        } catch let refusal as GatewayClient.Error where refusal.gatewayCode == "DEVICE_FORGET_IMPACT_CHANGED" {
+        } catch let error where DesktopDeviceLeaving.impactChanged(error) {
             await review(collector: collector, context: context)
             failure = "The sources on this Mac changed. Review them and choose again."
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
+            if let reason = error as? DesktopBridgeReplyWaiter.Failure, reason.explained {
+                failure = reason.message
+                return
+            }
             failure = DesktopDevicesModel.failure(error, fallback: "This Mac couldn’t stop collecting. Try again.")
         }
     }
 
-    func start(store: DesktopStore) async {
+    /// Starts collecting, or signs this Mac in again after its library stopped accepting it. Reconnecting
+    /// keeps its sources and what they collected.
+    func start(store: DesktopStore, reconnect: Bool = false) async {
         failure = nil
         working = true
         defer { working = false }
-        do { try await store.setCollecting(true) } catch {
+        do {
+            try await store.setCollecting(true, reconnect: reconnect)
+            disconnected = false
+        } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
             desktopLibraryLog.error("Collecting could not start: \(String(describing: error), privacy: .private)")
-            failure = "This Mac couldn’t start collecting. Try again."
+            if let reason = error as? DesktopBridgeReplyWaiter.Failure, reason.explained {
+                failure = reason.message
+                return
+            }
+            failure = "This Mac couldn’t \(reconnect ? "reconnect" : "start collecting"). Try again."
         }
-    }
-
-    /// The reviewed fingerprint, or nil once the library has already forgotten this collector.
-    private func currentFingerprint(collector: String, context: DesktopAPIContext) async throws -> String? {
-        if let impact { return impact.fingerprint }
-        do {
-            return try await context.perform { try await $0.admin.forgetDeviceImpact(id: collector) }.fingerprint
-        } catch let error where Self.gone(error) { return nil }
-    }
-
-    private static func gone(_ error: Error) -> Bool {
-        if case .serverError(404, _)? = error as? GatewayClient.Error { return true }
-        if case .refusal(404, _, _)? = error as? DesktopAPIError { return true }
-        return false
     }
 }
 
@@ -126,8 +127,17 @@ struct DesktopCollectingView: View {
                 usingOnly
             } else if model.reviewing {
                 review
+            } else if model.disconnected, store.state.canOpenLibrary {
+                reconnecting
             } else {
                 collecting
+            }
+        }
+        .task(id: store.apiContext?.id) {
+            guard let context = store.apiContext, !store.state.usesLibraryOnly else { return }
+            while !Task.isCancelled, context.isCurrent {
+                await model.checkConnection(collector: collector, context: context)
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
         .confirmationDialog("Stop collecting and delete what this Mac collected?", isPresented: $confirmingDelete) {
@@ -159,15 +169,40 @@ struct DesktopCollectingView: View {
         ) {
             // The library settles what happens to this Mac's sources, so it has to answer first.
             if store.state.canOpenLibrary {
-                Button(model.working ? "Checking…" : "Stop Collecting…") {
-                    guard !model.working else { return }
-                    Task { await model.review(collector: collector, context: store.apiContext) }
-                }
-                .buttonStyle(DesktopButtonStyle()).disabled(model.working || store.busy)
-                .accessibilityIdentifier("collecting-stop")
+                stopButton
             }
         }
         .accessibilityIdentifier("collecting-on")
+    }
+
+    private var stopButton: some View {
+        Button(model.working && store.accountProgress == nil ? "Checking…" : "Stop Collecting…") {
+            guard !model.working else { return }
+            Task { await model.review(collector: collector, context: store.apiContext) }
+        }
+        .buttonStyle(DesktopButtonStyle()).disabled(model.working || store.busy)
+        .accessibilityIdentifier("collecting-stop")
+    }
+
+    @ViewBuilder private var reconnecting: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: "This Mac needs to reconnect",
+            message: "Sign in again to go on collecting. Its sources and what they collected stay."
+        ) {
+            if store.accountProgress == nil {
+                stopButton.fixedSize()
+                Button("Reconnect This Mac") {
+                    guard !model.working else { return }
+                    Task { await model.start(store: store, reconnect: true) }
+                }
+                .buttonStyle(DesktopButtonStyle(primary: true)).disabled(model.working || store.busy)
+                .fixedSize()
+                .accessibilityIdentifier("collecting-reconnect")
+            }
+        }
+        .accessibilityIdentifier("collecting-disconnected")
+        if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
     }
 
     @ViewBuilder private var usingOnly: some View {
@@ -196,26 +231,13 @@ struct DesktopCollectingView: View {
 
     @ViewBuilder private var review: some View {
         if let impact = model.impact, impact.hasSources {
-            DesktopSection(title: "Sources this Mac collects") {
-                DesktopRowList(items: impact.sources.map(DesktopCollectingSource.init)) { source in
-                    let identity = store.sourceIdentity(source.id, sourceType: source.type)
-                    DesktopListRow(
-                        title: identity.name,
-                        detail: source.shared ? "Your other computers keep collecting it" : nil,
-                        art: identity.art
-                    )
-                }
-            }
-            DesktopSection(
-                title: "What happens to what it collected?",
-                footnote: "Your other computers keep collecting. Your original mail, messages and files are not touched."
-            ) {
-                DesktopRowGroup {
-                    option(.keep, detail: "Keep what this Mac already collected searchable.")
-                    DesktopRowSeparator()
-                    option(.delete, detail: "Remove what only this Mac collected from your library.")
-                }
-            }
+            DesktopDeviceHistoryChoice(
+                device: "this Mac",
+                impact: impact,
+                data: Binding(get: { model.data }, set: { model.data = $0 }),
+                identifier: "collecting-data",
+                disabled: model.working
+            )
         } else {
             DesktopStatusCard(
                 kind: .ready,
@@ -238,46 +260,10 @@ struct DesktopCollectingView: View {
     }
 
     private var deleting: Bool {
-        model.data == .delete && model.impact?.hasSources == true
+        model.data == .delete && model.impact?.offersDeletion == true
     }
 
     private func stop() {
         Task { await model.stop(collector: collector, context: store.apiContext, store: store) }
-    }
-
-    private func option(_ choice: DeviceForgetData, detail: String) -> some View {
-        let selected = model.data == choice
-        return Button { model.data = choice } label: {
-            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.decorative)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(choice == .keep ? "Keep it" : "Delete it").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        .foregroundStyle(choice == .delete && selected ? DesktopTheme.danger : DesktopTheme.ink)
-                    Text(detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).disabled(model.working)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("collecting-data-\(choice.rawValue)")
-    }
-}
-
-/// One source in the review, with whether other computers still collect it.
-struct DesktopCollectingSource: Identifiable {
-    let id: String
-    let type: String
-    let shared: Bool
-
-    init(_ source: DeviceForgetImpact.Source) {
-        id = source.id
-        type = source.type
-        shared = source.otherDeviceCount > 0
     }
 }

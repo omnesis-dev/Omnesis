@@ -134,6 +134,10 @@ final class DesktopStore {
     func askChat(for context: DesktopAPIContext?) -> DesktopChat {
         if let slot = askChatSlot, slot.context === context { return slot.chat }
         let chat = DesktopChat()
+        if context != nil, let question = unsent?.question {
+            chat.resumeAfterBinding(question)
+            unsent?.question = nil
+        }
         askChatSlot = (context, chat)
         return chat
     }
@@ -154,20 +158,25 @@ final class DesktopStore {
     private(set) var sourceMetadataFailure: String?
     private(set) var retryingInitialMetadata = false
     // Applying a restore retires the API and its navigation stack before the runtime can reply.
-    var activeRestore: DesktopRestoreBackupFlow?
+    var activeRestore: DesktopRestoreBackupFlow? {
+        didSet { if activeRestore != nil { presentRestore = false } }
+    }
+
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
     private var cancelledSignIn: (request: String, progress: String)?
+    /// The setup request the person stopped; its own refusal is no news to them.
+    private var cancelledSetup: String?
     /// Which stage of preparing the library runs now, while the runtime reports it.
     private(set) var setupProgress: DesktopSetupProgress?
     /// This session's finished account connection, so later screens can confirm it.
     private(set) var accountConnected: DesktopAccountProgress?
     /// Pages already opened for a connection: each is opened once, then on request.
     private var openedAccountPages: Set<URL> = []
-    /// Opens a checked web page in the browser. Tests record it instead.
-    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Hands a page to the app that opens it, and says whether one did. Tests record it instead.
+    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     /// Whether a page's connection is safe enough to sign in on. A test admits its own provider too.
     var trustsPage: (URL) -> Bool = { url in
         let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
@@ -177,6 +186,10 @@ final class DesktopStore {
     var openAccountPage: (URL) -> Void = { DesktopAccountSheet.shared.open($0) }
     var closeAccountPage: () -> Void = { DesktopAccountSheet.shared.close() }
     var failure: String?
+    /// Why the setup step the person asked for was refused. It stays above the page they asked from,
+    /// where the next status check finds setup as it was.
+    private var refusedStep: String?
+    var stepWasRefused: Bool { refusedStep != nil && refusedStep == failure }
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
     private let allowsScheduledUpdates: Bool
@@ -221,6 +234,8 @@ final class DesktopStore {
     var recoveryStatus: DesktopRecoveryStatus?
     var recoveryDraft: DesktopRecoveryDraft?
     var recoverySaved = false
+    /// Restoring a backup from the setup screen, for a library that cannot start.
+    var presentRestore = false
     var presentRemoval = false
     var removalPlan: DesktopRemovalPlan?
     var removalOutcome: DesktopRemovalOutcome?
@@ -240,13 +255,39 @@ final class DesktopStore {
     private(set) var apiContext: DesktopAPIContext?
     private(set) var apiContextEpoch: UInt64 = 0
     private var drainingAPIContext: DesktopAPIContext?
+    /// What the person was writing, held for the library it was written for.
+    @ObservationIgnored private var unsent: DesktopUnsent?
+    /// Standing instructions written and not saved, kept while their page is closed.
+    @ObservationIgnored var unsentInstructions: DesktopUnsent.Instructions?
+    /// The library `api` belongs to.
+    @ObservationIgnored private var apiOwner: String?
+    /// Since when the open library's computer has not answered.
+    @ObservationIgnored private var outageSince: SuspendingClock.Instant?
+    /// Stands still while this Mac sleeps: the library had no chance to answer then.
+    @ObservationIgnored var outageClock: () -> SuspendingClock.Instant = { SuspendingClock.now }
+
     var api: DesktopAPI? {
         didSet {
             if oldValue !== api {
                 let previousContext = apiContext ?? drainingAPIContext
+                if oldValue != nil, let owner = apiOwner, let context = apiContext {
+                    unsent = DesktopUnsent(
+                        owner: owner,
+                        question: askChatSlot?.context === context ? askChatSlot?.chat.unsent : unsent?.question,
+                        note: context.notes.unsent,
+                        instructions: unsentInstructions
+                    )
+                }
+                apiOwner = api == nil ? nil : state.libraryIdentity
+                if api != nil, unsent?.owner != apiOwner { unsent = nil }
+                if api != nil { unsentInstructions = unsent?.instructions }
                 previousContext?.invalidate()
                 apiContextEpoch += 1
                 apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
+                if let note = unsent?.note, let apiContext {
+                    apiContext.notes.resume(note)
+                    unsent?.note = nil
+                }
                 approvals.follow(apiContext)
                 safariCapture.follow(api)
                 drainingAPIContext = api == nil ? previousContext : nil
@@ -321,12 +362,12 @@ final class DesktopStore {
         !state.usesLibraryOnly && api?.connection.collectorDeviceId == nil
     }
 
-    private var collectorPairingStarted: ContinuousClock.Instant?
+    private var collectorPairingStarted: SuspendingClock.Instant?
     private(set) var collectorPairingDelayed = false
 
     /// Give first pairing the same three minutes as the shared desktop checklist. Keep checking
     /// on every metadata refresh so the warning clears as soon as the connection is identified.
-    func observeCollectorPairing(at now: ContinuousClock.Instant = ContinuousClock.now) {
+    func observeCollectorPairing(at now: SuspendingClock.Instant = SuspendingClock.now) {
         if awaitingCollectorIdentity {
             let start = collectorPairingStarted ?? now
             collectorPairingStarted = start
@@ -337,10 +378,17 @@ final class DesktopStore {
         }
     }
 
+    /// The library no longer accepts what this Mac collects: it was removed there, or has to pair again.
+    /// Where the library lives, its own collector connects again by itself.
+    var collectorRefused: Bool {
+        guard state.mode != "home", !state.usesLibraryOnly, let local = api?.connection.collectorDeviceId else { return false }
+        return devices.contains { $0.id == local && ($0.needsPairing == true || $0.revokedAt != nil) }
+    }
+
     var localCollectionIdentityReady: Bool {
         guard sourcesLoaded else { return false }
         guard !state.usesLibraryOnly else { return true }
-        guard api?.connection.collectorDeviceId != nil else { return false }
+        guard api?.connection.collectorDeviceId != nil, !collectorRefused else { return false }
         guard !localCollectionSources.isEmpty else { return true }
         return devices
             .contains { $0.id == api?.connection.collectorDeviceId && $0.revokedAt == nil && $0.needsPairing != true && $0.online == true }
@@ -372,6 +420,7 @@ final class DesktopStore {
             (sourcesLoaded && !localSourceDescriptorsReady) ||
             sourceConnections == .needsAction ||
             (sourcesLoaded && collectorPairingDelayed && awaitingCollectorIdentity) ||
+            collectorRefused ||
             (sourcesLoaded && collectionHealth.loaded && !awaitingCollectorIdentity && !localCollectionIdentityReady) ||
             sourceCheckFailed
     }
@@ -446,6 +495,7 @@ final class DesktopStore {
         accessSettingsVisit = DesktopAccessSettingsVisit(defaults: startRuntime && runtimeBridge == nil ? .standard : nil)
         self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
         self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
+        recoversRuntime = startRuntime
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
         self.serverPower = serverPower ?? DesktopMacServerPowerFlow()
         runtime = runtimeBridge ?? RuntimeBridge()
@@ -483,7 +533,7 @@ final class DesktopStore {
             guard let self, launchingRuntime else { return }
             startupStep = step
         }
-        runtime.onFailure = { [weak self] message in self?.runtimeControlClosed(message, reportFailure: true) }
+        runtime.onFailure = { [weak self] message in self?.runtimeLost(message) }
         collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
         if monitorPrerequisites ?? startRuntime {
             prerequisiteMonitor = DesktopPrerequisiteMonitor(
@@ -496,6 +546,55 @@ final class DesktopStore {
         approvals.showDestination = { [weak self] in self?.destination = $0 }
         safariCapture.isLive = startRuntime
         if startRuntime { start() }
+    }
+
+    // MARK: A lost background service
+
+    /// The background service ended by itself and has not come back yet.
+    private(set) var runtimeIsLost = false
+    /// How long to wait before each attempt to bring it back. A service that keeps ending is left for the person.
+    @ObservationIgnored var recoveryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(15)]
+    @ObservationIgnored var recoversRuntime: Bool
+    @ObservationIgnored private var recoveries: [Date] = []
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    private static let recoveryPeriod: TimeInterval = 10 * 60
+
+    var canReopenRuntime: Bool {
+        runtimeIsLost && !launchingRuntime && !cancellingStartup && !shuttingDownRuntime && runtimeCleanupFailure == nil
+    }
+
+    private func runtimeLost(_ message: String) {
+        // A connection that ends while it is being opened is reported by the start that opened it.
+        guard !launchingRuntime else { return runtimeControlClosed(message, reportFailure: true) }
+        runtimeIsLost = true
+        let recovers = scheduleRecovery()
+        runtimeControlClosed(message, reportFailure: !recovers)
+    }
+
+    private func scheduleRecovery() -> Bool {
+        // The end of a removal or an update is not something to undo by starting again.
+        let expected = state.retired == true || presentRemoval || removalPlan != nil || state.pending != nil ||
+            applyingUpdate || applyingReplacement || relaunchAfterUpdate || awaitingUpdateRelaunch
+        let now = Date()
+        recoveries.removeAll { now.timeIntervalSince($0) > Self.recoveryPeriod }
+        guard recoversRuntime, !expected, !cancellingStartup, !shuttingDownRuntime, runtimeCleanupFailure == nil,
+              recoveries.count < recoveryDelays.count else { return false }
+        let delay = recoveryDelays[recoveries.count]
+        recoveries.append(now)
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, canReopenRuntime else { return }
+            start()
+        }
+        return true
+    }
+
+    /// Answers the strip above an open library: brings a lost background service back, or just closes the strip.
+    func dismissFailure() {
+        let reopens = canReopenRuntime
+        failure = nil
+        if reopens { start() }
     }
 
     private func runtimeControlClosed(_ message: String, reportFailure: Bool) {
@@ -511,6 +610,7 @@ final class DesktopStore {
         if accountProgress?.waitsOnBrowser == true { closeAccountPage() }
         accountProgress = nil
         cancelledSignIn = nil
+        cancelledSetup = nil
         setupProgress = nil
         replyWaiter?.failAll(message)
         resetUpdateObservation()
@@ -622,6 +722,9 @@ final class DesktopStore {
             return
         }
         guard !launchingRuntime, !cancellingStartup, !shuttingDownRuntime else { return }
+        let reopening = runtimeIsLost
+        recoveryTask?.cancel()
+        recoveryTask = nil
         let generation = UUID()
         startupGeneration = generation
         launchingRuntime = true
@@ -651,10 +754,13 @@ final class DesktopStore {
                         selectionFailed = true
                     }
                 }
+                // The connection that ended is still closing; a new one waits for it.
+                if reopening { try await runtime.disconnectAndJoin() }
                 _ = try DesktopLibraryLocation.selectedParent()
                 try await runtime.start()
                 try Task.checkCancellation()
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
+                runtimeIsLost = false
                 if parent != nil, !selectionFailed { createHome() }
                 else { command("status") }
                 if selectionFailed {
@@ -667,6 +773,7 @@ final class DesktopStore {
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
+                if reopening, scheduleRecovery() { return }
                 failure = error.localizedDescription
             }
         }
@@ -756,6 +863,14 @@ final class DesktopStore {
         try await shutdown.value
     }
 
+    /// Stops setting up the library or getting search ready. What was already done stays done.
+    func cancelSetup() {
+        guard busy else { return }
+        let request = ["connect", "prepare", "setCollecting"].compactMap { requests.pendingID(for: $0) }.first
+        command("cancel")
+        if failure == nil { cancelledSetup = request }
+    }
+
     func command(_ name: String, params: [String: BridgeValue] = [:]) {
         if let blocked = runtimeCleanupFailure { failure = blocked
             return
@@ -766,10 +881,23 @@ final class DesktopStore {
             updatePlatformFailure = nil
         }
         failure = nil
+        refusedStep = nil
         do {
             let id = try runtime.send(name, params: params)
             requests.submitted(id: id, command: name)
         } catch { failure = error.localizedDescription }
+    }
+
+    /// Removes Omnesis from this Mac as the person agreed. Throws when opening at login cannot be turned
+    /// off; a removal that does not go ahead turns it on again.
+    func remove(erase: Bool, confirmation: String) throws {
+        try automaticStartup.turnOffForRemoval()
+        command("remove", params: ["eraseData": .bool(erase), "confirmationId": .string(confirmation)])
+        if requests.pendingID(for: "remove") == nil { restoreStartupAfterFailedRemoval() }
+    }
+
+    private func restoreStartupAfterFailedRemoval() {
+        Task { await automaticStartup.restoreAfterFailedRemoval() }
     }
 
     /// Repeats a request on the person's behalf while a screen waits by itself. Nothing is sent while
@@ -852,6 +980,11 @@ final class DesktopStore {
         // The progress end and the Cancel acknowledgement can both precede the original connect reply.
         let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
         if cancelled { cancelledSignIn = nil }
+        let stoppedSetup = envelope.id != nil && envelope.id == cancelledSetup
+        if stoppedSetup {
+            cancelledSetup = nil
+            setupProgress = nil
+        }
         if let next = envelope.state ?? envelope.result, next.canOpenLibrary,
            backgroundStartupBlock != nil || !nativeOwnerReady || !originAllowsReads(next) {
             let message = "Finish the required background connection or recovery before confirming this Mac’s setup."
@@ -881,7 +1014,8 @@ final class DesktopStore {
             releaseChecked = envelope.ok == true && envelope.update?.verified == true
             updateSchedule?.record(releaseChecked ? envelope.update : nil, now: Date())
         }
-        let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
+        let expectedCancellation = envelope.ok == false && envelope.error?.code == "CANCELLED" &&
+            (stoppedSetup || cancelled && command == "connect")
         let automaticCancellation = installingAutomatically && command == "updateApply" &&
             envelope.error?.code == "CANCELLED" && updatePlatformFailure == nil
         if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, scheduled == nil {
@@ -934,7 +1068,10 @@ final class DesktopStore {
         if command == "recoveryImport", envelope.ok == false {
             failure = "Recovery was not completed. Unlock your Mac, check that the recovery file and code belong to this library, and try again. Keep your recovery file and code."
         }
-        if command == "remove", envelope.ok == false { removalPlan = nil }
+        if command == "remove", envelope.ok == false {
+            removalPlan = nil
+            restoreStartupAfterFailedRemoval()
+        }
         if envelope.ok == true, command == "removePreview" {
             guard let plan = envelope.removalPlan else { failure = "Omnesis could not review this removal. Try again."
                 return
@@ -949,6 +1086,7 @@ final class DesktopStore {
             automaticStartupTask = nil
             startupInstallation = nil
             automaticStartup.bindInstallation(nil)
+            automaticStartup.removalFinished()
             removalOutcome = outcome
             removalPlan = nil
             configuredConnection = nil
@@ -957,6 +1095,7 @@ final class DesktopStore {
             sourceRemovals = []
             devices = []
             descriptors = []
+            unsent = nil
             safariCapture.forget()
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
@@ -1014,10 +1153,16 @@ final class DesktopStore {
                 }
             } else { interaction = prompt }
         }
-        if let next = envelope.state ?? envelope.result {
+        if let next = envelope.state ?? envelope.result, !((command ?? "status") == "status" && outlasts(next)) {
+            outageSince = nil
             // A recovered status must not leave its old error above the library.
-            if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
-            state = next
+            // A refused step is still news on the page it was asked from.
+            if state.phase == .error, next.phase != .error, failure == state.message,
+               !stepWasRefused || ![.welcome, .chooseHome, .accountRequired].contains(next.phase) {
+                failure = nil
+                refusedStep = nil
+            }
+            state = next.keepingCollecting(from: state)
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
             automaticStartup.bindInstallation(identity)
@@ -1035,7 +1180,10 @@ final class DesktopStore {
                 }
             }
             if requests.canPoll { interaction = nil }
-            if next.phase == .error { failure = next.message }
+            if next.phase == .error {
+                failure = next.message
+                if let command, ["connect", "prepare"].contains(command) { refusedStep = next.message }
+            }
             if next.canOpenLibrary, let connection = next.connection, connection != configuredConnection {
                 configuredConnection = connection
                 do {
@@ -1076,6 +1224,18 @@ final class DesktopStore {
         }
         continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
     }
+
+    /// Whether the open library stays, with every page as it is, while the computer that keeps it answers
+    /// late. A routine check decides this; the outcome of something the person did always applies.
+    private func outlasts(_ next: DesktopState) -> Bool {
+        guard state.canOpenLibrary, api != nil, next.answersLate, next.mode == nil || next.mode == state.mode,
+              next.installationId == nil || next.installationId == state.installationId else { return false }
+        let since = outageSince ?? outageClock()
+        outageSince = since
+        return outageClock() - since < Self.outageAllowance
+    }
+
+    static let outageAllowance: Duration = .seconds(45)
 
     private var readyForScheduledUpdates: Bool {
         allowsScheduledUpdates && nativeOwnerReady && applicationInstallationCurrent && installationIdentityReady &&
@@ -1262,6 +1422,17 @@ final class DesktopStore {
         interaction = nil
     }
 
+    /// The open question as its page shows it. Going back from the page declines the question, so the
+    /// operation that asked ends instead of waiting for an answer that no page can give any more. An
+    /// answer clears `interaction` first, so it is never declined here.
+    var questionOnPage: RuntimeInteraction? {
+        get { interaction }
+        set {
+            if let newValue { interaction = newValue }
+            else if let interaction { cancelInteraction(interaction.id) }
+        }
+    }
+
     func cancelInteraction(_ interactionID: String) {
         guard interaction?.id == interactionID else { return }
         command("cancel")
@@ -1270,9 +1441,12 @@ final class DesktopStore {
 
     /// Turns collecting on or off for a Mac joined to a library elsewhere. Turning it on may sign this
     /// Mac's collector in; turning it off expects the library's record of the collector already settled.
-    func setCollecting(_ collect: Bool) async throws {
+    /// `reconnect` signs in again a Mac that collects already, under the identity it has.
+    func setCollecting(_ collect: Bool, reconnect: Bool = false) async throws {
         // The reply is the new state, which `receive` applies like any other.
-        _ = try await request("setCollecting", params: ["collect": .bool(collect)])
+        var params: [String: BridgeValue] = ["collect": .bool(collect)]
+        if reconnect { params["reconnect"] = .bool(true) }
+        _ = try await request("setCollecting", params: params)
     }
 
     func request(_ name: String, params: [String: BridgeValue] = [:]) async throws -> BridgeValue {
@@ -1345,8 +1519,16 @@ final class DesktopStore {
             failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
             return false
         }
-        openURL(url)
-        return true
+        return open(url)
+    }
+
+    /// Opens a link in the browser, or in the app it belongs to, and says so when nothing opened.
+    @discardableResult func open(_ url: URL) -> Bool {
+        if openURL(url) { return true }
+        failure = ["http", "https"].contains(url.scheme?.lowercased())
+            ? "Omnesis couldn’t open the page. Check that this Mac has a web browser."
+            : "Omnesis couldn’t open this link. Check that the app it belongs to is on this Mac."
+        return false
     }
 
     func observeModelOverview(_ overview: ModelsOverview) {
@@ -1439,6 +1621,12 @@ final class DesktopStore {
     func openSettings(_ tab: String? = nil) {
         if let tab { settingsTab = tab }
         if state.canOpenLibrary { destination = .settings } else { presentSettings = true }
+    }
+
+    /// Whether this Mac collects, in Settings › General.
+    func openCollecting() {
+        openSettings("general")
+        showCollecting = true
     }
 
     func openPortal() {

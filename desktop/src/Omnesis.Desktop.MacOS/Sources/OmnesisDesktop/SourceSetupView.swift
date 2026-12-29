@@ -15,7 +15,7 @@ struct SourceSetupView: View {
     var fromCatalog = false
 
     private var preparing: Bool {
-        !flow.complete && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
+        !flow.complete && !flow.hasNoComputer && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
     }
 
     private var computer: String {
@@ -48,6 +48,12 @@ struct SourceSetupView: View {
         }
         // Gets the chosen computer ready by itself, and tries again while the page stays open.
         .task(id: flow.deviceId) {
+            while !Task.isCancelled, flow.hasNoComputer {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                await store.refreshPrerequisiteMetadata()
+                guard !Task.isCancelled else { return }
+                flow.look(in: store.descriptors)
+            }
             while !Task.isCancelled, preparing {
                 await flow.prepareSelectedDevice()
                 guard preparing else { return }
@@ -59,7 +65,7 @@ struct SourceSetupView: View {
             return .handled
         })
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
-        .onDisappear { Task { await flow.cancel() } }
+        .onDisappear { Task { await flow.leave() } }
     }
 
     private var setup: some View {
@@ -123,6 +129,8 @@ struct SourceSetupView: View {
                 descriptor: flow.descriptor, openLink: { store.openBrowser($0) },
                 openPortal: { store.openPortal() }, safariCapture: store.safariCapture
             )
+        } else if flow.hasNoComputer {
+            noComputer
         } else if flow.needsAccess, flow.descriptorDeviceId == flow.deviceId, flow.descriptor.permissionRequirements?.isEmpty != true {
             DesktopCollectionAccessCard(
                 flow: flow.access,
@@ -148,6 +156,25 @@ struct SourceSetupView: View {
         } else {
             form
         }
+    }
+
+    private var noComputer: some View {
+        // This Mac may be the one that could, once it collects at all.
+        let canStart = store.state.usesLibraryOnly
+        return DesktopStatusCard(
+            kind: .off,
+            title: "No computer that is on can collect \(flow.descriptor.name)",
+            message: canStart
+                ? "Collect from this Mac, or turn on a computer that collects it. This page moves on by itself."
+                : "Turn on a computer that collects it, or connect one. This page moves on by itself."
+        ) {
+            Button("Open Devices") { store.destination = .devices }
+                .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-setup-devices")
+            if canStart {
+                Button("Collect from This Mac") { store.openCollecting() }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-setup-start-collecting")
+            }
+        }.accessibilityIdentifier("source-setup-unavailable")
     }
 
     private var hostPicker: some View {

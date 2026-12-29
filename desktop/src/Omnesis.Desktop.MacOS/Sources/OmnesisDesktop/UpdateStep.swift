@@ -26,6 +26,20 @@ struct DesktopUpdateButton: View {
     }
 }
 
+/// Where to get an Omnesis that is new enough, for a copy that is older than the library.
+struct DesktopGetOmnesisButton: View {
+    static let page = URL(string: "https://omnesis.dev/#install")!
+    var large = false
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        Button("Get Omnesis") { store.openBrowser(Self.page) }
+            .buttonStyle(DesktopButtonStyle(primary: true))
+            .controlSize(large ? .large : .regular)
+            .accessibilityIdentifier("update-get-omnesis")
+    }
+}
+
 /// What a running update is doing, in its own words, with a way to stop before code changes.
 struct DesktopUpdateProgressRow: View {
     @Environment(DesktopStore.self) private var store
@@ -59,7 +73,9 @@ struct DesktopUpdateRecoveryStep: View {
             } else if let action = DesktopUpdateAction(store.update) {
                 DesktopUpdateButton(action: action, large: true)
                 if store.busy { DesktopUpdateProgressRow() }
-            } else if store.update?.phase != .applicationOlder {
+            } else if store.update?.phase == .applicationOlder {
+                DesktopGetOmnesisButton(large: true)
+            } else {
                 Button("Review Update") { store.openSettings("updates") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .controlSize(.large).accessibilityIdentifier("background-review-recovery")

@@ -49,6 +49,28 @@ final class DesktopNotesModel {
         saveFailure = nil
     }
 
+    /// What was written here and is not known to be saved.
+    struct Unsent {
+        fileprivate let draft: String
+        fileprivate let pending: Submission?
+        fileprivate let editing: String?
+        fileprivate let editText: String
+    }
+
+    var unsent: Unsent? {
+        guard !trimmedDraft.isEmpty || pending != nil || editing != nil else { return nil }
+        return Unsent(draft: draft, pending: pending, editing: editing, editText: editText)
+    }
+
+    /// Goes on with what was being written on an earlier connection to the same library. A note whose
+    /// reply was lost keeps its identity, so saving it again cannot store it twice.
+    func resume(_ unsent: Unsent) {
+        draft = unsent.draft
+        pending = unsent.pending
+        editing = unsent.editing
+        editText = unsent.editText
+    }
+
     func retire() {
         revision += 1
         draft = ""

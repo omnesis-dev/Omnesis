@@ -2613,8 +2613,9 @@ public final class AgentCoordinator {
                 )
             )
 
-        case .messageEnd(_, _, let stopReason, _):
+        case .messageEnd(_, let messageId, let stopReason, _):
             retireActiveTurn()
+            openAnswerThatNeverBegan(messageId: messageId)
             // The run is over — collapse the research working-set surface into
             // the written-back report (the now-finished assistant turn).
             deepResearch = false
@@ -2678,7 +2679,7 @@ public final class AgentCoordinator {
             Task { await self.refreshConversations() }
             schedulePlanClear()
 
-        case .error(_, _, let code, let message, let provider):
+        case .error(_, let messageId, let code, let message, let provider):
             if code == "context_window_exceeded" || code == "output_truncated" {
                 // Live signals only. The following authoritative message-end
                 // failure owns the durable freeze or partial-answer marker.
@@ -2686,6 +2687,7 @@ public final class AgentCoordinator {
             }
             retireActiveTurn()
             deepResearch = false
+            openAnswerThatNeverBegan(messageId: messageId)
             mutateLastAssistant { turn in
                 turn.failure = AgentTurnFailure(code: code, message: message, provider: provider)
             }
@@ -2747,6 +2749,21 @@ public final class AgentCoordinator {
         guard let index, case .assistant(var assistant) = turns[index] else { return }
         mutation(&assistant)
         turns[index] = .assistant(assistant)
+        transcriptVersion &+= 1
+    }
+
+    /// A turn that is stopped or fails before its answer begins gets an empty answer of its own, so its
+    /// end is never written on the answer before the question.
+    private func openAnswerThatNeverBegan(messageId: String?) {
+        guard case .user? = turns.last else { return }
+        var previous: AgentAssistantTurn?
+        for case .assistant(let turn) in turns {
+            if turn.id == messageId { return }
+            previous = turn
+        }
+        // An answer still running keeps its end, even with a queued question below it.
+        guard previous?.isComplete != false else { return }
+        turns.append(.assistant(.init(id: messageId ?? UUID().uuidString, parts: [], stopReason: nil, failure: nil)))
         transcriptVersion &+= 1
     }
 

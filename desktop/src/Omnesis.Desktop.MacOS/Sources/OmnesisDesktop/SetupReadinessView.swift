@@ -50,11 +50,13 @@ struct DesktopSetupReadinessView: View {
             let primary = DesktopSetupRepair.first(in: store) == .background
             if recovery, let action = DesktopUpdateAction(store.update) {
                 DesktopUpdateButton(action: action)
-            } else if recovery, store.update?.phase != .applicationOlder {
+            } else if recovery, store.update?.phase == .applicationOlder {
+                DesktopGetOmnesisButton()
+            } else if recovery {
                 Button("Review") { store.openSettings("updates") }
                     .buttonStyle(DesktopButtonStyle(primary: primary))
                     .accessibilityIdentifier("background-review-recovery")
-            } else if !recovery {
+            } else {
                 Button("Try Again") { store.start() }.buttonStyle(DesktopButtonStyle(primary: primary)).disabled(store.busy)
                     .accessibilityIdentifier("background-retry-connection")
             }
@@ -67,6 +69,17 @@ struct DesktopSetupReadinessView: View {
             connectionFailure
         } else if store.state.usesLibraryOnly {
             DesktopChecklistRow(kind: .off, title: "This Mac doesn’t collect", detail: "Your other computers collect for your library.")
+        } else if store.collectorRefused {
+            DesktopChecklistRow(
+                kind: .attention, title: "This Mac needs to reconnect",
+                detail: store.localCollectionSources.isEmpty
+                    ? "Your library no longer accepts what it collects."
+                    : "Its sources stay as they are until it does."
+            ) {
+                Button("Reconnect…") { store.openCollecting() }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .devices))
+                    .accessibilityIdentifier("setup-reconnect-collector")
+            }
         } else if store.awaitingCollectorIdentity, store.collectorPairingDelayed, store.sourcesLoaded {
             DesktopChecklistRow(
                 kind: .attention, title: "This Mac needs to reconnect",

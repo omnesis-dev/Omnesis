@@ -349,7 +349,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connecting this Mac to collect…", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("You’re all set", in: view))
         }
-        store.observeCollectorPairing(at: ContinuousClock.now + .seconds(181))
+        store.observeCollectorPairing(at: SuspendingClock.now + .seconds(181))
         XCTAssertTrue(store.requiredSetupNeedsAction)
         XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "This Mac needs to reconnect")
         startupStatus = .disabled

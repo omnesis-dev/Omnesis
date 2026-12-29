@@ -44,7 +44,7 @@ struct DesktopChatSourcesView: View {
                 } else {
                     AskTimeline(
                         events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
-                        openSource: { store.openURL($0) },
+                        openSource: { store.open($0) },
                         context: store.apiContext
                     )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)

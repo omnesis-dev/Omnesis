@@ -23,8 +23,8 @@ struct DesktopRemovalView: View {
     private var confirmationMessage: String {
         if joined {
             return eraseData
-                ? "This permanently erases local Omnesis data and saved connections from this Mac. Your remote library and original files stay intact."
-                : "Saved connections and local data stay on this Mac. Your remote library stays intact."
+                ? "This permanently erases local Omnesis data and saved connections from this Mac. Your library on the other computer and your original files stay intact. This Mac stays in your library’s Devices list until you remove it there."
+                : "Saved connections and local data stay on this Mac. Your library on the other computer stays intact."
         }
         return eraseData
             ? "This permanently deletes your library on this Mac. Your original files and accounts aren’t touched."
@@ -84,6 +84,13 @@ struct DesktopRemovalView: View {
 
     // MARK: Before removal
 
+    /// What the other devices lose, by what happens to the library on this Mac.
+    static func homeWarning(erase: Bool) -> String {
+        erase
+            ? "Your other devices lose it too. Only a backup can bring it back."
+            : "Your other devices can’t search or ask until you set Omnesis up again."
+    }
+
     private var choice: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if joined {
@@ -93,7 +100,7 @@ struct DesktopRemovalView: View {
                 DesktopStatusCard(
                     kind: .attention,
                     title: "This Mac keeps your library",
-                    message: "Your other devices can’t search or ask until you set Omnesis up again."
+                    message: Self.homeWarning(erase: eraseData)
                 )
             }
             DesktopRowGroup {
@@ -194,8 +201,7 @@ struct DesktopRemovalView: View {
     private func remove(_ plan: DesktopRemovalPlan) {
         guard plan.canConfirm, let confirmationId = plan.confirmationId, !store.busy else { return }
         do {
-            try store.automaticStartup.turnOffForRemoval()
-            store.command("remove", params: ["eraseData": .bool(plan.mode == .eraseData), "confirmationId": .string(confirmationId)])
+            try store.remove(erase: plan.mode == .eraseData, confirmation: confirmationId)
         } catch {
             DesktopFailureNotice.record(error.localizedDescription)
             localFailure = Self.loginItemFailure

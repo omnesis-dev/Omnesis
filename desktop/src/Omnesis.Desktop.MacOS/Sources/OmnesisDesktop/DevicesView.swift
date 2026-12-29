@@ -180,9 +180,22 @@ final class DesktopDevicesModel {
         }
     }
 
+    /// What forgetting `device` would leave without a computer to collect it. Nil when it collected nothing.
+    func leaving(_ device: DesktopDeviceRow, context: DesktopAPIContext) async -> DeviceForgetImpact? {
+        do {
+            let impact = try await DesktopDeviceLeaving.impact(of: device.id, context: context)
+            actionFailure = nil
+            return impact?.hasSources == true ? impact : nil
+        } catch {
+            actionFailure = Self.failure(error, fallback: "Omnesis couldn’t check what \(device.name) collected. Try again.")
+            return nil
+        }
+    }
+
     func forget(_ device: DesktopDeviceRow, context: DesktopAPIContext) async {
         do {
-            try await context.perform { try await $0.admin.forgetDevice(id: device.id) }
+            let impact = try await DesktopDeviceLeaving.impact(of: device.id, context: context)
+            try await DesktopDeviceLeaving.forget(device.id, impact: impact, data: .keep, context: context)
             actionFailure = nil
             await load(context: context)
         } catch {
@@ -198,6 +211,13 @@ final class DesktopDevicesModel {
     }
 }
 
+/// A device being forgotten and what it collected.
+struct DesktopLeavingDevice: Identifiable {
+    let device: DesktopDeviceRow
+    let impact: DeviceForgetImpact
+    var id: String { device.id }
+}
+
 /// Devices: every phone and computer that uses your library, with what to do when one needs you.
 struct DesktopDevicesView: View {
     @Environment(DesktopStore.self) private var store
@@ -209,6 +229,8 @@ struct DesktopDevicesView: View {
     @State private var newName = ""
     @State private var removing: DesktopDeviceRow?
     @State private var forgetting: DesktopDeviceRow?
+    /// Forgetting a device that collected, once its sources are known.
+    @State private var leaving: DesktopLeavingDevice?
     /// One action per device at a time; its row says it is working, then done.
     @StateObject private var running = DesktopActionRunner()
     @State private var runningWords: [String: (working: String, done: String)] = [:]
@@ -261,7 +283,7 @@ struct DesktopDevicesView: View {
                     DesktopRowList(items: model.removed) { device in
                         DesktopListRow(title: device.name, detail: device.kindName, art: device.art(), status: actionStatus(device)) {
                             DesktopRowMenu(label: "Actions for \(device.name)") {
-                                Button("Forget…", role: .destructive) { forgetting = device }
+                                Button("Forget…", role: .destructive) { reviewForgetting(device) }
                             }.disabled(running.isWorking(device.id))
                         }
                     }
@@ -269,6 +291,11 @@ struct DesktopDevicesView: View {
             }
         }
         .desktopPage(isPresented: $adding) { DesktopAddDeviceView().environment(store) }
+        .desktopPage(item: $leaving) { leaving in
+            DesktopForgetDeviceView(device: leaving.device, impact: leaving.impact) {
+                context?.run { scope in await model.load(context: scope) }
+            }.environment(store)
+        }
         .desktopPage(item: $reconnecting) { device in DesktopReconnectDeviceView(device: device).environment(store) }
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
@@ -325,7 +352,10 @@ struct DesktopDevicesView: View {
             status: actionStatus(device) ?? (appOnly ? nil : device.status)
         ) {
             if device.needsPairing == true {
-                Button("Reconnect") { reconnecting = device }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Reconnect") {
+                    // This Mac signs in again by itself; another device needs a code from here.
+                    if isThisMac, store.state.mode == "joined" { store.openCollecting() } else { reconnecting = device }
+                }.buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityLabel("Reconnect \(device.name)")
             }
             DesktopRowMenu(label: "Actions for \(device.name)") {
@@ -341,6 +371,15 @@ struct DesktopDevicesView: View {
             }.disabled(running.isWorking(device.id))
         }
         .accessibilityIdentifier("device-row-\(device.name)")
+    }
+
+    /// A device that collected needs a choice about what it collected; any other only a confirmation.
+    private func reviewForgetting(_ device: DesktopDeviceRow) {
+        act(device, working: "Checking…", done: "") { scope in
+            let impact = await model.leaving(device, context: scope)
+            guard model.actionFailure == nil else { return }
+            if let impact { leaving = DesktopLeavingDevice(device: device, impact: impact) } else { forgetting = device }
+        }
     }
 
     /// Runs a device action once at a time: repeat requests while it runs are ignored.
@@ -359,7 +398,7 @@ struct DesktopDevicesView: View {
         guard let words = runningWords[device.id] else { return nil }
         switch running.phase(device.id) {
         case .working: return (.working, words.working)
-        case .done: return (.ready, words.done)
+        case .done: return words.done.isEmpty ? nil : (.ready, words.done)
         case .idle, .failed: return nil
         }
     }

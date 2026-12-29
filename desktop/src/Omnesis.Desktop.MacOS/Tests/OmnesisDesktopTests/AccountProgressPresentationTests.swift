@@ -39,7 +39,7 @@ final class AccountProgressPresentationTests: XCTestCase {
         )
         var opened: [URL] = []
         var closed = 0
-        store.openURL = { opened.append($0) }
+        store.openURL = { opened.append($0); return true }
         store.openAccountPage = { opened.append($0) }
         store.closeAccountPage = { closed += 1 }
         let base: [String: Any] = ["id": "connect-1", "kind": "accountConnect", "intent": "create"]
@@ -123,7 +123,7 @@ final class AccountProgressPresentationTests: XCTestCase {
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
         var opened: [URL] = []
         var closed = 0
-        store.openURL = { opened.append($0) }
+        store.openURL = { opened.append($0); return true }
         store.openAccountPage = { opened.append($0) }
         store.closeAccountPage = { closed += 1 }
         try send(bridge, [

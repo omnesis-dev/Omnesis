@@ -1,0 +1,9 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "phones": "A phone joins a library by pairing. It has no library of its own to start, and no second approval for collecting."
+  },
+  "owed": {
+    "linux-windows": "A computer that joined a library and stopped before its collecting was approved can only sign in again. Offer “Just Use Omnesis Here” beside it (setCollecting without collecting), and Settings on that page, as the Mac app does (resume-library-use-only in OnboardingStatusView.swift). Why a library on this computer cannot start lands in a change of its own."
+  }
+}

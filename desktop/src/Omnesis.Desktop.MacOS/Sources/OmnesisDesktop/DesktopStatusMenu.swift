@@ -29,6 +29,8 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
     let pause: DesktopCollectionPause
     private var commands: [Command: NSMenuItem] = [:]
     private var invalidated = false
+    /// What the last Sync Now or Pause could not do, for the library it was asked of.
+    private var problem: (epoch: UInt64, text: String)?
     /// The library's item count from the last time the menu opened; shown until a newer one arrives.
     private var countEpoch: UInt64?
     private var itemCount: Int?
@@ -194,6 +196,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
             localSources: DesktopCollectionPause.local(store.sources, collector: collector).count,
             hasEnabledLocalSources: !store.state.usesLibraryOnly && !store.localCollectionSources.isEmpty,
             paused: pause.isPaused(installation: store.state.installationId, sources: store.sources),
+            problem: problem?.epoch == store.apiContextEpoch ? problem?.text : nil,
             home: store.state.mode != "joined"
         )
     }
@@ -298,6 +301,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let model = DesktopStatusMenuModel(facts())
         switch command {
         case .status:
+            problem = nil
             switch model.statusTarget {
             case .setup?: show(.setup)
             case .sources?: show(.sources)
@@ -328,13 +332,16 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
         guard model.canSync, let context = store.apiContext else { return }
         let ids = store.sources.filter(\.enabled).map(\.id)
         guard !ids.isEmpty else { return }
-        context.run { scope in
+        problem = nil
+        context.run { [weak self] scope in
             for start in stride(from: 0, to: ids.count, by: 50) {
                 do {
                     try await scope.mutate("POST", "admin/sync-now", body: ["sourceIds": Array(ids[start ..< min(start + 50, ids.count)])])
                 } catch {
                     guard !DesktopPlainFailure.isCancellation(error) else { return }
                     Self.log.error("Sync now failed: \(error.localizedDescription, privacy: .private)")
+                    self?.report("Your sources couldn’t sync", in: scope)
+                    return
                 }
             }
         }
@@ -345,11 +352,20 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
               let installation = store.state.installationId else { return }
         let paused = pause.isPaused(installation: installation, sources: store.sources)
         let collector = store.api?.connection.collectorDeviceId
-        context.run { [store, pause] scope in
-            if paused { await pause.resume(installation: installation, sources: store.sources, context: scope) }
-            else { await pause.pause(installation: installation, sources: store.sources, collector: collector, context: scope) }
+        problem = nil
+        context.run { [weak self, store, pause] scope in
+            let failed = paused
+                ? await pause.resume(installation: installation, sources: store.sources, context: scope)
+                : await pause.pause(installation: installation, sources: store.sources, collector: collector, context: scope)
+            if failed > 0 { self?.report("Some sources couldn’t be \(paused ? "resumed" : "paused")", in: scope) }
             await store.refreshPrerequisiteMetadata()
         }
+        refresh()
+    }
+
+    /// Says in the menu, and with the mark's dot, what the last choice could not do.
+    private func report(_ text: String, in scope: DesktopAPIContext) {
+        problem = (scope.id, text)
         refresh()
     }
 }

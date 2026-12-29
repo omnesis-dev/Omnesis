@@ -8,9 +8,58 @@ extension DesktopState {
         phase == .waiting && mode == "home" && retired != true && stopped != true
     }
 
+    /// The library's computer did not answer, and nothing else is asked of the person.
+    public var answersLate: Bool {
+        phase == .waiting && stopped != true && retired != true && pending == nil && pendingSignIn == nil
+    }
+
+    /// Which library this is, and this Mac's part in it. Nil until both are known.
+    public var libraryIdentity: String? {
+        guard let mode, let installationId else { return nil }
+        return mode + " " + installationId
+    }
+
+    /// Why the library on this Mac does not start, in the owner's words. A reason this version does
+    /// not know is nil: the library is then shown as still starting.
+    public var startProblem: DesktopStartProblem? {
+        waitingForLocalLibrary ? startFailure.flatMap(DesktopStartProblem.init(rawValue:)) : nil
+    }
+
     /// A missing mode is the sidecar's observed no-install choice, not an installed joined library.
     public var canChangeUnpreparedChoice: Bool {
         phase == .waiting && mode == nil && retired != true && pending == nil
+    }
+}
+
+/// What keeps a library on this Mac from starting. It starts by itself once that is gone.
+public enum DesktopStartProblem: String, Sendable {
+    case settings, damaged, forbidden, full
+
+    public var title: String {
+        switch self {
+        case .damaged: "Your library is damaged"
+        case .settings: "Your library’s settings are damaged"
+        case .forbidden: "Omnesis can’t save in your library’s folder"
+        case .full: "There isn’t enough free space on this Mac"
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .damaged:
+            "Omnesis can’t read its database. Nothing was changed. Restore a backup to use your library again."
+        case .settings:
+            "Omnesis can’t read the file omnesis.json in your library’s folder, so it doesn’t start with the wrong settings. "
+                + "Repair that file, or restore a backup."
+        case .forbidden:
+            "Check that you may change the folder and that its disk isn’t read-only. Your library then starts by itself."
+        case .full: "Free up some space. Your library then starts by itself."
+        }
+    }
+
+    /// Whether a backup brings the library back.
+    public var restores: Bool {
+        self == .damaged || self == .settings
     }
 }
 

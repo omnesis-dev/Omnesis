@@ -101,6 +101,30 @@ final class DesktopQuitTests: XCTestCase {
         XCTAssertEqual(shutdown.replies, [false, true])
     }
 
+    func testAQuitRefusedOnceClosesTheAppWhenAskedAgain() async throws {
+        let shutdown = Shutdown()
+        let (delegate, _) = delegate(shutdown)
+        for call in 1 ... 2 {
+            XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
+            try await settle { shutdown.calls == call }
+            shutdown.finish(.failure(Failure.shutdown))
+            try await settle { shutdown.replies.count == call }
+        }
+        XCTAssertEqual(shutdown.replies, [false, true], "The reason was shown once; a second quit is not refused for ever")
+    }
+
+    func testAShutdownThatNeverEndsQuitsAtItsLimitAndAnswersOnce() async throws {
+        let shutdown = Shutdown()
+        let (delegate, _) = delegate(shutdown)
+        delegate.terminationAllowance = .milliseconds(20)
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
+        try await settle { !shutdown.replies.isEmpty }
+        XCTAssertEqual(shutdown.replies, [true])
+        shutdown.finish(.failure(Failure.shutdown))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(shutdown.replies, [true])
+    }
+
     func testQuitBeforeTheAppHasAStoreTerminatesAtOnce() {
         XCTAssertEqual(
             DesktopApplicationDelegate().applicationShouldTerminate(NSApp),

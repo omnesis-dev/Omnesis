@@ -14,8 +14,11 @@ struct DesktopRestoreBackupView: View {
     @State private var confirmApply = false
     @State private var confirmRecovery = false
     @State private var accountIntent = DesktopAccountIntent.existing
-    @State private var invitation = ""
-    @State private var termsAccepted = false
+    @State private var draft = DesktopAccountDraft()
+
+    private var termsAccepted: Bool {
+        draft.accepts(flow.signup?.readableTermsURL)
+    }
 
     var body: some View {
         @Bindable var flow = flow
@@ -74,7 +77,6 @@ struct DesktopRestoreBackupView: View {
                         accountFields
                         Button("Connect account for restoration") {
                             flow.connectAccount(params: accountParameters)
-                            invitation = ""
                         }.buttonStyle(DesktopButtonStyle(primary: true))
                             .disabled(!termsAccepted || flow.signup?.readableTermsURL == nil || flow.busy)
                     } else if let preview = flow.preview {
@@ -86,8 +88,8 @@ struct DesktopRestoreBackupView: View {
                             review(preview)
                         }
                     } else if let slot = flow.slot, slot.selectable {
-                        DesktopRestoreSelectionView(maximumBytes: slot.maxBytes ?? 0, selected: flow.selected) { flow.select($0) }
-                            .disabled(flow.busy || flow.imported)
+                        DesktopRestoreSelectionView(selected: flow.selected) { flow.select($0) }
+                            .disabled(flow.busy)
                         if flow.imported {
                             Button("Review imported backup again") { flow.unlockOrReview() }.disabled(flow.busy)
                         }
@@ -128,7 +130,6 @@ struct DesktopRestoreBackupView: View {
                 if needsStart {
                     Button("Start Omnesis and finish restoring") {
                         flow.startAndVerify(params: accountParameters)
-                        invitation = ""
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(flow.busy || flow.cancelling || (flow.requiresAccount && (!termsAccepted || flow.signup?.readableTermsURL == nil)))
@@ -145,13 +146,11 @@ struct DesktopRestoreBackupView: View {
                 }
             }
             .onChange(of: store.state) { flow.observeAccountContext(store.state) }
-            .onChange(of: flow.signup?.readableTermsURL) { termsAccepted = false }
             .onDisappear {
-                invitation = ""
                 // The root now owns the operation during a library transition.
                 if !atRoot, store.activeRestore !== flow { Task { await flow.cancel() } }
             }
-            .desktopPage(item: $store.interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
+            .desktopPage(item: $store.questionOnPage) { RuntimeInteractionView(interaction: $0).environment(store) }
             .confirmationDialog("Replace this Mac’s library?", isPresented: $confirmApply) {
                 Button("Apply the reviewed backup", role: .destructive) { flow.apply() }
             } message: {
@@ -163,7 +162,7 @@ struct DesktopRestoreBackupView: View {
                 Button("Recover previous library", role: .destructive) { flow.recoverPreviousLibrary() }
             } message: {
                 Text(
-                    "Omnesis will use its verified recovery copy, or verify that the previous library was not changed before clearing the interrupted operation. This replaces changes from the pending restoration. Omnesis stays stopped until you start it."
+                    "Omnesis will use its verified recovery copy, or verify that the previous library was not changed before clearing the interrupted operation. This replaces changes from the pending restoration. Omnesis stays stopped until you start it or open Omnesis again."
                 )
             }
     }
@@ -190,7 +189,7 @@ struct DesktopRestoreBackupView: View {
 
     private var accountParameters: [String: BridgeValue] {
         guard flow.requiresAccount else { return [:] }
-        return accountIntent.parameters(invite: invitation, termsAccepted: termsAccepted, policy: flow.signup?.policy)
+        return accountIntent.parameters(invite: draft.invitation, termsAccepted: termsAccepted, policy: flow.signup?.policy)
     }
 
     private func restoredLibrary(recordingReview: DesktopRecordingReviewContent) -> some View {
@@ -242,13 +241,15 @@ struct DesktopRestoreBackupView: View {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Invitation code or link").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("restore-invitation-code-label")
-                    TextField("Invitation code or link", text: $invitation).privacySensitive()
+                    TextField("Invitation code or link", text: $draft.invitation).privacySensitive()
                         .accessibilityIdentifier("restore-invitation-code")
                 }
             }
             Text("A certificate authority issues the certificate for your private address, so your devices can verify this Mac.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            Toggle("I accept the certificate authority’s terms for my secure address", isOn: $termsAccepted)
+            Toggle("I accept the certificate authority’s terms for my secure address", isOn: Binding(
+                get: { termsAccepted }, set: { draft.accept(flow.signup?.readableTermsURL, $0) }
+            ))
                 .disabled(flow.signup?.readableTermsURL == nil)
             if let terms = flow.signup?.readableTermsURL {
                 Link("Certificate authority terms", destination: terms).desktopTextLink()

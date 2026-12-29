@@ -1,0 +1,8 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "portal": "Each already deletes an audited conversation from its page, asks first, says why it could not, and leaves the page once it is gone. Only the Mac app offered it in the list alone.",
+    "phones": "Each already deletes an audited conversation from its page, asks first, says why it could not, and leaves the page once it is gone. Only the Mac app offered it in the list alone.",
+    "linux-windows": "Each already deletes an audited conversation from its page, asks first, says why it could not, and leaves the page once it is gone. Only the Mac app offered it in the list alone."
+  }
+}

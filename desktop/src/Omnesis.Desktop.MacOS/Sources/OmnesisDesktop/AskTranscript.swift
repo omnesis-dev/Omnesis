@@ -4,7 +4,6 @@
 import AppKit
 import Observation
 import Omnesis
-import OSLog
 import SwiftUI
 
 /// Where the Ask page sends the reader: a cited document's page, or the sources column.
@@ -112,7 +111,7 @@ struct AskAnswerView: View {
                 )
                 .environment(\.askAnswerTextFollows, index < (lastText ?? -1))
             }
-            if let failure = answer.failure { AskAnswerFailure(failure: failure) }
+            if let failure = answer.failure { AskAnswerFailure(failure: DesktopAnswerFailure(failure), answerId: answer.id) }
             if answer.stopReason == "canceled" || answer.stopReason == "cancelled" || answer.stopped != nil {
                 Label("Response stopped. This answer is incomplete.", systemImage: "stop.circle")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.tertiary)
@@ -355,49 +354,6 @@ struct AskSourceStack: View {
                     .background(Circle().fill(DesktopTheme.canvas).padding(-1))
             }
         }.accessibilityHidden(true)
-    }
-}
-
-/// How an answer failed, in one plain sentence, with a way forward when the model is the cause. The
-/// library's own wording and the provider's detail go to the log, not the reader.
-struct AskAnswerFailure: View {
-    @Environment(DesktopStore.self) private var store
-    let failure: AgentTurnFailure
-    private static let log = Logger(subsystem: "dev.omnesis.desktop", category: "ask")
-    private static let modelCodes: Set<String> = [
-        "remote_inference_disabled", "model_not_allowed", "model_unavailable", "no_model", "model_not_configured",
-        "agent_unconfigured",
-    ]
-
-    static func sentence(for code: String?) -> String {
-        switch code ?? "" {
-        case let code where modelCodes.contains(code): "Your AI model can't answer this conversation."
-        case "context_window_exceeded": "This conversation is too long for your AI model. Start a new conversation to continue."
-        case "session_busy": "This conversation is still working on another question. Try again in a moment."
-        case "output_truncated": "The answer was cut off before it finished. Try asking again."
-        case "http_api_error", "provider_error", "agent_unavailable":
-            "Your AI model's service didn't answer. Try again, or choose another model."
-        default: "Omnesis couldn't finish this answer. Try asking again."
-        }
-    }
-
-    var body: some View {
-        let needsModel = Self.modelCodes.contains(failure.code ?? "")
-        HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(DesktopTheme.danger)
-            Text(Self.sentence(for: failure.code))
-                .font(DesktopDesignTokens.Typography.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if needsModel {
-                Button("Choose a model") { store.openSettings("ai") }.buttonStyle(DesktopButtonStyle())
-            }
-        }
-        .padding(DesktopDesignTokens.Space.medium)
-        .background(DesktopTheme.dangerSurface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-        .accessibilityElement(children: .combine)
-        .onAppear {
-            Self.log.error("Answer failed: \(failure.detailLine ?? "no code", privacy: .public): \(failure.message, privacy: .private)")
-        }
     }
 }
 
