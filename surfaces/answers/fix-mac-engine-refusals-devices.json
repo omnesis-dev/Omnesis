@@ -1,0 +1,6 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "macos": "The Mac app's page about its own collecting is DesktopCollectingView.swift, which this change brings to the same words: what to do when the library no longer accepts this Mac, when stopping has to wait, and that collecting can be turned on again."
+  }
+}
