@@ -23,6 +23,15 @@ public enum DesktopLibraryLocation {
         home.appendingPathComponent("Library/Application Support/Omnesis Desktop", isDirectory: true)
     }
 
+    /// The folder itself, for one that can hold a library. A folder reached through a link counts as the
+    /// one it leads to, which is what gets recorded.
+    public static func resolveParent(_ chosen: URL) throws -> URL {
+        guard chosen.isFileURL, let path = try? DesktopCanonicalPath.resolve(chosen.path) else { throw Failure.unavailable }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        try validateParent(folder)
+        return folder
+    }
+
     public static func validateParent(_ parent: URL) throws {
         var fs = statfs()
         var info = stat()

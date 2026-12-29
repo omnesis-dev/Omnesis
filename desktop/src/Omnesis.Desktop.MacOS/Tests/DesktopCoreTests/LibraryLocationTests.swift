@@ -64,6 +64,24 @@ final class LibraryLocationTests: XCTestCase {
         XCTAssertTrue(kept[0].hasPrefix("Omnesis Desktop.missing-"))
     }
 
+    func testAFolderReachedThroughALinkIsTheOneItLeadsTo() throws {
+        let fm = FileManager.default
+        let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        let folder = home.appendingPathComponent("Folder", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: home) }
+        let link = home.appendingPathComponent("Link")
+        try fm.createSymbolicLink(at: link, withDestinationURL: folder)
+        let resolved = try DesktopLibraryLocation.resolveParent(link)
+        XCTAssertEqual(resolved.path, folder.path)
+        XCTAssertEqual(try DesktopLibraryLocation.resolveParent(folder).path, folder.path)
+        try DesktopLibraryLocation.select(parent: resolved, home: home)
+        XCTAssertEqual(try DesktopLibraryLocation.selectedParent(home: home)?.path, folder.path)
+        try fm.removeItem(at: link)
+        XCTAssertThrowsError(try DesktopLibraryLocation.resolveParent(link))
+    }
+
     func testSelectionPersistsAndFailsClosedOnReplacement() throws {
         let fm = FileManager.default
         let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
