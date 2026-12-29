@@ -44,6 +44,7 @@ private func watchFollowUpReason(_ reason: String?) -> String? {
     case "gave_up": "Omnesis could not deliver it."
     case "unhandled": "No agent asked about it within 30 minutes."
     case "session_closed": "The app that receives it was away for 10 minutes."
+    case "polling_stopped": "The app that keeps it stopped checking for firings."
     default: nil
     }
 }

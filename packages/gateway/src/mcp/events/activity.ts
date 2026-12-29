@@ -421,7 +421,8 @@ function activityFromRow(
         row.reason === "no_route" ||
         row.reason === "gave_up" ||
         row.reason === "unhandled" ||
-        row.reason === "session_closed"
+        row.reason === "session_closed" ||
+        row.reason === "polling_stopped"
           ? row.reason
           : null,
       watchId: row.watch_id ?? "",

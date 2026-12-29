@@ -4307,8 +4307,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           and once about each firing that had no route, could not be delivered, waited 10 minutes
           for a push stream that stayed closed, or that no agent asked about within 30 minutes. A
           firing that waits for an app that <a href="#watch-polling">checks for them itself</a> is
-          not notified, however long the app takes. The notification says only that a watch needs a
-          look, never what it saw.
+          not notified, however long the app takes. When a watch fires and its app has not checked
+          for more than a day, Omnesis notifies you once that the app stopped checking, naming its
+          connection, and stays quiet about its firings until it checks again. A notification never
+          says what a watch saw.
         </p>
         <h3 id="watch-claude-code">Watches in Claude Code</h3>
         <p>

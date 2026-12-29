@@ -557,12 +557,79 @@ describe("following up firings that wait for a keeper's next poll", () => {
     expect(claimFiringFollowUps(db, { now: NOW + 2 * UNHANDLED_AFTER_MS, limit: 10 })).toEqual([]);
   });
 
-  it("counts a keeper that last polled more than a day before the firing as away", () => {
-    inboxFiring("f1", NOW);
-    polled({ at: NOW - 24 * 60 * 60_000 });
-    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 }).map((f) => f.reason)).toEqual(
-      ["session_closed"],
-    );
+  describe("a keeper that stopped polling", () => {
+    const DAY = POLL_ROUTE_WINDOW_MS;
+
+    function unrouted(id: string, at: number, watchId = "watch-1"): void {
+      firing(id, at, { route: "none", routedAt: at });
+      db.prepare(
+        `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
+         VALUES ('grant-a', ?, ?, 'sub-1', ?, ?, '{}', ?, ?)`,
+      ).run(WATCH_FIRED_EVENT, `evt_${id}`, id, watchId, at, at);
+    }
+    const claim = (now: number) => claimFiringFollowUps(db, { now, limit: 10 });
+    const reasons = (now: number) => claim(now).map((f) => [f.firingId, f.reason]);
+    const tell = (firingId: string, now: number) =>
+      recordFiringOwnerTold(db, { firingId, reason: "polling_stopped", now });
+
+    it("is told about once across its firings and watches, until it polls and stops again", () => {
+      polled({ at: NOW - DAY, id: "all" });
+      unrouted("f1", NOW);
+      unrouted("f2", NOW, "watch-2");
+      expect(claim(NOW + 1)).toEqual([
+        expect.objectContaining({
+          firingId: "f1",
+          reason: "polling_stopped",
+          grantId: "grant-a",
+        }),
+      ]);
+      tell("f1", NOW + 2);
+      expect(auditTypes("f1")).toEqual(["firing_followed_up"]);
+
+      unrouted("f3", NOW + 3);
+      unrouted("f4", NOW + 40 * DAY, "watch-2");
+      expect(claim(NOW + 40 * DAY + 1)).toEqual([]);
+      expect(row("f3")).toMatchObject({ owner_told_at: null });
+      expect(row("f3")?.followed_up_at).not.toBeNull();
+
+      db.prepare("UPDATE mcp_event_polls SET last_polled_at = ? WHERE id = 'all'").run(
+        NOW + 41 * DAY,
+      );
+      unrouted("f5", NOW + 42 * DAY);
+      expect(reasons(NOW + 42 * DAY + 1)).toEqual([["f5", "polling_stopped"]]);
+    });
+
+    it("is told about at the next firing when the notification did not go out", () => {
+      polled({ at: NOW - DAY });
+      unrouted("f1", NOW);
+      expect(reasons(NOW + 1)).toEqual([["f1", "polling_stopped"]]);
+      unrouted("f2", NOW + 2);
+      expect(reasons(NOW + 3)).toEqual([["f2", "polling_stopped"]]);
+    });
+
+    it("covers a ticket's poller, whose firings wait in the inbox", () => {
+      db.prepare(
+        `INSERT INTO mcp_event_tickets (id, token_hash, access_grant_id, watch_id, created_at)
+         VALUES ('ticket-live', 'hash-live', 'grant-a', 'watch-1', ?)`,
+      ).run(NOW - DAY);
+      polled({ at: NOW - DAY, watchId: "watch-1", ticketId: "ticket-live" });
+      inboxFiring("f1", NOW);
+      expect(reasons(NOW + CLOSED)).toEqual([["f1", "polling_stopped"]]);
+    });
+
+    it("is not one that never polled, that another agent polls beside, or that streams since", () => {
+      polled({ at: NOW - DAY, agent: "instance:1" });
+      unrouted("f1", NOW);
+      expect(reasons(NOW + 1)).toEqual([["f1", "no_route"]]);
+
+      polled({ at: NOW - DAY });
+      db.prepare(
+        `INSERT INTO mcp_event_streams (id, access_grant_id, opened_at, closed_at)
+         VALUES ('st-1', 'grant-a', ?, ?)`,
+      ).run(NOW - 60_000, NOW - 30_000);
+      unrouted("f2", NOW);
+      expect(reasons(NOW + 1)).toEqual([["f2", "no_route"]]);
+    });
   });
 
   it("does not count a poll of another watch, another keeper, or a revoked ticket", () => {

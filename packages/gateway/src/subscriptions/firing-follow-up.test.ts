@@ -14,7 +14,12 @@ import type { Db } from "../data/types.js";
 const NOW = 1_800_000_000_000;
 const PLAN = { kind: "watch-v2", predicate: { watchId: "watch-1" } };
 
+vi.mock("../privacy/presentation.js", () => ({
+  privacyExternalAgentIdentities: (_db: unknown, owners: string[]) =>
+    new Map(owners.map((owner) => [owner, { displayName: "Fictional Agent 2" }])),
+}));
 vi.mock("./store-queries.js", () => ({
+  subscriptionOwnerIdForGrant: (grantId: string) => `grant:${grantId}`,
   getSubscriptionCompiledPlan: (_db: unknown, id: string) => (id === "sub-1" ? PLAN : null),
 }));
 vi.mock("./watch-v2-plan.js", () => ({
@@ -79,6 +84,15 @@ describe("following up watch firings", () => {
       "A watch firing was not delivered",
       "A watch fired while its app was away",
     ]);
+  });
+
+  it("names the connection that stopped polling", async () => {
+    const { svc, publish, told } = service([
+      followUp({ reason: "polling_stopped", grantId: "grant-a" }),
+    ]);
+    await svc.runOnce();
+    expect(publish.mock.calls[0]?.[0].title).toBe("Fictional Agent 2 stopped checking its watches");
+    expect(told).toHaveBeenCalledWith({ firingId: "sf_1", reason: "polling_stopped", now: NOW });
   });
 
   it("passes a test's shorter push-stream wait to the claim", async () => {

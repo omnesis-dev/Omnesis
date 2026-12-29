@@ -40,6 +40,7 @@ const followUps = new Map([
   ["gave_up", "Omnesis could not deliver it."],
   ["unhandled", "No assistant asked about it within 30 minutes."],
   ["session_closed", "The app that receives it was away for 10 minutes."],
+  ["polling_stopped", "The app that keeps it stopped checking for firings."],
 ]);
 
 const quotedName = ({ watch }: WatchActivity): string | undefined => {

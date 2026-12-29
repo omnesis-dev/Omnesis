@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, type Logger } from "@omnesis/core";
-import { getSubscriptionCompiledPlan } from "./store-queries.js";
+import { privacyExternalAgentIdentities } from "../privacy/presentation.js";
+import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
 import { isWatchV2Plan, watchV2FiringSeq } from "./watch-v2-plan.js";
 import type { FiringFollowUp, FiringFollowUpReason } from "./store-firing-delivery.js";
 import type { NotificationPublisher } from "../push/broadcast.js";
@@ -13,12 +14,14 @@ import type { Db } from "../data/types.js";
  * route, one Omnesis gave up delivering, one that waited 10 minutes on a
  * push stream whose app was away, and one sent to an agent that did not ask
  * about it within half an hour. A firing an app collects by polling is never
- * among them. Each firing is taken off the worklist before its
+ * among them, and an app that stopped polling is told about once, by name,
+ * instead of at each of its firings. Each firing is taken off the worklist before its
  * notification is sent, so the owner hears about it at most once, and is
  * recorded as told only once the notification went out.
  *
- * The banner says only that a watch needs a look, never what it saw: a
- * notification can show on a locked screen. A tap opens the firing.
+ * The banner says only that a watch needs a look, or which connection stopped
+ * checking, never what a watch saw: a notification can show on a locked
+ * screen. A tap opens the firing.
  */
 
 export interface FiringFollowUpDeps {
@@ -48,7 +51,10 @@ export interface FiringFollowUpDeps {
 
 const BATCH = 20;
 
-const COPY: Record<FiringFollowUpReason, { title: string; body: string }> = {
+const COPY: Record<
+  Exclude<FiringFollowUpReason, "polling_stopped">,
+  { title: string; body: string }
+> = {
   no_route: {
     title: "A watch fired with nowhere to go",
     body: "No agent receives this watch. Open it to see what happened.",
@@ -66,6 +72,18 @@ const COPY: Record<FiringFollowUpReason, { title: string; body: string }> = {
     body: "The app that receives this watch has not been open for 10 minutes. Open it to see what happened.",
   },
 };
+
+/** The notification for a follow-up; one about an app that stopped polling names its connection. */
+function copyFor(db: Db, followUp: FiringFollowUp): { title: string; body: string } {
+  if (followUp.reason !== "polling_stopped") return COPY[followUp.reason];
+  const owner = followUp.grantId ? subscriptionOwnerIdForGrant(followUp.grantId) : null;
+  const identity = owner ? privacyExternalAgentIdentities(db, [owner]).get(owner) : undefined;
+  const name = identity?.displayName ?? "An app";
+  return {
+    title: `${name} stopped checking its watches`,
+    body: "One of its watches fired, and it has not checked for more than a day. Omnesis will not notify you again unless it resumes and stops again.",
+  };
+}
 
 /**
  * Tell the owner that a watch an agent just created has nowhere to deliver its
@@ -167,8 +185,8 @@ export class FiringFollowUpService {
       const seq = watchV2FiringSeq(followUp.indexEventKey, watchId);
       if (seq === null) continue;
       const firingKey = `${watchId}:${seq}`;
-      const copy = COPY[followUp.reason];
       try {
+        const copy = copyFor(this.deps.db, followUp);
         await this.deps.publisher.publish(
           {
             kind: "watch",

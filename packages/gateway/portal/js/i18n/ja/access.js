@@ -1502,6 +1502,7 @@ export const access = {
   "access.audit.watches.followGaveUp": "Omnesisは配信できませんでした。",
   "access.audit.watches.followUnhandled": "30分以内に問い合わせたエージェントはありませんでした。",
   "access.audit.watches.followSessionClosed": "受け取るアプリが10分間不在でした。",
+  "access.audit.watches.followPollingStopped": "管理しているアプリが発火の確認をやめました。",
   "access.audit.watches.aWatch": "Watch",
   "access.audit.watches.compiling": "Watchを依頼しました(まだコンパイル中でした)",
   "access.audit.watches.createNamedOk": "Watchを作成しました: {name}",

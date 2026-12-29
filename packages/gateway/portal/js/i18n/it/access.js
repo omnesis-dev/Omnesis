@@ -1562,6 +1562,7 @@ export const access = {
   "access.audit.watches.followGaveUp": "Omnesis non è riuscito a consegnarlo.",
   "access.audit.watches.followUnhandled": "Nessun agente ha chiesto informazioni entro 30 minuti.",
   "access.audit.watches.followSessionClosed": "L'app che lo riceve è stata assente per 10 minuti.",
+  "access.audit.watches.followPollingStopped": "L'app che lo gestisce ha smesso di controllare le attivazioni.",
   "access.audit.watches.aWatch": "un Watch",
   "access.audit.watches.compiling": "ha chiesto un Watch, che era ancora in compilazione",
   "access.audit.watches.createNamedOk": "ha creato un Watch: {name}",
