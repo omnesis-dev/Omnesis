@@ -13,7 +13,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { collect, hash } from "../packet-study.mjs";
 import { exclusive } from "../qualification-custody.mjs";
 import { sealedTrials } from "../sealed-trials.mjs";
-import type { packetCommand, Plan, Reading} from "../packet-study.mjs";
+import type { packetCommand, Plan, Reading } from "../packet-study.mjs";
 
 type Command = ReturnType<typeof packetCommand>;
 type Receipt<T> = { signature: string; source: string; rows: Reading<T>[]; guard?: string };
