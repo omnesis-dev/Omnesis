@@ -40,7 +40,8 @@ export interface LocalFileState {
   /**
    * Terminal skip recorded so the file leaves the sync queue: `too-large`,
    * `no-text`, `unextractable`, `unreadable`. Retried when the file changes
-   * or the skip ages past SKIP_RETRY_MS. Absent for indexed files.
+   * or the skip ages past SKIP_RETRY_MS. {@link UNOPENED} is retried every
+   * cycle. Absent for indexed files.
    */
   skipped?: string;
   /** Wall-clock ms when the skip was recorded. */
@@ -61,6 +62,13 @@ export function partsOf(state: Pick<LocalFileState, "parts">): number {
     : 1;
 }
 
+/**
+ * The skip of a file that would not open: closed to this account, or held by
+ * another program. Allowing it changes neither its time nor its size, and
+ * trying costs one refused open, so every cycle tries again.
+ */
+export const UNOPENED = "unopened";
+
 /** A terminally skipped file is retried after this long (config may change). */
 export const SKIP_RETRY_MS = 24 * 60 * 60 * 1000;
 
@@ -78,6 +86,8 @@ export interface LocalFilesSyncCursor {
    * count. Cleared with `cycleQueueTotal` when the cycle ends.
    */
   cycleProcessed?: number;
+  /** Wall-clock ms of the cycle's first page. Cleared with `cycleQueueTotal`. */
+  cycleStartedAt?: number;
   // Paging slices the recomputed queue from zero: every attempted file is
   // either indexed or recorded as skipped, so resolved files leave the
   // queue and each page advances. No offset is needed.

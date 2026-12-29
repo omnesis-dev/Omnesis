@@ -18,7 +18,7 @@ import {
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { createGunzip, createZstdDecompress } from "node:zlib";
-import { isReadAccessDenied } from "./read-access.js";
+import { isCollectionBlocked } from "./read-access.js";
 
 const MAX_FILES = 10_000;
 const MAX_SCAN_ENTRIES = 100_000;
@@ -441,7 +441,7 @@ export function scanLocalAgentSessionFiles(
       }
       directory = opendirSync(dir);
     } catch (error) {
-      if (isReadAccessDenied(error)) permissionDenied = true;
+      if (isCollectionBlocked(error)) permissionDenied = true;
       failRoot("a directory in it would not open");
       return;
     }
@@ -508,7 +508,7 @@ export function scanLocalAgentSessionFiles(
             nlink: stat.nlink,
           });
         } catch (error) {
-          if (isReadAccessDenied(error)) permissionDenied = true;
+          if (isCollectionBlocked(error)) permissionDenied = true;
           failRoot("a file in it could not be inspected");
         }
       }
@@ -524,7 +524,7 @@ export function scanLocalAgentSessionFiles(
           failRoot("a directory in it was replaced while it was being read");
         }
       } catch (error) {
-        if (isReadAccessDenied(error)) permissionDenied = true;
+        if (isCollectionBlocked(error)) permissionDenied = true;
         files.splice(firstFileIndex);
         failRoot("a directory in it could not be re-checked after reading");
       }
@@ -545,7 +545,7 @@ export function scanLocalAgentSessionFiles(
     try {
       rootPath = realpathSync(root.path);
     } catch (error) {
-      if (isReadAccessDenied(error)) permissionDenied = true;
+      if (isCollectionBlocked(error)) permissionDenied = true;
       failRoot("the root path would not resolve");
       continue;
     }

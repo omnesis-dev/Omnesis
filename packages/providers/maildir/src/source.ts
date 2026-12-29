@@ -30,7 +30,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
-import { SnapshotEnumeration, canReadContent, isReadAccessDenied } from "@omnesis/source-sdk";
+import { SnapshotEnumeration, canReadContent, isCollectionBlocked } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { MaildirIndex } from "./index-store.js";
 import { folderTag, tooLargeError, walkMaildir } from "./layout.js";
@@ -660,7 +660,7 @@ export class MaildirSource {
         );
         scans.push({ mailboxId: file.mailboxId, uniq: file.uniq, ...scanned });
       } catch (err) {
-        if (isReadAccessDenied(err)) {
+        if (isCollectionBlocked(err)) {
           plan.permissionDenied = true;
           this.pagePermissionDenied = true;
         }
@@ -771,7 +771,7 @@ export class MaildirSource {
       try {
         parsed = await parseMessageFile(path);
       } catch (err) {
-        if (isReadAccessDenied(err)) {
+        if (isCollectionBlocked(err)) {
           plan.permissionDenied = true;
           this.pagePermissionDenied = true;
         }

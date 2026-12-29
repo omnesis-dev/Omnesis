@@ -295,7 +295,11 @@ export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
   /** Optional progress info for UI display */
   progress?: SyncProgress;
 
-  /** An actual file/directory read observed EPERM/EACCES; never a generic gap or corrupt input. */
+  /**
+   * A read showed that collection is blocked on this computer; see
+   * `isCollectionBlocked`. A managed host refuses the page, so one closed file
+   * or folder is an entry in `issues` instead.
+   */
   permissionDenied?: true;
 
   /**

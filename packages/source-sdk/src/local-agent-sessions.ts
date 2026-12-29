@@ -13,7 +13,7 @@ import {
   toErrorMessage,
 } from "@omnesis/core";
 import { DOCUMENT_ITEM_LIMITS } from "@omnesis/types";
-import { isReadAccessDenied } from "./read-access.js";
+import { isCollectionBlocked } from "./read-access.js";
 import {
   localAgentRootId,
   scanLocalAgentSessionFiles,
@@ -928,7 +928,7 @@ export function createLocalAgentSessionSource(
             ...(startFolder !== null && !session.ignored ? { projectFolder: startFolder } : {}),
           };
         } catch (error) {
-          if (isReadAccessDenied(error)) permissionDenied = true;
+          if (isCollectionBlocked(error)) permissionDenied = true;
           if (syncOptions?.signal?.aborted) throw syncOptions.signal.reason;
           const lastKnownComplete =
             previous?.complete === true || previous?.lastKnownComplete === true;
