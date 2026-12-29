@@ -4,7 +4,7 @@
 import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { pairedDialogue, verifiedDialogue } from "../../../brain-life/dialogue-paired.mts";
 import { originalEvidence } from "../../../brain-life/dialogue-evidence.mts";
 import { prepareRegrade } from "../../../brain-life/dialogue-grade.mts";
@@ -214,10 +214,13 @@ async function capture({ log, data }, n = 1, options = {}) {
     supported: true,
     reason: "Private reason",
   };
-  const run = async () => ({
-    ...usage,
-    text: status === "gradeFailed" ? "{}" : JSON.stringify(decision),
-  });
+  const run = async () => {
+    options.onGrade?.();
+    return {
+      ...usage,
+      text: status === "gradeFailed" ? "{}" : JSON.stringify(decision),
+    };
+  };
   const result = await gradeOnce(log, item, run, async () => 0, new AbortController().signal);
   expect(result).toBe(status === "gradeFailed" ? "invalid-grade" : undefined);
 }
@@ -470,15 +473,24 @@ it("keeps losses, failures, ungraded chats, unknown costs and active reservation
 
 it("treats a denied follow-up guard as unstarted, and keeps legacy missing times unknown", async () => {
   const { open, compare } = fixture(2);
+  // The two graders may take different amounts of time even when
+  // the recorded answers and their scores agree exactly.
+  let clock = 100;
+  const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  onTestFinished(() => now.mockRestore());
+  const elapsed = (ms) => () => {
+    clock += ms;
+  };
   const a = open("same");
   await capture(a, 1, { status: "guard" });
-  await capture(a, 2, { chatMs: null });
+  await capture(a, 2, { chatMs: null, onGrade: elapsed(4) });
   const b = open("equivalent");
   await capture(b, 1, { status: "guard" });
-  await capture(b, 2, { chatMs: null });
+  await capture(b, 2, { chatMs: null, onGrade: elapsed(9) });
   expect(() => compare(a, a)).toThrow(/distinct/);
   const r = compare(a, b);
-  expect(r.before).toEqual(r.after);
+  expect(r.before.judge.ms).toBe(4);
+  expect(r.after).toEqual({ ...r.before, judge: { ...r.before.judge, ms: 9 } });
   expect(r.before.capture).toMatch(/^[0-9a-f]{64}$/);
   expect(r.changes[0].before).toMatchObject({
     state: "failed",
