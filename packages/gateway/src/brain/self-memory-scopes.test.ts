@@ -13,6 +13,11 @@ import {
   DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
 } from "./storage/person-annotations.js";
 import { resolveSelfMemory } from "./self-memory.js";
+import { advanceKnowledgeOwnerSync } from "./knowledge/owner-sync.js";
+import { getKnowledgeClaims, saveKnowledgeNode } from "./knowledge/storage.js";
+import { readKnowledgeSourceRevision } from "./knowledge/source-revision.js";
+import { ledgerScans, queryPlan, recordStatements } from "./knowledge/test-utils.js";
+import { recordKnowledgeDiscoveryTargets } from "./knowledge/work-lifecycle.js";
 import { KNOWLEDGE_DOCUMENT_TYPE, KNOWLEDGE_SOURCE_ID } from "./knowledge/source-meta.js";
 import { OPEN_LOOP_DOCUMENT_TYPE, OPEN_LOOP_SOURCE_ID } from "./open-loop-source/source-meta.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
@@ -131,6 +136,157 @@ describe("external self memory evidence boundaries", () => {
       "answer",
     )!;
   }
+
+  function challenge(change: string) {
+    document("original", "selected");
+    fact("steward", "original", 1);
+    advanceKnowledgeOwnerSync(db, 8, 2);
+    const claim = getKnowledgeClaims(db, "steward")[0]!;
+    recordKnowledgeDiscoveryTargets(
+      db,
+      {
+        sourceId: change,
+        sourceRevision: readKnowledgeSourceRevision(db, change)!,
+        nodeIds: ["steward"],
+        routes: [
+          {
+            nodeId: "steward",
+            claimId: claim.id,
+            revision: 1,
+            kind: "person_annotation",
+            reason: "subject_update",
+          },
+        ],
+      },
+      3,
+    );
+    return claim.id;
+  }
+
+  it.each(["other", "selected"])(
+    "applies only the caller's visible challenges from the %s chat",
+    (chat) => {
+      document("correction", chat);
+      challenge("correction");
+      expect(resolveSelfMemory(db, true).annotationIds).toEqual([]);
+      const scoped = resolveSelfMemory(db, true, authorization());
+      expect(scoped.annotationIds).toEqual(chat === "other" ? ["steward"] : []);
+      expect(scoped.evidenceDocumentIds).toEqual(chat === "other" ? ["original"] : []);
+      expect(scoped.selfMemory).not.toContain("correction");
+    },
+  );
+
+  it("ignores an excluded or removed correction and does not apply it to a later revision", () => {
+    document("correction");
+    db.exec("UPDATE documents SET source_id='fictional:two',stream_id='a' WHERE id='correction'");
+    challenge("correction");
+    const read = (excludedSources: string[] = []) =>
+      resolveSelfMemory(db, true, undefined, { excludedSources }).annotationIds;
+    expect(read()).toEqual([]);
+    expect(read(["fictional:two"])).toEqual(["steward"]);
+    db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+      VALUES ('fictional','fictional:two','correction','b',4)`);
+    expect(read()).toEqual([]);
+    db.exec("UPDATE removed_documents SET stream_id='a'");
+    expect(read()).toEqual(["steward"]);
+    db.exec("DELETE FROM removed_documents");
+    expect(read()).toEqual([]);
+    const generation = readKnowledgeSourceRevision(db, "correction");
+    db.exec("UPDATE documents SET content_hash='new' WHERE id='correction'");
+    expect(read()).toEqual(["steward"]);
+    // Restoring identical content is still a new generation.
+    db.exec("UPDATE documents SET content_hash='hash' WHERE id='correction'");
+    expect(readKnowledgeSourceRevision(db, "correction")).not.toEqual(generation);
+    expect(read()).toEqual(["steward"]);
+  });
+
+  it("requires the cited correction to still support the statement", () => {
+    document("correction", "selected");
+    const id = challenge("correction");
+    const read = () => resolveSelfMemory(db, true).annotationIds;
+    const save = (revision: number, relation: "supports" | "context") => {
+      saveKnowledgeNode(
+        db,
+        {
+          id: "steward",
+          ownerId: "steward",
+          kind: "person_annotation",
+          title: "preference",
+          expectedRevision: revision,
+          markdown: `<claim id="${id}" refs="source:original source:correction">Fictional fact steward</claim>`,
+          inputVersions: {
+            "source:original": readKnowledgeSourceRevision(db, "original")!,
+            "source:correction": readKnowledgeSourceRevision(db, "correction")!,
+          },
+          claims: [{ id, relations: { "source:correction": relation } }],
+        },
+        3 + revision,
+      );
+    };
+    save(1, "supports");
+    db.exec(
+      "UPDATE knowledge_routing_hints SET disposition='revise',basis='source_cited',result_revision=2",
+    );
+    expect(read()).toEqual(["steward"]);
+    save(2, "context");
+    expect(read()).toEqual([]);
+  });
+
+  it("seeks routes by candidate and distinct source, with point reads of original evidence", () => {
+    document("correction", "selected");
+    const id = challenge("correction");
+    // Old versions of one original must never exhaust the source budget.
+    db.exec(`WITH RECURSIVE versions(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM versions WHERE i<1024)
+      INSERT INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at)
+      SELECT 'correction','old-'||i,'steward',1 FROM versions`);
+    db.prepare(
+      `INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      SELECT source_id,source_revision,node_id,1,?,'subject_update'
+      FROM knowledge_discovery_targets WHERE source_revision LIKE 'old-%'`,
+    ).run(id);
+    const { statements, stop } = recordStatements(db);
+    const profile = resolveSelfMemory(db, true);
+    stop();
+    expect(profile.annotationIds).toEqual([]);
+    expect(
+      ledgerScans(db, statements, [
+        "knowledge_routing_hints",
+        "knowledge_nodes",
+        "knowledge_claims",
+        "knowledge_dependencies",
+        "knowledge_source_revisions",
+        "documents",
+        "removed_documents",
+      ]),
+    ).toEqual([]);
+    const plans = [...statements]
+      .filter(([sql]) => sql.includes("FROM knowledge_routing_hints"))
+      .flatMap(([sql, params]) => queryPlan(db, sql, params));
+    expect(plans).toContainEqual(expect.stringMatching(/knowledge_answer_routes \(node_id=\?\)/));
+    expect(plans).toContainEqual(expect.stringMatching(/knowledge_answer_routes .*source_id>\?/));
+    expect(plans).not.toContainEqual(expect.stringMatching(/TEMP B-TREE/));
+    db.exec("UPDATE documents SET content_hash='replaced' WHERE id='correction'");
+    expect(resolveSelfMemory(db, true).annotationIds).toEqual(["steward"]);
+  });
+
+  it.each(["primary", "secondary"])(
+    "withholds a fact when its %s evidence is removed from that exact stream",
+    (target) => {
+      document("primary", "selected");
+      document("secondary", "selected");
+      db.prepare("UPDATE documents SET stream_id='a' WHERE id=?").run(target);
+      fact("steward", "primary", 1, "secondary");
+      const read = () => resolveSelfMemory(db, true, authorization()).annotationIds;
+      db.prepare(
+        `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+      VALUES ('fictional','fictional:one',?,'b',2)`,
+      ).run(target);
+      expect(read()).toEqual(["steward"]);
+      db.exec("UPDATE removed_documents SET stream_id='a'");
+      expect(read()).toEqual([]);
+      expect(resolveSelfMemory(db, true).annotationIds).toEqual([]);
+    },
+  );
 
   it.each(["share", "hide"] as const)(
     "filters self facts under %s mode and hides unknown evidence",

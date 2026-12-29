@@ -1436,6 +1436,16 @@ The conversation history, standing instructions, clock and normal tool
 permissions still apply. This wording cannot erase an earlier turn or
 replace access controls.
 
+An older profile statement can still have intact support when a different
+original calls it into question. Before ranking an automatically supplied
+profile, the reader checks current unresolved leads already matched to
+that statement. It uses the same source exclusions and document permissions
+as the supporting evidence. A live challenge withholds the entire statement,
+without copying in a proposed replacement or modifying the profile. A
+withdrawn lead can release it. This check sees only recorded matches and
+can omit a routed statement conservatively when it has more than 16 claims
+or the shared read limit is reached.
+
 The gateway checks selected profile statements and page suggestions
 separately from the overview, even if no highlights qualified. A source
 change, new challenge, withdrawal or time limit can withhold text before

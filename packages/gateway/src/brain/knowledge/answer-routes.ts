@@ -18,10 +18,12 @@ interface Lead {
 
 /** One answer snapshot. Leads can require a source check but never confer authority.
  * Probing the exact live revision makes a reverted challenge visible again
- * without needing a mutable liveness flag or deleting any history. */
+ * without needing a mutable liveness flag or deleting any history. A
+ * caller's narrower scope can only remove leads from consideration. */
 export function answerRouteGuard(
   db: Database.Database,
   offlineProjection?: ReturnType<typeof restoringRouteOutcomes>,
+  sourceInScope?: (id: string) => boolean,
 ) {
   const leads = knowledgeLookup<
     { node: string; claim: string; revision: number; limit: number },
@@ -57,6 +59,7 @@ export function answerRouteGuard(
     let live = 0;
     for (const row of rows) {
       if (row.source_revision === null || row.revision === null) continue;
+      if (sourceInScope && !sourceInScope(row.source_id)) continue;
       if (++live > 16) return false;
       if (
         supports.some(

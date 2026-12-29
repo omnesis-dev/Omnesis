@@ -15,7 +15,14 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../db.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
-import { createPersonAnnotation } from "./storage/person-annotations.js";
+import {
+  createPersonAnnotation,
+  listLivePersonAnnotationsForPerson,
+} from "./storage/person-annotations.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./knowledge/cue-index.js";
+import { advanceKnowledgeOwnerSync } from "./knowledge/owner-sync.js";
+import { recordKnowledgeDiscoveryTargets } from "./knowledge/work-lifecycle.js";
+import { matchWorldChanges } from "./knowledge/world-routing.js";
 import { saveKnowledgeNode } from "./knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "./knowledge/source-revision.js";
 import { resolveSelfMemory } from "./self-memory.js";
@@ -60,6 +67,7 @@ function selfFact(
   claimText: string,
   evidenceDocId: string,
   now: number,
+  evidenceQuote = "a verbatim grounding quote",
 ): void {
   createPersonAnnotation(
     db,
@@ -69,7 +77,7 @@ function selfFact(
       claimType,
       claimText,
       evidenceDocId,
-      evidenceQuote: "a verbatim grounding quote",
+      evidenceQuote,
       confidence: 0.8,
       claimBasis: "quoted",
       createdByRun: "r",
@@ -199,6 +207,48 @@ describe("resolveSelfMemory", () => {
     expect(active("clay")).not.toContain("pa_clay");
     save(1);
     expect(active("clay")).toContain("pa_clay");
+  });
+
+  test("a separate correction suspends a standing fact through deferral and leaves it available for review", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const statement = "I am the holder of studio permit PMT883.";
+    const prior = insertDoc(db, "permit", statement);
+    selfFact(db, "permit", "role", statement, prior, NOW, statement);
+    const other = insertDoc(db, "kites", "Makes kites");
+    selfFact(db, "other", "interest", "Makes kites", other, NOW + 1, "Makes kites");
+    advanceKnowledgeOwnerSync(db, 8, NOW + 2);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const read = () =>
+      resolveSelfMemory(db, true, undefined, {
+        query: "Who holds studio permit PMT883?",
+        documentIds: [prior],
+        budget: { maxFacts: 1, maxCharacters: 500 },
+      });
+    expect(read().annotationIds).toEqual(["permit"]);
+    const correction = insertDoc(
+      db,
+      "correction",
+      "Corrected. Studio permit PMT883 has a different holder.",
+    );
+    const revision = readKnowledgeSourceRevision(db, correction)!;
+    const routes = matchWorldChanges(db, { id: correction, revision, excluded: [], tasks: false });
+    expect(routes).toMatchObject([
+      { nodeId: "permit", kind: "person_annotation", reason: "subject_update" },
+    ]);
+    recordKnowledgeDiscoveryTargets(
+      db,
+      { sourceId: correction, sourceRevision: revision, nodeIds: ["permit"], routes },
+      NOW + 3,
+    );
+    expect(read().annotationIds).toEqual(["other"]);
+    expect(resolveSelfMemory(db, true).selfMemory).not.toContain("PMT883");
+    expect(listLivePersonAnnotationsForPerson(db, "per_self").map((row) => row.id)).toContain(
+      "permit",
+    );
+    db.exec("UPDATE knowledge_routing_hints SET disposition='defer',basis='insufficient_evidence'");
+    expect(read().annotationIds).toEqual(["other"]);
+    db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='different_scope'");
+    expect(read().annotationIds).toEqual(["permit"]);
   });
 
   test("renders the self person's live annotations into the injected block", () => {
