@@ -65,6 +65,8 @@ import kotlinx.coroutines.launch
 /** The words for a device that waits for the owner's OK. iOS and the portal use the same ones. */
 internal const val PAIRING_APPROVAL_TITLE = "Waiting for your OK"
 internal const val PAIRING_APPROVAL_EMPTY = "No devices are waiting for your OK."
+/** The request brings the collector of the same computer, which joins with the same approval. */
+internal const val PAIRING_APPROVAL_ALSO_COLLECTS = "Approving also lets it collect sources from that computer."
 internal const val PAIRING_APPROVAL_REVOKED = "You removed this device before. Approve only if it's back in your hands."
 internal const val PAIRING_APPROVAL_REMEMBER_DETAIL = "Next time you sign in with it in the Omnesis app, your device connects without asking."
 internal const val PAIRING_APPROVAL_DENIED = "Denied. If you didn't try to connect a device, someone may know your Google password."
@@ -253,6 +255,7 @@ private fun SignInRequestCard(
             )
             if (request.revokedDevice) Text(PAIRING_APPROVAL_REVOKED, style = MaterialTheme.typography.bodyMedium, color = c.danger, modifier = Modifier.testTag("pairingApproval.revoked"))
             if (request.status == "pending" && request.expiresAt > now) {
+                if (request.companion != null) Text(PAIRING_APPROVAL_ALSO_COLLECTS, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.testTag("pairingApproval.alsoCollects"))
                 Text(pairingApprovalQuestion(request.name), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.testTag("pairingApproval.explanation"))
                 VerificationCode(request.verificationCode, Modifier.fillMaxWidth().padding(vertical = OmSpacing.sm).testTag("pairingApproval.code"), TextAlign.Center, large = true)
                 if (request.otherGoogleAccount) Text(PAIRING_APPROVAL_OTHER_GOOGLE_ACCOUNT, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)

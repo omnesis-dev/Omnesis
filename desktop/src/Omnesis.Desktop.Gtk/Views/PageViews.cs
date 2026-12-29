@@ -168,6 +168,8 @@ internal sealed class PageView : GtkView<PageProps>
             Placing = child =>
             {
                 child.Widget.SetValign(Gtk.Align.Center);
+                // A few words ask for the width they need on one line, or they would be cut beside the title.
+                if (child.Widget is Gtk.Label words) words.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
                 kit.AfterPatch(PlaceActions);
             },
         };
@@ -181,6 +183,8 @@ internal sealed class PageView : GtkView<PageProps>
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
+        // Buttons close the page and stand apart from it; what is written below a page belongs to it.
+        footer.Changed += () => footerClamp.SetClass("omn-footer-line", footer.Children.Any(child => child is StackView { HoldsButtons: true } or ButtonView));
         footerPlace = stage;
         corner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.Float() };
         corner.Box.SetHalign(Gtk.Align.End);
@@ -391,11 +395,11 @@ internal sealed class PageView : GtkView<PageProps>
         // Another start is another page to the reader, which begins at its top.
         if (start != landed) scroller.GetVadjustment()!.SetValue(0);
         landed = start;
-        // A message in the middle of a page is all that it shows; below something else it follows that.
+        // A message in the middle of a page is all that it shows; below a title or anything else it follows that.
         bool alone = children.Children.Count() == 1;
         foreach (GtkView child in children.Children)
         {
-            child.Widget.SetVexpand(scrolls == false || (child.FillsPage && (alone || child is not EmptyView)));
+            child.Widget.SetVexpand(scrolls == false || (child.FillsPage && ((alone && !titled) || child is not EmptyView)));
             if (child is LandingView landing) landing.ScrollsByItself(scrolls == false);
         }
     }

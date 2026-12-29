@@ -28,15 +28,19 @@ export class ComputerScreen extends DeviceScreen {
         "If a request appears here, check that the codes match before you approve it.",
       ]),
       ui.group(
-        { title: "Advanced" },
-        ui.row({
-          name: "pairing-without-app",
-          icon: { symbol: "terminal" },
-          title: "Connect without the app…",
-          subtitle: "For a server, or a computer you only use from a terminal",
-          onActivate: () =>
-            nav.push(new CodePairingScreen(this.app, "collector", undefined, this.#opener)),
-        }),
+        {
+          title: "Advanced",
+          description: "For a server, or a computer you only use from a terminal.",
+        },
+        ui.stack(
+          { direction: "horizontal" },
+          ui.button({
+            name: "pairing-without-app",
+            title: "Connect Without the App…",
+            onActivate: () =>
+              nav.push(new CodePairingScreen(this.app, "collector", undefined, this.#opener)),
+          }),
+        ),
       ),
     );
   }

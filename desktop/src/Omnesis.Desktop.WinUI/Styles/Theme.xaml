@@ -23,6 +23,13 @@
             <SolidColorBrush x:Key="OmnesisWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisSidebarBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisRowBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisChoiceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisAccentWordsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisSuccessWordsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisWarningWordsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisDangerWordsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisAccentBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="OmnesisSuccessBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="OmnesisSelectedBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisHighlightBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisAddedBrush" Color="{ThemeResource SystemColorWindowColor}" />

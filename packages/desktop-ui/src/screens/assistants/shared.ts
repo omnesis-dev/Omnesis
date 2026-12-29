@@ -157,33 +157,9 @@ export const plural = (app: App, count: number, one: string, many = `${one}s`): 
 export const quoted = (name: string, text: string): UiNode =>
   ui.card({ padded: true }, ui.text({ name, text, selectable: true }));
 
-export const facts = (
-  name: string,
-  title: string | undefined,
-  list: readonly (readonly [label: string, value: string] | undefined)[],
-): UiNode =>
-  ui.group(
-    { name, ...(title === undefined ? {} : { title }) },
-    list.map((fact) => fact && ui.row({ key: fact[0], title: fact[0], value: fact[1] })),
-  );
-
-/** The same facts in a few tight lines, for a place inside something else. */
-export const labelled = (
-  name: string,
-  list: readonly (readonly [label: string, value: string] | undefined)[],
-): UiNode =>
-  ui.stack(
-    { name, gap: "tight" },
-    list.map(
-      (fact) =>
-        fact &&
-        ui.text({
-          key: fact[0],
-          selectable: true,
-          spans: [{ text: `${fact[0]}: `, tone: "secondary" }, { text: fact[1] }],
-        }),
-    ),
-  );
+/** The same inside a card, whose surface it has to differ from. */
+export const quotedInside = (name: string, text: string): UiNode =>
+  ui.card({ padded: true, tone: "secondary" }, ui.text({ name, text, selectable: true }));
 
 /** "expires in 12 min" */
 export function expiry(expiresAt: number, now: number = Date.now()): string {

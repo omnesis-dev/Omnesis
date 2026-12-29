@@ -17,9 +17,12 @@
       "lib/sidebar-conversations.js",
       "lib/slash-commands.js",
       "lib/markdown.js",
+      "lib/text-links.js",
       "components/thinking-dots.js",
       "components/doc-chip.js",
       "components/graph-card.js",
+      "components/linked-text.js",
+      "components/timeline.js",
       "components/widget-renderers.js"
     ],
     "ios": [
@@ -30,6 +33,7 @@
       "Omnesis/Transport/Agent*.swift",
       "Omnesis/Transport/Conversation*.swift",
       "Omnesis/Transport/DocumentInput.swift",
+      "Omnesis/Transport/TextLinks.swift",
       "Omnesis/Transport/ClaudeCodeBackendStatus.swift",
       "Omnesis/Coordinators/AgentCoordinator.swift",
       "Omnesis/Coordinators/TranscriptReadingAnchor.swift"
@@ -54,6 +58,7 @@
       "library/conversations.ts",
       "library/artifact-download.ts",
       "app/markdown.ts",
+      "app/text-links.ts",
       "app/web-links.ts"
     ]
   },

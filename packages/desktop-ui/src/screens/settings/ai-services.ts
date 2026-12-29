@@ -16,7 +16,7 @@ import {
   type AiService,
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
-import { privateMark, serviceIcon } from "./ai-marks.js";
+import { privateExplanation, privateMark, serviceIcon } from "./ai-marks.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings, ConnectOutcome } from "./ai-settings.js";
@@ -32,13 +32,15 @@ export function openService(
   ai: AiSettings,
   service: AiService,
   connected?: Connected,
+  /** Whether the owner chooses a model of it next. Otherwise the first service starts answering. */
+  chooses = connected !== undefined,
 ): void {
   const screen =
     service.kind === "chatgpt"
       ? new ChatGptScreen(app, ai, connected)
       : service.kind === "claude-code"
         ? new ClaudeCodeScreen(app, ai, connected)
-        : new KeyScreen(app, ai, service.id, connected);
+        : new KeyScreen(app, ai, service.id, chooses, connected);
   app.nav.push(screen);
 }
 
@@ -54,7 +56,7 @@ export function chatGptInvitation(app: App, ai: AiSettings, other?: () => void):
       {},
       ui.stack(
         { direction: "horizontal", align: "center" },
-        ui.icon({ icon: ai.icon("openai", "chat"), size: 40 }),
+        ui.icon({ icon: ai.icon("openai"), size: 40 }),
         ui.stack(
           { gap: "none" },
           ui.text({ style: "heading", text: "Get answers with ChatGPT" }),
@@ -65,20 +67,20 @@ export function chatGptInvitation(app: App, ai: AiSettings, other?: () => void):
         text: "When you ask a question, Omnesis sends it and relevant information from your library to ChatGPT.",
       }),
       ui.stack(
-        { direction: "horizontal", justify: "end", wrap: true },
-        other && ui.button({ name: "ai-hero-other", title: "Other Options", onActivate: other }),
+        { direction: "horizontal", wrap: true },
         ui.button({
           name: "ai-hero-sign-in",
           title: "Sign In with ChatGPT",
           style: "suggested",
           onActivate: () => app.nav.push(new ChatGptScreen(app, ai, undefined, true)),
         }),
+        other && ui.button({ name: "ai-hero-other", title: "Other Options", onActivate: other }),
       ),
     ),
   );
 }
 
-/** That a service is connected, and what it does for the owner’s questions now. */
+/** That a service is connected, what it does for the owner’s questions now, and the way to change that. */
 function connectedCard(
   name: string,
   title: string,
@@ -88,6 +90,7 @@ function connectedCard(
     /** What to say while another model answers, or none. */
     readonly idle?: string;
   },
+  actions?: Children,
 ): UiNode {
   const message = state.model === undefined ? state.idle : `Answering with ${state.model}.`;
   return state.silent
@@ -96,28 +99,30 @@ function connectedCard(
         kind: "attention",
         title: `${title}, but it isn’t responding`,
         message: "Check that the service is available.",
+        actions,
       })
     : ui.statusCard({
         name,
         kind: "ready",
         title,
         ...(message === undefined ? {} : { message }),
+        actions,
       });
 }
 
-/** Opens the models of one service for answers, and names the one that answers now. */
-const answersRow = (
+/** Opens the models of one service for answers. */
+const answersButton = (
   app: App,
   ai: AiSettings,
   name: string,
   service: string | undefined,
   model: string | undefined,
 ): UiNode =>
-  ui.row({
+  ui.button({
     name,
-    title: model === undefined ? "Choose a model for answers" : "Model for answers",
-    ...(model === undefined ? {} : { value: model }),
-    icon: { symbol: "answer" },
+    ...(model === undefined
+      ? { title: "Use for Answers", style: "suggested" }
+      : { title: "Change Model…" }),
     onActivate: () => app.nav.push(new CapabilityScreen(app, ai, "agent", service)),
   });
 
@@ -158,14 +163,15 @@ export class AiServicesScreen extends Screen {
   render(): UiNode {
     const overview = this.ai.overview;
     const query = this.#query.trim().toLowerCase();
-    const services = overview
-      ? aiServices(overview, this.ai.credentials).filter(
-          ({ name, connected }) => !connected && name.toLowerCase().includes(query),
-        )
-      : [];
+    const all = overview ? aiServices(overview, this.ai.credentials) : [];
+    const services = all.filter(
+      ({ name, connected }) => !connected && name.toLowerCase().includes(query),
+    );
     return ui.page(
       {
-        title: "Connect an AI service",
+        title: all.some(({ connected }) => connected)
+          ? "More AI services"
+          : "Connect an AI service",
         subtitle: "Use a service you have an account with, or a server of your own.",
       },
       overview
@@ -179,29 +185,30 @@ export class AiServicesScreen extends Screen {
                 this.changed();
               },
             }),
-            services.length > 0
-              ? ui.grid(
-                  { minTileWidth: 200 },
-                  services.map((service) =>
-                    ui.tile(
-                      {
-                        name: `ai-provider-${service.id}`,
-                        title: service.name,
-                        detail: service.detail,
-                        icon: serviceIcon(this.ai, service),
-                        onActivate: () =>
-                          openService(this.app, this.ai, service, (done) => this.#finish(done)),
-                      },
-                      service.confidential && privateMark(),
-                    ),
-                  ),
-                )
-              : ui.empty({
-                  title: `No service matches “${this.#query.trim()}”`,
-                  symbol: "search",
-                }),
+            services.length === 0 &&
+              ui.empty({
+                title: `No service matches “${this.#query.trim()}”`,
+                symbol: "search",
+              }),
             ui.group(
               {},
+              services.map((service) =>
+                ui.row({
+                  name: `ai-provider-${service.id}`,
+                  title: service.name,
+                  subtitle: service.detail,
+                  icon: serviceIcon(this.ai, service),
+                  trailing: service.confidential && privateMark(),
+                  onActivate: () =>
+                    openService(
+                      this.app,
+                      this.ai,
+                      service,
+                      (done) => this.#finish(done),
+                      this.connected !== undefined,
+                    ),
+                }),
+              ),
               ui.row({
                 name: "ai-provider-server",
                 title: "Another server",
@@ -216,7 +223,7 @@ export class AiServicesScreen extends Screen {
           ]
         : this.ai.failed
           ? unavailable("ai-unavailable", "AI services aren’t available right now.")
-          : ui.skeleton({ shape: "tiles", count: 8 }),
+          : ui.skeleton({ shape: "rows", count: 8 }),
     );
   }
 
@@ -276,17 +283,19 @@ class KeyScreen extends Screen {
   readonly #app: App;
   readonly #ai: AiSettings;
   readonly #id: string;
+  readonly #chooses: boolean;
   readonly #done: Connected | undefined;
   readonly #work = this.adopt(new Work());
   readonly #secret = new SecretField(() => this.changed());
   #replacing = false;
   #error: string | undefined;
 
-  constructor(app: App, ai: AiSettings, id: string, done?: Connected) {
+  constructor(app: App, ai: AiSettings, id: string, chooses: boolean, done?: Connected) {
     super();
     this.#app = app;
     this.#ai = ai;
     this.#id = id;
+    this.#chooses = chooses;
     this.#done = done;
     this.own(ai.subscribe(() => this.changed()));
     this.own(() => this.#secret.clear());
@@ -322,9 +331,9 @@ class KeyScreen extends Screen {
       this.#credential?.spec.fields.map((field) => ({
         name: field.name,
         label: field.label,
-        placeholder: field.placeholder ?? undefined,
+        placeholder: field.placeholder ?? "Paste your key",
         pattern: field.pattern ?? undefined,
-      })) ?? [{ name: "apiKey", label: "API key" }]
+      })) ?? [{ name: "apiKey", label: "API key", placeholder: "Paste your key" }]
     );
   }
 
@@ -346,18 +355,34 @@ class KeyScreen extends Screen {
           : {
               subtitle: `When you choose one of its models, ${service.name} receives what each task needs and may charge for use.`,
             }),
+        actions:
+          !typing &&
+          ui.menuButton({
+            name: `ai-provider-actions-${this.#key}`,
+            title: `More actions for ${service.name}`,
+            symbol: "more",
+            iconOnly: true,
+            style: "flat",
+            busy: this.#work.is("remove"),
+            items: [
+              { id: "replace", title: "Replace the Key…", symbol: "key" },
+              {
+                id: "remove",
+                title: `Remove ${service.name}…`,
+                symbol: "delete",
+                destructive: true,
+                sectionStart: true,
+              },
+            ],
+            onChoose: (choice) => {
+              if (choice === "remove") return void this.#remove(service);
+              this.#replacing = true;
+              this.changed();
+            },
+          }),
       },
       this.#work.card(),
-      service.confidential &&
-        ui.text({
-          name: "service-private",
-          spans: [
-            { text: "Private. ", bold: true, tone: "success" },
-            {
-              text: "What you send is encrypted for a protected machine that your library checks first, so the provider can’t read it.",
-            },
-          ],
-        }),
+      service.confidential && privateExplanation("service-private"),
       typing ? this.#form(service) : this.#connected(service),
     );
   }
@@ -420,40 +445,16 @@ class KeyScreen extends Screen {
     ];
   }
 
-  #connected(service: AiService): Children {
+  #connected(service: AiService): UiNode {
     const key = this.#credential ? this.#credential.providerType : this.#backend;
     const model = key && answeringModel(key, this.#ai.overview!);
-    return [
-      connectedCard(`ai-connected-${this.#key}`, `${service.name} is connected`, {
-        model,
-        silent: service.silent,
-      }),
-      ui.group(
-        {},
-        service.works.includes("agent") &&
-          answersRow(this.#app, this.#ai, `ai-key-model-${this.#key}`, key, model),
-        ui.row({
-          name: `ai-replace-key-${this.#key}`,
-          title: "Replace the key",
-          icon: { symbol: "key" },
-          onActivate: () => {
-            this.#replacing = true;
-            this.changed();
-          },
-        }),
-      ),
-      ui.group(
-        {},
-        ui.row({
-          name: `ai-remove-${this.#key}`,
-          title: `Remove ${service.name}…`,
-          icon: { symbol: "delete" },
-          destructive: true,
-          busy: this.#work.is("remove"),
-          onActivate: () => void this.#remove(service),
-        }),
-      ),
-    ];
+    return connectedCard(
+      `ai-connected-${this.#key}`,
+      `${service.name} is connected`,
+      { model, silent: service.silent },
+      service.works.includes("agent") &&
+        answersButton(this.#app, this.#ai, `ai-key-model-${this.#key}`, key, model),
+    );
   }
 
   async #save(service: AiService): Promise<void> {
@@ -516,6 +517,11 @@ class KeyScreen extends Screen {
       return;
     }
     const replaced = this.#replacing;
+    const key = this.#credential ? this.#credential.providerType : this.#backend;
+    if (!replaced && !this.#chooses && key && service.works.includes("agent")) {
+      // The service stays connected without it, and its card offers the choice.
+      await this.#ai.answerWith(key).catch(() => undefined);
+    }
     this.#replacing = false;
     this.changed();
     this.#app.run(this.#app.call("toast", { text: `${service.name} is connected.` }));
@@ -723,6 +729,25 @@ class ChatGptScreen extends Screen {
         subtitle:
           "Use the ChatGPT plan you already have. ChatGPT receives what Omnesis needs to answer each question.",
         icon: this.#ai.icon("openai"),
+        actions:
+          signedIn &&
+          ui.menuButton({
+            name: "chatgpt-actions",
+            title: "More actions for ChatGPT",
+            symbol: "more",
+            iconOnly: true,
+            style: "flat",
+            busy: this.#work.is("sign-out"),
+            items: [
+              {
+                id: "sign-out",
+                title: "Sign Out of ChatGPT…",
+                symbol: "disconnect",
+                destructive: true,
+              },
+            ],
+            onChoose: () => void this.#signOut(),
+          }),
       },
       this.#work.card(),
       !signedIn &&
@@ -785,6 +810,7 @@ class ChatGptScreen extends Screen {
             text: flow.userCode,
             compare: true,
             copyable: true,
+            copyTitle: "Copy Code",
             onCopy: () =>
               this.#app.run(this.#app.call("copyText", { text: flow.userCode!, sensitive: true })),
           })
@@ -802,40 +828,30 @@ class ChatGptScreen extends Screen {
     });
   }
 
-  #signedIn(): Children {
+  #signedIn(): UiNode {
     const overview = this.#ai.overview!;
     const model = answeringModel("codex", overview);
     const able = chatGptModels(overview).length > 0;
     const { agent } = overview.assignmentDisplays;
-    return [
-      able
-        ? connectedCard("chatgpt-connected", "Signed in to ChatGPT", {
+    return able
+      ? connectedCard(
+          "chatgpt-connected",
+          "Signed in to ChatGPT",
+          {
             model,
             silent: overview.inference.codex?.status === "unreachable",
             idle: agent?.configured
               ? `Your chosen answer model is still ${plainName(agent.modelName)}.`
               : "ChatGPT is ready to use.",
-          })
-        : ui.statusCard({
-            name: "chatgpt-connected",
-            kind: "attention",
-            title: "Signed in to ChatGPT",
-            message: "No ChatGPT model is available for answers right now.",
-          }),
-      able &&
-        ui.group({}, answersRow(this.#app, this.#ai, "chatgpt-use-for-answers", "codex", model)),
-      ui.group(
-        {},
-        ui.row({
-          name: "chatgpt-sign-out",
-          title: "Sign out of ChatGPT…",
-          icon: { symbol: "disconnect" },
-          destructive: true,
-          busy: this.#work.is("sign-out"),
-          onActivate: () => void this.#signOut(),
-        }),
-      ),
-    ];
+          },
+          answersButton(this.#app, this.#ai, "chatgpt-use-for-answers", "codex", model),
+        )
+      : ui.statusCard({
+          name: "chatgpt-connected",
+          kind: "attention",
+          title: "Signed in to ChatGPT",
+          message: "No ChatGPT model is available for answers right now.",
+        });
   }
 
   async #start(): Promise<void> {
@@ -961,6 +977,7 @@ class ClaudeCodeScreen extends Screen {
         label,
         text,
         copyable: true,
+        copyTitle: "Copy Command",
         onCopy: () => this.app.run(this.app.call("copyText", { text })),
       });
     return ui.page(
@@ -974,16 +991,23 @@ class ClaudeCodeScreen extends Screen {
       this.#work.card(),
       signedIn
         ? [
-            connectedCard("claude-code-connected", "Signed in on your library’s computer", {
-              model,
-              silent: status.status === "unreachable",
-            }),
-            ui.group(
-              {},
-              answersRow(this.app, this.ai, "claude-code-use-for-answers", "claude-code", model),
+            connectedCard(
+              "claude-code-connected",
+              "Signed in on your library’s computer",
+              { model, silent: status.status === "unreachable" },
+              answersButton(this.app, this.ai, "claude-code-use-for-answers", "claude-code", model),
             ),
           ]
         : [
+            this.#checked &&
+              ui.statusCard({
+                name: "claude-code-not-yet",
+                kind: "attention",
+                title: "Claude Code isn’t signed in there yet",
+                message: status?.installed
+                  ? "Run the command below on your library’s computer, then check again."
+                  : "Install Claude Code on your library’s computer and sign in, then check again.",
+              }),
             !status?.installed &&
               ui.row({
                 name: "claude-code-install",
@@ -1004,12 +1028,6 @@ class ClaudeCodeScreen extends Screen {
                   "Sign in: run this on your library’s computer",
                   "claude auth login",
                 ),
-            this.#checked &&
-              ui.text({
-                name: "claude-code-not-yet",
-                tone: "warning",
-                text: "Claude Code isn’t signed in there yet.",
-              }),
             ui.button({
               name: "claude-code-check",
               title: "Check Again",

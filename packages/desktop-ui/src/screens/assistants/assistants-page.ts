@@ -21,12 +21,9 @@ import { askName } from "./name-dialog.js";
 import { PoliciesScreen } from "./policies-page.js";
 import { openPolicy } from "./policy-page.js";
 import { OwnerMessage, Trouble } from "./shared.js";
-import { termRows } from "./terms.js";
+import { policyName, reviewingPolicy, termFacts } from "./terms.js";
 import { WatchesScreen } from "./watches-page.js";
 import type { App } from "../../app/app.js";
-
-const isEmpty = ({ levels, connections }: Access): boolean =>
-  levels.length === 0 && connections.length === 0;
 
 /** Every access level with the assistants on it, and the way to connect another. */
 export class AssistantsScreen extends Screen {
@@ -133,15 +130,13 @@ export class AssistantsScreen extends Screen {
               symbol: "watch",
               onActivate: open(() => new WatchesScreen(app)),
             }),
-          // The page asks for the first assistant itself, so this waits until it is known to have one.
-          (access ? !isEmpty(access) : Boolean(this.#access.problem())) &&
-            ui.button({
-              name: "assistant-connect",
-              title: "Connect an Assistant…",
-              symbol: "add",
-              style: "suggested",
-              onActivate: open(() => new AssistantPickerScreen(app)),
-            }),
+          ui.button({
+            name: "assistant-connect",
+            title: "Connect an Assistant…",
+            symbol: "add",
+            style: "suggested",
+            onActivate: open(() => new AssistantPickerScreen(app)),
+          }),
         ],
       },
       this.#trouble.render(),
@@ -155,37 +150,29 @@ export class AssistantsScreen extends Screen {
   #levels(access: Access): Children {
     const known = new Set(access.levels.map(({ id }) => id));
     const others = access.connections.filter(({ levelId }) => !known.has(levelId ?? ""));
-    const connect = ui.button({
-      name: "assistant-connect-first",
-      title: "Connect an Assistant…",
-      style: "suggested",
-      onActivate: () => this.app.nav.push(new AssistantPickerScreen(this.app)),
-    });
-    const create = ui.button({
-      name: "access-level-create",
-      title: "New Access Level…",
-      symbol: "add",
-      onActivate: () => editLevel(this.app),
-    });
-    if (isEmpty(access)) {
-      return ui.empty(
-        {
-          name: "assistants-none",
-          title: "No assistants connected yet",
-          message:
-            "Connect one, such as ChatGPT or Claude, and choose what it may use from your library.",
-          symbol: "assistants",
-        },
-        connect,
-        create,
-      );
-    }
     return [
-      ui.group({
-        title: "Access levels",
-        description: "Each level sets the permissions for all connections listed under it.",
-        actions: create,
-      }),
+      ui.group(
+        {
+          name: "access-levels",
+          title: "Access levels",
+          actions: ui.button({
+            name: "access-level-create",
+            title: "New Access Level…",
+            symbol: "add",
+            onActivate: () => editLevel(this.app),
+          }),
+        },
+        ui.text({
+          text: "Each level sets the permissions for all connections listed under it.",
+          tone: "secondary",
+        }),
+        access.connections.length === 0 &&
+          ui.text({
+            name: "assistants-none",
+            text: "No assistants connected yet. Connect one, such as ChatGPT or Claude, and choose what it may use from your library.",
+            tone: "secondary",
+          }),
+      ),
       access.levels.map((level) => this.#level(access, level)),
       others.length > 0 &&
         ui.group(
@@ -198,14 +185,16 @@ export class AssistantsScreen extends Screen {
   #level(access: Access, level: Level): UiNode {
     const connections = access.connections.filter(({ levelId }) => levelId === level.id);
     const blocked = deletionBlocked(level, access.connections);
+    const policy = reviewingPolicy(level.rules);
     const busy = this.#working === level.id;
-    return ui.group(
-      {
+    return ui.card(
+      { key: level.id, padded: true },
+      ui.row({
         name: `level-${level.id}`,
         title: level.name,
-        description: levelUsage(this.app, level),
+        subtitle: levelUsage(this.app, level),
         busy,
-        actions: [
+        trailing: [
           ui.button({
             name: `access-level-${level.id}`,
             title: "Edit Level…",
@@ -220,6 +209,15 @@ export class AssistantsScreen extends Screen {
             style: "flat",
             disabled: busy,
             items: [
+              ...(policy === undefined
+                ? []
+                : [
+                    {
+                      id: "policy",
+                      title: `Read “${policyName(access, policy)}”`,
+                      symbol: "privacy" as const,
+                    },
+                  ]),
               { id: "rename", title: "Rename…", symbol: "edit" },
               {
                 id: "delete",
@@ -229,12 +227,17 @@ export class AssistantsScreen extends Screen {
                 disabled: blocked !== undefined,
               },
             ],
-            onChoose: (choice) =>
-              choice === "rename" ? this.#renameLevel(level) : void this.#deleteLevel(level),
+            onChoose: (choice) => {
+              if (choice === "policy") openPolicy(this.app, policy!);
+              else if (choice === "rename") this.#renameLevel(level);
+              else void this.#deleteLevel(level);
+            },
           }),
         ],
-      },
-      termRows(access, level.rules, `level-term-${level.id}`, (id) => openPolicy(this.app, id)),
+      }),
+      ui.divider({}),
+      termFacts(access, level.rules, `level-terms-${level.id}`),
+      connections.length + level.devices.length > 0 && ui.divider({}),
       connections.map((connection) => this.#connection(access, connection)),
       level.devices.map((device) =>
         ui.row({
@@ -259,6 +262,7 @@ export class AssistantsScreen extends Screen {
       onActivate: () => app.nav.push(new ConnectionScreen(app, connection.id)),
       menu: [
         { id: "rename", title: "Rename…", symbol: "edit" },
+        { id: "copy", title: "Copy Connection ID", symbol: "copy" },
         {
           id: "disconnect",
           title: "Disconnect…",
@@ -268,6 +272,10 @@ export class AssistantsScreen extends Screen {
         },
       ],
       onMenu: (choice) => {
+        if (choice === "copy") {
+          app.run(app.call("copyText", { text: connection.id }));
+          return;
+        }
         if (choice === "rename") {
           askConnectionName(app, connection, () => void this.#access.load());
           return;

@@ -338,7 +338,8 @@ enum AddSourcePreviewData {
     /// Signing in on this phone, once the page was opened, closed or came back.
     static func signingInHere(
         _ phase: SignInVisit.Phase = .notOpened,
-        unsentCode: SourceSignIn.CaughtCode? = nil
+        unsentCode: SourceSignIn.CaughtCode? = nil,
+        isSending: Bool = false
     )
         -> AddSourceFlow {
         let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
@@ -350,9 +351,10 @@ enum AddSourcePreviewData {
             signIn: SourceSignIn(
                 gateway: gateway,
                 showing: returningPage,
-                problem: unsentCode == nil ? nil : "The gateway could not be reached.",
+                problem: unsentCode == nil || isSending ? nil : "The gateway could not be reached.",
                 visit: phase,
-                unsentCode: unsentCode
+                unsentCode: unsentCode,
+                isSending: isSending
             )
         )
     }

@@ -24,14 +24,18 @@ import {
   type ModelService,
 } from "./ai-choices.js";
 import { AiServicesScreen, openService } from "./ai-services.js";
-import { privateMark, serviceIcon } from "./ai-marks.js";
+import { privateExplanation, privateMark, serviceIcon } from "./ai-marks.js";
 import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
+import type { Icon } from "../../protocol/shapes.js";
 import type { Capability, ModelControl, ModelsOverview } from "./ai-schema.js";
 
 const FILTER_FROM = 8;
+
+/** Services offered before the owner asks for all of them. */
+const OFFERED = 3;
 
 /** Choosing the model for one kind of work: the service first, then one of its models. */
 export class CapabilityScreen extends Screen {
@@ -80,10 +84,10 @@ export class CapabilityScreen extends Screen {
       this.#work.card(),
       this.#current(capability, overview, current),
       this.#recent(overview, services, current),
-      services.length > 0 && this.#picker(services, selected, chosen),
+      this.#picker(services, selected, chosen),
       nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
-      this.#more(overview, services.length === 0),
       this.#fallback(capability, overview),
+      this.#more(overview),
     );
   }
 
@@ -145,69 +149,78 @@ export class CapabilityScreen extends Screen {
     if (!display?.configured) return this.#setup(overview, follows);
     const native = usesBuiltIn(this.#role, overview);
     const checkable = current && canCheck(this.#role, current.service, overview);
-    return ui.group(
-      { title: "In use" },
-      ui.row({
-        name: `model-current-${this.#role}`,
-        title: plainName(display.modelName) || providerName(display.providerLabel),
-        subtitle: [native ? BUILT_IN : providerName(display.providerLabel), follows && USES_AGENT]
-          .filter(Boolean)
-          .join(" · "),
-        icon: this.#ai.icon(display.providerId),
-        ...(display.available
-          ? this.#answered
-            ? { status: { kind: "ready" as const, label: "It answered" } }
-            : {}
-          : {
-              status: this.#ai.starting(this.#role)
-                ? { kind: "working" as const, label: "Starting" }
-                : {
-                    kind: "attention" as const,
-                    label: native ? "Can’t run yet" : "Not responding",
-                  },
-            }),
-        trailing: [
-          Boolean(display.confidential) && privateMark(),
-          checkable &&
+    const provider = native ? BUILT_IN : providerName(display.providerLabel);
+    const using = [plainName(display.modelName), provider].filter(Boolean).join(" · ");
+    const starting = !display.available && this.#ai.starting(this.#role);
+    const controls = this.#controls(overview);
+    return [
+      ui.statusCard(
+        {
+          name: `model-current-${this.#role}`,
+          kind: display.available ? "ready" : starting ? "working" : "attention",
+          title: display.available
+            ? `Using ${using}`
+            : starting
+              ? `Starting ${using}`
+              : native
+                ? `${plainName(display.modelName) || provider} can’t run yet`
+                : `${using} isn’t responding`,
+          message:
+            [
+              follows && `${USES_AGENT}.`,
+              this.#answered && display.available && "It answered the check.",
+              !display.available &&
+                !starting &&
+                (native
+                  ? "Choose another model below, or set it up on your library’s computer."
+                  : `Choose another model below, or reconnect ${provider}.`),
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined,
+          actions:
+            checkable &&
             ui.button({
               name: "model-check",
               title: "Check",
-              style: "flat",
               tooltip: "Send this model a short test",
               busy: this.#work.is("check"),
               disabled: this.#work.busy && !this.#work.is("check"),
               onActivate: () => this.#check(current),
             }),
-        ],
-      }),
-      Boolean(display.confidential) &&
-        ui.text({
-          name: "model-private-explanation",
-          style: "caption",
-          tone: "secondary",
-          text: "What you send is encrypted for a protected machine that your library checks first, so the provider can’t read it.",
-        }),
-      this.#controls(overview),
-    );
+        },
+        Boolean(display.confidential) && privateExplanation("model-private-explanation"),
+      ),
+      controls.length > 0 && ui.group({ key: "controls" }, controls),
+    ];
   }
 
-  #setup(overview: ModelsOverview, follows: boolean): UiNode | undefined {
+  #setup(overview: ModelsOverview, follows: boolean): UiNode {
     const setup = setupLine(this.#role, overview, (value) => this.#app.formats.bytes(value));
-    const hint = follows && "Choose a model for answers, or select one here for this work.";
-    if (!setup && !hint) return undefined;
     const name = `model-setup-${this.#role}`;
-    return !setup || setup.state === "off"
-      ? ui.statusCard({
-          name,
-          kind: "off",
-          title: "Not set up",
-          message: [setup?.text, hint].filter(Boolean).join(" "),
-        })
-      : ui.statusCard({
-          name,
-          kind: setup.state === "failed" ? "attention" : "working",
-          title: setup.text,
-        });
+    if (setup && setup.state !== "off") {
+      return ui.statusCard({
+        name,
+        kind: setup.state === "failed" ? "attention" : "working",
+        title: setup.text,
+        message:
+          setup.state === "failed"
+            ? "You can choose another model below."
+            : "Omnesis uses this model once it’s ready. You can choose another one below.",
+      });
+    }
+    return ui.statusCard({
+      name,
+      kind: "off",
+      title: "Not set up",
+      message: [
+        setup?.text,
+        follows
+          ? "Choose a model for answers, or select one here for this work."
+          : "Choose a model below to turn this on.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
   }
 
   /** How hard the model in use thinks, when it lets the owner choose. */
@@ -294,44 +307,60 @@ export class CapabilityScreen extends Screen {
     services: readonly ModelService[],
     selected: ModelService | undefined,
     current: ModelChoice | undefined,
-  ): Children {
-    return [
-      ui.group(
-        { title: "Choose a service" },
-        ui.grid(
-          { minTileWidth: 180 },
-          services.map((service) =>
-            ui.tile(
-              {
-                name: `model-backend-${this.#role}-${service.key}`,
-                title: service.name,
-                detail: service.onHost ? "Nothing leaves your library’s computer" : undefined,
-                icon: this.#ai.icon(service.brand, service.onHost ? "computer" : "cloud"),
-                selected: service.key === selected?.key,
-                ...(service.available
-                  ? {}
-                  : { status: { kind: "attention" as const, label: "Not responding" } }),
-                onActivate: () => {
-                  this.#service = service.key;
-                  this.#query = "";
-                  this.#all = false;
-                  this.changed();
-                },
-              },
-              service.confidential && privateMark(),
-            ),
-          ),
-        ),
-      ),
+  ): UiNode {
+    const role = this.#role;
+    return ui.group(
+      {
+        title: "Choose a model",
+        ...(services.some(({ onHost }) => !onHost)
+          ? {
+              description:
+                "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer.",
+            }
+          : {}),
+      },
+      services.length === 0
+        ? ui.text({
+            name: `model-choices-empty-${role}`,
+            text: "No model can do this yet. Connect a service and its models appear here.",
+          })
+        : ui.selectRow({
+            name: `model-backend-${role}`,
+            title: "AI service",
+            ...(selected && {
+              value: selected.key,
+              subtitle: selected.available ? serviceNote(selected) : "Not responding",
+              icon: this.#serviceIcon(selected),
+            }),
+            options: services.map((service) => ({
+              value: service.key,
+              title: service.name,
+              icon: this.#serviceIcon(service),
+              ...(service.available
+                ? service.confidential
+                  ? { badge: "Private" }
+                  : {}
+                : { badge: "Not responding" }),
+            })),
+            onChange: (key) => {
+              this.#service = key;
+              this.#query = "";
+              this.#all = false;
+              this.changed();
+            },
+          }),
       selected && this.#models(selected, current),
-    ];
+    );
   }
 
-  #models(service: ModelService, current: ModelChoice | undefined): UiNode {
+  #serviceIcon({ brand, onHost }: ModelService): Icon {
+    return this.#ai.icon(brand, onHost ? "computer" : "sparkle");
+  }
+
+  #models(service: ModelService, current: ModelChoice | undefined): Children {
     if (service.typed) return this.#typed(service);
     const { shown, others, beyond } = listChoices(service, this.#query, this.#all);
-    return ui.group(
-      { title: modelsTitle(service) },
+    return [
       service.choices.length >= FILTER_FROM &&
         ui.searchField({
           name: `model-search-${this.#role}`,
@@ -371,7 +400,7 @@ export class CapabilityScreen extends Screen {
             this.changed();
           },
         }),
-    );
+    ];
   }
 
   /** A server that doesn’t say which models it has. */
@@ -394,28 +423,23 @@ export class CapabilityScreen extends Screen {
         service,
       );
     };
-    return ui.group(
-      {
-        title: modelsTitle(service),
-        description: "This server doesn’t list its models. Type the name it gives the one to use.",
+    return ui.textRow({
+      name: "model-typed",
+      label: "Model name",
+      help: "This server doesn’t list its models. Type the name it gives the one to use.",
+      value: this.#query,
+      onChange: (query) => {
+        this.#query = query;
+        this.changed();
       },
-      ui.textRow({
-        name: "model-typed",
-        label: "Model name",
-        value: this.#query,
-        onChange: (query) => {
-          this.#query = query;
-          this.changed();
-        },
-        onSubmit: use,
-        trailing: ui.button({
-          name: "model-typed-use",
-          title: "Use",
-          disabled: model === "" || this.#work.busy,
-          onActivate: use,
-        }),
+      onSubmit: use,
+      trailing: ui.button({
+        name: "model-typed-use",
+        title: "Use",
+        disabled: model === "" || this.#work.busy,
+        onActivate: use,
       }),
-    );
+    });
   }
 
   #row(
@@ -432,7 +456,6 @@ export class CapabilityScreen extends Screen {
     );
     const notes = [
       list === "recent" ? service.name : undefined,
-      choice.recommended ? "Recommended" : undefined,
       choice.suggested ? undefined : "Not typically used for this",
       choice.refused,
       choice.download && !download
@@ -445,7 +468,11 @@ export class CapabilityScreen extends Screen {
       name: `model-${list}-${this.#role}-${choice.id}`,
       title: choice.name,
       ...(notes.length > 0 ? { subtitle: notes.join(" · ") } : {}),
-      ...(list === "recent" ? { icon: this.#ai.icon(service.brand) } : {}),
+      ...(list === "recent"
+        ? { icon: this.#serviceIcon(service) }
+        : choice.recommended
+          ? { value: "Recommended" }
+          : {}),
       selected: inUse,
       busy,
       disabled: choice.refused !== undefined || !service.available || (this.#work.busy && !busy),
@@ -470,66 +497,69 @@ export class CapabilityScreen extends Screen {
     const total = progress?.totalBytes ?? choice.download ?? 0;
     const done = progress?.downloadedBytes ?? 0;
     const { formats } = this.#app;
-    return ui.stack(
-      { key: `download-${choice.id}`, direction: "horizontal", align: "center" },
+    return ui.statusCard(
+      {
+        name: `downloading-${choice.model}`,
+        kind: "working",
+        title: `Downloading ${choice.name}`,
+        message: [
+          total > 0 && `${formats.bytes(done)} of ${formats.bytes(total)}.`,
+          this.#ai.awaits(this.#role, choice) && "Omnesis uses it once it’s here.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        actions: ui.button({
+          name: `download-cancel-${choice.model}`,
+          title: "Cancel",
+          busy: this.#work.is(`cancel-${choice.id}`),
+          onActivate: () => {
+            void this.#work.run(`cancel-${choice.id}`, "The download didn’t stop. Try again.", () =>
+              this.#ai.cancelDownload(choice.model),
+            );
+          },
+        }),
+      },
       ui.progress({
         name: `download-${choice.model}`,
-        label: `Downloading ${choice.name}`,
-        ...(total > 0
-          ? {
-              value: Math.min(1, done / total),
-              detail: `${formats.bytes(done)} of ${formats.bytes(total)}`,
-            }
-          : {}),
-      }),
-      ui.button({
-        name: `download-cancel-${choice.model}`,
-        title: "Cancel",
-        busy: this.#work.is(`cancel-${choice.id}`),
-        onActivate: () => {
-          void this.#work.run(`cancel-${choice.id}`, "The download didn’t stop. Try again.", () =>
-            this.#ai.cancelDownload(choice.model),
-          );
-        },
+        ...(total > 0 ? { value: Math.min(1, done / total) } : {}),
       }),
     );
   }
 
-  #more(overview: ModelsOverview, alone: boolean): Children {
+  #more(overview: ModelsOverview): UiNode {
     const kind = catalogRole(this.#role);
     const offers = aiServices(overview, this.#ai.credentials).filter(
       (service) => !service.connected && kind !== undefined && service.works.includes(kind),
     );
-    const connect = ui.row({
-      name: `model-connect-${this.#role}`,
-      title: "Use another AI service",
-      icon: { symbol: "add" },
-      onActivate: () =>
-        this.#app.nav.push(
-          new AiServicesScreen(this.#app, this.#ai, (service) => this.#connected(service)),
-        ),
-    });
-    if (!alone) return ui.group({}, connect);
-    return [
-      ui.text({
-        name: `model-choices-empty-${this.#role}`,
-        text: "No model can do this yet. Connect a service and its models appear here.",
-      }),
-      ui.group(
-        {},
-        offers.slice(0, 3).map((service) =>
-          ui.row({
-            name: `model-service-${this.#role}-${service.id}`,
-            title: service.name,
-            subtitle: service.detail,
-            icon: serviceIcon(this.#ai, service),
-            onActivate: () =>
-              openService(this.#app, this.#ai, service, () => this.#connected(service)),
-          }),
-        ),
-        connect,
+    return ui.group(
+      { title: "Use another AI service" },
+      offers.slice(0, OFFERED).map((service) =>
+        ui.row({
+          name: `model-service-${this.#role}-${service.id}`,
+          title: service.name,
+          subtitle: service.detail,
+          icon: serviceIcon(this.#ai, service),
+          trailing: [
+            service.confidential && privateMark(),
+            ui.button({
+              name: `model-connect-${this.#role}-${service.id}`,
+              title: "Connect…",
+              onActivate: () =>
+                openService(this.#app, this.#ai, service, () => this.#connected(service)),
+            }),
+          ],
+        }),
       ),
-    ];
+      ui.row({
+        name: `model-connect-${this.#role}`,
+        title: "More AI services",
+        icon: { symbol: "add" },
+        onActivate: () =>
+          this.#app.nav.push(
+            new AiServicesScreen(this.#app, this.#ai, (service) => this.#connected(service)),
+          ),
+      }),
+    );
   }
 
   /** Comes back from connecting a service with its models showing. */
@@ -689,9 +719,8 @@ const sentence = (text: string): string => {
   return words.slice(0, 1).toUpperCase() + words.slice(1);
 };
 
-const modelsTitle = (service: ModelService): string =>
-  service.key === "local"
-    ? "Private models"
-    : service.name === BUILT_IN
-      ? BUILT_IN
-      : `${service.name} models`;
+/** What tells a service apart, beside its name. */
+function serviceNote({ onHost, confidential }: ModelService): string | undefined {
+  if (onHost) return "Nothing leaves your library’s computer";
+  return confidential ? "The provider can’t read what you send" : undefined;
+}

@@ -315,7 +315,10 @@ describe("recovery copies", () => {
     });
     await ui.act(`review-recovery-${first}`);
     expect(lifecycle.requests.map(({ command }) => command)).not.toContain("recoveryCopyRemove");
-    await ui.act("confirm-remove-recovery-copy", "choose", "confirm");
+    expect(ui.get("confirm-remove-recovery-copy").props.disabled).toBe(true);
+    await ui.act("recovery-copy-understood", "change", true);
+    await ui.act("confirm-remove-recovery-copy");
+    expect(ui.page.props.title).toBe("Recovery copies");
     expect(lifecycle.requests).toContainEqual({
       command: "recoveryCopyRemove",
       params: { id: first, confirmationId: "b".repeat(64), incompleteStaging: false },
@@ -380,6 +383,26 @@ describe("recovery copies", () => {
     });
     expect(ui.find("recovery-pending")).toBeUndefined();
     expect(ui.get("recovery-copy-notice").props.title).toBe("The recovery copy was kept.");
+  });
+
+  it("keeps an interrupted removal in view when finishing it fails", async () => {
+    const pending = {
+      id: operation,
+      phase: "deleting",
+      canCancel: false,
+      snapshotId: first,
+      staging: false,
+      mode: "redundant-snapshot",
+    };
+    const { ui, lifecycle } = await openCopies(() => list([copy(first)], { pending }));
+    expect(ui.get("recovery-copies-count").props.text).toBe("Recorded copies: 1 of 8");
+    lifecycle.answers.set("recoveryCopyRetry", () => {
+      throw new Error("busy");
+    });
+    await ui.act("retry-recovery-cleanup");
+    await ui.act("recovery-pending-confirm", "choose", "confirm");
+    expect(ui.get("recovery-copy-error").props.title).toBe("The copy wasn’t completely removed.");
+    expect(ui.get("recovery-pending").props.title).toBe("A removal needs to finish");
   });
 
   it("offers nothing from a list it can’t read", async () => {

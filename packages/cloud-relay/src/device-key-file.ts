@@ -39,12 +39,18 @@ function toDeviceKey(privateKey: KeyObject): DeviceKey {
   };
 }
 
+/** A key held in memory only, for an install that has nowhere to keep it yet. */
+export const createDeviceKey = (): DeviceKey =>
+  toDeviceKey(generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey);
+
 /** One P-256 key per client install. A desktop has no secure element, so this is a private file. */
 export async function readOrCreateDeviceKey(
   path: string,
   options?: SecretFileOptions,
+  /** The key to keep when the install has none yet. */
+  initial?: DeviceKey,
 ): Promise<DeviceKey> {
-  if (options) return readOrCreateEncryptedDeviceKey(path, options);
+  if (options) return readOrCreateEncryptedDeviceKey(path, options, initial);
   try {
     return toDeviceKey(await readDeviceKey(path));
   } catch (error) {
@@ -52,7 +58,7 @@ export async function readOrCreateDeviceKey(
       throw new Error("The saved device key could not be read", { cause: error });
   }
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const { privateKey } = initial ?? createDeviceKey();
   const material = privateKey.export({ type: "pkcs8", format: "pem" });
   if (process.platform === "win32") {
     const bytes = Buffer.from(material);
@@ -97,6 +103,7 @@ export async function readOrCreateDeviceKey(
 async function readOrCreateEncryptedDeviceKey(
   path: string,
   options: SecretFileOptions,
+  initial?: DeviceKey,
 ): Promise<DeviceKey> {
   return withPairedDeviceFileLock(path, async () => {
     if (!(await readInstallRootKey(options)))
@@ -107,7 +114,7 @@ async function readOrCreateEncryptedDeviceKey(
     } catch (error) {
       if (!isJoinedPrivateFileError(error, "ENOENT"))
         throw new Error("The saved device key could not be read", { cause: error });
-      privateKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+      privateKey = (initial ?? createDeviceKey()).privateKey;
     }
     // This also upgrades an already existing private PEM before it can be used
     // by a managed application; no plaintext copy is staged at any point.

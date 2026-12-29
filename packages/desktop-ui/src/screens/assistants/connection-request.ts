@@ -13,7 +13,7 @@ import { openPolicy } from "./policy-page.js";
 import { NEEDS_ANSWER, newRule, writeNewRules, type Rules } from "./rules.js";
 import { RulesForm } from "./rules-form.js";
 import { expiry, Loaded, OwnerMessage, refusalCode, sentence } from "./shared.js";
-import { termRows } from "./terms.js";
+import { policyName, reviewingPolicy, termFacts } from "./terms.js";
 import { RequestScreen } from "./waiting.js";
 import type { App } from "../../app/app.js";
 
@@ -66,6 +66,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
   #levelName: string | undefined;
   #form: RulesForm | undefined;
   #progress: ConnectionProgress | undefined;
+  #denied = false;
 
   constructor(app: App, item: WaitingFor<"connection">) {
     super(app, item);
@@ -232,25 +233,24 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
     void this.#open();
   }
 
+  /** The page stays: once allowed to say what is left to do in the assistant, else to confirm. */
   protected override finished(answer: "approve" | "deny"): void {
-    // Once allowed, the page stays to say what is left to do in the assistant.
-    if (answer === "approve") return;
-    super.finished(answer);
-    this.app.run(
-      this.app.call("toast", { text: "The assistant was refused. Nothing was shared." }),
-    );
+    this.#denied = answer === "deny";
   }
 
   render(): UiNode {
     const { clientName } = this.item.request;
     const request = this.#shown.value?.found.request;
-    const over = this.#progress !== undefined;
+    const allowed = this.#progress !== undefined;
+    const over = allowed || this.#denied;
     return ui.page(
       {
         name: "connection-request",
-        title: over
+        title: allowed
           ? `${clientName} may use your library`
-          : `${clientName} wants to use your library`,
+          : this.#denied
+            ? `${clientName} was not connected`
+            : `${clientName} wants to use your library`,
         subtitle: over
           ? undefined
           : [
@@ -261,6 +261,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
               .join(" "),
         icon: agentIcon(this.app, clientName),
         width: "reading",
+        footer: over || this.gone || !request || !this.#form ? undefined : this.#decision(request),
       },
       this.trouble.render(),
       over ? this.#outcome() : this.gone ? this.answered() : this.#question(),
@@ -269,7 +270,12 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
 
   #outcome(): Children {
     return [
-      this.#progress?.render(),
+      this.#progress?.render() ??
+        ui.statusCard({
+          name: "connection-denied",
+          kind: "off",
+          title: "Connection denied. No access was granted.",
+        }),
       ui.stack(
         { direction: "horizontal", justify: "end" },
         ui.button({
@@ -282,13 +288,33 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
     ];
   }
 
+  #decision({ expiresAt }: ConnectionEnvelope["request"]): UiNode {
+    const problem = this.#problem;
+    return ui.stack(
+      { gap: "tight" },
+      ui.text({
+        name: "connection-request-problem",
+        text: problem || `${sentence(expiry(expiresAt))}.`,
+        style: "caption",
+        tone: "secondary",
+        align: "end",
+      }),
+      this.buttons(
+        {
+          approve: { name: "assistant-allow", title: "Allow" },
+          deny: { name: "assistant-deny", title: "Deny" },
+        },
+        problem === undefined,
+      ),
+    );
+  }
+
   #question(): Children {
     const shown = this.#shown.value;
     if (!shown || !this.#form) {
       return this.#shown.problem() ?? ui.skeleton({ shape: "rows", count: 4 });
     }
     const { request } = shown.found;
-    const problem = this.#problem;
     return [
       request.userCode &&
         ui.group(
@@ -301,25 +327,11 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
           }),
         ),
       this.#permissions(shown),
-      ui.text({
-        text: `${sentence(expiry(request.expiresAt))}.`,
-        style: "caption",
-        tone: "secondary",
-      }),
-      problem && ui.text({ name: "connection-request-problem", text: problem, tone: "secondary" }),
-      this.buttons(
-        {
-          approve: { name: "assistant-allow", title: "Allow" },
-          deny: { name: "assistant-deny", title: "Deny" },
-        },
-        problem === undefined,
-      ),
     ];
   }
 
   #permissions({ found, access }: Shown): Children {
     const choice = this.#choice!;
-    const policy = (id: string): void => openPolicy(this.app, id);
     const replaceable = this.#replaceable;
     const chosen = replaceable.find(({ id }) => id === this.#replaced);
     const level = this.#level;
@@ -332,6 +344,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
         ui.radioGroup({
           name: "connection-access",
           label: "What may it do?",
+          style: "plain",
           value: choice.kind === "level" ? `level:${choice.id}` : choice.kind,
           disabled: this.deciding,
           options: [
@@ -383,11 +396,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
               })),
               onChange: (id) => change(() => (this.#replaced = id))(),
             }),
-            chosen &&
-              ui.group(
-                { title: "It may do what that connection could" },
-                termRows(access, chosen.rules, "connection-term", policy),
-              ),
+            chosen && this.#terms(access, chosen.rules, "It may do what that connection could"),
           ]
         : ui.textRow({
             name: "connection-name",
@@ -396,8 +405,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
             disabled: this.deciding,
             onChange: (name) => change(() => (this.#name = name))(),
           }),
-      level &&
-        ui.group({ title: level.name }, termRows(access, level.rules, "connection-term", policy)),
+      level && this.#terms(access, level.rules, level.name),
       choice.kind === "new" && [
         found.connection &&
           ui.textRow({
@@ -410,5 +418,23 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
         this.#form!.render(this.deciding),
       ],
     ];
+  }
+
+  #terms(access: Access, rules: Rules, title: string): UiNode {
+    const policy = reviewingPolicy(rules);
+    return ui.group(
+      { title },
+      ui.card(
+        { padded: true },
+        termFacts(access, rules, "connection-terms"),
+        policy !== undefined &&
+          ui.button({
+            name: "connection-policy-open",
+            title: `Read “${policyName(access, policy)}”`,
+            style: "link",
+            onActivate: () => openPolicy(this.app, policy),
+          }),
+      ),
+    );
   }
 }

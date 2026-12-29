@@ -359,6 +359,8 @@ export function mountCloudPairingRoutes(
           requestId: z.string().uuid(),
           approve: z.boolean(),
           trustSignIn: z.boolean().optional(),
+          // The approver showed that the request's collector joins as well.
+          companion: z.boolean().optional(),
         })
         .strict(),
     ),
@@ -367,6 +369,7 @@ export function mountCloudPairingRoutes(
       await operate(({ pairing }) =>
         pairing.decide(value.requestId, value.approve, {
           ...(value.trustSignIn === undefined ? {} : { trustSignIn: value.trustSignIn }),
+          companion: value.companion === true,
         }),
       );
       return c.json({ ok: true });

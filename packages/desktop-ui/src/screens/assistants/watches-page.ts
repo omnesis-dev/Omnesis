@@ -357,7 +357,7 @@ export class WatchScreen extends Screen {
       this.#trouble.render(),
       this.#watch.problem(),
       this.#notice !== undefined &&
-        ui.statusCard({ name: "watch-notice", kind: "info", title: this.#notice }),
+        ui.statusCard({ name: "watch-notice", kind: "attention", title: this.#notice }),
       this.#state(watch),
       loaded
         ? this.#about(loaded)

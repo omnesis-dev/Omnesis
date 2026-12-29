@@ -32,6 +32,16 @@ const item = (from: ReturnType<typeof model>, id: TrayCommand) =>
   from.items.find((entry) => entry.id === id);
 
 describe("the tray", () => {
+  it("says whose library it is, while one is open", () => {
+    expect(model().items[0]).toMatchObject({ title: "Running locally", disabled: true });
+    expect(model({ home: false }).items[0]?.title).toBe("Connected to remote library");
+    expect(item(model({ open: false }), "location")).toBeUndefined();
+  });
+
+  it("gives every line a picture", () => {
+    expect(model().items.filter(({ symbol }) => symbol === undefined)).toEqual([]);
+  });
+
   it("says when everything was collected, and how much there is", () => {
     expect(model()).toMatchObject({
       status: { kind: "ready", label: "Last sync complete" },

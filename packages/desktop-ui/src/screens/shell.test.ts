@@ -118,12 +118,34 @@ describe("the tray", () => {
     library.on("PATCH", "/admin/sources/notes", ({ body }: { body: unknown }) => {
       Object.assign(rows[0]!, body);
     });
-    await open({ hasTray: true });
+    const notes: string[] = [];
+    await open({ hasTray: true }, { onNote: (line) => void notes.push(line) });
     await ui.act("tray", "choose", "pause");
     expect(rows.map(({ enabled }) => enabled)).toEqual([false, true]);
     expect(item("pause")?.title).toMatch(/^Resume/);
     await ui.act("tray", "choose", "pause");
     expect(rows[0]!.enabled).toBe(true);
+    expect(notes).toEqual([
+      "tray: chose pause",
+      "tray: pause toggle pauses",
+      "pause: 1 of 1 sources paused",
+      "tray: chose pause",
+      "tray: pause toggle resumes",
+      "resume: 1 of 1 sources resumed",
+    ]);
+  });
+
+  it("notes a pause chosen before a library is open, without acting", async () => {
+    const notes: string[] = [];
+    ({ app, ui } = await openTestApp(
+      { phase: "welcome" },
+      { hasTray: true },
+      { onNote: (line) => void notes.push(line) },
+    ));
+    // The menu offers no pause here; the choice stands for one made from a menu shown earlier.
+    await ui.act("tray", "choose", "pause");
+    expect(notes).toEqual(["tray: chose pause", "tray: pause toggle ignored, no library"]);
+    expect(library.to("PATCH", "/admin/sources/notes")).toHaveLength(0);
   });
 
   it("offers only what works while no library is open", async () => {
@@ -173,6 +195,22 @@ describe("closing the window", () => {
     });
     await shown(false);
     expect(told()).toHaveLength(1);
+  });
+
+  it("leaves a sign-in running until the browser is done with it", async () => {
+    let finish!: (state: LifecycleState) => void;
+    const signedOut: LifecycleState = { phase: "accountRequired", mode: "home", encrypted: true };
+    const opened = ({ app, ui } = await openTestApp(signedOut));
+    const root = () => ui.root!.props;
+    expect(root().keepsWorking).toBeFalsy();
+    opened.lifecycle.answers.set("connect", () => new Promise((resolve) => (finish = resolve)));
+    const signingIn = app.session.command("connect", { intent: "existing" });
+    await ui.settle();
+    expect(root().keepsWorking).toBe(true);
+    finish(readyState);
+    await signingIn;
+    await ui.settle();
+    expect(root()).toMatchObject({ layout: "library", keepsWorking: false });
   });
 
   it("names the tray icon only where the desktop shows one", async () => {
@@ -389,6 +427,42 @@ describe("a computer that runs out of space", () => {
     await ui.act("required-setup-action");
     expect(app.nav.place).toBe("setup");
     expect(ui.find("required-setup")).toBeUndefined();
+    // Settings shows it in its own words.
+    app.show("settings");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeUndefined();
+  });
+});
+
+describe("a source that needs its owner", () => {
+  beforeEach(() => {
+    library.on("GET", "/admin/sync/status", {
+      items: [
+        { sourceId: "notes", state: "synced" },
+        { sourceId: "mail", state: "needs-auth" },
+      ],
+    });
+  });
+
+  it("is reported above every page but Sources, which shows it itself", async () => {
+    await open();
+    expect(ui.get("required-setup").props.title).toBe("A source needs you");
+    app.show("sources");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeUndefined();
+    app.show("search");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeDefined();
+  });
+
+  it("holds nothing else back on Sources", async () => {
+    ({ app, ui } = await openTestApp({
+      ...readyState,
+      storageAdmission: { state: "blocked", validUntil: Number.MAX_SAFE_INTEGER },
+    }));
+    app.show("sources");
+    await ui.settle();
+    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
   });
 });
 
@@ -517,6 +591,49 @@ describe("a library that is already open", () => {
     expect(ui.page.id).toBe(id);
     // The kinds of source are read again, because this computer may only now offer its own.
     expect(library.to("GET", "/admin/source-descriptors").length).toBeGreaterThan(asked);
+  });
+
+  it("keeps the page when a joined computer reaches it on another port", async () => {
+    const joined: LifecycleState = {
+      ...start,
+      mode: "joined",
+      connection: { url: "http://127.0.0.1:41000", token: "own", deviceId: "d1" },
+    };
+    const { lifecycle } = ({ app, ui } = await openTestApp(joined));
+    app.show("sources");
+    await ui.settle();
+    await ui.act("add-source-empty");
+    const opened = app.library;
+    const { id } = ui.page;
+    const moved = { ...joined.connection!, url: "http://127.0.0.1:42000" };
+    lifecycle.state = { ...joined, connection: moved };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).toBe(opened);
+    expect(app.library.api.connection).toEqual(moved);
+    expect(ui.page.id).toBe(id);
+    // The same port may lead to another library after this computer joined that one.
+    lifecycle.state = {
+      ...joined,
+      connection: { ...moved, url: "http://127.0.0.1:43000", deviceId: "d2" },
+    };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).not.toBe(opened);
+  });
+
+  it("reads again what is shown when the owner comes back to the window", async () => {
+    ({ app, ui } = await openTestApp(start));
+    const focus = async (value: boolean) => {
+      ui.runtime.receive({ type: "app", name: "focus", value });
+      await ui.settle();
+    };
+    await focus(true);
+    const asked = library.to("GET", "/admin/sources").length;
+    await focus(false);
+    await focus(true);
+    // It was read a moment ago.
+    expect(library.to("GET", "/admin/sources")).toHaveLength(asked);
   });
 
   it("is replaced by one at another address", async () => {

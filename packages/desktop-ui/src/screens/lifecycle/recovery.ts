@@ -117,7 +117,7 @@ export class RecoveryScreen extends Screen {
       return [
         ui.statusCard({
           name: "recovery-elsewhere",
-          kind: "info",
+          kind: "off",
           title: `Managed on ${session.state?.homeName ?? "the computer that keeps your library"}`,
           message: "Create or replace the recovery key there.",
         }),
@@ -170,9 +170,7 @@ export class RecoveryScreen extends Screen {
       ({ status: { kind: ready ? "ready" : "attention" }, statusLeads: true }) as const;
     return [
       ui.group(
-        {
-          description: replacing ? "Your current key stays in place until you confirm." : undefined,
-        },
+        {},
         ui.row({
           name: "recovery-step-file",
           title: "1. Save the recovery file",
@@ -188,9 +186,6 @@ export class RecoveryScreen extends Screen {
         ui.row({
           name: "recovery-step-code",
           title: "2. Save the code somewhere else",
-          subtitleSpans: draft.revealed
-            ? [{ text: draft.value.recoveryCode, code: true }]
-            : undefined,
           ...step(draft.codeSaved),
           trailing: [
             ui.button({
@@ -210,6 +205,13 @@ export class RecoveryScreen extends Screen {
             }),
           ],
         }),
+        draft.revealed &&
+          ui.code({
+            name: "recovery-code",
+            text: draft.value.recoveryCode,
+            wrap: true,
+            copyable: false,
+          }),
         ui.row({
           name: "recovery-step-apart",
           title: "3. Keep them apart",
@@ -218,6 +220,7 @@ export class RecoveryScreen extends Screen {
         }),
         ui.checkRow({
           name: "recovery-separate",
+          plain: true,
           title: "I keep the code apart from the file",
           value: draft.separate,
           onChange: (value) => {
@@ -227,11 +230,16 @@ export class RecoveryScreen extends Screen {
         }),
       ),
       ui.stack(
-        { direction: "horizontal", justify: "end" },
+        { direction: "horizontal", justify: replacing ? "fill" : "end" },
+        replacing &&
+          ui.text({
+            tone: "secondary",
+            text: "Your current key stays in place until you confirm.",
+          }),
         ui.button({
           name: "recovery-confirm",
           title: "Confirm",
-          style: draft.fileSaved && draft.codeSaved ? "suggested" : "normal",
+          style: "suggested",
           busy: this.#working === "commit",
           disabled: !draft.fileSaved || !draft.codeSaved || !draft.separate || session.busy,
           onActivate: () => void this.#commit(draft),
@@ -258,20 +266,20 @@ export class RecoveryScreen extends Screen {
             onActivate: () => this.#app.run(this.#chooseFile()),
           }),
         }),
-        ui.textRow({
-          name: "recovery-import-code",
-          label: "Recovery code",
-          input: "secret",
-          value: this.#code,
-          disabled: session.busy,
-          onChange: (value) => {
-            this.#code = value;
-            this.changed();
-          },
-        }),
       ),
+      ui.textRow({
+        name: "recovery-import-code",
+        label: "Recovery code",
+        input: "secret",
+        value: this.#code,
+        disabled: session.busy,
+        onChange: (value) => {
+          this.#code = value;
+          this.changed();
+        },
+      }),
       ui.stack(
-        { direction: "horizontal", justify: "end", gap: "normal" },
+        { direction: "horizontal", justify: "fill", gap: "normal" },
         ui.button({
           name: "recovery-import-cancel",
           title: "Cancel",
@@ -288,7 +296,7 @@ export class RecoveryScreen extends Screen {
         ui.button({
           name: "recovery-import-confirm",
           title: "Restore Access",
-          style: this.#file ? "suggested" : "normal",
+          style: "suggested",
           busy: this.#working === "import",
           disabled:
             !this.#file || this.#code === "" || this.#code.length > MAX_CODE || session.busy,

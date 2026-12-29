@@ -34,11 +34,21 @@ internal abstract class WinView : INodeView
     /// <summary>The view is a row of a list, which stands close to its neighbours.</summary>
     public virtual bool IsRow => false;
 
+    /// <summary>The row and those next to it make one card, with a line between them.</summary>
+    public virtual bool Joins => false;
+
     /// <summary>The view takes all the height its page has, as an explanation in the middle of it does.</summary>
     public virtual bool FillsPage => false;
 
     /// <summary>The view takes the width others leave in a line.</summary>
     public virtual bool Grows => false;
+
+    /// <summary>Gives a row the corners of the card it belongs to.</summary>
+    /// <param name="first">Nothing of the card is above the row.</param>
+    /// <param name="last">Nothing of the card is below it.</param>
+    public virtual void Join(bool first, bool last)
+    {
+    }
 
     /// <summary>The view an element of a panel belongs to.</summary>
     public static WinView? Of(UIElement element) => (element as FrameworkElement)?.Tag as WinView;

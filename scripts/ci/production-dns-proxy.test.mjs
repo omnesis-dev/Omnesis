@@ -75,6 +75,50 @@ async function stop(owner) {
     throw error;
   }
 }
+
+function spawnProxy(config) {
+  try {
+    return spawnOwnedChildProcess(
+      process.platform === "win32" ? "python" : "python3",
+      [proxyScript, config],
+      { env: process.env },
+    );
+  } catch (error) {
+    retainScratch = ownedProcessCleanupReceipt(error) !== undefined;
+    throw error;
+  }
+}
+
+/** Starts the proxy on a port of its own: another program may hold the first one tried. */
+async function startProxy(config, settings, firstPort) {
+  const attempts = 5;
+  for (let attempt = 1; ; attempt++) {
+    const port =
+      attempt === 1 && firstPort ? firstPort : 20_000 + Math.floor(Math.random() * 12_000);
+    writeFileSync(config, JSON.stringify({ ...settings, listen_port: port }));
+    const owner = spawnProxy(config);
+    const output = createInterface({ input: owner.child.stdout });
+    let errors = "";
+    owner.child.stderr.setEncoding("utf8").on("data", (text) => (errors += text));
+    try {
+      await owner.ready;
+      await Promise.race([
+        once(output, "line").then(([line]) => expect(line).toBe("ready")),
+        owner.joined.then(() => {
+          throw new Error(`DNS proxy closed before readiness on port ${port}: ${errors}`);
+        }),
+      ]);
+      return { owner, port };
+    } catch (error) {
+      await stop(owner);
+      const portTaken = /address already in use|WinError 100(?:13|48)/iu.test(errors);
+      if (!portTaken || attempt === attempts) throw error;
+    } finally {
+      output.close();
+    }
+  }
+}
+
 afterEach(() => {
   if (scratch && !retainScratch) rmSync(scratch, { recursive: true, force: true });
   scratch = undefined;
@@ -87,43 +131,24 @@ describe("the Windows CI DNS proxy", () => {
     const upstream = await slowUpstream(300);
     const local = await slowUpstream(0);
     const localPort = local.address().port;
-    const port = 20_000 + Math.floor(Math.random() * 20_000);
     const config = join(scratch, "proxy.json");
     const record = join(scratch, "refusals.log");
-    writeFileSync(
-      config,
-      JSON.stringify({
+    let owner;
+    let port;
+    try {
+      ({ owner, port } = await startProxy(config, {
         upstream: ["127.0.0.1"],
         upstream_port: upstream.address().port,
-        listen_port: port,
         record,
         deny: ["omnesis.app"],
         local: { "relay.example.test": localPort },
-      }),
-    );
-    let owner;
-    try {
-      owner = spawnOwnedChildProcess(
-        process.platform === "win32" ? "python" : "python3",
-        [proxyScript, config],
-        { env: process.env },
-      );
+      }));
     } catch (error) {
-      retainScratch = ownedProcessCleanupReceipt(error) !== undefined;
       upstream.close();
       local.close();
       throw error;
     }
-    const output = createInterface({ input: owner.child.stdout });
-    owner.child.stderr.resume();
     try {
-      await owner.ready;
-      await Promise.race([
-        once(output, "line").then(([line]) => expect(line).toBe("ready")),
-        owner.joined.then(() => {
-          throw new Error("DNS proxy closed before readiness");
-        }),
-      ]);
       const answered = await ask(port, query(1, "first.example.org"), 5_000);
       expect(answered.readUInt16BE(0)).toBe(1);
 
@@ -147,10 +172,32 @@ describe("the Windows CI DNS proxy", () => {
       expect(asked).toEqual([]);
       expect(readFileSync(record, "utf8")).toMatch(/DNS query for relay\.omnesis\.app/u);
     } finally {
-      output.close();
       upstream.close();
       if (isOpen(local)) local.close();
       await stop(owner);
+    }
+  }, 30_000);
+
+  test("starts on another port when the first one is taken", async () => {
+    scratch = mkdtempSync(join(tmpdir(), "omnesis-dns-proxy-"));
+    const holder = await slowUpstream(0);
+    try {
+      const taken = holder.address().port;
+      const settings = {
+        upstream: [],
+        record: join(scratch, "refusals.log"),
+        deny: ["example.org"],
+      };
+      const { owner, port } = await startProxy(join(scratch, "proxy.json"), settings, taken);
+      try {
+        expect(port).not.toBe(taken);
+        const refused = await ask(port, query(1, "first.example.org"), 5_000);
+        expect(refused[3] & 0x0f).toBe(5);
+      } finally {
+        await stop(owner);
+      }
+    } finally {
+      holder.close();
     }
   }, 30_000);
 });
