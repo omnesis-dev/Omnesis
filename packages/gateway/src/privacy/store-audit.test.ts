@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordMcpToolInvocationAudit } from "../access/store.js";
 import { externalAnswerOwnerId } from "../access/corpus-authorization.js";
 import { runSchemaSetup } from "../data/schema.js";
+import { digestAnswerCandidate } from "./answer-citations.js";
 import {
   appendAnswerAuditEvents,
   auditDisplay,
@@ -896,6 +897,51 @@ integrations: fictional
     expect(detail?.payload).toMatchObject({ answer: candidate });
   });
 
+  it("compares a reduced answer that carries citations", () => {
+    const task = begin();
+    const candidate = "The rehearsal is on Thursday. Ring +1 (555) 010-0142.";
+    const answer = "The rehearsal is on Thursday.";
+    const citations = [
+      {
+        documentId: "doc_invented",
+        sourceType: "gmail",
+        title: "Rehearsal",
+        timestamp: "2026-05-14T09:00:00.000Z",
+      },
+    ];
+    const digest = digestAnswerCandidate(candidate, citations);
+    appendAnswerAuditEvents(db, [
+      {
+        id: "audit-cited-candidate",
+        taskId: task.taskId,
+        ownerId: "token:synthetic",
+        kind: "candidate_generated",
+        display: auditDisplay({ title: "Candidate inside Omnesis", text: candidate, digest }),
+        payload: {
+          candidateAnswer: candidate,
+          candidateCitations: citations,
+          candidateDigest: digest,
+        },
+        now: 150,
+      },
+    ]);
+    completeAnswerTask(db, {
+      taskId: task.taskId,
+      ownerId: "token:synthetic",
+      review,
+      now: 200,
+      outcome: {
+        kind: "reduce",
+        releaseId: "release-cited",
+        answer,
+        citations,
+        reductions: ["A phone number was removed."],
+        expectedDisclosureRevision: 0,
+      },
+    });
+    expect(releasedEvent(task.conversationId)?.answerComparison?.kind).toBe("diff");
+  });
+
   it("stops an approved release from reprinting the candidate it held", () => {
     const task = begin();
     const candidate = "The rehearsal is confirmed for Thursday afternoon.";
@@ -1067,57 +1113,60 @@ integrations: fictional
     });
   });
 
-  it("releases a detected credential only when its review carries the explicit one-time approval proof", () => {
-    const task = begin();
-    const candidate = "Bearer synthetic_token_value_1234567890";
-    completeAnswerTask(db, {
-      taskId: task.taskId,
-      ownerId: "token:synthetic",
-      review: {
-        ...review,
-        fallbackCause: "policy_requires_review",
-        credentialApprovalRequired: true,
-        findings: [
-          {
-            category: "bearer_token",
-            detailLevel: "original",
-            subject: "unknown",
-            disposition: "approval",
-            description: "A detected credential requires explicit approval for this request.",
-          },
-        ],
-      },
-      now: 200,
-      outcome: {
-        kind: "approval",
-        approvalId: "approval-credential",
-        candidateAnswer: candidate,
-        candidateCitations: [],
-        candidateDigest: digestCandidate(candidate),
-        releaseStatus: "released",
-        reductions: [],
-        expiresAt: 10_000,
-      },
-    });
+  it.each(["policy_requires_review", "request_failed", "low_confidence"] as const)(
+    "releases a detected credential only when its review carries the explicit one-time approval proof (%s)",
+    (fallbackCause) => {
+      const task = begin();
+      const candidate = "Bearer synthetic_token_value_1234567890";
+      completeAnswerTask(db, {
+        taskId: task.taskId,
+        ownerId: "token:synthetic",
+        review: {
+          ...review,
+          fallbackCause,
+          credentialApprovalRequired: true,
+          findings: [
+            {
+              category: "bearer_token",
+              detailLevel: "original",
+              subject: "unknown",
+              disposition: "approval",
+              description: "A detected credential requires explicit approval for this request.",
+            },
+          ],
+        },
+        now: 200,
+        outcome: {
+          kind: "approval",
+          approvalId: "approval-credential",
+          candidateAnswer: candidate,
+          candidateCitations: [],
+          candidateDigest: digestCandidate(candidate),
+          releaseStatus: "released",
+          reductions: [],
+          expiresAt: 10_000,
+        },
+      });
 
-    expect(
-      resolvePrivacyApproval(db, {
-        approvalId: "approval-credential",
-        action: "approve",
-        requestContext: resolutionRequest,
+      expect(
+        resolvePrivacyApproval(db, {
+          approvalId: "approval-credential",
+          action: "approve",
+          requestContext: resolutionRequest,
+          releaseId: "release-credential",
+          now: 300,
+        }),
+      ).toMatchObject({
+        status: "released",
         releaseId: "release-credential",
-        now: 300,
-      }),
-    ).toMatchObject({
-      status: "released",
-      releaseId: "release-credential",
-      answer: candidate,
-    });
-    expect(
-      db.prepare("SELECT reductions_json FROM answer_tasks WHERE id = ?").get(task.taskId),
-    ).toEqual({ reductions_json: "[]" });
-    expect(db.prepare("SELECT * FROM answer_workflow_grants").all()).toEqual([]);
-  });
+        answer: candidate,
+      });
+      expect(
+        db.prepare("SELECT reductions_json FROM answer_tasks WHERE id = ?").get(task.taskId),
+      ).toEqual({ reductions_json: "[]" });
+      expect(db.prepare("SELECT * FROM answer_workflow_grants").all()).toEqual([]);
+    },
+  );
 
   it("hard-deletes trusted content and tombstones the conversation id", () => {
     const task = begin();

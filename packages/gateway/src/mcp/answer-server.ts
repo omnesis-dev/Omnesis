@@ -463,8 +463,14 @@ export function answerToolResult(
       },
     ],
     structuredContent: watch ? { ...result, watch } : result,
-    ...(profile ? { _meta: { [ANSWER_PROFILE_META_KEY]: profile } } : {}),
+    // Which tools ran and how much they produced describe the answer itself, so
+    // they leave only with one that was released.
+    ...(profile && isReleased(result) ? { _meta: { [ANSWER_PROFILE_META_KEY]: profile } } : {}),
   };
+}
+
+function isReleased(result: { status: string }): boolean {
+  return result.status === "released" || result.status === "released_with_reductions";
 }
 
 /** The watch a firing belongs to, as text after the answer. */
@@ -569,6 +575,8 @@ export function safeAnswerErrorMessage(error: unknown): string {
     if (isFiringErrorCode(error.code)) return FIRING_ERROR_MESSAGES[error.code];
     if (error.status === 401)
       return "Omnesis rejected this MCP credential. Reauthorize the principal and try again.";
+    if (error.code === "ANSWER_ACCESS_CHANGED")
+      return "Omnesis could not confirm that everything this answer read is still allowed for this connection, so it was not released. Start a fresh request, or ask a narrower question.";
     if (error.status === 403) return "This principal grant does not allow Omnesis Answer.";
     if (error.status === 404)
       return "The requested Omnesis Answer task is unavailable. Ensure the task belongs to this principal.";

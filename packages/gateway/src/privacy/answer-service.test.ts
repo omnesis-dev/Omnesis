@@ -932,6 +932,32 @@ describe("AnswerService", () => {
       expect(notify).not.toHaveBeenCalled();
     });
 
+    it("releases it to a caller that has no way to ask for approval", async () => {
+      const { service } = makeService([
+        reduce("The lead singer confirmed Thursday"),
+        reduce("Someone confirmed Thursday"),
+        { decision: "allow" },
+      ]);
+      await expect(service.answer({ ...request, approvalMode: "never" })).resolves.toMatchObject({
+        status: "released_with_reductions",
+        answer: "Someone confirmed Thursday",
+      });
+    });
+
+    it("releases it when each review names one more kind of detail", async () => {
+      const { service } = makeService([
+        reduce("Without the address"),
+        reduce("Without the links"),
+        reduce("Without the amounts"),
+        reduce("Without the flight numbers"),
+        { decision: "allow" },
+      ]);
+      await expect(service.answer({ ...request, approvalMode: "never" })).resolves.toMatchObject({
+        status: "released_with_reductions",
+        answer: "Without the flight numbers",
+      });
+    });
+
     it("applies a further reduction that only changes a citation", async () => {
       const citation = { documentId: "doc_budget", sourceType: "gmail", title: "Q4 budget review" };
       const dated = { ...citation, timestamp: 1_000 };
@@ -969,8 +995,8 @@ describe("AnswerService", () => {
     it.each([
       {
         label: "after a bounded number of reductions",
-        decisions: [reduce("First"), reduce("Second"), reduce("Third"), reduce("Fourth")],
-        held: "Third",
+        decisions: Array.from({ length: 7 }, (_, index) => reduce(`Reduction ${index + 1}`)),
+        held: "Reduction 6",
       },
       {
         label: "at once when the reviewer returns the same text",
@@ -1189,6 +1215,46 @@ describe("AnswerService", () => {
         releasedTurns: 1,
         releasedCharacters: 24,
       },
+    });
+  });
+
+  it("holds the reduced answer when the workflow's disclosure keeps changing", async () => {
+    const direct = directWriteGate(db);
+    let revision = 0;
+    const writeGate: AnswerServiceDeps["writeGate"] = {
+      ...direct,
+      completeAnswerTask: async (input) => {
+        if (input.outcome.kind === "release" || input.outcome.kind === "reduce") {
+          revision += 1;
+          db.prepare(
+            `UPDATE answer_workflow_disclosure SET revision = ?
+              WHERE workflow_id = (SELECT workflow_id FROM answer_tasks WHERE id = ?)`,
+          ).run(revision, input.taskId);
+        }
+        return direct.completeAnswerTask(input);
+      },
+    };
+    const reduced = "The rehearsal is on Thursday.";
+    const round = [
+      {
+        decision: "reduce" as const,
+        reducedAnswer: reduced,
+        reducedCitations: [],
+        reductions: ["A phone number was removed."],
+      },
+      { decision: "allow" as const },
+    ];
+    const { service } = makeService([...round, ...round, ...round, ...round], {
+      candidate: "The rehearsal is on Thursday. Call +1 (555) 010-0142.",
+      writeGate,
+    });
+
+    await expect(service.answer(request)).resolves.toMatchObject({ status: "approval_required" });
+    expect(
+      db.prepare("SELECT candidate_answer, reductions_json FROM answer_approvals").get(),
+    ).toEqual({
+      candidate_answer: reduced,
+      reductions_json: JSON.stringify(["A phone number was removed."]),
     });
   });
 
