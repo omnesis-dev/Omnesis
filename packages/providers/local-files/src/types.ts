@@ -46,6 +46,31 @@ export interface LocalFileState {
   skipped?: string;
   /** Wall-clock ms when the skip was recorded. */
   skippedAt?: number;
+  /**
+   * Set while the file is gone from a folder that read in full: its identity
+   * is kept in case it returns, and its document is left out of every
+   * snapshot. `since` is when it was first missed under the current reading of
+   * its disk, and `diskAway` that the disk holding it may not be there.
+   */
+  missing?: { since: number; diskAway: boolean };
+}
+
+/**
+ * How long a file must have been gone, between two scans that both read its
+ * folder in full, before its document is deleted. Longer than a save or a sync
+ * program takes to put a file back, shorter than the source's own interval.
+ */
+export const DELETION_CONFIRM_MS = 10 * 60 * 1000;
+
+/** Documents one page deletes, so a cleared-out folder is not one long write. */
+export const DELETIONS_PER_PAGE = 500;
+
+/** How long an emptied folder is worth pointing out. */
+export const HELD_NOTICE_MS = 48 * 60 * 60 * 1000;
+
+/** The same file and identity, with nothing read from it yet. */
+export function toReadAgain(state: LocalFileState): LocalFileState {
+  return { ...state, mtime: -1, contentHash: "", skipped: undefined, skippedAt: undefined };
 }
 
 /**

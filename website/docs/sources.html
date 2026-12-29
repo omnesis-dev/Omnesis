@@ -1698,9 +1698,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           </li>
           <li>
             <strong>Deletion, folder by folder.</strong> A file removed from disk leaves the index
-            only once a scan has read its folder from end to end. A folder that could not be read —
-            an unmounted drive, a changed permission — is left alone until it can be, and the other
-            folders are unaffected. Remove the source to purge everything at once.
+            once two scans, at least ten minutes apart, have read its folder from end to end without
+            finding it: usually within about an hour, since the source syncs hourly and after a
+            change. Until then the source's page counts the files on their way out, and one that
+            returns keeps its document. A folder that could not be read — an unmounted drive, a
+            changed permission — is left alone until it can be, and the other folders are
+            unaffected.
+          </li>
+          <li>
+            <strong>A folder that looks empty.</strong> A folder with nothing left in it, or whose
+            files were on a disk that is no longer there, may only be a disconnected drive. Its
+            files stay in search for at least a day by default (<a href="operating"
+              ><code>gateway.snapshotAbsence</code></a
+            >), longer when there are thousands, and the source's page says so. Remove the source to
+            purge everything at once.
           </li>
           <li>
             <strong>A file that will not open.</strong> A file or folder closed to your account, or

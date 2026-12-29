@@ -200,7 +200,7 @@ describe("local-files, a text longer than one document carries", () => {
     rmSync(join(root, "log.txt"));
     const result = await instance.sync(first.cursor);
     expect(result.presentExternalIds).toEqual([kept]);
-    expect(stateAt(result, "log.txt")).toBeUndefined();
+    expect(stateAt(result, "log.txt")?.missing).toBeDefined();
   });
 
   test("a renamed file keeps its ids, parts included", async () => {

@@ -84,6 +84,30 @@ test("successful sources display persistent warning age and remedy", () => {
   expect(out).toContain("Example enumeration incomplete");
   expect(out).toContain("1970-01-01T00:00:01.000Z");
   expect(out).toContain("Check the example folder permission.");
+  expect(out).toContain("⚠ Example enumeration incomplete");
+});
+
+test("a source's informational note is not shown as a warning", () => {
+  const out = captureRender({
+    ...baseData(),
+    statuses: [
+      statusRow({
+        state: "idle",
+        issues: [
+          {
+            scope: "item",
+            kind: "unknown",
+            severity: "info",
+            count: 2,
+            message: "Example work in progress",
+            since: 1000,
+          },
+        ],
+      }),
+    ],
+  });
+  expect(out).toContain("ℹ Example work in progress");
+  expect(out).not.toContain("⚠");
 });
 
 describe("renderStatus count column", () => {
