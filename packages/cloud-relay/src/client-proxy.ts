@@ -5,12 +5,19 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { type Duplex } from "node:stream";
 import { Socket, type AddressInfo } from "node:net";
-import { parseWebSocketAuthProtocolHeader, WS_AUTH_PROTOCOL_PREFIX } from "@omnesis/core";
+import {
+  createLogger,
+  parseWebSocketAuthProtocolHeader,
+  toErrorMessage,
+  WS_AUTH_PROTOCOL_PREFIX,
+} from "@omnesis/core";
 import { connectPreferredGateway, type DirectCandidate } from "./direct-path.js";
 import { connectOrigin, forwardHttp, forwardUpgrade, relayOrigin } from "./network.js";
 import { rejectUpgrade, validateTarget } from "./server.js";
 import { HttpUpstreamPool } from "./http-upstream-pool.js";
 import type { AdaptiveGatewayPath } from "./adaptive-path.js";
+
+const log = createLogger("cloud-relay:client");
 
 /**
  * How long the adapter holds bytes the route will not take before it gives the connection up.
@@ -204,7 +211,9 @@ export function createRelayClientProxy(
       }
       req.headers["x-omnesis-connection-path"] = path;
       forwardHttp(req, res, lease, gateway.host);
-    })().catch(() => {
+    })().catch((error: unknown) => {
+      if (!controller.signal.aborted)
+        log.warn(`Relay adapter could not open a route for a request: ${toErrorMessage(error)}`);
       res.writeHead(502);
       res.end();
     });

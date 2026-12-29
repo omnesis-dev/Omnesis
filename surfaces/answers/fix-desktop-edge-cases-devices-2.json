@@ -1,0 +1,6 @@
+{
+  "journeys": ["devices"],
+  "owed": {
+    "macos": "Say when stopping has to wait for the library's computer, offer Stop Collecting beside Reconnect, and say that collecting can be turned on again. The open pull request fix/mac-stuck-journeys brings these to DesktopCollectingView.swift."
+  }
+}

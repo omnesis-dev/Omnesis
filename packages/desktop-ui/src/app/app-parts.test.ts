@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { LibraryRefusal } from "../library/api.js";
 import { failureText } from "./failures.js";
 import {
   backupFileProblem,
@@ -62,6 +63,13 @@ describe("failure wording", () => {
     ["Could not open /home/maya/file.", false],
   ])("%s", (text, shown) => {
     expect(failureText(new Error(text), "Other.")).toBe(shown ? text : "Other.");
+  });
+
+  it("says that the library’s computer is full, without the library’s figures", () => {
+    const full = (text: string) =>
+      failureText(new LibraryRefusal(507, undefined, text, {}), "Other.");
+    expect(full("need ~4.8 MB, but only 0 B is free in S:\\Data")).toContain("enough free space");
+    expect(full("Storage limit reached.")).toBe("Storage limit reached.");
   });
 });
 

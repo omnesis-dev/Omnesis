@@ -1063,6 +1063,9 @@ export class DesktopCoordinator {
     } catch (error) {
       await this.closeTransport();
       if (signal.aborted) throw error;
+      log.warn(
+        `The connection to the library on the other computer was dropped: ${(error as Error).message}`,
+      );
       if (desktopInteractiveGrantRejected(error)) return desktopInteractiveRepairState;
       return {
         phase: "waiting",
