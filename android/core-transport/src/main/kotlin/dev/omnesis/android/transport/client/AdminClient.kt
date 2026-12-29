@@ -182,10 +182,10 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
 
     override suspend fun pairingApprovals(): GatewayPairingApprovals = http.getJson("admin/cloud-pairing/requests")
 
-    override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) {
+    override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) {
         http.postJson<GatewayPairingApprovalDecision, OkResponse>(
             "admin/cloud-pairing/decision",
-            GatewayPairingApprovalDecision(requestId, approve, trustSignIn.takeIf { it }),
+            GatewayPairingApprovalDecision(requestId, approve, trustSignIn.takeIf { it }, companion.takeIf { it }),
         )
     }
 
@@ -209,10 +209,10 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
     override suspend fun pairingApprovalCeremony(requestId: String): GatewayPasskeyCeremony =
         http.postJson("devices/account/approval/options", GatewayPairingApprovalCeremonyRequest(requestId))
 
-    override suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean) {
+    override suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean, companion: Boolean) {
         http.postJson<GatewayPairingPasskeyApproval, OkResponse>(
             "devices/account/approval",
-            GatewayPairingPasskeyApproval(requestId, proof, trustSignIn.takeIf { it }),
+            GatewayPairingPasskeyApproval(requestId, proof, trustSignIn.takeIf { it }, companion.takeIf { it }),
         )
     }
 

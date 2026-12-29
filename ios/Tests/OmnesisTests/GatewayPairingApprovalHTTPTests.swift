@@ -53,6 +53,32 @@ final class GatewayPairingApprovalHTTPTests: XCTestCase {
         XCTAssertEqual(bodies[1]["trustSignIn"] as? Bool, true)
     }
 
+    func testAComputerThatBringsItsCollectorIsApprovedWithIt() async throws {
+        let session = ApprovalHTTPSession()
+        session.response = #"{"items":[{"requestId":"00000000-0000-4000-8000-000000000901","kind":"cli","name":"Studio desktop","#
+            + #""status":"pending","verificationCode":"465 774","expiresAt":1100000,"#
+            + #""companion":{"kind":"collector","name":"Studio desktop"}}]}"#
+        let client = try AdminClient(
+            baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")),
+            token: "synthetic-token",
+            session: session
+        )
+        let rows = try await client.pairingApprovalRequests()
+        let computer = try XCTUnwrap(rows.first)
+        XCTAssertEqual(computer.companion?.kind, "collector")
+        try await client.answerPairingRequest(computer, approve: true)
+        try await client.answerPairingRequest(computer, approve: false)
+        var phone = computer
+        phone.companion = nil
+        try await client.answerPairingRequest(phone, approve: true)
+        let bodies = try session.requests.dropFirst().map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])
+        }
+        XCTAssertEqual(bodies[0]["companion"] as? Bool, true)
+        XCTAssertNil(bodies[1]["companion"])
+        XCTAssertNil(bodies[2]["companion"])
+    }
+
     private final class ApprovalHTTPSession: URLSessionLike, @unchecked Sendable {
         var requests: [URLRequest] = []
         var response: String?

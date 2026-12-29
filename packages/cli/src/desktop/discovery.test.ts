@@ -3,7 +3,8 @@
 
 import { expect, test, vi } from "vitest";
 import { discoverDesktopHomes } from "./discovery.js";
-import type { authorizeAccountDesktop, listAccountGateways } from "@omnesis/cloud-relay";
+import { desktopInteractiveName } from "./enrollment.js";
+import type { listAccountGateways, signInAccountDevice } from "@omnesis/cloud-relay";
 
 function fixture() {
   const controller = new AbortController();
@@ -21,16 +22,20 @@ function fixture() {
     accountId: "a".repeat(64),
     expiresAt: Math.floor(Date.now() / 1000) + 300,
   };
-  const authorize = vi.fn<typeof authorizeAccountDesktop>().mockResolvedValue(authorization);
+  const signedIn = { authorization } as Awaited<ReturnType<typeof signInAccountDevice>>;
+  const signIn = vi.fn<typeof signInAccountDevice>().mockResolvedValue(signedIn);
   const list = vi.fn<typeof listAccountGateways>().mockResolvedValue([]);
-  return { controller, options, authorization, authorize, list };
+  return { controller, options, authorization, signedIn, signIn, list };
 }
 
 test("only a successful empty account directory permits setting up the first home", async () => {
   const f = fixture();
   expect(await discoverDesktopHomes(f.options, f)).toEqual({ kind: "no-home" });
-  expect(f.authorize.mock.calls[0]![0]).toMatchObject({ kind: "cli", name: "fictional-mac" });
-  expect(f.authorize.mock.calls[0]![0].nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  // The app's own name, since the sign-in goes on to pair it.
+  expect(f.signIn.mock.calls[0]![0]).toMatchObject({
+    kind: "cli",
+    name: desktopInteractiveName("fictional-mac"),
+  });
   expect(f.list.mock.calls[0]![0].token).toBe(f.authorization.discoveryToken);
 });
 
@@ -44,12 +49,16 @@ test("an offline existing home remains a home rather than starting another index
     },
   ];
   f.list.mockResolvedValue(homes);
-  expect(await discoverDesktopHomes(f.options, f)).toEqual({ kind: "homes", homes });
+  expect(await discoverDesktopHomes(f.options, f)).toEqual({
+    kind: "homes",
+    homes,
+    signIn: f.signedIn,
+  });
 });
 
 test("failed sign-in or directory outage never looks like an empty account", async () => {
   const f = fixture();
-  f.authorize.mockRejectedValueOnce(new Error("Sign-in unavailable"));
+  f.signIn.mockRejectedValueOnce(new Error("Sign-in unavailable"));
   await expect(discoverDesktopHomes(f.options, f)).rejects.toThrow("Sign-in unavailable");
   expect(f.list).not.toHaveBeenCalled();
   f.list.mockRejectedValue(new Error("Directory unavailable"));
@@ -79,6 +88,6 @@ test("rejects non-origin destinations before opening sign-in", async () => {
   ]) {
     const f = fixture();
     await expect(discoverDesktopHomes({ ...f.options, relayUrl }, f)).rejects.toThrow();
-    expect(f.authorize).not.toHaveBeenCalled();
+    expect(f.signIn).not.toHaveBeenCalled();
   }
 });

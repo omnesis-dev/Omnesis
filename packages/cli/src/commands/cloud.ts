@@ -89,6 +89,7 @@ export async function decideCloudPairing(
   code?: string,
 ): Promise<void> {
   const { gatewayJson } = await import("../utils.js");
+  let companion = false;
   if (action === "list" || action === "approve") {
     const result = z
       .object({
@@ -100,6 +101,7 @@ export async function decideCloudPairing(
             status: z.string(),
             verificationCode: pairingCodeSchema,
             expiresAt: z.number().int(),
+            companion: z.object({ kind: z.string() }).optional(),
           }),
         ),
       })
@@ -107,7 +109,7 @@ export async function decideCloudPairing(
     if (action === "list") {
       for (const row of result.items)
         process.stdout.write(
-          `${row.requestId} ${JSON.stringify(row.name)} ${row.kind} ${row.status} ${row.verificationCode}\n`,
+          `${row.requestId} ${JSON.stringify(row.name)} ${row.kind} ${row.status} ${row.verificationCode}${row.companion ? " (also collects from that computer)" : ""}\n`,
         );
       return;
     }
@@ -119,14 +121,23 @@ export async function decideCloudPairing(
         "The code does not match the requesting device; pairing refused",
         EXIT_USER_ERROR,
       );
+    companion = row.companion !== undefined;
   }
   const requestId = z.string().uuid().parse(id);
   await gatewayJson("/admin/cloud-pairing/decision", {
     method: "POST",
-    body: JSON.stringify({ requestId, approve: action === "approve" }),
+    body: JSON.stringify({
+      requestId,
+      approve: action === "approve",
+      ...(companion ? { companion: true } : {}),
+    }),
   });
   process.stdout.write(
-    action === "approve" ? "Device pairing approved.\n" : "Device pairing denied.\n",
+    action === "deny"
+      ? "Device pairing denied.\n"
+      : companion
+        ? "Device pairing approved. It can also collect sources from that computer.\n"
+        : "Device pairing approved.\n",
   );
 }
 

@@ -374,7 +374,7 @@ struct DesktopDeviceJoinCard: View {
         DesktopStatusCard(
             kind: .attention,
             title: "\(request.name) wants to use your library",
-            message: "Approve only if you are setting it up now and it shows \(request.verificationCode).",
+            message: Self.message(request),
             icon: AnyView(DesktopIdentityIcon(art: DesktopDeviceIcon.art(kind: request.kind, name: request.name), size: 26))
         ) {
             DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
@@ -384,6 +384,11 @@ struct DesktopDeviceJoinCard: View {
                 try await decide(true)
             }
         }
+    }
+
+    static func message(_ request: GatewayPairingApprovalRequest) -> String {
+        let compare = "Approve only if you are setting it up now and it shows \(request.verificationCode)."
+        return request.companion == nil ? compare : "\(compare) \(PairingApprovalPresentation.alsoCollects)"
     }
 
     /// Sends the answer. A refusal throws so the button shows it failed; the list's notice says why.

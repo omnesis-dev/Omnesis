@@ -5,10 +5,10 @@ import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promis
 import { randomBytes, randomUUID, X509Certificate } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as desktop from "./account-desktop-client.js";
 import * as network from "./network.js";
-import { pairAccountDevice } from "./account-device-pairing.js";
+import { pairAccountDevice, signInAccountDevice } from "./account-device-pairing.js";
 import {
   gatewayBindingSchema,
   certificateFingerprint,
@@ -17,6 +17,7 @@ import {
 } from "./gateway-binding.js";
 import { tlsSpkiFingerprint } from "./pinned-key.js";
 import {
+  companionEnrollmentTranscript,
   enrollmentNonce,
   enrollmentSignatureTranscript,
   pairingCodeCommitment,
@@ -54,7 +55,9 @@ function setup(kind: "cli" | "collector" = "cli") {
   let nonce = "",
     code = "",
     approved = false,
-    immediate = false;
+    immediate = false,
+    companions = false,
+    refuseCollector = false;
   // The stand-in gateway's nonce, and the challenge that commits to it.
   const codeNonce = randomBytes(32).toString("base64url");
   const challenge = pairingCodeCommitment(codeNonce);
@@ -90,7 +93,11 @@ function setup(kind: "cli" | "collector" = "cli") {
     expect(binding).toEqual(candidate);
     if (path === "/devices/account/challenge") {
       expect(body).toEqual({});
-      return { challenge, expiresAt: Date.now() + 120_000 };
+      return {
+        challenge,
+        expiresAt: Date.now() + 120_000,
+        ...(companions ? { companion: true } : {}),
+      };
     } else if (path === "/devices/account/request") {
       const value = body as {
         requestId: string;
@@ -128,10 +135,15 @@ function setup(kind: "cli" | "collector" = "cli") {
     } else if (path === "/devices/account/poll") approved = true;
     else if (path === "/devices/pair") {
       expect(approved).toBe(true);
+      if (refuseCollector && (body as { pairingCode: string }).pairingCode === "collector-code")
+        throw new Error("Fictional refusal");
       return {
         token: "stable-device-credential",
         device: { id: randomUUID(), kind },
         scopes: ["read:all"],
+        ...((body as { pairingCode: string }).pairingCode === "collector-code"
+          ? { token: "collector-credential", device: { id: randomUUID(), kind: "collector" } }
+          : {}),
       };
     } else if (path === "/devices/direct-candidates") return { version: 1, candidates: [] };
     else throw new Error("Unexpected endpoint");
@@ -141,6 +153,7 @@ function setup(kind: "cli" | "collector" = "cli") {
       codeNonce,
       expiresAt: Date.now() + 60_000,
       ...(approved ? { pairingCode: "approved-only-code" } : {}),
+      ...(approved && requests.at(-1)?.companion ? { companionPairingCode: "collector-code" } : {}),
     };
   });
   const selectGateway = vi.fn(async () => candidate.gatewayId),
@@ -153,6 +166,12 @@ function setup(kind: "cli" | "collector" = "cli") {
     approveImmediately() {
       immediate = true;
     },
+    /** A gateway that lets a computer's collector join with it, and may still refuse one. */
+    takeCompanions(options: { refuse?: boolean } = {}) {
+      companions = true;
+      refuseCollector = options.refuse ?? false;
+    },
+    challenge,
     identity,
     selected,
     authorize,
@@ -627,4 +646,122 @@ test("a desktop can require a prior choice to be checked even if only one home r
   await expect(f.run({ confirmSingleGateway: true })).rejects.toThrow("The selected home changed");
   expect(f.selectGateway).toHaveBeenCalledOnce();
   expect(f.gatewayJson).not.toHaveBeenCalled();
+});
+
+describe("a computer that also collects", () => {
+  const collector = () => ({
+    name: "Fictional computer",
+    deviceKeyFile: join(directory, "collector.key"),
+  });
+
+  test("joins with its collector in one sign-in and one approval", async () => {
+    const f = setup();
+    f.takeCompanions();
+    const result = await f.run({ collector: collector() });
+    expect(f.authorize).toHaveBeenCalledOnce();
+    expect(f.confirm).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ kind: "cli", token: "stable-device-credential" });
+    expect(result.companion).toMatchObject({
+      kind: "collector",
+      token: "collector-credential",
+      homeName: "Fictional home",
+      gatewayUrl: result.gatewayUrl,
+      gatewayFingerprint: result.gatewayFingerprint,
+    });
+    const request = f.requests[0] as {
+      requestId: string;
+      deviceKey: DeviceKeyEvidence;
+      companion: { name: string; publicKey: string; signature: string; endorsement: string };
+    };
+    const transcript = companionEnrollmentTranscript({
+      requestId: request.requestId,
+      gatewaySpkiFingerprint: tlsSpkiFingerprint(candidate.certificate),
+      challenge: f.challenge,
+      devicePublicKey: request.deviceKey.publicKey,
+      companionName: "Fictional computer",
+      companionPublicKey: request.companion.publicKey,
+    });
+    const { companion } = request;
+    expect(verifyDeviceSignature(companion.publicKey, transcript, companion.signature)).toBe(true);
+    expect(
+      verifyDeviceSignature(request.deviceKey.publicKey, transcript, companion.endorsement),
+    ).toBe(true);
+  });
+
+  test("asks a gateway that does not take one for the app alone", async () => {
+    const f = setup();
+    const result = await f.run({ collector: collector() });
+    // Such a gateway refuses a request with a field it does not know.
+    expect(f.requests[0]).not.toHaveProperty("companion");
+    expect(result.token).toBe("stable-device-credential");
+    expect(result).not.toHaveProperty("companion");
+  });
+
+  test("signs the collector's name as the gateway reads it", async () => {
+    const f = setup();
+    f.takeCompanions();
+    const result = await f.run({ collector: { ...collector(), name: "Fictional computer " } });
+    expect(f.requests[0]).toMatchObject({ companion: { name: "Fictional computer" } });
+    expect(result.companion).toBeDefined();
+  });
+
+  test("keeps the app's own pairing when the collector is refused", async () => {
+    const f = setup();
+    f.takeCompanions({ refuse: true });
+    const result = await f.run({ collector: collector() });
+    expect(result.token).toBe("stable-device-credential");
+    expect(result).not.toHaveProperty("companion");
+  });
+});
+
+describe("a sign-in made before the library was chosen", () => {
+  const prepare = (f: ReturnType<typeof setup>, name = "Fictional terminal") =>
+    signInAccountDevice(
+      {
+        relayUrl: "https://relay.example.test",
+        kind: "cli",
+        name,
+        signal: new AbortController().signal,
+      },
+      { authorize: f.authorize },
+    );
+
+  test("joins it without another one, and its key becomes the install's", async () => {
+    const f = setup();
+    const signIn = await prepare(f);
+    await expect(stat(f.deviceKeyFile)).rejects.toThrow();
+    expect((await f.run({ signIn })).token).toBe("stable-device-credential");
+    expect(f.authorize).toHaveBeenCalledOnce();
+    expect(f.requests[0]).toMatchObject({
+      requestId: signIn.request.requestId,
+      deviceKey: { publicKey: signIn.deviceKey.publicKey },
+    });
+    // The next one is a new request under the same key.
+    await f.run();
+    expect(f.authorize).toHaveBeenCalledTimes(2);
+    expect(f.requests[1]).toMatchObject({ deviceKey: { publicKey: signIn.deviceKey.publicKey } });
+    expect(f.requests[1]!.requestId).not.toBe(signIn.request.requestId);
+  });
+
+  test("is made again when it is about to end, or names another key or name", async () => {
+    const ending = setup();
+    const signIn = await prepare(ending);
+    const authorization = { ...signIn.authorization, expiresAt: vectors.clock + 10 };
+    await ending.run({ signIn: { ...signIn, authorization } });
+    expect(ending.authorize).toHaveBeenCalledTimes(2);
+
+    // The install kept a key by now, which the new sign-in does not name.
+    const other = setup();
+    await other.run();
+    other.authorize.mockClear();
+    await other.run({ signIn: await prepare(other) });
+    expect(other.authorize).toHaveBeenCalledTimes(2);
+
+    const renamed = setup();
+    await renamed.run({
+      signIn: await prepare(renamed, "Another terminal"),
+      deviceKeyFile: join(directory, "renamed.key"),
+    });
+    expect(renamed.authorize).toHaveBeenCalledTimes(2);
+  });
 });

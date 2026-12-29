@@ -112,6 +112,7 @@ export const access = {
   "access.pairingReq.signIn.passkey": "passkeyでサインイン",
   "access.pairingReq.wantsToConnect": "{name}が接続を求めています",
   "access.pairingReq.revokedBefore": "このデバイスは以前削除されています。手元に戻っている場合にのみ承認してください。",
+  "access.pairingReq.alsoCollects": "承認すると、そのコンピューターのソースも収集できるようになります。",
   "access.pairingReq.showCodeQuestion": "{name}にこのコードが表示されていますか?",
   "access.pairingReq.otherGoogleAccount": "これは接続に使ったGoogleアカウントではありません。",
   "access.pairingReq.rememberApple": "このApple Accountを記憶する",
