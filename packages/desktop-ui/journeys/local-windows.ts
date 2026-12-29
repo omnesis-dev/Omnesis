@@ -28,7 +28,7 @@ import {
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -197,6 +197,7 @@ async function start(state: string, kind: string): Promise<void> {
 
 /** The interface's process, with every folder of a new computer when the journey starts on one. */
 function runInterface(home: string, kind: string): Promise<number> {
+  const state = dirname(home);
   const env = { ...process.env };
   const pages = {
     library: "scripts/preview.ts",
