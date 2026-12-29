@@ -13,7 +13,6 @@ const apiMocks = vi.hoisted(() => ({
   forgetDevice: vi.fn(),
   getDeviceForgetImpact: vi.fn(async () => ({ sources: [], fingerprint: "fictional-impact" })),
   getFleetDoctor: vi.fn(async () => ({ devices: [] })),
-  getNetworkIdentities: vi.fn(async () => ({ items: [] })),
   getDoctorReport: vi.fn(),
   listDevices: vi.fn(async () => ({ items: [] })),
   getAccessOverview: vi.fn(async () => ({ levels: [] })),
@@ -44,7 +43,6 @@ import { ANDROID_OPT_IN_URL, ANDROID_PLAY_URL, ANDROID_TESTER_GROUP_URL } from "
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   agentConnectCommands,
-  agentGatewayUrl,
   DeviceCard,
   DeviceHealth,
   DeviceRevocationImpact,
@@ -54,7 +52,6 @@ import {
   notificationTransportLabel,
   PairInstructions,
   resolvePairKindRequest,
-  swapHostForUrl,
   updatableDevices,
   updateChip,
   versionChip,
@@ -572,22 +569,6 @@ describe("device pairing kinds", () => {
     expect(deviceKinds()).toContain("agent");
   });
 
-  test("agent setup uses the selected advertised host without losing scheme or port", () => {
-    expect(swapHostForUrl("https://gateway.example:17600", "198.51.100.7")).toBe(
-      "https://198.51.100.7:17600",
-    );
-    expect(
-      agentGatewayUrl(
-        "https://gateway.example:17600",
-        [
-          { address: "192.0.2.42", label: "LAN" },
-          { address: "gateway.tail.example", label: "Tailscale" },
-        ],
-        1,
-      ),
-    ).toBe("https://gateway.tail.example:17600");
-  });
-
   test("presents separate OpenClaw and Hermes connect commands", () => {
     expect(agentConnectCommands("https://192.0.2.42:7600", "FICTION-2486")).toEqual([
       {
@@ -1024,9 +1005,6 @@ describe("browser extension pairing", () => {
             pairingCode: "FICTION-2486",
             ...(browserCertificate ? { browserCertificate } : {}),
           },
-          identities: [],
-          selectedHostIdx: 0,
-          setSelectedHostIdx: () => {},
         }),
         host,
       );
@@ -1114,9 +1092,6 @@ describe("browser extension pairing", () => {
         render(
           h(PairInstructions, {
             pairResult: { kind, pairingCode: "FICTION-2486", browserCertificate: untrustedCertificate },
-            identities: [],
-            selectedHostIdx: 0,
-            setSelectedHostIdx: () => {},
           }),
           host,
         );
@@ -1131,9 +1106,6 @@ describe("browser extension pairing", () => {
       render(
         h(PairInstructions, {
           pairResult: { kind: "browser", pairingCode: "FICTION-2486" },
-          identities: [],
-          selectedHostIdx: 0,
-          setSelectedHostIdx: () => {},
         }),
         host,
       );
@@ -1144,21 +1116,118 @@ describe("browser extension pairing", () => {
     expect(host.querySelector('a[href^="https://chromewebstore.google.com/"]')).toBeNull();
   });
 
+  test("a browser code shows the address its verdict is about, not the one the portal is open at", async () => {
+    const gatewayUrl = "https://gateway.tail-example.ts.net:8443";
+    const enter = async (verdict: Record<string, unknown>) => {
+      await renderBrowserInstructions(verdict);
+      return host.querySelector(".devices-pair-ext-steps code")?.textContent;
+    };
+    expect(
+      await enter({ ...untrustedCertificate, status: "unknown", remedy: null, docsUrl: null, gatewayUrl }),
+    ).toBe(gatewayUrl);
+    // Nothing needs fixing, so nothing sends the owner to set up a certificate.
+    const notice = host.querySelector(".devices-ext-cert");
+    expect(notice?.querySelector("a")).toBeNull();
+    expect(notice?.textContent).not.toContain("Fix");
+    expect(await enter({ ...untrustedCertificate, gatewayUrl: null })).toBe(location.origin);
+    // A gateway that does not name an address leaves the portal's own.
+    expect(await enter(untrustedCertificate)).toBe(location.origin);
+  });
+
+  describe("an address for another computer", () => {
+    const tailscale = {
+      gatewayUrl: "https://gateway.tail-example.ts.net:8443",
+      host: "gateway.tail-example.ts.net",
+      label: "Tailscale name",
+      usable: true,
+      reach: "tailnet",
+      systemTrust: true,
+      summary: "Works at home and away, as long as Tailscale is connected on the device.",
+    };
+    const lan = {
+      ...tailscale,
+      gatewayUrl: "https://192.0.2.42:7600",
+      host: "192.0.2.42",
+      label: "Local network",
+      reach: "local-network",
+      systemTrust: false,
+    };
+    const refused = { gatewayUrl: "https://refused.example.org", host: "refused.example.org", label: "Refused", usable: false, reason: "No." };
+
+    const show = async (kind: string, openAt: string) => {
+      Object.defineProperty(globalThis, "location", {
+        value: { origin: openAt },
+        configurable: true,
+        writable: true,
+      });
+      await act(async () => {
+        render(h(PairInstructions, { pairResult: { kind, pairingCode: "FICTION-2486" } }), host);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+      return host.textContent ?? "";
+    };
+
+    beforeEach(() => {
+      apiMocks.getPairAddresses.mockReset().mockResolvedValue({
+        platform: null,
+        addresses: [tailscale, lan, refused],
+        recommendedUrl: tailscale.gatewayUrl,
+        awayFromHome: null,
+      });
+    });
+
+    test("an agent's commands use the gateway's recommendation, and its owner can pick another", async () => {
+      const text = await show("agent", "https://gateway.example.org:7600");
+      expect(text).toContain(`--gateway-url ${tailscale.gatewayUrl}`);
+      const select = host.querySelector("select") as HTMLSelectElement;
+      expect([...select.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual([
+        tailscale.gatewayUrl,
+        lan.gatewayUrl,
+      ]);
+    });
+
+    test("a collector's command never names this computer when the portal is open at localhost", async () => {
+      for (const openAt of ["https://localhost:7600", "https://127.0.0.1:7600", "https://[::1]:7600"]) {
+        const text = await show("collector", openAt);
+        expect(text, openAt).toContain(tailscale.gatewayUrl);
+        expect(text, openAt).not.toContain(openAt);
+        await act(() => render(null, host));
+      }
+    });
+
+    test("elsewhere a collector's command keeps the address the portal is open at, unasked", async () => {
+      expect(await show("collector", "https://gateway.example.org:7600")).toContain(
+        "https://gateway.example.org:7600",
+      );
+      expect(apiMocks.getPairAddresses).not.toHaveBeenCalled();
+    });
+
+    test("a gateway that cannot answer leaves the portal's own address", async () => {
+      apiMocks.getPairAddresses.mockRejectedValue(new Error("offline"));
+      expect(await show("agent", "https://gateway.example.org:7600")).toContain(
+        "--gateway-url https://gateway.example.org:7600",
+      );
+    });
+  });
+
   test("every command and value a pairing asks the user to enter has a copy button for exactly that text", async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { clipboard: { writeText } });
+    apiMocks.getPairAddresses.mockRejectedValue(new Error("offline"));
     try {
       for (const kind of ["agent", "collector", "integration", "portal", "browser", "cli"]) {
         await act(async () => {
           render(
             h(PairInstructions, {
               pairResult: { kind, pairingCode: "FICTION-2486" },
-              identities: [],
-              selectedHostIdx: 0,
-              setSelectedHostIdx: () => {},
             }),
             host,
           );
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve));
         });
         // No bare command block: every <pre> is a copy block.
         const pres = [...host.querySelectorAll("pre")];
@@ -1243,9 +1312,6 @@ describe("browser extension pairing", () => {
         render(
           h(PairInstructions, {
             pairResult: { kind, pairingCode: "FICTION-2486" },
-            identities: [],
-            selectedHostIdx: 0,
-            setSelectedHostIdx: () => {},
           }),
           host,
         );
@@ -1509,9 +1575,6 @@ describe("browser extension pairing", () => {
         render(
           h(PairInstructions, {
             pairResult: { kind: "ios", pairingCode: "FICTION-2486" },
-            identities: [],
-            selectedHostIdx: 0,
-            setSelectedHostIdx: () => {},
           }),
           host,
         );
@@ -1809,9 +1872,6 @@ describe("the collector pairing instructions", () => {
       render(
         h(PairInstructions, {
           pairResult: { kind: "collector", pairingCode: "FICTION-2486" },
-          identities: [],
-          selectedHostIdx: 0,
-          setSelectedHostIdx: () => {},
         }),
         host,
       );

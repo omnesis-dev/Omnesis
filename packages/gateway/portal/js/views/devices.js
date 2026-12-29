@@ -17,7 +17,6 @@ import {
   revokeDevice,
   listTokens,
   revokeTokenById,
-  getNetworkIdentities,
   getPairAddresses,
   buildPairQrPayload,
   fleetUpdateTarget,
@@ -178,34 +177,41 @@ function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpda
     popoverClass="source-action-popover" itemClass="source-action-item" items=${items} />`;
 }
 
-/**
- * Build a gateway URL rooted at `host` (IP, .local, or Tailscale name).
- * Falls back to the current origin when we can't figure out an identity.
- */
-export function swapHostForUrl(origin, host) {
-  try {
-    const url = new URL(origin);
-    url.hostname = host;
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    return origin;
-  }
+/** Whether an origin names the computer it is opened on, so it means nothing on another one. */
+function isLoopbackOrigin(origin) {
+  const { hostname } = new URL(origin);
+  return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || hostname.startsWith("127.");
 }
 
-/** Resolve the operator-selected advertised identity for agent setup commands. */
-export function agentGatewayUrl(origin, identities, selectedIdx) {
-  const fallbackHost = (() => {
-    try {
-      return new URL(origin).hostname;
-    } catch {
-      return "";
-    }
-  })();
-  const hosts = identities.length > 0
-    ? identities
-    : [{ address: fallbackHost, label: t("access.devices.portalHostFallback"), kind: "portal", offLan: false }];
-  const chosen = hosts[Math.min(Math.max(selectedIdx, 0), hosts.length - 1)];
-  return chosen?.address ? swapHostForUrl(origin, chosen.address) : origin;
+/**
+ * The addresses the gateway offers the device behind a code, for a code that
+ * is typed or pasted rather than scanned: `{ ready, usable, recommendedUrl }`.
+ * Not `ready` until the gateway answers; an answer that fails is ready with
+ * no address, and the caller falls back to the portal's own.
+ */
+function useOfferedAddresses(pairingCode, wanted) {
+  const [offered, setOffered] = useState({ ready: !wanted, usable: [], recommendedUrl: null });
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let cancelled = false;
+    setOffered({ ready: false, usable: [], recommendedUrl: null });
+    getPairAddresses({ pairingCode })
+      .then((plan) => {
+        if (cancelled) return;
+        setOffered({
+          ready: true,
+          usable: plan.addresses.filter((a) => a.usable),
+          recommendedUrl: plan.recommendedUrl,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setOffered({ ready: true, usable: [], recommendedUrl: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pairingCode, wanted]);
+  return offered;
 }
 
 /**
@@ -1005,7 +1011,8 @@ export function DeviceCard({
  * extension can neither pin a certificate nor click through a warning, so a
  * gateway Chrome does not trust is one it can never reach: that is a warning
  * above the steps, not a footnote under them. A certificate the extension may
- * not trust everywhere is a note; a trusted one, or an older gateway that
+ * not trust everywhere is a note, as is another address to enter instead, which
+ * needs no certificate set up and so carries no link; a trusted one, or an older gateway that
  * sends no verdict, shows nothing here.
  */
 export function BrowserCertificateNotice({ verdict }) {
@@ -1020,9 +1027,9 @@ export function BrowserCertificateNotice({ verdict }) {
       ${verdict.title && html`<p class="devices-ext-cert-title">${verdict.title}</p>`}
       ${verdict.message && html`<p>${withInlineCode(verdict.message)}</p>`}
       ${verdict.remedy && html`<p><strong>${t("access.devices.cert.fix")}</strong>${withInlineCode(verdict.remedy)}</p>`}
-      <p>
+      ${verdict.docsUrl && html`<p>
         <a href=${verdict.docsUrl} target="_blank" rel="noreferrer noopener">${t("access.devices.cert.setupLink")}</a>
-      </p>
+      </p>`}
       ${blocked && html`<p class="devices-ext-cert-aside">${t("access.devices.cert.blockedAside")}</p>`}
     </div>
   `;
@@ -1047,41 +1054,50 @@ export function BrowserCertificateNotice({ verdict }) {
  *   - cli            → `omnesis pair <code>`, with a raw curl as a no-CLI
  *                      fallback
  */
-export function PairInstructions({ pairResult, identities, selectedHostIdx, setSelectedHostIdx }) {
+export function PairInstructions({ pairResult }) {
   const code = pairResult.pairingCode;
-  const origin = location.origin;
+  // The address the portal is open at works for other computers too, except
+  // where it names this one. An agent's host may be on another network than
+  // this browser, so its owner picks among all of them.
+  const isAgent = pairResult.kind === "agent";
+  const asks = !isPhoneKind(pairResult.kind) && pairResult.kind !== "browser";
+  const offered = useOfferedAddresses(code, asks && (isAgent || isLoopbackOrigin(location.origin)));
+  const [chosenUrl, setChosenUrl] = useState(null);
+  useEffect(() => setChosenUrl(null), [code]);
 
   if (isPhoneKind(pairResult.kind)) {
     return html`<${PhonePairQr} pairingCode=${code} kind=${pairResult.kind} />`;
   }
   if (pairResult.kind === "browser") {
+    // The verdict above the address is about this address, not the one in the address bar.
+    const gatewayUrl = pairResult.browserCertificate?.gatewayUrl ?? location.origin;
     return html`
       <div class="devices-pair-snippet">
         <${BrowserCertificateNotice} verdict=${pairResult.browserCertificate} />
         <span class="devices-pair-label">${t("access.devices.pair.browserPrompt")}</span>
         <ul class="devices-pair-ext-steps">
-          <li>${t("access.devices.pair.gatewayUrlLabel")} <${CopyValue} text=${origin} title=${t("access.devices.qr.copyGatewayUrl")} /></li>
+          <li>${t("access.devices.pair.gatewayUrlLabel")} <${CopyValue} text=${gatewayUrl} title=${t("access.devices.qr.copyGatewayUrl")} /></li>
         </ul>
         <p class="devices-pair-ext-note">${t("access.devices.pair.browserNote")}</p>
       </div>
     `;
   }
-  if (pairResult.kind === "agent") {
-    const gatewayUrl = agentGatewayUrl(origin, identities, selectedHostIdx);
-    const commands = agentConnectCommands(gatewayUrl, code);
+  if (!offered.ready) {
+    return html`<p class="devices-muted" aria-live="polite">${t("access.remote.summary.checking")}</p>`;
+  }
+  const origin = chosenUrl ?? offered.recommendedUrl ?? location.origin;
+  if (isAgent) {
+    const commands = agentConnectCommands(origin, code);
     return html`
       <div class="devices-pair-snippet">
         <span class="devices-pair-label">${t("access.devices.pair.agentPrompt")}</span>
-        ${identities.length > 1 && html`
+        ${offered.usable.length > 1 && html`
           <div class="devices-host-pick">
-            <label>${t("access.devices.pair.agentAddressLabel")}</label>
-            <select
-              value=${selectedHostIdx}
-              onChange=${(e) => setSelectedHostIdx(Number(e.target.value))}
-            >
-              ${identities.map((identity, index) => html`
-                <option key=${index} value=${index}>
-                  ${identity.address} — ${identity.label}${identity.offLan ? t("access.devices.pair.offLan") : ""}
+            <label for="devices-agent-address">${t("access.devices.pair.agentAddressLabel")}</label>
+            <select id="devices-agent-address" value=${origin} onChange=${(e) => setChosenUrl(e.target.value)}>
+              ${offered.usable.map((option) => html`
+                <option key=${option.gatewayUrl} value=${option.gatewayUrl}>
+                  ${option.label} · ${option.gatewayUrl}
                 </option>
               `)}
             </select>
@@ -1173,9 +1189,6 @@ function PairPage({
   pairError = null,
   pairing,
   onPair,
-  identities,
-  selectedHostIdx,
-  setSelectedHostIdx,
   onClose,
   repairTarget,
 }) {
@@ -1265,12 +1278,7 @@ function PairPage({
                 <//>
                 <span class="devices-pair-expiry">${t("access.devices.pair.expiresIn", { sec: Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000)) })}</span>
               </div>`}
-          <${PairInstructions}
-            pairResult=${pairResult}
-            identities=${identities}
-            selectedHostIdx=${selectedHostIdx}
-            setSelectedHostIdx=${setSelectedHostIdx}
-          />
+          <${PairInstructions} pairResult=${pairResult} />
           <div class="devices-pair-actions">
             <button type="button" class="btn-secondary" onClick=${onClose}>${t("access.devices.pair.done")}</button>
           </div>
@@ -1316,11 +1324,6 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
   const [pairError, setPairError] = useState(null);
   const [pairing, setPairing] = useState(false);
   const pairRequestGeneration = useRef(0);
-  // Host identities the gateway is reachable at (LAN, mDNS, Tailscale).
-  // Fetched once on mount for the agent-host address picker; a phone's QR
-  // address comes from the gateway's per-phone judgement instead.
-  const [identities, setIdentities] = useState([]);
-  const [selectedHostIdx, setSelectedHostIdx] = useState(0);
 
   // Confirmation state also holds action errors, independently of roster polling.
   const [confirmState, setConfirmState] = useState(null);
@@ -1438,18 +1441,6 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
     };
   }, []);
   useVisiblePoll(() => refresh({ passive: true }), 3000);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await getNetworkIdentities();
-        setIdentities(res.items || []);
-      } catch {
-        // Non-fatal: without identities the agent commands use this
-        // portal's own address.
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     (async () => {
@@ -1855,9 +1846,6 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
             pairError=${pairError}
             pairing=${pairing}
             onPair=${handlePair}
-            identities=${identities}
-            selectedHostIdx=${selectedHostIdx}
-            setSelectedHostIdx=${setSelectedHostIdx}
             onClose=${closePairPage}
             repairTarget=${repairTarget}
           />

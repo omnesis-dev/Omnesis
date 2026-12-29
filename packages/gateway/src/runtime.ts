@@ -2261,11 +2261,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     `TLS enabled (${tlsBundle.source}); cert SHA-256 fingerprint=${tlsBundle.fingerprintSha256}`,
   );
   if (tlsBundle.source === "auto-generated") {
-    // Self-signed: the portal shows a one-time browser warning, and the
-    // browser-capture extension can't connect at all. Nudge the operator
-    // toward the in-place retrofit rather than enforcing anything.
+    // Self-signed: at the gateway's own port the portal shows a one-time
+    // browser warning and the browser-capture extension can't connect. An
+    // address published some other way has its own certificate, so this names
+    // the retrofit without claiming it is needed.
     log.info(
-      "Serving a self-signed certificate — run `omnesis tls provision` to mint a browser-trusted cert (Tailscale or mkcert) and silence the portal warning.",
+      "Serving a self-signed certificate on the gateway's own port, where browsers show a warning. Nothing to do if you open Omnesis at another address, such as its Omnesis address or one Tailscale publishes; otherwise `omnesis tls provision` gets a certificate browsers trust (Tailscale or mkcert).",
     );
   }
 

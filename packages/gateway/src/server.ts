@@ -2248,6 +2248,7 @@ export function createServer(
           tailnetPairingAddress: tailnetAddress,
         }
       : {}),
+    ...(hostTailscale ? { hostTailscale } : {}),
     advertisedPairingHost: opts?.advertisedPairingHost,
     certificateRenewsAt: opts?.certificateRenewsAt,
     pairingHostNames: opts?.pairingHostNames,

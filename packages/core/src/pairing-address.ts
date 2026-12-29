@@ -97,10 +97,11 @@ export interface PairingAddressContext {
    */
   isSystemTrusted: (origin: string, host: string) => boolean;
   /**
-   * The gateway's Tailscale name when it is served with a publicly trusted
-   * certificate, so a refused Tailscale IP can point at it; null otherwise.
+   * The Tailscale name the gateway is reached at with a publicly trusted
+   * certificate, followed by its port when that is known and not 443, so a
+   * refused Tailscale address can point at it; null when there is none.
    */
-  trustedTailnetName?: string | null;
+  trustedTailnetHost?: string | null;
   /**
    * The day (already formatted for display) a pinned pairing stops working
    * because the gateway replaces its certificate, or null when pinned
@@ -150,8 +151,8 @@ export function judgePairingAddress(
       systemTrust: trusted,
       summary:
         repairs.length > 0
-          ? `${summaryFor(reach, host)} Pair again ${repairs.join(", and ")}.`
-          : summaryFor(reach, host),
+          ? `${summaryFor(reach, host, context.platform)} Pair again ${repairs.join(", and ")}.`
+          : summaryFor(reach, host, context.platform),
     };
   };
 
@@ -166,8 +167,8 @@ export function judgePairingAddress(
       if (context.platform === "ios") {
         return {
           usable: false,
-          reason: context.trustedTailnetName
-            ? `iPhones can't use the gateway's Tailscale IP address: its certificate covers the name ${context.trustedTailnetName}, which works at home and away while Tailscale is connected on the phone.`
+          reason: context.trustedTailnetHost
+            ? `iPhones can't use the gateway's Tailscale IP address. Use its Tailscale name, ${context.trustedTailnetHost}, which works at home and away while Tailscale is connected on the phone.`
             : "iPhones refuse the gateway's own certificate at a Tailscale IP address. Give the gateway a Tailscale certificate and use its Tailscale name instead.",
         };
       }
@@ -176,8 +177,9 @@ export function judgePairingAddress(
       if (context.platform === "ios" && !trusted) {
         return {
           usable: false,
-          reason:
-            "iPhones accept this Tailscale name only once the gateway has a Tailscale certificate for it.",
+          reason: context.trustedTailnetHost
+            ? `iPhones refuse the gateway's own certificate at this address. Use ${context.trustedTailnetHost} instead, which works at home and away while Tailscale is connected on the phone.`
+            : "iPhones accept this Tailscale name only once the gateway has a Tailscale certificate for it.",
         };
       }
       return usable("tailnet");
@@ -206,16 +208,21 @@ function publiclyCertifiable(hostClass: PairingHostClass): boolean {
   );
 }
 
-function summaryFor(reach: PairingAddressReach, host: string): string {
+function summaryFor(
+  reach: PairingAddressReach,
+  host: string,
+  platform: PairingPlatform | null,
+): string {
+  const device = platform === null ? "the device" : "the phone";
   switch (reach) {
     case "this-computer":
       return "Works only for a simulator running on the gateway computer itself.";
     case "local-network":
-      return "Works only while the phone is on the same network as the gateway, such as your home Wi-Fi.";
+      return `Works only while ${device} is on the same network as the gateway, such as your home Wi-Fi.`;
     case "tailnet":
-      return "Works at home and away, as long as Tailscale is connected on the phone.";
+      return `Works at home and away, as long as Tailscale is connected on ${device}.`;
     case "anywhere":
-      return `Works wherever the phone can reach ${host}.`;
+      return `Works wherever ${device} can reach ${host}.`;
     default:
       return assertNever(reach);
   }

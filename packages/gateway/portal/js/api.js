@@ -962,8 +962,6 @@ export async function listDevices(signal) {
  */
 export const whoami = () => request("GET", "/whoami");
 
-export const getNetworkIdentities = () => request("GET", "/admin/network-identities");
-
 /**
  * A proposed operator identity inferred from a synced account, surfaced when no
  * canonical self exists yet. `{ candidate: { email, sourceId } | null }`.

@@ -318,6 +318,24 @@ describe("connecting a phone", () => {
     expect(library.to("DELETE", PAIR)).toEqual([]);
   });
 
+  it("shows a browser the address its extension can use, or the library’s own", async () => {
+    const issue = (browserCertificate?: object) =>
+      library.on("POST", PAIR, () => ({
+        pairingCode: `CODE-${++codes}`,
+        expiresAt: Date.now() + 60_000,
+        browserCertificate,
+      }));
+    issue({ status: "unknown", gatewayUrl: "https://studio.example-net.ts.net:8443" });
+    await connect("browser");
+    expect(ui.text()).toContain("https://studio.example-net.ts.net:8443");
+    app.nav.back();
+    await ui.settle();
+    issue({ status: "trusted", gatewayUrl: null });
+    await ui.act("connect-device-browser");
+    expect(ui.text()).toContain("https://home.example.com");
+    expect(ui.text()).not.toContain("ts.net");
+  });
+
   it("replaces a code that ran out and withdraws one nobody used", async () => {
     await connect("android");
     expect(ui.get("pairing-expiry").props.text).toContain("1:00");
