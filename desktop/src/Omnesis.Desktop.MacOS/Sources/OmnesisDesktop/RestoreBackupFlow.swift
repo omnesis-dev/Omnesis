@@ -15,6 +15,8 @@ final class DesktopRestoreBackupFlow {
     private var operation: Task<Void, Never>?
     private(set) var busy = false
     private(set) var cancelling = false
+    /// This Mac is getting ready to keep a library; no backup has been chosen yet.
+    private var preparingHome = false
     private(set) var slot: DesktopRestoreImport?
     private(set) var selected: DesktopRestoreFileSelection?
     private(set) var imported = false
@@ -69,6 +71,8 @@ final class DesktopRestoreBackupFlow {
     func prepareHome(name: String) {
         // The new library opens while its account connects, which replaces the page this began on.
         run(changingLibrary: true) {
+            self.preparingHome = true
+            defer { self.preparingHome = false }
             let prepared: DesktopState = try await self.call("prepare", params: ["mode": .string("home"), "name": .string(name)])
             self.observeAccountContext(prepared)
             guard prepared.mode == "home", prepared.encrypted == true else {
@@ -87,6 +91,13 @@ final class DesktopRestoreBackupFlow {
     var canApply: Bool {
         !busy && !cancelling && !publicationRequested && confirmReplacement && preview?.confirmation != nil &&
             (preview?.originalMayBeReadable == false || acknowledgeReadableOriginal)
+    }
+
+    /// What the page says while it works, or nothing.
+    var progress: String? {
+        if cancelling { return "Cancelling and checking the operation…" }
+        guard busy else { return nil }
+        return preparingHome ? "Preparing this Mac. This can take a minute…" : "Working on the backup…"
     }
 
     var needsRecoveryAttention: Bool {

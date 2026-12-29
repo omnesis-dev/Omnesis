@@ -146,6 +146,20 @@ struct DesktopSourceFilterResult: View {
     }
 }
 
+/// One hidden item. Its title may be as long as a message, so the list shows its beginning.
+struct DesktopFilterHiddenItemRow: View {
+    let title: String
+    let reason: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+            Text(title).foregroundStyle(DesktopTheme.accent).lineLimit(2)
+            Text(reason).foregroundStyle(DesktopTheme.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
 private struct DesktopFilterHiddenItems: View {
     let client: DesktopFilterClient
     let policy: ScopePolicy
@@ -211,11 +225,7 @@ private struct DesktopFilterHiddenItems: View {
                 selected = item
                 request()
             } label: {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                    Text(title(item)).foregroundStyle(DesktopTheme.accent)
-                    Text(item.reasonLabel).foregroundStyle(DesktopTheme.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                DesktopFilterHiddenItemRow(title: title(item), reason: item.reasonLabel)
             }
             .buttonStyle(.plain)
             .disabled(loading)

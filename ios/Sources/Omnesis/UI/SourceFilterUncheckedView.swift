@@ -107,7 +107,7 @@ struct SourceFilterUncheckedView: View {
                 SourceFilterUncheckedDocument(item: item, client: openedClient)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title.isEmpty ? String(localized: "Untitled item") : item.title).accessText(.rowTitle)
+                    Text(item.title.isEmpty ? String(localized: "Untitled item") : item.title).accessText(.rowTitle).lineLimit(2)
                     Text(item.reasonLabel).accessText(.rowSecondary, color: AccessUI.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

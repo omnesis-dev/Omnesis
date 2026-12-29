@@ -172,6 +172,29 @@ final class DesktopRestoreFlowTests: XCTestCase {
         XCTAssertFalse(flow.startupVerified)
     }
 
+    func testPreparingThisMacDoesNotSpeakOfABackup() async throws {
+        var said: [String] = []
+        var flow: DesktopRestoreBackupFlow!
+        flow = DesktopRestoreBackupFlow { name, _ in
+            said.append("\(name): \(flow.progress ?? "nothing")")
+            throw CancellationError()
+        }
+        XCTAssertNil(flow.progress)
+        flow.prepareHome(name: "Maya’s Mac")
+        XCTAssertNotNil(flow.progress)
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said.first, "prepare: Preparing this Mac. This can take a minute…")
+        XCTAssertNil(flow.progress)
+        said = []
+        flow.begin()
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said, ["restoreStatus: Working on the backup…"])
+    }
+
     func testFreshHomeRequiresExplicitChoiceBeforeAnyRuntimeMutation() async throws {
         let flow = DesktopRestoreBackupFlow { name, _ in
             if name == "restoreStatus" {
