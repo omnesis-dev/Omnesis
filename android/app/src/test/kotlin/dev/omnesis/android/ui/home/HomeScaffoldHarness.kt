@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.home
 import android.content.ComponentName
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -296,6 +297,49 @@ internal fun initializeHiltWorkManager() {
 }
 
 /**
+ * Records what [HomeScaffold] composed for the waiting-decision offer and what the effect that
+ * opens it saw on its last run, so a timeout can tell a shell that never recomposed from one
+ * that recomposed with a stale gate. [mark] starts a fresh composition count, for example at
+ * the step after which a recomposition is expected.
+ */
+internal class RecordingPendingOfferProbe : PendingOfferProbe {
+    private data class Seen(val offer: PendingDecisionOffer?, val setupPresenting: Boolean, val isSettingUpSource: Boolean, val route: String?) {
+        override fun toString() = "(offer=$offer setupPresenting=$setupPresenting settingUpSource=$isSettingUpSource route=$route)"
+    }
+
+    @Volatile private var lastComposed: Seen? = null
+    @Volatile private var compositions = 0
+    @Volatile private var compositionsAtMark: Int? = null
+    @Volatile private var lastEffect: Seen? = null
+    @Volatile private var lastEffectTook = false
+    @Volatile private var effectRuns = 0
+    @Volatile private var effectRunsAtMark: Int? = null
+
+    override fun composed(offer: PendingDecisionOffer?, setupPresenting: Boolean, isSettingUpSource: Boolean, route: String?) {
+        lastComposed = Seen(offer, setupPresenting, isSettingUpSource, route)
+        compositions++
+    }
+
+    override fun effectRan(offer: PendingDecisionOffer?, setupPresenting: Boolean, isSettingUpSource: Boolean, route: String?, took: Boolean) {
+        lastEffect = Seen(offer, setupPresenting, isSettingUpSource, route)
+        lastEffectTook = took
+        effectRuns++
+    }
+
+    fun mark() {
+        compositionsAtMark = compositions
+        effectRunsAtMark = effectRuns
+    }
+
+    override fun toString(): String {
+        val sinceMark = compositionsAtMark?.let { " sinceMark=${compositions - it}" } ?: ""
+        val runsSinceMark = effectRunsAtMark?.let { " sinceMark=${effectRuns - it}" } ?: ""
+        return "composed=$lastComposed compositions=$compositions$sinceMark " +
+            "offerEffect=$lastEffect took=$lastEffectTook runs=$effectRuns$runsSinceMark"
+    }
+}
+
+/**
  * Composes [HomeScaffold] into the Hilt host activity and exposes the handles a launch test
  * drives and reads: the navigation controller, the launch bus, the lifecycle, and the gateway.
  */
@@ -310,6 +354,9 @@ class HomeScaffoldHarness(
         private set
     lateinit var viewModel: HomeViewModel
         private set
+
+    /** What the shell last composed for the waiting-decision offer; reported on every timeout. */
+    internal val offerProbe = RecordingPendingOfferProbe()
     private var shellComposed = false
     private var closed = false
 
@@ -347,7 +394,9 @@ class HomeScaffoldHarness(
         }
         compose.setContent {
             viewModel = hiltViewModel()
-            HomeScaffold(vm = viewModel, nav = nav)
+            CompositionLocalProvider(LocalPendingOfferProbe provides offerProbe) {
+                HomeScaffold(vm = viewModel, nav = nav)
+            }
         }
         shellComposed = true
         compose.waitForIdle()
@@ -374,7 +423,8 @@ class HomeScaffoldHarness(
      * Waits on [condition] under the compose rule's own clock, settling the main looper before
      * each poll: a gateway reply resumes the view model there, and Robolectric runs that looper
      * only when it is idled. A timeout reports what the shell and the gateway had done by then,
-     * the gates that hold a waiting decision back, and whatever [detail] adds about the screen.
+     * the gates that hold a waiting decision back as the view model reads them now and as the
+     * shell last composed them, and whatever [detail] adds about the screen.
      */
     fun waitUntil(detail: () -> String = { "" }, condition: () -> Boolean) {
         try {
@@ -389,6 +439,7 @@ class HomeScaffoldHarness(
                     "pending=${viewModel.pendingDecisions.value.total} " +
                     "offer=${viewModel.pendingApprovalToPresent.value} " +
                     "settingUpSource=${viewModel.isSettingUpSource} phoneSetupPresenting=${viewModel.setupPresenting.value} " +
+                    "shell[$offerProbe] " +
                     "lifecycle=${compose.activity.lifecycle.currentState} ${detail()} requests=${gateway.requestPaths}",
                 timeout,
             )
