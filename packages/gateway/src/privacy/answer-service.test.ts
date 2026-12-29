@@ -1204,6 +1204,46 @@ describe("AnswerService", () => {
     });
   });
 
+  it("holds the reduced answer when the workflow's disclosure keeps changing", async () => {
+    const direct = directWriteGate(db);
+    let revision = 0;
+    const writeGate: AnswerServiceDeps["writeGate"] = {
+      ...direct,
+      completeAnswerTask: async (input) => {
+        if (input.outcome.kind === "release" || input.outcome.kind === "reduce") {
+          revision += 1;
+          db.prepare(
+            `UPDATE answer_workflow_disclosure SET revision = ?
+              WHERE workflow_id = (SELECT workflow_id FROM answer_tasks WHERE id = ?)`,
+          ).run(revision, input.taskId);
+        }
+        return direct.completeAnswerTask(input);
+      },
+    };
+    const reduced = "The rehearsal is on Thursday.";
+    const round = [
+      {
+        decision: "reduce" as const,
+        reducedAnswer: reduced,
+        reducedCitations: [],
+        reductions: ["A phone number was removed."],
+      },
+      { decision: "allow" as const },
+    ];
+    const { service } = makeService([...round, ...round, ...round, ...round], {
+      candidate: "The rehearsal is on Thursday. Call +1 (555) 010-0142.",
+      writeGate,
+    });
+
+    await expect(service.answer(request)).resolves.toMatchObject({ status: "approval_required" });
+    expect(
+      db.prepare("SELECT candidate_answer, reductions_json FROM answer_approvals").get(),
+    ).toEqual({
+      candidate_answer: reduced,
+      reductions_json: JSON.stringify(["A phone number was removed."]),
+    });
+  });
+
   it("reviews again when a watch fires during answer review", async () => {
     db.exec(`CREATE TABLE subscription_workflow_disclosure (
       workflow_id TEXT PRIMARY KEY,

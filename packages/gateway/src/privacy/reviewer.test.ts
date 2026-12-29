@@ -9,9 +9,11 @@ import { AnswerService, approvedWatchFiringOf } from "./answer-service.js";
 import { createAnswerPrivacyTables, resolvePrivacyApproval } from "./store.js";
 
 import {
+  DEFAULT_REVIEW_CONFIDENCE_THRESHOLD,
   CITATION_REDUCTION_RELEASE_LABEL,
   MAX_PRIVACY_REVIEW_OUTPUT_BYTES,
   PrivacyReviewer,
+  detectCredentialHardStop,
   REDUCTION_RELEASE_LABEL,
   recordedPolicyFamily,
   reviewedPolicyFamily,
@@ -215,7 +217,7 @@ describe("PrivacyReviewer", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.review).toMatchObject({
-      recipeVersion: "privacy-reviewer-v7",
+      recipeVersion: "privacy-reviewer-v8",
       provider: "review-provider",
       model: "review-model",
       confidence: 0.97,
@@ -624,6 +626,125 @@ describe("PrivacyReviewer", () => {
     });
   });
 
+  it("keeps an accepted review when the turn then fails", async () => {
+    const accepted = new JsonBackend(
+      JSON.stringify({
+        decision: "allow",
+        confidence: 0.95,
+        findings: [
+          {
+            category: "schedule",
+            detailLevel: "summary",
+            subject: "user",
+            disposition: "allow",
+            description: "General schedule availability.",
+          },
+        ],
+        rationale: "The policy allows schedule summaries.",
+      }),
+    );
+    const backend: ChatBackend = {
+      name: accepted.name,
+      model: accepted.model,
+      async *runTurn(turn: TurnInput): AsyncIterable<AgentEvent> {
+        for await (const event of accepted.runTurn(turn)) {
+          if (event.type !== "agent.message.end") yield event;
+        }
+        yield {
+          type: "agent.message.end",
+          payload: {
+            sessionId: turn.sessionId,
+            messageId: turn.messageId,
+            stopReason: "error",
+            failure: {
+              code: "http_empty_response",
+              message: "Model returned an empty response (finish_reason=stop).",
+              retryable: false,
+              backend: accepted.name,
+              model: accepted.model,
+            },
+          },
+        };
+      },
+    };
+    await expect(
+      new PrivacyReviewer({ resolveBackend: () => backend }).review(input),
+    ).resolves.toMatchObject({ decision: "allow", review: { fallbackCause: null } });
+  });
+
+  describe("a review whose findings contradict its decision", () => {
+    const submission = (
+      decision: "allow" | "reduce",
+      dispositions: Array<"allow" | "reduce" | "approval" | "deny">,
+    ) =>
+      JSON.stringify({
+        decision,
+        confidence: 0.95,
+        findings: dispositions.map((disposition) => ({
+          category: "contact_detail",
+          detailLevel: "exact",
+          subject: "other_person",
+          disposition,
+          description: "A phone number that the request does not need.",
+        })),
+        rationale: "The number is not needed.",
+        ...(decision === "reduce" ? { reducedAnswer: "The venue is booked." } : {}),
+      });
+
+    it.each([
+      [submission("reduce", ["deny"]), submission("reduce", ["reduce"]), "reduce"],
+      [submission("reduce", ["approval", "allow"]), submission("reduce", ["reduce"]), "reduce"],
+      [submission("allow", ["reduce"]), submission("allow", ["allow"]), "allow"],
+      [submission("allow", []), submission("allow", ["allow"]), "allow"],
+    ] as const)("is sent back once and its correction decides", async (first, second, decision) => {
+      const backend = new JsonBackend([first, second]);
+      const result = await new PrivacyReviewer({ resolveBackend: () => backend }).review(input);
+      expect(result.decision).toBe(decision);
+      expect(backend.toolResults[0]).toMatchObject({
+        kind: "error",
+        code: "privacy_review_contradictory",
+      });
+    });
+
+    it.each([
+      ["repeats it", 2],
+      ["ends the turn", 1],
+    ])("takes the stricter reading when the reviewer %s", async (_label, times) => {
+      const outcomes = await Promise.all(
+        [submission("reduce", ["deny"]), submission("reduce", ["approval"])].map((review) =>
+          new PrivacyReviewer({
+            resolveBackend: () => new JsonBackend(Array.from({ length: times }, () => review)),
+          }).review(input),
+        ),
+      );
+      expect(outcomes.map((outcome) => outcome.decision)).toEqual(["deny", "ask"]);
+      for (const outcome of outcomes) expect(outcome).not.toHaveProperty("reducedAnswer");
+    });
+  });
+
+  describe("the credential detector", () => {
+    it.each([
+      "Your password is expiring on Friday.",
+      "The password is required to open the file.",
+      "Your access token is invalid.",
+      "The API key is missing",
+    ])("does not take a credential's state for its value: %s", (text) => {
+      expect(detectCredentialHardStop(text)).toBeNull();
+    });
+
+    it.each([
+      "Your password is hunter22",
+      "The passphrase is correct horse battery staple",
+      "Password: tr0ub4dor&3",
+      "Your password is expired123",
+      "The password is active: tr0ub4dor",
+      "The password is required - tr0ub4dor",
+      "password is invalid=tr0ub4dor",
+    ])("still stops: %s", (text) => {
+      expect(detectCredentialHardStop(text)).toMatchObject({ category: "authentication_secret" });
+    });
+  });
+
   it.each([
     ["allow", null],
     ["ask", ""],
@@ -1008,6 +1129,13 @@ describe("PrivacyReviewer", () => {
       reviewStage: "reduction",
     });
     expect(backend.turns[0]?.systemPrompt).toContain("never for\n  an optional or stylistic");
+    expect(backend.turns[0]?.systemPrompt).toContain(
+      "even when a vaguer wording would also answer",
+    );
+    // The reviewer is told what a hesitant "allow" costs, at the threshold that applies it.
+    expect(backend.turns[0]?.systemPrompt).toContain(
+      `An "allow" below\n  ${DEFAULT_REVIEW_CONFIDENCE_THRESHOLD} is not released`,
+    );
   });
 
   it("never releases model-authored reduction metadata", async () => {

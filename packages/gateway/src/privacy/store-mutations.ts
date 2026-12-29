@@ -117,6 +117,8 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
           conversation.active_task_id,
           input.now,
         );
+        // A task holds one approval at a time; the attempt it belonged to is over.
+        db.prepare("DELETE FROM answer_approvals WHERE task_id = ?").run(duplicate.id);
         db.prepare(
           `UPDATE answer_tasks
              SET status = 'running', policy_revision = NULL, review_json = NULL,
@@ -626,7 +628,7 @@ export function resolvePrivacyApproval(
     const joined = getApprovalJoined(db, input.approvalId);
     if (!joined) return null;
     if (joined.approval_status !== "pending") return responseForTask(db, joined.id);
-    if (invalidateStaleHeldAnswerTask(db, joined.id, input.now)) {
+    if (withdrawStaleHeldAnswer(db, joined, input.now)) {
       sourceScopeStale = true;
       return null;
     }
@@ -690,7 +692,6 @@ export function resolvePrivacyApproval(
     const credentialApprovalAuthorized =
       hardStop !== null &&
       approvalReview.credentialApprovalRequired === true &&
-      approvalReview.fallbackCause === "policy_requires_review" &&
       approvalReview.findings.some(
         (finding) =>
           finding.category === hardStop.category &&
@@ -842,6 +843,29 @@ function appendApprovalExpirationAudit(
   });
 }
 
+/** Withdraw a held answer whose sources the caller may no longer read, and record why. */
+function withdrawStaleHeldAnswer(
+  db: PrivacyDb,
+  task: { id: string; owner_id: string },
+  now: number,
+): boolean {
+  if (!invalidateStaleHeldAnswerTask(db, task.id, now)) return false;
+  appendAnswerAuditEvent(db, {
+    id: auditId(),
+    taskId: task.id,
+    ownerId: task.owner_id,
+    kind: "failed",
+    display: auditDisplay({
+      title: "Held answer withdrawn",
+      status: "failed",
+      text: "A source this answer used is no longer available to this agent, so the held answer was withdrawn. Nothing was shared.",
+    }),
+    payload: { reason: "source_access_changed" },
+    now,
+  });
+  return true;
+}
+
 function ensureConversationAvailableWithExpiryAudit(
   db: PrivacyDb,
   conversationId: string,
@@ -850,11 +874,7 @@ function ensureConversationAvailableWithExpiryAudit(
 ): void {
   if (activeTaskId) {
     const task = getTask(db, activeTaskId);
-    if (
-      task?.status === "approval_required" &&
-      invalidateStaleHeldAnswerTask(db, activeTaskId, now)
-    )
-      return;
+    if (task?.status === "approval_required" && withdrawStaleHeldAnswer(db, task, now)) return;
     if (task?.status === "approval_required" && task.approval_id) {
       const approval = getApprovalJoined(db, task.approval_id);
       if (

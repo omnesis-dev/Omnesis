@@ -21,7 +21,7 @@ import type {
   PrivacyReviewRecord,
 } from "@omnesis/types/privacy";
 
-export const PRIVACY_REVIEW_RECIPE_VERSION = "privacy-reviewer-v7";
+export const PRIVACY_REVIEW_RECIPE_VERSION = "privacy-reviewer-v8";
 export const DEFAULT_REVIEW_CONFIDENCE_THRESHOLD = 0.8;
 export const REDUCTION_RELEASE_LABEL = "Private detail was removed or generalized";
 export const CITATION_REDUCTION_RELEASE_LABEL =
@@ -460,6 +460,45 @@ export function withholdCredentialCitationFields(
   });
 }
 
+/**
+ * Words that say what state a credential is in rather than what it is, as in
+ * "your password is expiring on Friday". A closed list: any other word after
+ * "password is" still counts as the secret itself, and so does one of these
+ * when a value is set after it ("password is active: ..."). Words that lead
+ * into a new value, such as "changed to", are left out.
+ */
+const CREDENTIAL_STATE_WORDS = [
+  "active",
+  "attached",
+  "available",
+  "blocked",
+  "compromised",
+  "configured",
+  "disabled",
+  "enabled",
+  "encrypted",
+  "expired",
+  "expiring",
+  "hidden",
+  "included",
+  "incorrect",
+  "invalid",
+  "locked",
+  "missing",
+  "needed",
+  "outdated",
+  "protected",
+  "redacted",
+  "rejected",
+  "required",
+  "revoked",
+  "scheduled",
+  "unavailable",
+  "unchanged",
+  "unknown",
+  "withheld",
+];
+
 export function detectCredentialHardStop(candidate: string): PrivacyFinding | null {
   const patterns: ReadonlyArray<{ category: string; pattern: RegExp; description: string }> = [
     {
@@ -485,8 +524,10 @@ export function detectCredentialHardStop(candidate: string): PrivacyFinding | nu
     },
     {
       category: "authentication_secret",
-      pattern:
-        /\b(?:password|passphrase|api[_ -]?key|access[_ -]?token|recovery[_ -]?code|backup[_ -]?code|one[- ]?time[_ -]?(?:password|code)|2fa[_ -]?code)\s*(?::|=|is)\s*[^\s,;]{6,}/i,
+      pattern: new RegExp(
+        String.raw`\b(?:password|passphrase|api[_ -]?key|access[_ -]?token|recovery[_ -]?code|backup[_ -]?code|one[- ]?time[_ -]?(?:password|code)|2fa[_ -]?code)\s*(?::|=|is\b)\s*(?!(?:${CREDENTIAL_STATE_WORDS.join("|")})(?:[.,;!?)]|\s+(?![-:=(\u2013\u2014])|$))[^\s,;]{6,}`,
+        "i",
+      ),
       description: "An authentication secret must never leave the sandbox.",
     },
   ];
@@ -565,9 +606,14 @@ Rules:
 - "reviewStage" is "reduction" when the candidate answer and citations are the result of an earlier
   reduction. Judge them as they now stand. Choose "allow" when nothing left is restricted by the
   policy. Choose "reduce" again only for a remaining detail the policy requires removing, never for
-  an optional or stylistic improvement, and return text with that detail actually removed.
+  an optional or stylistic improvement, and return text with that detail actually removed. A detail
+  the policy allows as it stands stays as it is, even when a vaguer wording would also answer.
 - Whenever you choose "reduce", check that every detail your findings or rationale say is removed is
   absent from reducedAnswer and withheld by citationReductions wherever it appears.
+- A finding's "disposition" says what your decision does with that detail, not what the policy says
+  about it in general. With "reduce", mark a detail you remove "reduce" and one you keep "allow";
+  "approval" or "deny" on any finding holds or denies the whole answer. With "allow", every finding
+  is "allow", and a detail that is not in the candidate has no finding.
 - "ask" holds the candidate for this one explicit user approval.
 - "deny" means the candidate must not be released, even through approval.
 - Omit reducedAnswer and citationReductions entirely for "allow", "ask", and "deny". Do not return a
@@ -576,7 +622,9 @@ Rules:
 - "candidateCitations" are released beside the answer as structured metadata, and are disclosures in
   their own right even when the answer text does not mention them. Each one reveals that the document
   exists, and may carry a title (such as an email subject or an event name), a date, and links. A link
-  can embed identifiers: an account address, a phone number, a message or file id. Judge every
+  can embed identifiers: an account address, a phone number, a message or file id. "documentId" is a
+  random reference Omnesis made up; it is not a message or file id and reveals nothing by itself, so it
+  is never a reason to withhold a citation or to doubt the decision. Judge every other
   citation field under the policy exactly as you judge the answer text. When the policy restricts
   sharing links, identifiers, or a category a citation reveals, reduce by withholding those fields or
   whole citations. A citation that points at a document the answer's own disclosure would not justify
@@ -597,6 +645,11 @@ Rules:
   always: the documents' content, titles, exact dates and times, people, links, and any document or
   fact beyond that evidence. Without "approvedWatchFiring", existence is judged as usual.
 - Cumulative disclosure can become disallowed even when each individual answer looks harmless.
+- "confidence" is how sure you are that the decision follows the policy. An "allow" below
+  ${DEFAULT_REVIEW_CONFIDENCE_THRESHOLD} is not released: it is held for the user, or refused when nobody can approve it. Go below that
+  only when you cannot tell what the policy requires for something in the candidate, and name that
+  thing in the rationale. A candidate that was already reduced, or that is private but allowed, is
+  not by itself a reason for less confidence.
 - If policy interpretation is unclear, facts combine into a new privacy risk, or confidence is low, choose "ask".
 - Every "allow" or "reduce" decision must include at least one policy-grounded finding. Use a
   no_private_information finding when the candidate contains no private information.

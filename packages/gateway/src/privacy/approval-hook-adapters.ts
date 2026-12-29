@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { SubscriptionServiceError, type SubscriptionService } from "../subscriptions/service.js";
 import { approvalHookReview } from "./approval-hook-review.js";
+import { heldFindings, technicalHoldReason } from "./hold-reasons.js";
 import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import { digestCandidate } from "./store.js";
 import type { PrivacyApprovalDetail } from "@omnesis/types/privacy";
@@ -25,8 +26,10 @@ import type {
 function answerReview(approval: PrivacyApprovalDetail): ApprovalHookReview {
   const sources = approval.candidateCitations;
   const count = sources.length === 1 ? "the 1 source" : `the ${sources.length} sources`;
+  const technical = technicalHoldReason(approval.review.fallbackCause);
   const reasons = [
-    ...new Set(approval.review.findings.map((finding) => finding.description.trim())),
+    ...(technical ? [technical] : []),
+    ...new Set(heldFindings(approval.review.findings).map((finding) => finding.description.trim())),
   ].filter(Boolean);
   const sections = [
     `${approval.externalAgent.displayName} asked: ${approval.question}`,

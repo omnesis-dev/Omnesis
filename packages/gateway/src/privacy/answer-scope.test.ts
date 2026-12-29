@@ -884,3 +884,196 @@ test.each(["hidden", "unrelated"] as const)(
     await change;
   },
 );
+
+test("a filtered workflow's other conversations count toward disclosure without holding its answers", async () => {
+  const finding = {
+    category: "fictional-category",
+    detailLevel: "summary" as const,
+    subject: "user" as const,
+    disposition: "allow" as const,
+    description: "Fictional finding",
+  };
+  const first = begin();
+  complete("task", true, ["input"], { ...review, findings: [finding] });
+  const next = beginAnswerTask(db, {
+    ownerId: "fictional-owner",
+    scopeAuthorization: serializeCorpusAuthorization(authorization),
+    workflowId: first.workflowId,
+    clientRequestId: "other-conversation",
+    question: "Another fictional question",
+    ids: { workflowId: "unused", conversationId: "other-conversation", taskId: "other-task" },
+    now: 300,
+    workflowExpiresAt: 10_000,
+  });
+  const context = await loadPrivacyReviewerContext(
+    db,
+    first.workflowId,
+    next.conversationId,
+    "fictional-owner",
+    next.taskId,
+  );
+  expect(context.scopeHistoryWithheld).toBe(false);
+  expect(context.cumulativeDisclosure.categories).toMatchObject([
+    { category: "fictional-category", count: 1 },
+  ]);
+});
+
+describe("an answer whose earlier turns the caller can no longer read", () => {
+  const verdict = (
+    decision: PrivacyReviewResult["decision"],
+    reducedAnswer?: string,
+  ): PrivacyReviewResult => ({
+    decision,
+    ...(reducedAnswer ? { reducedAnswer, reducedCitations: [] } : {}),
+    reductions: reducedAnswer ? ["Removed a name"] : [],
+    hardStop: false,
+    review: { ...review, rationale: "Reviewer rationale." },
+    audit: {
+      stage: "initial",
+      envelope: {} as PrivacyReviewResult["audit"]["envelope"],
+      envelopeDigest: "digest",
+      rawModelOutput: null,
+      parsedModelOutput: null,
+      fallbackCause: null,
+      fallbackReason: null,
+      hardStop: false,
+    },
+  });
+
+  async function continueWith(
+    verdicts: PrivacyReviewResult[],
+    approvalMode: "allow" | "never" = "allow",
+  ) {
+    seedReviewedBinding();
+    const reviewed = createCorpusAuthorization(
+      authorization,
+      [
+        {
+          capability: "answer",
+          sourceMode: "all",
+          sourceIds: [],
+          filterRevision: 1,
+          scopePolicies: [...authorization.scopePolicies],
+          releaseMode: "reviewed",
+          policyFamilyId: "fictional-family",
+          policyRevision,
+          privacyPolicy: "fictional-family",
+          watches: "off" as const,
+          agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
+        },
+      ],
+      "answer",
+    )!;
+    addDocument("second-input");
+    let calls = 0;
+    const queue = [verdict("allow"), ...verdicts];
+    const service = new AnswerService({
+      db,
+      scopeHistoryReads: directReadPort(ANSWER_HISTORY_READS, db),
+      writeGate: directWriteGate(db),
+      agent: {
+        async generateReadOnlyAnswerCandidate(_question, _history, _signal, _trace, options) {
+          options?.scopeReads?.recordDocuments([++calls === 1 ? "input" : "second-input"]);
+          options?.scopeReads?.markComplete();
+          return { answer: "Candidate naming Maya", citations: [] };
+        },
+      },
+      reviewer: { review: async () => queue.shift()! },
+      policyStore: {
+        get: async () => policyDocument,
+        getFamily: async () => policyDocument,
+        runIfRevision: async (_revision, operation) => operation(),
+        runFamilyIfRevision: async (_family, _revision, operation) => operation(),
+      },
+      now: () => 500,
+    });
+    const ask = (clientRequestId: string, conversationId?: string) =>
+      service.answer({
+        ownerId: "fictional-owner",
+        clientRequestId,
+        ...(conversationId ? { conversationId } : {}),
+        question: "Fictional question",
+        corpusAuthorization: reviewed,
+        approvalMode,
+      });
+    const first = await ask("first");
+    facts("input", "hidden");
+    return ask("second", first.conversationId);
+  }
+  const held = () =>
+    db
+      .prepare(
+        `SELECT a.candidate_answer AS answer, a.reductions_json AS reductions, t.review_json AS review
+           FROM answer_approvals a JOIN answer_tasks t ON t.id = a.task_id`,
+      )
+      .get() as { answer: string; reductions: string; review: string } | undefined;
+
+  test("stays denied when the reviewer denies it", async () => {
+    await expect(continueWith([verdict("deny")])).resolves.toMatchObject({
+      status: "denied",
+      reason: "privacy_policy",
+    });
+    expect(held()).toBeUndefined();
+  });
+
+  test("is held in its reduced form, saying why", async () => {
+    await expect(
+      continueWith([verdict("reduce", "Candidate naming someone"), verdict("allow")]),
+    ).resolves.toMatchObject({ status: "approval_required" });
+    expect(held()).toMatchObject({
+      answer: "Candidate naming someone",
+      reductions: JSON.stringify(["Removed a name"]),
+    });
+    expect(held()!.review).toContain("sources this agent can no longer read");
+    expect(held()!.review).not.toContain("Reviewer rationale.");
+  });
+
+  test("is refused, not released, when approvals are off", async () => {
+    await expect(continueWith([verdict("allow")], "never")).resolves.toMatchObject({
+      status: "denied",
+      reason: "approval_not_available",
+    });
+  });
+});
+
+test("a held answer withdrawn for changed access says so and its request can be held again", () => {
+  const hold = (approvalId: string) =>
+    completeAnswerTask(db, {
+      taskId: "task",
+      ownerId: "fictional-owner",
+      review,
+      now: 200,
+      scopeReads: { complete: true, documentIds: ["input"] },
+      outcome: {
+        kind: "approval",
+        approvalId,
+        candidateAnswer: "Fictional candidate",
+        candidateCitations: [],
+        candidateDigest: digestCandidate("Fictional candidate", []),
+        releaseStatus: "released",
+        reductions: [],
+        expiresAt: 1000,
+      },
+    });
+  begin();
+  hold("approval-1");
+  facts("input", "hidden");
+  expect(() =>
+    resolvePrivacyApproval(db, {
+      approvalId: "approval-1",
+      action: "approve",
+      releaseId: "release",
+      now: 300,
+      requestContext: { requestId: "owner-request", tokenId: null, deviceId: null },
+    }),
+  ).toThrow(/Source access changed/);
+  expect(
+    db
+      .prepare("SELECT display_json FROM answer_audit_events WHERE event_type='failed'")
+      .pluck()
+      .get(),
+  ).toContain("no longer available to this agent");
+  facts("input", "visible");
+  expect(begin().state).toBe("running");
+  expect(hold("approval-2")).toMatchObject({ status: "approval_required" });
+});

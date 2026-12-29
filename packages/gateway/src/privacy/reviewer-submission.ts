@@ -119,6 +119,8 @@ export interface PrivacyReviewSubmissionRun {
 interface SubmissionState {
   rawModelOutput: string | null;
   parsedModelOutput: ValidatedReviewerOutput | null;
+  /** A well-formed review whose findings contradict its decision, sent back once. */
+  contradictory: ValidatedReviewerOutput | null;
   invalidReason: string | null;
 }
 
@@ -152,6 +154,7 @@ export async function runPrivacyReviewSubmission(
   const state: SubmissionState = {
     rawModelOutput: null,
     parsedModelOutput: null,
+    contradictory: null,
     invalidReason: null,
   };
   const session = new AgentSession({
@@ -199,8 +202,17 @@ export async function runPrivacyReviewSubmission(
   if (outputLimitExceeded) throw new Error("privacy review output exceeded its size limit");
   if (terminal === null) throw new Error("privacy review ended without a terminal event");
   const turn = classifyAgentTurn(terminal);
-  if (turn.status === "failed") {
+  // An accepted review is complete. What the turn does after it, such as ending
+  // with an empty message that a provider reports as a failure, changes nothing.
+  if (turn.status === "failed" && state.parsedModelOutput === null) {
     throw new PrivacyReviewSubmissionError(turn.failure);
+  }
+  // A contradiction the reviewer left standing is still its review: the caller
+  // resolves it to the stricter reading.
+  if (state.parsedModelOutput === null && state.contradictory !== null) {
+    state.parsedModelOutput = state.contradictory;
+    state.rawModelOutput = JSON.stringify(state.contradictory);
+    state.invalidReason = null;
   }
   if (state.parsedModelOutput === null) {
     if (state.rawModelOutput === null && textOutput.trim().length > 0) {
@@ -255,6 +267,17 @@ function makeSubmissionTool(state: SubmissionState, citationCount: number): Tool
         };
       }
 
+      const contradiction = state.contradictory ? null : contradictionOf(validated.data);
+      if (contradiction) {
+        state.contradictory = validated.data;
+        state.invalidReason = contradiction;
+        return {
+          kind: "error",
+          code: "privacy_review_contradictory",
+          message: `${contradiction} Correct whichever is wrong and call submit_privacy_review again.`,
+        };
+      }
+
       state.parsedModelOutput = validated.data;
       state.invalidReason = null;
       return {
@@ -264,6 +287,28 @@ function makeSubmissionTool(state: SubmissionState, citationCount: number): Tool
       };
     },
   };
+}
+
+/**
+ * How a review's findings contradict its decision, or null when they agree.
+ * Without a correction the stricter of the two stands, which holds or denies an
+ * answer over a label: a detail the reduction removed, marked with what the
+ * policy says about it instead of what was done.
+ */
+function contradictionOf(output: ValidatedReviewerOutput): string | null {
+  const { decision, findings } = output;
+  if (decision !== "allow" && decision !== "reduce") return null;
+  if (findings.length === 0) return `"${decision}" needs at least one finding.`;
+  const stricter = findings.find(
+    ({ disposition }) =>
+      disposition === "approval" ||
+      disposition === "deny" ||
+      (decision === "allow" && disposition === "reduce"),
+  );
+  if (!stricter) return null;
+  return decision === "reduce"
+    ? `The decision is "reduce" but a finding is marked "${stricter.disposition}". Mark a detail your reduction removes "reduce"; if the detail is still in the reduced answer or its citations, choose "ask" or "deny" instead.`
+    : `The decision is "allow" but a finding is marked "${stricter.disposition}". Findings describe the candidate exactly as given: drop one about a detail that is not in it; if the detail is there, choose the decision that finding calls for.`;
 }
 
 function serializeArguments(args: unknown): string | null {
