@@ -166,6 +166,7 @@ struct DesktopCollectingView: View {
             kind: .ready,
             title: "This Mac collects for your library",
             message: "What you add here goes to your library on \(store.state.homeName ?? "your other computer")."
+                + (store.state.canOpenLibrary ? "" : " You can stop collecting once that computer is on and online again.")
         ) {
             // The library settles what happens to this Mac's sources, so it has to answer first.
             if store.state.canOpenLibrary {
@@ -188,7 +189,7 @@ struct DesktopCollectingView: View {
         DesktopStatusCard(
             kind: .attention,
             title: "This Mac needs to reconnect",
-            message: "Sign in again to go on collecting. Its sources and what they collected stay."
+            message: "Your library no longer accepts what it collects. Sign in again to go on collecting, or stop to only use your library here."
         ) {
             if store.accountProgress == nil {
                 stopButton.fixedSize()
@@ -245,6 +246,10 @@ struct DesktopCollectingView: View {
                 message: "This Mac doesn’t collect any sources right now."
             )
         }
+        Text("You can collect from this Mac again later. You then approve it once more and set its sources up again.")
+            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("collecting-return")
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             Spacer()
             if model.working { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
