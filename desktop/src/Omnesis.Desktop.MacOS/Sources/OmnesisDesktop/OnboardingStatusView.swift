@@ -278,19 +278,20 @@ struct DesktopMissingKeyStep: View {
                     message: "Its file and code open your library again. Without them nothing can open it, and you can reset this Mac in Settings to start over."
                 ).accessibilityIdentifier("key-missing")
             }
-            HStack(spacing: DesktopDesignTokens.Space.medium) {
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                 if home {
                     Button("Use Your Recovery Key…") { store.presentRecovery = true }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .disabled(store.busy)
                         .accessibilityIdentifier("key-missing-recover")
+                } else {
+                    DesktopSwitchLibraryLink(role: .joined, title: "Connect Again…", primary: true)
                 }
                 Button("Try Again") { store.checkAgain() }
                     .buttonStyle(DesktopButtonStyle()).controlSize(.large)
                     .disabled(store.busy)
                     .accessibilityIdentifier("onboarding-error-retry")
             }
-            if !home { DesktopSwitchLibraryLink(role: .joined, title: "Connect Again…") }
             DesktopSetupSettingsLink()
         }
     }

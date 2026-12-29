@@ -138,21 +138,32 @@ struct DesktopSwitchLibraryLink: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow: DesktopResetFlow
     private let title: String
+    private let primary: Bool
 
-    init(role: DesktopResetRole, title: String? = nil) {
+    /// `primary` draws it as the page's main button, where leaving is what solves the problem.
+    init(role: DesktopResetRole, title: String? = nil, primary: Bool = false) {
+        self.primary = primary
         self.title = title ?? (role == .home ? "Use a Library on Another Computer…" : "Use a Different Library…")
         _flow = State(initialValue: DesktopResetFlow(role: role, purpose: .switchLibrary))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            Button(title) { Task { await flow.review(store: store) } }
-                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
-                .font(DesktopDesignTokens.Typography.secondary)
+            button
                 .disabled(store.busy)
                 .accessibilityIdentifier("account-other-library")
                 .modifier(DesktopResetConfirmation(flow: flow))
             if let failure = flow.failure { DesktopInlineNotice(tone: .error, text: failure) }
+        }
+    }
+
+    @ViewBuilder private var button: some View {
+        let button = Button(title) { Task { await flow.review(store: store) } }
+        if primary {
+            button.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+        } else {
+            button.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                .font(DesktopDesignTokens.Typography.secondary)
         }
     }
 }

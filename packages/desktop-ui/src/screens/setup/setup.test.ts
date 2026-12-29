@@ -961,7 +961,9 @@ describe("settings while no library is open", () => {
     const { ui } = await open({ phase: "error", mode: "joined", keyMissing: true });
     expect(ui.text()).toContain("Connect this computer again");
     expect(ui.find("key-missing-recover")).toBeUndefined();
-    expect(ui.text()).toContain("Connect Again…");
+    const connect = ui.get("account-other-library").props;
+    expect(connect).toMatchObject({ title: "Connect Again…", style: "suggested" });
+    expect(ui.get("onboarding-error-retry").props.style).not.toBe("suggested");
   });
 
   it("opens from the tray, and keeps the page the owner already has open", async () => {

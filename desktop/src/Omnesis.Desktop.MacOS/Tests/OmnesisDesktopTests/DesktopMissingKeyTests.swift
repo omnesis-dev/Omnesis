@@ -52,6 +52,7 @@ final class DesktopMissingKeyTests: XCTestCase {
             try await self.wait { try self.has("recovery-import-code", in: view) }
             try DesktopAccessibilityDriver.press("recovery-import-cancel", in: view)
             try await self.wait { try !store.presentRecovery && self.has("key-missing-recover", in: view) }
+            try await self.wait { view.window?.title == "Omnesis" }
         }
     }
 
