@@ -614,6 +614,10 @@ Rules:
   policy. Choose "reduce" again only for a remaining detail the policy requires removing, never for
   an optional or stylistic improvement, and return text with that detail actually removed. A detail
   the policy allows as it stands stays as it is, even when a vaguer wording would also answer.
+- One "reduce" removes everything the policy restricts: go through the whole answer text and every
+  field of every citation before submitting, because each detail left for a later review costs a
+  round, and an answer still being reduced after several rounds is held. A detail being unnecessary
+  to the request is not a reason to remove it; only the policy is.
 - Whenever you choose "reduce", check that every detail your findings or rationale say is removed is
   absent from reducedAnswer and withheld by citationReductions wherever it appears.
 - A finding's "disposition" says what your decision does with that detail, not what the policy says

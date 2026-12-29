@@ -1585,8 +1585,12 @@ interface ReleaseConditions {
 /** Reviews repeated because another release changed the workflow's disclosures, before holding. */
 const MAX_DISCLOSURE_RETRIES = 2;
 
-/** Reductions applied to one answer before it is held for the user instead. */
-const MAX_REDUCTION_ROUNDS = 3;
+/**
+ * Reductions applied to one answer before it is held for the user instead. A
+ * reviewer may find one kind of detail per round, such as an address, then the
+ * links, then an amount, so the limit is above what a careful policy names.
+ */
+const MAX_REDUCTION_ROUNDS = 6;
 
 const MAX_REVIEW_HISTORY_CHARS = 80_000;
 const MAX_REVIEW_HISTORY_MESSAGES = 20;

@@ -944,6 +944,20 @@ describe("AnswerService", () => {
       });
     });
 
+    it("releases it when each review names one more kind of detail", async () => {
+      const { service } = makeService([
+        reduce("Without the address"),
+        reduce("Without the links"),
+        reduce("Without the amounts"),
+        reduce("Without the flight numbers"),
+        { decision: "allow" },
+      ]);
+      await expect(service.answer({ ...request, approvalMode: "never" })).resolves.toMatchObject({
+        status: "released_with_reductions",
+        answer: "Without the flight numbers",
+      });
+    });
+
     it("applies a further reduction that only changes a citation", async () => {
       const citation = { documentId: "doc_budget", sourceType: "gmail", title: "Q4 budget review" };
       const dated = { ...citation, timestamp: 1_000 };
@@ -981,8 +995,8 @@ describe("AnswerService", () => {
     it.each([
       {
         label: "after a bounded number of reductions",
-        decisions: [reduce("First"), reduce("Second"), reduce("Third"), reduce("Fourth")],
-        held: "Third",
+        decisions: Array.from({ length: 7 }, (_, index) => reduce(`Reduction ${index + 1}`)),
+        held: "Reduction 6",
       },
       {
         label: "at once when the reviewer returns the same text",
