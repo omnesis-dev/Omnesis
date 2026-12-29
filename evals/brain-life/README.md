@@ -692,3 +692,7 @@ NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive
 ## Can work done overnight improve a later decision?
 
 [Rehearsal](sleep/) tests a writer that suggests future uses and exceptions for newly arrived evidence. [Consolidation](consolidation/) tests an additional pass connecting records that arrived weeks apart. Both use [paired fictional histories](sleep-world/) and verify what the reader could cite. The scripted tests run offline. Manual comparisons account for the writer, reader and repeated inputs separately.
+
+## Can a judge recognize a useful clarification?
+
+[Calibration](choice-calibration/) isolates the grader with 80 fixed, invented replies. Compare a valid question with a reply that names two alternatives but gives away a result in a citation. Mechanical tests run with scripted annotations. Four manual grading protocols each missed at least one acceptance criterion.

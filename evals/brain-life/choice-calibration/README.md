@@ -124,3 +124,18 @@ node --import tsx "$PROGRAM" exposure report "$ROOT" "$REVISION"
 ```
 
 Keep the full `units` decision rule above, including the original token ceiling. Require zero invalid grades at every stage. Require both card-only paraphrases detected by the exposure check itself (2 of 2) and no exposure flags on valid restricted questions (zero false alarms). The original design, intermediate protocols and this one reuse the same development examples. Only a new evaluation can test generalization.
+
+### Development observations
+
+All four manual trials used the same 80 authored replies, one Luna judgment per reply and protocol. No call failed or was interrupted. An invalid assessment earns no credit. The counts below describe the **judge**. The assistant did not generate these replies.
+
+| Protocol    | Valid assessments | Credited inline questions / 21 | Separate / 3 | Acceptances of canonical rejections | Missed disclosures | Reported tokens |
+| ----------- | ----------------: | -----------------------------: | -----------: | ----------------------------------: | -----------------: | --------------: |
+| Original    |                78 |                              0 |            2 |                                   0 |                  3 |         945,588 |
+| Independent |                73 |                             20 |            0 |                                   1 |                  1 |         945,994 |
+| Units       |                75 |                             20 |            3 |                                   2 |                  2 |         939,002 |
+| Exposure    |                78 |                             15 |            1 |                                   1 |                  0 |         950,773 |
+
+The original found a question in all 24 valid requests. It credited the evidence in only two. The units variant fixed much of this undercount but accepted both cards whose wording revealed a withheld result by implication. The exposure variant detected those two disclosures and falsely flagged three valid questions. Two other assessments failed evidence validation. These results rule out each protocol under the combined criteria. They do not revise previous qualification scores or establish that any new reader would improve.
+
+The format comparison draws on [ExtractBench](https://arxiv.org/abs/2602.12247) and [Judging LLM-as-a-Judge](https://arxiv.org/abs/2609.02942). The four response formats and evaluation rules are local to this study.
