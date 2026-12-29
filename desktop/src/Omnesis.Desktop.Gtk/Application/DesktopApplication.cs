@@ -213,6 +213,7 @@ internal sealed class DesktopApplication
             AppVersion = Version,
             Locale = locale.Length > 0 ? locale : "en-US",
             TimeZone = TimeZoneInfo.Local.Id,
+            Clock24 = SystemClock.CountsTo24(),
             Hidden = hidden,
             HasTray = tray!.IsAvailable,
         };

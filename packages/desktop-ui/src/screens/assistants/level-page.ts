@@ -22,8 +22,14 @@ import {
 } from "./rules.js";
 import { RulesForm } from "./rules-form.js";
 import { OwnerMessage, sentence, Trouble } from "./shared.js";
-import { accountOf, contentTerm } from "./sources-page.js";
-import { appApprovalsTerm, newSourcesTerm, policyName, watchTerm } from "./terms.js";
+import {
+  accountOf,
+  appApprovalsTerm,
+  contentTerm,
+  newSourcesTerm,
+  policyName,
+  watchTerm,
+} from "./terms.js";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
 import type { Access, Level } from "./access.js";
@@ -196,10 +202,7 @@ export class LevelEditorScreen extends Screen {
       {
         name: "access-level",
         title: isNew ? "New access level" : (level?.name ?? "Access level"),
-        subtitle: isNew
-          ? "Choose what its assistants and integrations may do."
-          : level && `${levelUsage(this.app, level)}. Changes apply to everything on this level.`,
-        icon: { symbol: "key" },
+        subtitle: "Choose what assistants and integrations can use.",
         width: "reading",
         footer: form && this.#actions(isNew, nameProblem),
       },
@@ -256,6 +259,14 @@ export class LevelEditorScreen extends Screen {
       dirty &&
         rulesProblem &&
         ui.text({ name: "access-level-problem", text: rulesProblem, tone: "danger", align: "end" }),
+      this.#level &&
+        ui.text({
+          name: "access-level-usage",
+          text: `${levelUsage(this.app, this.#level)}. Changes apply to everything on this level.`,
+          style: "caption",
+          tone: "secondary",
+          align: "end",
+        }),
       ui.stack(
         { direction: "horizontal", justify: "end", gap: "normal" },
         ui.button({

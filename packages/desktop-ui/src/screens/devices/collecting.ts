@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { usesLibraryOnly } from "../../app/lifecycle.js";
+import { failureText } from "../../app/failures.js";
+import { LifecycleError, usesLibraryOnly } from "../../app/lifecycle.js";
 import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
@@ -15,7 +16,7 @@ import {
   type Keep,
   type LeavingImpact,
 } from "./history.js";
-import { needsReconnecting } from "./kinds.js";
+import { collectorRefused } from "./kinds.js";
 import type { App } from "../../app/app.js";
 import type { AccountProgress } from "../../app/progress.js";
 
@@ -58,18 +59,21 @@ export class CollectingScreen extends Screen {
     const { state } = session;
     // The library lives here, so there is nothing to switch off.
     const home = state?.mode === "home";
-    if (!home && this.#disconnected()) return this.#reconnecting();
+    if (collectorRefused(this.#app)) return this.#reconnecting();
+    // The library settles what happens to the sources, so it has to answer first.
+    const reachable = session.library !== undefined;
     return ui.statusCard({
       name: "collecting-on",
       kind: "ready",
       title: `${words.ThisComputer} collects for your library`,
       message: home
         ? "Your library is kept here too."
-        : `What you add here goes to your library on ${state?.homeName ?? "your other computer"}.`,
+        : `What you add here goes to your library on ${state?.homeName ?? "your other computer"}.${
+            reachable ? "" : " You can stop collecting once that computer is on and online again."
+          }`,
       actions:
-        // The library settles what happens to the sources, so it has to answer first.
         !home &&
-        session.library &&
+        reachable &&
         ui.button({
           name: "collecting-stop",
           title: "Stop Collecting…",
@@ -80,15 +84,6 @@ export class CollectingScreen extends Screen {
     });
   }
 
-  /** The library no longer accepts what this computer collects. */
-  #disconnected(): boolean {
-    const { library } = this.#app.session;
-    if (!library) return false;
-    const { devices, api } = library;
-    const id = api.connection.collectorDeviceId;
-    return devices?.some((device) => device.id === id && needsReconnecting(device)) === true;
-  }
-
   #reconnecting(): Children {
     const { words, session } = this.#app;
     const { account } = session;
@@ -97,9 +92,9 @@ export class CollectingScreen extends Screen {
         name: "collecting-disconnected",
         kind: "attention",
         title: `${words.ThisComputer} needs to reconnect`,
-        message: "Sign in again to go on collecting. Its sources and what they collected stay.",
-        actions:
-          !account &&
+        message:
+          "Your library no longer accepts what it collects. Sign in again to go on collecting, or stop to only use your library here.",
+        actions: !account && [
           ui.button({
             name: "collecting-reconnect",
             title: "Reconnect",
@@ -108,6 +103,13 @@ export class CollectingScreen extends Screen {
             disabled: this.#working || session.busy,
             onActivate: () => void this.#start(true),
           }),
+          ui.button({
+            name: "collecting-stop",
+            title: "Stop Collecting…",
+            disabled: this.#working || session.busy,
+            onActivate: () => void this.#ask(),
+          }),
+        ],
       }),
       account && this.#approval(account),
     ];
@@ -143,6 +145,7 @@ export class CollectingScreen extends Screen {
     return ui.group(
       { title: account.finished ? "Almost done" : `Approve collection from ${words.thisComputer}` },
       ui.steps({ name: "collecting-steps", items: account.steps(words) }),
+      signInCode(this.#app, account),
       ui.text({ text: account.detail(words), tone: "secondary" }),
       !account.finished &&
         ui.stack(
@@ -160,7 +163,6 @@ export class CollectingScreen extends Screen {
               onActivate: () => session.reopenAccountPage(),
             }),
         ),
-      signInCode(this.#app, account),
     );
   }
 
@@ -184,10 +186,15 @@ export class CollectingScreen extends Screen {
           })
         : ui.statusCard({
             name: "collecting-nothing",
-            kind: "info",
+            kind: "off",
             title: "Nothing to move",
             message: `${words.ThisComputer} doesn’t collect any sources right now.`,
           }),
+      ui.text({
+        name: "collecting-return",
+        tone: "secondary",
+        text: `You can collect from ${words.thisComputer} again later. You then approve it once more and set its sources up again.`,
+      }),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
         ui.button({
@@ -301,6 +308,8 @@ export class CollectingScreen extends Screen {
 
   #fail(error: unknown, fallback: string): void {
     const cancelled = (error as { code?: unknown } | undefined)?.code === "CANCELLED";
-    if (!cancelled && !isAbort(error)) this.#failure = plainFailure(error, fallback);
+    if (cancelled || isAbort(error)) return;
+    const explained = error instanceof LifecycleError && error.code === "EXPLAINED";
+    this.#failure = explained ? failureText(error, fallback) : plainFailure(error, fallback);
   }
 }

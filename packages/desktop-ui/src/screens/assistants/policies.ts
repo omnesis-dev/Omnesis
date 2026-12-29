@@ -247,3 +247,14 @@ export const readPolicies = (
     policies,
     access,
   }));
+
+/** The default policy first, then the others by name. */
+export const defaultFirst = <T extends { readonly id: string; readonly name: string }>(
+  policies: readonly T[],
+  defaultPolicy: string,
+): T[] => {
+  const rank = ({ id }: T): number => (id === defaultPolicy ? 0 : 1);
+  return policies.toSorted(
+    (left, right) => rank(left) - rank(right) || left.name.localeCompare(right.name),
+  );
+};

@@ -3,12 +3,20 @@
 
 import { z } from "zod";
 import { ui, type UiNode } from "../runtime/element.js";
-import { updatesScreen } from "./lifecycle/index.js";
-import { showSource } from "./links.js";
+import { showSettings, showSource } from "./links.js";
 import { accessIssues } from "./sources/index.js";
 import type { App } from "../app/app.js";
+import type { Place } from "../app/navigator.js";
+import type { RequirementId } from "./checklist/readiness.js";
 
 const REMINDER_OFF = "powerReminderOff";
+/** The place whose page already shows a matter, and where it is put right. */
+const shownOn: { readonly [R in RequirementId]?: Place } = {
+  storage: "settings",
+  route: "settings",
+  access: "sources",
+  sources: "sources",
+};
 
 /**
  * What needs the owner, above whichever page is in front: at most one matter of this computer, then
@@ -25,18 +33,24 @@ function matter(app: App): UiNode | undefined {
 }
 
 function requiredSetup(app: App): UiNode | undefined {
-  const { readiness, preferences, words, updates } = app;
+  const { readiness, preferences, updates, nav } = app;
   // What an update pauses comes back by itself, and the update checks the free space it needs.
   if (updates.installing) return undefined;
   if (readiness.state !== "attention") return undefined;
-  if (readiness.optional && preferences.get(REMINDER_OFF, z.boolean(), false)) return undefined;
+  const matter = readiness.requirements.find(
+    ({ id, state }) => state === "attention" && shownOn[id] !== nav.place,
+  );
+  if (!matter) return undefined;
+  // The owner may live with a computer that sleeps, so that reminder can be turned off.
+  const optional = matter.id === "power";
+  if (optional && preferences.get(REMINDER_OFF, z.boolean(), false)) return undefined;
   return ui.statusCard({
     key: "required-setup",
     name: "required-setup",
     kind: "attention",
-    title: readiness.title ?? `Review setup on ${words.thisComputer}`,
+    title: matter.title,
     actions: [
-      readiness.optional &&
+      optional &&
         ui.button({
           name: "required-setup-dismiss",
           title: "Don’t Remind Me",
@@ -94,7 +108,7 @@ export function cornerCard(app: App): UiNode | undefined {
       style: "suggested",
       onActivate: () => {
         updates.acknowledge();
-        app.nav.push(updatesScreen(app));
+        showSettings(app, "updates");
       },
     }),
   });

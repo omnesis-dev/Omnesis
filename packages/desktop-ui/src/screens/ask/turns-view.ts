@@ -15,6 +15,9 @@ import type { ActivityCard, ResearcherPart, TextPart, ToolPart, Turn } from "./h
 
 const COPIED_MS = 1_500;
 
+/** A symbol beside secondary text, readable on light and dark. */
+export const SECONDARY_ICON = "#7C8794";
+
 export const documents = (count: number): string =>
   count === 1 ? "1 document" : `${count} documents`;
 
@@ -267,7 +270,7 @@ export class TurnsView {
       { key, padded: true },
       ui.stack(
         { direction: "horizontal" },
-        ui.icon({ icon: { symbol: "watch" } }),
+        ui.icon({ icon: { symbol: "watch", tint: "accent" }, size: 20 }),
         ui.stack(
           { gap: "tight" },
           ui.text({
@@ -318,7 +321,7 @@ export class TurnsView {
     );
   }
 
-  #ending(key: string, { ending, failure }: Turn, again: string | undefined): Children {
+  #ending(key: string, { ending, failure, parts }: Turn, again: string | undefined): Children {
     if (failure) {
       return ui.statusCard({
         key: "failure",
@@ -331,30 +334,40 @@ export class TurnsView {
           this.#changed();
         },
         details: failure.details && ui.code({ text: failure.details, wrap: true }),
-        actions: failure.needsModel
-          ? ui.button({
-              key: "model",
-              title: "Choose a Model",
-              onActivate: () => showSettings(this.#app, "ai"),
-            })
-          : again !== undefined &&
+        actions: [
+          failure.remedy &&
             ui.button({
+              key: "remedy",
+              name: "chat-failure-remedy",
+              title: failure.remedy === "model" ? "Choose a Model" : "Open AI Settings",
+              onActivate: () => showSettings(this.#app, "ai"),
+            }),
+          failure.remedy !== "model" &&
+            again !== undefined &&
+            ui.button({
+              key: "again",
               name: "chat-ask-again",
               title: "Ask Again",
               onActivate: () => this.#actions.askAgain(again),
             }),
+        ],
       });
     }
     return (
       ending &&
       ui.stack(
         { key: "ending", direction: "horizontal", gap: "tight", align: "center" },
-        ui.icon({ icon: { symbol: ending === "stopped" ? "stop" : "info" }, size: 16 }),
+        ui.icon({
+          icon: { symbol: ending === "stopped" ? "stop" : "info", color: SECONDARY_ICON },
+          size: 16,
+        }),
         ui.text({
           tone: "secondary",
           text:
             ending === "stopped"
-              ? "Response stopped. This answer is incomplete."
+              ? parts.length > 0
+                ? "Response stopped. This answer is incomplete."
+                : "Response stopped."
               : "This answer reached its length limit and may be incomplete.",
         }),
       )
@@ -385,7 +398,7 @@ const readDocuments = (app: App, part: ResearcherPart): UiNode[] =>
       ui.text({
         style: "caption",
         maxLines: 1,
-        spans: [{ text: title, link: id }],
+        spans: [{ text: title, link: id, tone: "secondary" }],
         onLink: () => openDocument(app, id, { title, sourceId }),
       }),
     ),
@@ -393,10 +406,15 @@ const readDocuments = (app: App, part: ResearcherPart): UiNode[] =>
 
 /** The researchers of a Deep Research question while they read. */
 export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode =>
-  ui.group(
-    { name: "chat-research", title: "Researching" },
+  ui.stack(
+    { name: "chat-research" },
+    ui.stack(
+      { direction: "horizontal", gap: "tight", align: "center" },
+      ui.icon({ icon: { symbol: "search", color: SECONDARY_ICON }, size: 16 }),
+      ui.text({ text: "Researching", tone: "secondary" }),
+    ),
     ui.grid(
-      { minTileWidth: 240 },
+      { minTileWidth: 200 },
       parts.map((part) =>
         ui.tile(
           {

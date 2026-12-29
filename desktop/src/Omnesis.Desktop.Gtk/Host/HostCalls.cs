@@ -136,9 +136,10 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
 
     public Task<ComputerState> ReadComputer() => Task.FromResult(new ComputerState
     {
-        OpenAtLogin = File.Exists(AutostartFile),
+        OpenAtLogin = OpensAtLogin(),
         Portable = Power.HasBattery(),
         Sleeps = Power.SleepsPluggedIn(),
+        Notifications = Notices.Shown(),
     });
 
     public Task OpenSystemSettings(OpenSystemSettingsParams parameters)
@@ -148,6 +149,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             SystemSettingsPage.Power => [("gnome-control-center", ["power"])],
             // Ubuntu has a list of what starts at sign-in; GNOME itself only shows each application.
             SystemSettingsPage.Startup => [("gnome-session-properties", []), ("gnome-control-center", ["applications", Program.AppId])],
+            SystemSettingsPage.Notifications => [("gnome-control-center", ["notifications"])],
         };
         foreach ((string program, string[] arguments) in programs)
         {
@@ -210,6 +212,11 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         application.Leave(startAgain: false);
         return Task.CompletedTask;
     }
+
+    /// <summary>Tools such as GNOME Tweaks keep the file and mark it, in the ways a session passes over.</summary>
+    private static bool OpensAtLogin() =>
+        File.Exists(AutostartFile) &&
+        !File.ReadLines(AutostartFile).Any(line => line.Replace(" ", "") is "Hidden=true" or "X-GNOME-Autostart-enabled=false");
 
     private static string AutostartFile => Path.Combine(Folders.Config, "autostart", $"{Program.AppId}.desktop");
 

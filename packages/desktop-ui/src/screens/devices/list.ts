@@ -48,7 +48,7 @@ export class DevicesScreen extends DeviceScreen {
         title: "Devices",
         subtitle: "Phones and computers that use your library.",
         width: "wide",
-        actions: listed && listed.length > 0 && this.#connect(!listed.some(needsReconnecting)),
+        actions: listed && !this.#alone(listed) && this.#connect(),
       },
       this.waiting(),
       this.#failure !== undefined &&
@@ -80,34 +80,41 @@ export class DevicesScreen extends DeviceScreen {
     );
   }
 
-  /** Bringing back a device that stopped comes before connecting another. */
-  #connect(first = true): UiNode {
+  /** Nothing but this computer uses the library yet. */
+  #alone(listed: readonly DeviceRow[]): boolean {
+    const here = thisDevice(this.app);
+    return listed.every((device) => device.id === here && !needsReconnecting(device));
+  }
+
+  #connect(): UiNode {
     return ui.button({
       name: "devices-connect",
       title: "Connect a Device",
       symbol: "add",
-      style: first ? "suggested" : "normal",
+      style: "suggested",
       onActivate: () => this.app.nav.push(new ConnectDeviceScreen(this.app)),
     });
   }
 
   #list(listed: readonly DeviceRow[], removed: readonly DeviceRow[]): Children {
     return [
-      listed.length === 0
-        ? ui.empty(
-            {
-              symbol: "devices",
-              title: "Use your library everywhere",
-              message:
-                "Connect your phone or another computer to ask, search and add notes from there.",
-            },
-            this.#connect(),
-          )
-        : ui.group(
-            // Under the requests that wait, the list needs a name of its own.
-            { title: this.#asked ? "Your devices" : undefined },
-            listed.map((device) => this.#row(device)),
-          ),
+      this.#alone(listed) &&
+        ui.empty(
+          {
+            name: "devices-none",
+            symbol: "devices",
+            title: "Use your library everywhere",
+            message:
+              "Connect your phone or another computer to ask, search and add notes from there.",
+          },
+          this.#connect(),
+        ),
+      listed.length > 0 &&
+        ui.group(
+          // Under the requests that wait, the list needs a name of its own.
+          { title: this.#asked ? "Your devices" : undefined },
+          listed.map((device) => this.#row(device)),
+        ),
       removed.length > 0 &&
         ui.group(
           {
@@ -120,7 +127,7 @@ export class DevicesScreen extends DeviceScreen {
               name: `device-removed-${device.id}`,
               title: device.name,
               subtitle: kindTitle(device.kind),
-              icon: this.#icons.icon(device.kind),
+              icon: this.#icons.device(device),
               status: this.#progress(device),
               menu: [{ id: "forget", title: "Forget…", symbol: "delete", destructive: true }],
               onMenu: () => this.app.run(this.#forget(device)),
@@ -166,7 +173,7 @@ export class DevicesScreen extends DeviceScreen {
       subtitle: reconnects
         ? "Reconnect it to keep its sources updating"
         : [kind, seen].filter(Boolean).join(" · "),
-      icon: this.#icons.icon(device.kind),
+      icon: this.#icons.device(device),
       status: this.#progress(device) ?? status(device),
       busy: this.#working.has(device.id),
       menu: menu.filter((item): item is MenuItem => item !== false),

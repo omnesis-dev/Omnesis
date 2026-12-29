@@ -426,6 +426,7 @@ describe("sendMessage notifyAfterMs", () => {
       markSeen: async () => {},
       expectContentViewed: () => {},
       finishExpectedContent: () => {},
+      isViewing: () => false,
       unreadAmong: (ids) => new Set(displayed ? [] : ids),
       forget: async () => {},
       viewingTtlMs: () => 1000,

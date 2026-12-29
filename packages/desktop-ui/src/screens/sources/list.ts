@@ -143,13 +143,13 @@ export class SourcesScreen extends Screen {
       items === undefined
         ? ui.skeleton({ shape: "tiles", count: 8 })
         : waiting
-          ? findingSources("sources-finding")
+          ? findingSources(app, "sources-finding")
           : first.length > 0 &&
             ui.group(
               { title: "Pick one to start" },
               ui.grid(
                 { minTileWidth: TILE_WIDTH },
-                first.map((choice) => choiceTile(app, choice, `sources-start-${choice.id}`)),
+                first.map((choice) => choiceTile(app, choice, `sources-start-${choice.id}`, true)),
               ),
             ),
       this.#more(),
@@ -294,6 +294,7 @@ export class SourcesScreen extends Screen {
             })
         : [];
     const none = { text: "—", tone: "tertiary" as const };
+    const status = shownStatus(this.#status(source), progress);
     return {
       id: source.id,
       busy: progress?.busy === true,
@@ -305,14 +306,12 @@ export class SourcesScreen extends Screen {
       cells: [
         {
           text: sourceName(app, source),
-          detail: accountLabel(app, source),
+          strong: true,
+          detail: [accountLabel(app, source), ...under].filter(Boolean).join("\n") || undefined,
           icon: sourceIcon(app, source),
         },
-        {
-          status: shownStatus(this.#status(source), progress),
-          detail: under.length > 0 ? under.join("\n") : undefined,
-        },
-        count === undefined
+        status ? { status } : none,
+        !count
           ? none
           : {
               text: amount(
@@ -357,7 +356,7 @@ export class SourcesScreen extends Screen {
             name: "sources-phone",
             title: "Connect your phone",
             detail: "Add your health data, photos and notes from your phone.",
-            icon: { symbol: "phone", badge: true },
+            icon: { symbol: "phone", color: "#FFFFFF", background: "#3A7BE0", badge: true },
             onActivate: () => connectPhone(app),
           }),
         browser &&

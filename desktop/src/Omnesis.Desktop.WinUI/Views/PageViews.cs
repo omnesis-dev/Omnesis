@@ -130,10 +130,8 @@ internal sealed class PageView : WinView<PageProps>
     private readonly Grid header = new();
     private readonly Border headerPlace = new() { Padding = SideMargin };
     private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", maxLines: 2);
-    private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly TextBlock subtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-    private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
-    private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly IconImage icon;
     private readonly Border body = new();
     private readonly Grid column = new();
@@ -143,6 +141,7 @@ internal sealed class PageView : WinView<PageProps>
     private readonly Border lowerActions = new() { Padding = new Thickness(16, 8, 16, 8), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 1, 0, 0) };
     private readonly PanelSlot children;
     private readonly PanelSlot actions;
+    private bool titled = true;
     private readonly PanelSlot banner;
     private readonly PanelSlot corner;
     private readonly PanelSlot footer;
@@ -192,11 +191,11 @@ internal sealed class PageView : WinView<PageProps>
         };
         banner = new PanelSlot(new StackingPanel()) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
         corner = new PanelSlot(new StackingPanel()) { Placing = child => (child as StatusCardView)?.Float() };
-        footer = new PanelSlot(new StackingPanel { Gap = 8, Padding = new Thickness(0, 8, 0, 16) });
+        footer = new PanelSlot(new StackingPanel { Gap = 8, Padding = new Thickness(0, 12, 0, 16) });
 
         StackPanel titles = new() { VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(title);
-        titles.Children.Add(shortSubtitle);
+        titles.Children.Add(subtitle);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -210,15 +209,13 @@ internal sealed class PageView : WinView<PageProps>
         headerPlace.Child = header;
 
         icon.Element.Margin = new Thickness(0, 0, 12, 0);
-        introduction.Children.Add(subtitle);
-        column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        column.RowDefinitions.Add(new RowDefinition());
-        Grid.SetRow(children.Panel, 1);
-        column.Children.Add(introduction);
         column.Children.Add(children.Panel);
         children.Changed += FillHeight;
 
-        footerPlace = new Border { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
+        footerPlace = new Border { Child = new Border { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin } };
+        footerPlace.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
+        // Buttons close the page and stand apart from it; what is written below a page belongs to it.
+        footer.Changed += () => footerPlace.BorderThickness = new Thickness(0, footer.Children.Any(child => child is StackView { HoldsButtons: true } or ButtonView) ? 1 : 0, 0, 0);
         lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
         FrameworkElement[] rows = [banner.Panel, headerPlace, body, footerPlace, lowerActions];
         for (int row = 0; row < rows.Length; row++)
@@ -286,18 +283,16 @@ internal sealed class PageView : WinView<PageProps>
         ShowGround(props.Glow == true);
         bool scrolling = props.Scrolls ?? true;
         title.Show(props.HidesTitle == true ? null : props.Title);
+        titled = props.HidesTitle != true;
+        foreach (EmptyView empty in children.Children.OfType<EmptyView>()) empty.FollowsTitle = titled;
         title.Type("SubtitleTextBlockStyle");
         title.FontSize = scrolling ? 24 : 18;
         title.MaxLines = scrolling ? 2 : 1;
         AutomationProperties.SetName(frame, props.Title);
-        // A sentence belongs above the content; a page that scrolls itself has no room for one.
-        // Beside an icon the two lines belong together. Otherwise what introduces the page moves with it.
-        bool beside = !scrolling || props.Icon is not null;
-        shortSubtitle.Show(beside ? props.Subtitle : null);
-        shortSubtitle.Type(scrolling ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
-        shortSubtitle.TextWrapping = scrolling ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        // A page that scrolls itself has room for one short line.
         subtitle.Show(props.Subtitle);
-        introduction.Show(!beside && props.Subtitle is not null);
+        subtitle.Type(scrolling ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
+        subtitle.TextWrapping = scrolling ? TextWrapping.Wrap : TextWrapping.NoWrap;
         header.Margin = scrolling ? new Thickness(0, 24, 0, 16) : new Thickness(0, 8, 0, 8);
         header.MinHeight = scrolling ? 0 : 40;
         if (changes.Has(nameof(PageProps.Icon)))
@@ -379,6 +374,7 @@ internal sealed class PageView : WinView<PageProps>
     {
         bool bare = scrolls == false && !child.FillsPage && child is not SplitView;
         child.Element.Margin = bare ? SideMargin : new Thickness(0);
+        if (child is EmptyView empty) empty.FollowsTitle = titled;
     }
 
     /// <summary>Gives the content at least the height of the page when something in it wants to be in its middle.</summary>

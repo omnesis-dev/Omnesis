@@ -116,7 +116,7 @@ export class Chat extends Model {
   #origin: Origin | undefined;
   #older: { readonly cursor: string; readonly from: number } | undefined;
   #loadingOlder = false;
-  #terminal: "tooLong" | "ended" | undefined;
+  #terminal: "tooLong" | "missing" | "ended" | undefined;
   #failure: string | undefined;
   #interrupted = false;
   #typing = 1;
@@ -124,8 +124,10 @@ export class Chat extends Model {
   #research = false;
   /** What was in the composer before an earlier question took its place, while that is edited. */
   #setAside: string | undefined;
-  /** Sent by itself as soon as the conversation can take it. */
+  /** Sent by itself as soon as the model is known to answer. */
   #held: HeldQuestion | undefined;
+  /** What was sent while no model could answer. It goes out by itself while the composer holds it. */
+  #waiting: string | undefined;
   #controls: Controls | undefined;
   #controlsAt = 0;
   #submitting = false;
@@ -154,11 +156,16 @@ export class Chat extends Model {
     this.#model = knownModels.get(app.library);
     this.key = conversation ?? randomUUID();
     this.#draft = this.#drafts.get(conversation ?? "") ?? "";
+    if (this.needsModel) this.#keepHeld();
     this.transcript = this.adopt(new Transcript());
     this.own(this.transcript.subscribe(() => this.#report()));
     this.own(() => {
-      if (this.#held && this.#conversation === undefined) this.#list.unsent.held = this.#held.text;
-      else if (this.#held) this.release();
+      if (this.#conversation !== undefined) this.#keepHeld();
+      else if (this.#held) this.#list.unsent.held = this.#held.text;
+      else if (this.waiting) {
+        this.#list.unsent.held = this.#waiting;
+        if (this.#drafts.get("") === this.#waiting) this.#drafts.delete("");
+      }
       this.#closed.abort();
       this.#stream.abort();
       this.#list.setOpen(undefined);
@@ -211,7 +218,7 @@ export class Chat extends Model {
   }
 
   /** Why the conversation can take no more questions. */
-  get terminal(): "tooLong" | "ended" | undefined {
+  get terminal(): "tooLong" | "missing" | "ended" | undefined {
     return this.#terminal;
   }
 
@@ -249,9 +256,14 @@ export class Chat extends Model {
     return this.#setAside !== undefined;
   }
 
-  /** The question that is sent as soon as a model can answer it. */
+  /** A question on its way that waits for the first word about the model. */
   get held(): HeldQuestion | undefined {
     return this.#held;
+  }
+
+  /** The question in the composer is sent as soon as a model can answer it. */
+  get waiting(): boolean {
+    return this.#waiting !== undefined && this.#waiting === this.#draft;
   }
 
   get controls(): Controls | undefined {
@@ -300,6 +312,15 @@ export class Chat extends Model {
     if (text) this.#drafts.set(this.#conversation ?? "", text);
     else this.#drafts.delete(this.#conversation ?? "");
     this.changed();
+  }
+
+  /** Moves what is written here to the conversation that has not begun, before what waits there. */
+  carryDraft(): void {
+    const draft = this.#draft;
+    if (!draft || this.#conversation === undefined) return;
+    this.write("");
+    const waiting = this.#drafts.get("");
+    this.#drafts.set("", waiting ? `${draft}\n${waiting}` : draft);
   }
 
   /** Counts the times the keyboard belongs back in the composer, whose own controls come and go. */
@@ -352,27 +373,34 @@ export class Chat extends Model {
     else await this.#ask(question, interrupt);
   }
 
-  /** Keeps a question while no model can answer. Any other reason leaves it in the composer. */
+  /** Lets a question wait for a model. Any other reason only leaves it in the composer. */
   #hold(question: HeldQuestion): void {
     if (this.usable || this.#opening || this.#terminal || this.#missing || this.#held) return;
-    this.#setAside = undefined;
-    this.write("");
-    this.#held = question;
+    if (this.needsModel || this.#modelFailed) {
+      this.#waiting = question.text;
+      this.write(question.text);
+    } else {
+      this.#setAside = undefined;
+      this.write("");
+      this.#held = question;
+    }
     void this.#checkModel();
   }
 
-  /** Puts the question that waits for a model back in the composer. */
-  release(): void {
+  /** Puts the held question in the composer. Beside something already written, it only stays there. */
+  #keepHeld(): void {
     const held = this.#held;
+    if (!held) return;
     this.#held = undefined;
-    this.#backToTyping();
-    if (held) this.#putBack(held.text);
+    this.#waiting = held.text;
+    this.#putBack(held.text);
   }
 
   async #ask({ id, text: question }: HeldQuestion, interrupt = false): Promise<void> {
     const research = this.#research;
     this.#research = false;
     this.#setAside = undefined;
+    this.#waiting = undefined;
     this.#failure = undefined;
     this.write("");
     const clarification = this.#controls?.pendingClarification;
@@ -480,9 +508,14 @@ export class Chat extends Model {
   #refused(error: unknown): void {
     if (error instanceof LibraryRefusal && error.status === 503) void this.#checkModel();
     if (this.#session === undefined) {
-      this.#failure = "Omnesis couldn’t start the conversation. Send your message again to retry.";
+      this.#failure =
+        error instanceof LibraryRefusal
+          ? "Omnesis couldn’t start the conversation. Send your message again to retry."
+          : "Omnesis can’t reach your library right now. Your question is still here, so send it again once the library is back.";
     } else if (error instanceof LibraryRefusal) {
       if (error.code?.toLowerCase() === "context_window_exceeded") this.#terminal = "tooLong";
+      // The library refuses to resume a conversation it no longer has.
+      if (error.status === 404) this.#terminal = "missing";
       this.#failure =
         error.status === 409
           ? "This conversation is still working on another question. Try again in a moment."
@@ -731,6 +764,7 @@ export class Chat extends Model {
       if (isAbort(error) || this.disposed) return;
       this.#modelFailed = !this.usable;
     }
+    if (!this.usable) this.#keepHeld();
     // A conversation that could only be read can now go on.
     if (!before && this.usable && this.#conversation !== undefined && !this.#session) {
       if (!this.#opening) void this.#openStored();
@@ -740,8 +774,13 @@ export class Chat extends Model {
   }
 
   async #sendHeld(): Promise<void> {
+    if (!this.canSend) return;
+    if (this.waiting) {
+      await this.send();
+      return;
+    }
     const question = this.#held;
-    if (question === undefined || !this.canSend) return;
+    if (question === undefined) return;
     const draft = this.#draft;
     const setAside = this.#setAside;
     this.#held = undefined;

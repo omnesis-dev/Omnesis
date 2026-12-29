@@ -3,9 +3,10 @@
 
 import { Screen } from "../../app/navigator.js";
 import { needsPairingRepair, waitsForLocalLibrary } from "../../app/lifecycle.js";
-import { ui, type UiNode } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { restoreScreen } from "../lifecycle/index.js";
 import { openCollecting } from "../links.js";
+import { libraryName, sectionTabs, UpdatesPanel, type Section } from "./sections.js";
 import { ComputerChoices } from "./computer-choices.js";
 import { Maintenance } from "./maintenance.js";
 import type { App } from "../../app/app.js";
@@ -16,6 +17,8 @@ export class ClosedSettingsScreen extends Screen {
   readonly #app: App;
   readonly #maintenance: Maintenance;
   readonly #choices: ComputerChoices;
+  #section: Section = "general";
+  #updates: UpdatesPanel | undefined;
 
   constructor(app: App) {
     super();
@@ -25,21 +28,59 @@ export class ClosedSettingsScreen extends Screen {
     this.own(app.session.subscribe(() => this.changed()));
   }
 
+  override shown(): void {
+    if (this.#section === "updates") this.#updates?.shown();
+  }
+
   render(): UiNode {
-    const joined = this.#app.session.state?.mode === "joined";
-    const status = this.#status();
+    const { state } = this.#app.session;
+    // The sections of a library, once this computer has one that can open again.
+    const sections = state?.mode !== undefined && state.retired !== true;
     return ui.page(
-      { name: "closed-settings", title: "Settings", width: "reading" },
+      {
+        name: "closed-settings",
+        title: "Settings",
+        width: "reading",
+        actions: libraryName(this.#app),
+      },
+      sections && sectionTabs(this.#section, (section) => this.#show(section)),
+      ui.stack(
+        { key: sections ? this.#section : "general", gap: "loose" },
+        !sections || this.#section === "general"
+          ? this.#general()
+          : this.#section === "updates"
+            ? this.#updates?.render()
+            : this.#card("This section opens with your library."),
+      ),
+    );
+  }
+
+  #show(section: Section): void {
+    this.#section = section;
+    if (section === "updates") {
+      this.#updates ??= this.adopt(
+        new UpdatesPanel(
+          this.#app,
+          () => this.#section === "updates" && this.#app.nav.top === this,
+        ),
+      );
+      this.#updates.shown();
+    }
+    this.changed();
+  }
+
+  #card(message?: string): UiNode | undefined {
+    const status = this.#status();
+    return status && ui.statusCard({ name: "settings-library-status", ...status, message });
+  }
+
+  #general(): Children {
+    const joined = this.#app.session.state?.mode === "joined";
+    return [
       this.#maintenance.card(),
       this.#choices.card(),
-      status &&
-        ui.statusCard({
-          name: "settings-library-status",
-          kind: status.kind,
-          title: status.title,
-        }),
+      this.#card(),
       this.#computer(),
-      this.#choices.appearance(),
       !joined &&
         ui.group(
           { title: "Protection" },
@@ -52,8 +93,8 @@ export class ClosedSettingsScreen extends Screen {
             onActivate: () => this.#app.nav.push(restoreScreen(this.#app)),
           }),
         ),
-      this.#maintenance.render(),
-    );
+      this.#maintenance.render(this.#maintenance.updates()),
+    ];
   }
 
   /** Why no library is open. Nothing during the first choices of setup, which has none yet. */
@@ -88,6 +129,9 @@ export class ClosedSettingsScreen extends Screen {
         if (state.pendingSignIn) {
           return { kind: "attention", title: `Finish connecting ${words.thisComputer}` };
         }
+        if (state.startFailure && waitsForLocalLibrary(state)) {
+          return { kind: "attention", title: "Your library can’t start" };
+        }
         return {
           kind: "working",
           title: waitsForLocalLibrary(state) ? "Starting your library" : "Looking for your library",
@@ -107,12 +151,16 @@ export class ClosedSettingsScreen extends Screen {
     }
   }
 
-  /** What was decided for this computer, once it has something of Omnesis to open. */
-  #computer(): UiNode | undefined {
+  /** What was decided for this computer. It opens at sign-in once it has something of Omnesis. */
+  #computer(): UiNode {
     const { session, words } = this.#app;
     const { state } = session;
-    if (state?.mode === undefined || state.retired) return undefined;
-    return ui.group({ title: words.ThisComputer }, this.#choices.startup(), this.#collecting());
+    return ui.group(
+      { title: words.ThisComputer },
+      state?.mode !== undefined && !state.retired && this.#choices.startup(),
+      this.#collecting(),
+      this.#choices.appearance(),
+    );
   }
 
   /** What this computer does for a library that is out of reach, once it has joined one. */
@@ -125,9 +173,9 @@ export class ClosedSettingsScreen extends Screen {
     return ui.row({
       name: "settings-collecting",
       title: `Collects from ${words.thisComputer}`,
-      subtitle: "Its mail, messages and files are added to your library.",
+      subtitle: "Adds its mail, messages and files to your library.",
       icon: { symbol: "collection" },
-      value: "On",
+      status: { kind: "ready", label: "On" },
       onActivate: () => openCollecting(this.#app),
     });
   }

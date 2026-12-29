@@ -146,11 +146,13 @@ const accountRemedies: Readonly<Record<string, string>> = {
   capacity: "The connection service is busy. Try again in a moment.",
 };
 export class DesktopAccountFailure extends Error {
-  constructor(code: string | undefined) {
+  /** @param reason What stood in the way, when no code of the relay names it. */
+  constructor(code: string | undefined, reason?: string) {
     super(
       code && Object.hasOwn(accountRemedies, code)
         ? accountRemedies[code]
-        : "Your account could not connect. Check your internet connection and try again.",
+        : (reason ??
+            "Your account could not connect. Check your internet connection and try again."),
     );
   }
 }

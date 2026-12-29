@@ -24,7 +24,7 @@ class DeviceApprovalsLogicTest {
     )
     private val signIns = object : GatewayPairingApproving {
         override suspend fun pairingApprovalRequests() = emptyList<GatewayPairingApprovalRequest>()
-        override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) = Unit
+        override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) = Unit
     }
 
     @Test fun `the Devices entry appears for sign-in requests or a gateway that serves Tailscale joins`() {

@@ -17,7 +17,7 @@ import {
 } from "@omnesis/core";
 import { SETUP_RECORD } from "../setup/journal.js";
 import { planServices, withSetupLease } from "../setup/plan.js";
-import { currentDesktopLibrary } from "./generation.js";
+import { currentDesktopLibrary, DesktopLibraryFolderError } from "./generation.js";
 import { readDesktopDeclaration } from "./managed-installation.js";
 import { desktopJournalPath, recommendDesktopResources, type DesktopProfile } from "./profile.js";
 import {
@@ -255,7 +255,9 @@ async function assertOwnedDirectory(path: string): Promise<void> {
     !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
-    throw new Error(
+    throw new DesktopLibraryFolderError(
+      "shared",
+      path,
       "The desktop data folder must be private, owned by you and not a symbolic link",
     );
   }

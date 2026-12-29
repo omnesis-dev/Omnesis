@@ -45,20 +45,26 @@ describe("the assistants page", () => {
     expect(ui.get("connection-c1").props.status).toEqual({ kind: "ready", label: "Connected" });
   });
 
-  it("says in one line each what a level lets out", async () => {
+  it("says in one line each what a level lets out, and leads to the policy behind it", async () => {
     await open();
-    expect(ui.get("level-term-l1-answer").props).toMatchObject({
-      title: "Answers",
-      subtitleSpans: [
-        { text: "Reviewed by " },
-        { text: "Balanced", link: "p1" },
-        { text: " · All sources" },
-      ],
-    });
-    expect(ui.get("level-term-l1-direct").props).toMatchObject({
-      title: "Originals",
-      value: "Blocked",
-    });
+    expect(ui.get("level-terms-l1").props.items).toEqual([
+      { label: "Answers", value: "Reviewed by Balanced · All sources", status: "ready" },
+      { label: "Originals", value: "Blocked", status: "off" },
+      { label: "Add notes", value: "Blocked", status: "off" },
+    ]);
+    const items = ui.get("level-menu-l1").props.items as { id: string; title: string }[];
+    expect(items.find(({ id }) => id === "policy")?.title).toBe("Read “Balanced”");
+  });
+
+  it("warns when answers leave without a privacy review", async () => {
+    const rules = [answerRule({ release: { mode: "unreviewed" } })];
+    access({ levels: [level("l1", "Everyday", { rules })] });
+    await open();
+    expect(ui.get("level-terms-l1").props.items).toMatchObject([
+      { value: "No privacy review · All sources", status: "attention" },
+      {},
+      {},
+    ]);
   });
 
   it("does not call a connection connected that nothing ever signed in to", async () => {
@@ -74,22 +80,21 @@ describe("the assistants page", () => {
     expect(ui.get("connection-c1").props.status).toMatchObject({ label: "Signed out" });
   });
 
-  it("leads to connecting one when there is none", async () => {
+  it("keeps its shape and leads to connecting one when there is none", async () => {
     access({ principals: [], levels: [] });
     await open();
     expect(ui.find("assistants-none")).toBeDefined();
-    expect(ui.find("assistant-connect")).toBeUndefined();
+    expect(ui.get("access-levels").props.title).toBe("Access levels");
     expect(ui.get("access-level-create").props.style).not.toBe("suggested");
-    await ui.act("assistant-connect-first");
+    await ui.act("assistant-connect");
     expect(ui.find("connect-assistant-chatgpt")).toBeDefined();
   });
 
-  it("offers no way to connect one before it knows whether there are any", async () => {
+  it("does not say that nothing is connected before it knows", async () => {
     library.on("GET", "/admin/access", () => new Promise(() => {}));
     await open();
     expect(ui.find("assistants")).toBeDefined();
-    expect(ui.find("assistant-connect")).toBeUndefined();
-    expect(ui.find("assistant-connect-first")).toBeUndefined();
+    expect(ui.find("assistants-none")).toBeUndefined();
   });
 
   it("says why the list cannot be shown, and shows it once it can", async () => {
@@ -112,12 +117,9 @@ describe("an access level", () => {
     await ui.act("access-level-create");
     await type("access-level-name", "Travel");
     expect(ui.get("access-level-save").props.disabled).toBe(true);
-    await ui.act("assistant-access-sources");
-    expect(ui.get("level-sources-list").props.title).toMatch(/^0 of \d+ allowed$/);
+    expect(ui.get("assistant-access-sources-count").props.text).toBe("0 of 2 allowed");
     await ui.act("assistant-access-sources-notes:one", "change", true);
-    expect(ui.get("level-sources-list").props.title).toMatch(/^1 of \d+ allowed$/);
-    app.nav.back();
-    await ui.settle();
+    expect(ui.get("assistant-access-sources-count").props.text).toBe("1 of 2 allowed");
     await ui.act("access-level-save");
     const [request] = library.to("POST", LEVELS);
     expect(request?.body).toMatchObject({
@@ -156,8 +158,6 @@ describe("an access level", () => {
     expect(ui.find("assistant-access-sources")).toBeUndefined();
     expect(ui.get("assistant-access-answer-sources").props.title).toBe("For asking questions");
     expect(ui.get("assistant-access-direct-sources").props.title).toBe("For reading documents");
-    await ui.act("assistant-access-direct-sources");
-    expect(ui.page.props.title).toBe("Which sources for reading documents?");
   });
 
   it("chooses where answers may be approved, and what is shown there", async () => {
@@ -185,7 +185,7 @@ describe("an access level", () => {
     expect(ui.get("assistant-access-approval-cards").props.value).toBe(true);
     expect(ui.get("assistant-access-approval-terminal").props.value).toBe(true);
     expect(ui.get("assistant-access-approval-show").props).toMatchObject({
-      title: "What to show",
+      label: "What to show",
       value: "link",
     });
   });
@@ -250,10 +250,7 @@ describe("an access level", () => {
     library.on("PATCH", `${LEVELS}/l1`, {});
     await open();
     await ui.act("access-level-l1");
-    await ui.act("assistant-access-sources");
     await ui.act("assistant-access-sources-notes:one", "change", false);
-    app.nav.back();
-    await ui.settle();
     expect(ui.get("access-level-problem").props.text).toContain("Watches need “Ask questions”");
     await ui.act("assistant-access-watches", "change", "off");
     await ui.act("access-level-review");
@@ -284,7 +281,6 @@ describe("an access level", () => {
     });
     await open();
     await ui.act("access-level-l1");
-    await ui.act("assistant-access-sources");
     const shown = (id: string) => ui.get(`assistant-access-sources-${id}`).props;
     expect(shown("old:gone")).toMatchObject({ value: false, disabled: true });
     await ui.act("assistant-access-sources-allow-all");
@@ -296,6 +292,8 @@ describe("an access level", () => {
     await ui.act("assistant-access-sources-block-all");
     expect(shown("notes:one").value).toBe(false);
     expect(ui.get("assistant-access-sources-block-all").props.disabled).toBe(true);
+    // Everything is blocked, so a source connected later is as well.
+    expect(shown("future").value).toBe(false);
     expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBeFalsy();
   });
 
@@ -409,13 +407,36 @@ describe("a connected assistant", () => {
     await open();
     await ui.act("connection-c1");
     await ui.act("assistant-disconnect");
-    await choose("assistant-disconnect-confirm", "cancel");
+    await ui.act("assistant-disconnect-cancel");
     expect(library.to("POST", REVOKE)).toHaveLength(0);
     await ui.act("assistant-disconnect");
-    await choose("assistant-disconnect-confirm", "delete");
+    await ui.act("assistant-disconnect-level", "change", true);
+    await ui.act("assistant-disconnect-confirm");
     expect(library.to("POST", REVOKE)[0]?.body).toEqual({ kind: "principal", id: "c1" });
     expect(library.to("DELETE", `${LEVELS}/l1`)).toHaveLength(1);
     expect(ui.page.name).toBe("assistants");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "toast",
+      params: { text: expect.stringMatching(/ was disconnected\.$/) },
+    });
+  });
+
+  it("can be told apart from another of the same name by its id", async () => {
+    await open();
+    expect(ui.get("connection-c1").props.subtitle).toMatch(/ · c1$/);
+    await ui.act("connection-c1", "menu", "copy");
+    expect(ui.calls.at(-1)).toMatchObject({ method: "copyText", params: { text: "c1" } });
+  });
+
+  it("keeps the access level unless the owner says otherwise", async () => {
+    library.on("POST", REVOKE, {});
+    await open();
+    await ui.act("connection-c1");
+    await ui.act("assistant-disconnect");
+    expect(ui.get("assistant-disconnect-level").props.value).toBe(false);
+    await ui.act("assistant-disconnect-confirm");
+    expect(library.to("POST", REVOKE)).toHaveLength(1);
+    expect(library.to("DELETE", `${LEVELS}/l1`)).toHaveLength(0);
   });
 
   it("stays connected when that could not be done", async () => {
@@ -425,7 +446,7 @@ describe("a connected assistant", () => {
     await open();
     await ui.act("connection-c1");
     await ui.act("assistant-disconnect");
-    await choose("assistant-disconnect-confirm", "keep");
+    await ui.act("assistant-disconnect-confirm");
     expect(ui.find("connection-failure")).toBeDefined();
     expect(ui.page.name).toBe("assistant");
   });
@@ -445,7 +466,6 @@ describe("the filter of one account", () => {
   async function openFilter(): Promise<void> {
     await open();
     await ui.act("access-level-l1");
-    await ui.act("assistant-access-sources");
     await ui.act("assistant-access-sources-filter-mail:two");
   }
 
@@ -464,16 +484,21 @@ describe("the filter of one account", () => {
     library.on("PATCH", `${LEVELS}/l1`, {});
     await openFilter();
     await ui.act("source-filter-mode", "change", "only");
-    expect(ui.get("source-filter-apply").props.disabled).toBe(true);
+    expect(ui.get("source-filter-review").props.disabled).toBe(true);
     const item = ui.all().find(({ name }) => name?.startsWith("filter-picker-item-"));
     await ui.act(item!.name!, "change", true);
+    await ui.act("source-filter-review");
     await vi.waitFor(() =>
       expect(ui.get("source-filter-counts").props.text).toBe("4 shared · 96 hidden"),
     );
     await ui.act("source-filter-apply");
     expect(library.to("PATCH", `${LEVELS}/l1`)).toHaveLength(0);
-    app.nav.back();
-    await ui.settle();
+    expect(ui.page.name).toBe("access-level");
+    await vi.waitFor(() =>
+      expect(ui.get("assistant-access-sources-filter-mail:two").props.subtitle).toBe(
+        "4 shared · 96 hidden",
+      ),
+    );
     await ui.act("access-level-review");
     expect(ui.find("access-level-change-answer-data")).toBeDefined();
     await ui.act("access-level-save");
@@ -529,8 +554,8 @@ describe("the filter of one account", () => {
       await vi.waitFor(() => expect(ui.find("source-filter-repair")).toBeDefined());
       const entries = ui.all().filter(({ name }) => name?.startsWith("source-filter-entry-"));
       expect(entries.map(({ props }) => props.subtitle)).toEqual([
-        "Person\nCouldn’t check %20maya@example.com.",
-        "Person",
+        "Person · %20maya@example.com\nCouldn’t check %20maya@example.com.",
+        "Person · maya@example.com",
       ]);
     });
 
@@ -553,12 +578,12 @@ describe("the filter of one account", () => {
       expect(ui.get("source-filter-mode").props.value).toBe("except");
       await ui.act("source-filter-mode", "change", "only");
       await ui.act("source-filter-cancel");
-      expect(ui.page.name).toBe("level-sources");
+      expect(ui.page.name).toBe("access-level");
       await ui.act("assistant-access-sources-filter-mail:two");
       await ui.act("source-filter-mode", "change", "all");
       await ui.act("source-filter-cancel");
       await choose("source-filter-discard", "confirm");
-      expect(ui.page.name).toBe("level-sources");
+      expect(ui.page.name).toBe("access-level");
       expect(ui.get("assistant-access-sources-filter-mail:two").props.value).toBe("Only 2 items");
     });
   });
@@ -568,7 +593,7 @@ describe("the filter of one account", () => {
     await openFilter();
     expect(ui.find("source-filter-removes")).toBeUndefined();
     await ui.act("source-filter-cancel");
-    expect(ui.page.name).toBe("level-sources");
+    expect(ui.page.name).toBe("access-level");
   });
 
   it("offers to read an account again when its filters need it, after asking", async () => {
@@ -595,6 +620,35 @@ describe("the filter of one account", () => {
     await openFilter();
     expect(ui.find("source-filter-saved")).toBeDefined();
     expect(ui.find("source-filter-mode")).toBeUndefined();
-    expect(ui.find("source-filter-apply")).toBeUndefined();
+    expect(ui.find("source-filter-review")).toBeUndefined();
+  });
+
+  it("shows what a filter hides, and which items it cannot tell, before it applies", async () => {
+    const saved = {
+      sourceId: "mail:two",
+      audience: { accessLevel: "l1", capability: "answer" },
+      rules: [{ action: "share", match: [travel] }],
+      otherwise: "hide",
+    };
+    const rules = [answerRule({ scopePolicies: [saved], filterRevision: 2 })];
+    access({ levels: [level("l1", "Everyday", { rules })] });
+    library.on("GET", BASE, { sourceId: "mail:two", connected: true, fields: [field] });
+    library.on("GET", `${BASE}/options`, { sourceId: "mail:two", items: [] });
+    library.on("POST", `${BASE}/preview`, {
+      sourceId: "mail:two",
+      visible: 12,
+      hidden: 30,
+      tooOld: 2,
+      items: [{ ref: travel, label: "Travel", count: 12 }],
+    });
+    library.on("POST", `${BASE}/unchecked`, {
+      items: [{ id: "d1", title: "Ferry booking", reason: "older" }],
+    });
+    await openFilter();
+    await ui.act("source-filter-review");
+    await vi.waitFor(() => expect(ui.find("source-filter-unchecked")).toBeDefined());
+    expect(ui.get("source-filter-counts").props.text).toBe("12 shared · 30 hidden");
+    await ui.act("source-filter-inspect");
+    expect(ui.get("source-filter-hidden-d1").props.title).toBe("Ferry booking");
   });
 });

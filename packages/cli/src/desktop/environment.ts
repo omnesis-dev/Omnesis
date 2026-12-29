@@ -176,7 +176,23 @@ export function initializeDesktopEnvironment(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): DesktopProfile {
-  const profile = desktopProfile(home, env);
+  return isolateDesktopEnvironment(desktopProfile(home, env), env, home);
+}
+
+/** The interface alone, for a library whose folder can't be opened. It reads nothing from there. */
+export function initializeDesktopInterface(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): void {
+  const settings = desktopPlatform.settingsDirectory(home, env);
+  isolateDesktopEnvironment(desktopProfileForGeneration(settings), env, home);
+}
+
+function isolateDesktopEnvironment(
+  profile: DesktopProfile,
+  env: NodeJS.ProcessEnv,
+  home: string,
+): DesktopProfile {
   const isolated = desktopEnvironment(profile, env);
   // The native app names a private log; no other inherited Omnesis setting survives.
   const log = isDesktopPrivateLog(env.OMNESIS_LOG_FILE, home, env)

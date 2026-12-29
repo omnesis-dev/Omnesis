@@ -446,7 +446,7 @@ extension DesktopApprovalCenter {
         working.insert(request.requestId)
         defer { working.remove(request.requestId) }
         do {
-            try await context.perform { try await $0.admin.decidePairingApproval(requestId: request.requestId, approve: approve) }
+            try await context.perform { try await $0.admin.answerPairingRequest(request, approve: approve) }
             failure = nil
             deviceRequests.removeAll { $0.requestId == request.requestId }
             await refresh(context: context, topics: [.devices], readsFeatures: false)

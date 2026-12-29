@@ -19,6 +19,7 @@ import { readDesktopRestoreIntent, writeDesktopRestoreIntent } from "./restore-i
 import { runDesktopDataOperation } from "./data-operation-channel.js";
 import { withDesktopRestoreOperationLease } from "./restore-owner.js";
 import { desktopRestoreExpandedBytes } from "./restore-capacity.js";
+import type { RestoreAuthority } from "@omnesis/gateway/restore";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopBackupArchive } from "./restore-archive.js";
 import type { DesktopRestoreEntries } from "./restore-entries.js";
@@ -28,6 +29,7 @@ export interface DesktopRestoreOperationPayload {
   sourceRootKey: string;
   protection: DesktopRestoreProtectionIdentity;
   stagingRoot: string;
+  authority: RestoreAuthority;
 }
 /** The caller retains the import-session lease until this native host physically exits. */
 export async function runDesktopRestoreOperation(
@@ -37,6 +39,7 @@ export async function runDesktopRestoreOperation(
     entries: DesktopRestoreEntries;
     protection: DesktopRestoreProtectionIdentity;
     stagingRoot: string;
+    authority: RestoreAuthority;
   },
   signal: AbortSignal,
   dependencies: { execute?: typeof runDesktopDataOperation } = {},
@@ -44,7 +47,7 @@ export async function runDesktopRestoreOperation(
   const operationId = await withDesktopInstallLease(profile, signal, async () => {
     await assertDesktopProcessAuthority(profile);
     await assertDesktopMutationAllowed(profile);
-    await assertDesktopConfigSecretsProtected(profile, signal);
+    await assertDesktopConfigSecretsProtected(profile, signal, { damagedAllowed: true });
     const protection = await DesktopRestoreProtection.capture(profile, signal);
     try {
       if (!protection.matches(input.protection))
@@ -77,6 +80,7 @@ export async function runDesktopRestoreOperation(
     sourceRootKey: input.entries.privateOperationSourceKey(),
     protection: input.protection,
     stagingRoot: input.stagingRoot,
+    authority: input.authority,
   };
   try {
     const result = await (dependencies.execute ?? runDesktopDataOperation)(

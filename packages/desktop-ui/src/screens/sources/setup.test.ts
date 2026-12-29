@@ -8,6 +8,7 @@ import {
   CollectingLibrary,
   computer,
   HERE,
+  joinedState,
   kind,
   source,
   THERE,
@@ -41,8 +42,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function open(type = "", hello: Partial<Hello> = {}): Promise<void> {
-  ({ app, ui } = await openTestApp(collectingState, hello));
+async function open(type = "", hello: Partial<Hello> = {}, state = collectingState): Promise<void> {
+  ({ app, ui } = await openTestApp(state, hello));
   showAddSource(app, type);
   await ui.settle();
 }
@@ -134,7 +135,7 @@ describe("choosing what to add", () => {
       .filter(({ kind: type }) => type === "group")
       .map(({ props }) => props.title);
     expect(titles.filter((title) => title !== "More connections")).toEqual([
-      "On your computers",
+      "On your computer",
       "Online accounts",
       "Apps and devices",
       "Experimental",
@@ -183,6 +184,15 @@ describe("choosing what to add", () => {
     expect(ui.find("add-source-lab")).toBeUndefined();
     await ui.act("add-source-search", "change", "zebra");
     expect(ui.text()).toContain("No source matches “zebra”");
+  });
+
+  it("says why it finds no sources once this computer was removed on another device", async () => {
+    library.kinds = [];
+    library.devices = [computer(HERE, "Desk", { online: false, revokedAt: 5 })];
+    await open("", {}, joinedState);
+    expect(ui.find("add-source-loading")).toBeUndefined();
+    await ui.act("add-source-loading-reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
   });
 
   it("says that it is still finding sources until a computer names its own", async () => {
@@ -249,6 +259,32 @@ describe("a source on a computer", () => {
     });
     await ui.act("source-setup-done");
     expect(ui.page.name).toBe("sources");
+  });
+
+  it("keeps what was typed when the page is left, but no secret, and forgets it once added", async () => {
+    const key = { name: "key", label: "Key", type: "secret", required: true };
+    library.kinds = [kind("notes", "Notes", { params: [folder, key] })];
+    await open("notes");
+    await ui.act("source-param-folder", "change", "/home/maya/Notes");
+    await ui.act("source-param-key", "change", "s3cret");
+    app.nav.back();
+    showAddSource(app, "notes");
+    await ui.settle();
+    expect(ui.get("source-param-folder").props.value).toBe("/home/maya/Notes");
+    expect(ui.get("source-param-key").props.value).toBe("");
+  });
+
+  it("goes back past the catalogue it was chosen from", async () => {
+    library.kinds = [kind("notes", "Notes", { params: [folder] })];
+    await open();
+    await ui.act("add-source-notes");
+    await ui.act("source-param-folder", "change", "/home/maya/Notes");
+    await ui.act("source-setup-continue");
+    await ui.act("source-setup-done");
+    expect(ui.page.name).toBe("sources");
+    showAddSource(app, "notes");
+    await ui.settle();
+    expect(ui.get("source-param-folder").props.value).toBe("");
   });
 
   it("adds each chosen folder to a list of them", async () => {
@@ -335,6 +371,14 @@ describe("a source on a computer", () => {
     expect(ui.find("source-setup-continue")).toBeDefined();
   });
 
+  it("offers to collect on a computer that so far only uses the library", async () => {
+    ({ app, ui } = await openTestApp({ ...collectingState, mode: "joined", collecting: false }));
+    showAddSource(app, "reminders");
+    await ui.settle();
+    await ui.act("source-setup-start-collecting");
+    expect(ui.get("collecting-off")).toBeDefined();
+  });
+
   it("goes on soon after the computer that can collect it comes on", async () => {
     library.kinds = [kind("reminders", "Reminders")];
     library.devices = [{ ...computer(HERE, "Desk"), online: false }];
@@ -416,7 +460,6 @@ describe("a source on a computer", () => {
     expect(ui.get("collection-access-denied").props.title).toBe(
       "Allow Omnesis to read Notes on this computer",
     );
-    expect(ui.text()).toContain("What Omnesis needs");
     expect(ui.text()).toContain("Read the notes database.");
     expect(ui.get("collection-access-waiting").props.label).toBe("Waiting for access…");
     status = "readable";
@@ -461,7 +504,8 @@ describe("a source on a computer", () => {
     await ui.act("source-setup-continue");
     expect(ui.get("collection-access-remote").props).toMatchObject({
       title: "Allow Omnesis to read Notes on Studio",
-      message: "Give access on that computer. This page moves on by itself.",
+      message:
+        "Read the notes database. Give access on that computer. This page moves on by itself.",
     });
   });
 
@@ -510,10 +554,9 @@ describe("a source with accounts", () => {
     expect(ui.text()).toContain("Allow Omnesis to read Mail");
     await ui.act("source-setup-continue");
     expect(opened()).toEqual([SIGN_IN]);
-    expect(ui.get("source-auth-waiting").props).toMatchObject({
-      label: "Sign in to Example",
-      detail: "Sign in and approve the access Omnesis asks for.",
-    });
+    expect(ui.get("source-auth-title").props.text).toBe("Sign in to Example");
+    expect(ui.text()).toContain("Sign in and approve the access Omnesis asks for.");
+    expect(ui.find("source-auth-waiting")).toBeDefined();
     await ui.act("source-auth-reopen");
     expect(opened()).toHaveLength(2);
     await flow.say({
@@ -745,7 +788,7 @@ describe("a source with accounts", () => {
   });
 
   it("signs in anew after the owner changed what they entered", async () => {
-    library.kinds = [mail()];
+    library.kinds = [mail({ params: [{ name: "folder", label: "Folder", type: "string" }] })];
     const flow = signIn(redirect());
     library.on("POST", ADD, () => {
       throw refusal(502);
@@ -848,6 +891,8 @@ describe("a source with accounts", () => {
     await ui.act("source-setup-continue");
     expect(ui.find("source-recovery-sign-in")).toBeUndefined();
     expect(ui.find("source-recovery-account")).toBeDefined();
+    // Nothing was entered that could be changed, so the way back is a fresh start.
+    expect(ui.get("source-setup-form").props.title).toBe("Start Over");
   });
 
   it("leads back to the owner’s own key when the provider refused it", async () => {
@@ -924,7 +969,11 @@ describe("a source with accounts", () => {
                 body: "Create a key.",
                 url: "https://console.example.com/keys",
               },
-              { kind: "text", title: "Copy it", body: "Keep the page open." },
+              {
+                kind: "text",
+                title: "Copy it",
+                body: "Enter `https://omnesis.example.com/back` there.",
+              },
             ],
           },
         },
@@ -940,6 +989,11 @@ describe("a source with accounts", () => {
     await ui.act("source-credentials-open");
     expect(opened()).toEqual(["https://console.example.com/keys"]);
     await ui.act("source-credentials-next");
+    await ui.act("source-credentials-value", "copy");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "copyText",
+      params: { text: "https://omnesis.example.com/back" },
+    });
     await ui.act("source-credentials-next");
     await ui.act("source-credentials-id", "change", "wrong");
     await ui.act("source-credentials-connect");

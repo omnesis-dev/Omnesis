@@ -9,7 +9,7 @@ import type { Icon, SymbolName } from "../../protocol/shapes.js";
 const kinds: { readonly [kind: string]: { title: string; symbol: SymbolName; mark?: string } } = {
   ios: { title: "iPhone", symbol: "phone", mark: "apple-logo.svg" },
   android: { title: "Android phone", symbol: "phone", mark: "android-logo.svg" },
-  collector: { title: "Computer", symbol: "computer" },
+  collector: { title: "Computer", symbol: "laptop" },
   browser: { title: "Browser extension", symbol: "puzzle", mark: "chrome-logo.svg" },
   portal: { title: "Web browser", symbol: "browser" },
   cli: { title: "Command line", symbol: "terminal" },
@@ -19,6 +19,10 @@ const kinds: { readonly [kind: string]: { title: string; symbol: SymbolName; mar
 
 export const kindTitle = (kind: string): string => kinds[kind]?.title ?? "Device";
 export const isPhone = (kind: string): boolean => kind === "ios" || kind === "android";
+
+/** What a computer's own name says about its shape. */
+const DESKTOP = /\b(?:imac|mac (?:mini|studio|pro)|desktop|tower|workstation|server)\b/iu;
+const LAPTOP = /\b(?:macbook|laptop|notebook|thinkpad)\b/iu;
 
 const markId = (kind: string): string => `device-mark-${kind}`;
 const MAX_MARK_BYTES = 64 * 1024;
@@ -41,6 +45,15 @@ export class DeviceIcons extends Model {
     return { symbol, asset: id, ...(kind === "ios" ? { template: true } : {}) };
   }
 
+  /** One device of the list. A computer is drawn as its name says, this one as the system does. */
+  device({ id, kind, name }: DeviceRow): Icon {
+    if (kind !== "collector" && id !== thisDevice(this.#app)) return this.icon(kind);
+    const { portable } = this.#app.readiness;
+    const known = id === thisDevice(this.#app) ? portable : undefined;
+    const desktop = known === undefined ? DESKTOP.test(name) && !LAPTOP.test(name) : !known;
+    return { symbol: desktop ? "computer" : "laptop" };
+  }
+
   async #load(kind: string, mark: string): Promise<void> {
     const { runtime, library } = this.#app;
     if (runtime.hasAsset(markId(kind))) return;
@@ -61,6 +74,16 @@ export class DeviceIcons extends Model {
 export const needsReconnecting = (device: DeviceRow): boolean => device.needsPairing === true;
 export const isRemoved = (device: DeviceRow): boolean =>
   device.revokedAt != null && !needsReconnecting(device);
+
+/** The library no longer accepts what this computer collects: it was removed, or has to pair again. */
+export function collectorRefused(app: App): boolean {
+  const { library, state } = app.session;
+  const id = library?.api.connection.collectorDeviceId;
+  // Where the library lives, its own collector connects again by itself.
+  if (!library?.devices || id === undefined || state?.mode === "home") return false;
+  const device = library.devices.find((row) => row.id === id);
+  return device !== undefined && (needsReconnecting(device) || isRemoved(device));
+}
 
 /** This computer in the list of devices: what collects here, or what only uses the library. */
 export const thisDevice = (app: App): string | undefined => {

@@ -40,7 +40,11 @@ export function verifyPinnedGatewayKey(
     from > now ||
     until <= now
   )
-    throw new GatewayTlsIdentityRefused("Gateway certificate validity check failed");
+    // The codes TLS itself uses, by which a caller can name a wrong date on this computer.
+    throw new GatewayTlsIdentityRefused(
+      "Gateway certificate validity check failed",
+      from > now ? "CERT_NOT_YET_VALID" : "CERT_HAS_EXPIRED",
+    );
   if (tlsSpkiFingerprint(peer.raw) !== pin)
     throw new GatewayTlsIdentityRefused("Gateway public key pin mismatch");
 }

@@ -158,6 +158,8 @@ async function shortcut(name: string): Promise<number> {
 async function start(state: string, kind: string): Promise<void> {
   if (!application) throw new Error("Build the application for automation first (README.md).");
   if (kind === "fresh") await keepNamesHere();
+  // An application that starts again finds what the last one left.
+  const home = mkdtempSync(join(state, "home-"));
   const log = openSync(join(state, "application.log"), "w");
   const child = spawn(application, [], {
     detached: true,
@@ -165,7 +167,7 @@ async function start(state: string, kind: string): Promise<void> {
     env: {
       ...process.env,
       OMNESIS_DESKTOP_AUTOMATION: AUTOMATION,
-      OMNESIS_DESKTOP_UI: JSON.stringify(itself("interface", state, kind)),
+      OMNESIS_DESKTOP_UI: JSON.stringify(itself("interface", home, kind)),
     },
   });
   await once(child, "spawn");
@@ -174,7 +176,7 @@ async function start(state: string, kind: string): Promise<void> {
 }
 
 /** The interface's process, with every folder of a new computer when the journey starts on one. */
-function runInterface(state: string, kind: string): Promise<number> {
+function runInterface(home: string, kind: string): Promise<number> {
   const env = { ...process.env };
   const pages = {
     library: "scripts/preview.ts",
@@ -191,7 +193,6 @@ function runInterface(state: string, kind: string): Promise<number> {
   const entry =
     kind === "account" ? "scripts/desktop/roles-interface.mts" : "packages/cli/src/index.ts";
   for (const name of ["OMNESIS_GATEWAY_URL", "OMNESIS_TOKEN"]) delete env[name];
-  const home = mkdtempSync(join(state, "home-"));
   const local = join(home, "AppData/Local");
   mkdirSync(local, { recursive: true });
   return run([process.execPath, "--import", tsx, entry, "desktop", "ui"], {
@@ -218,6 +219,8 @@ function stop(state: string, output: string): void {
       // The application's interface and library are its children.
       spawnSync("taskkill.exe", ["/T", "/F", "/PID", readFileSync(pid, "utf8")]);
       rmSync(pid);
+      // One that started again is a program of its own.
+      if (disposable) spawnSync("taskkill.exe", ["/T", "/F", "/IM", "Omnesis.exe"]);
       copyFileSync(join(state, "application.log"), join(output, "application.log"));
     }
     if (disposable) endLibrary();

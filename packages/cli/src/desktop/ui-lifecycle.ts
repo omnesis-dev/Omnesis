@@ -18,6 +18,7 @@ import {
 import { desktopLogDirectory } from "./environment.js";
 import {
   desktopLibraryLocation,
+  leaveMissingDesktopLibrary,
   selectDesktopLibraryLocation,
   validateDesktopLibraryParent,
 } from "./library-location.js";
@@ -31,6 +32,8 @@ const MAX_HELPER_REQUESTS = 50_000;
 
 interface Pending {
   readonly helper: ChildProcess;
+  readonly command: string;
+  readonly params: Record<string, unknown> | undefined;
   resolve(value: unknown): void;
   reject(error: Error): void;
 }
@@ -59,6 +62,8 @@ export class BridgeLifecycle implements Lifecycle {
   #folder: string | undefined;
   readonly #maxRequests: number;
   #sent = 0;
+  #answered = false;
+  #ownerStopped = false;
   #closed = false;
 
   constructor(command: BridgeCommand = bridgeCommand(), maxRequests = MAX_HELPER_REQUESTS) {
@@ -75,8 +80,13 @@ export class BridgeLifecycle implements Lifecycle {
     // Only between operations: a helper remembers what the owner reviewed for the next request.
     if (command === "status" && this.#sent >= this.#maxRequests && this.#pending.size === 0) {
       void this.#stop();
+      // Only the helper knows that the owner stopped Omnesis, so the next one is told.
+      if (this.#ownerStopped) return this.#send("stop");
     }
-    return this.#send(command, params);
+    const answer = await this.#send(command, params);
+    if (typeof answer === "object" && answer !== null && "phase" in answer)
+      this.#ownerStopped = "stopped" in answer && answer.stopped === true;
+    return answer;
   }
 
   onInteraction(listener: (interaction: LifecycleInteraction) => void): () => void {
@@ -92,6 +102,12 @@ export class BridgeLifecycle implements Lifecycle {
     if (folder !== null) await validateDesktopLibraryParent(folder);
     this.#folder = folder ?? undefined;
     return this.location();
+  }
+
+  async leaveMissingLibrary(): Promise<void> {
+    // Its helper holds on to the library it was started for.
+    await this.#stop();
+    await leaveMissingDesktopLibrary();
   }
 
   async reach(connection: LibraryConnection, signal: AbortSignal): Promise<Duplex> {
@@ -130,7 +146,7 @@ export class BridgeLifecycle implements Lifecycle {
     const id = randomUUID();
     this.#sent++;
     return new Promise((resolve, reject) => {
-      this.#pending.set(id, { helper, resolve, reject });
+      this.#pending.set(id, { helper, command, params, resolve, reject });
       helper.stdin!.write(
         `${JSON.stringify({ version: 1, id, command, ...(params ? { params } : {}) })}\n`,
       );
@@ -139,6 +155,7 @@ export class BridgeLifecycle implements Lifecycle {
 
   #start(): ChildProcess {
     this.#sent = 0;
+    this.#answered = false;
     const helper = spawn(this.#command.file, this.#command.args, {
       stdio: ["pipe", "pipe", "inherit"],
       windowsHide: true,
@@ -146,10 +163,16 @@ export class BridgeLifecycle implements Lifecycle {
     });
     const ended = (reason: string) => {
       const expected = this.#helper !== helper;
+      // One that could not start leaves in good order once it could, for another to answer.
+      const handsOver = !expected && !this.#closed && this.#answered && reason === "code 0";
       if (!expected) this.#helper = undefined;
       for (const [id, pending] of this.#pending) {
         if (pending.helper !== helper) continue;
         this.#pending.delete(id);
+        if (handsOver && pending.command === "status") {
+          this.#send(pending.command, pending.params).then(pending.resolve, pending.reject);
+          continue;
+        }
         pending.reject(new LifecycleError("ENDED", "Omnesis stopped unexpectedly. Try again."));
       }
       if (!expected) log.warn(`The lifecycle helper ended: ${reason}`);
@@ -165,6 +188,7 @@ export class BridgeLifecycle implements Lifecycle {
   }
 
   #receive(helper: ChildProcess, line: string): void {
+    if (helper === this.#helper) this.#answered = true;
     let message: {
       id?: string | null;
       ok?: boolean;

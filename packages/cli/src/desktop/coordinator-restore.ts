@@ -3,6 +3,7 @@
 
 import { assertNever, createLogger } from "@omnesis/core";
 import { z } from "zod";
+import { desktopObstacle } from "./failure-reason.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import { DesktopRestoreTransactionError } from "./restore-transaction.js";
 import {
@@ -82,14 +83,28 @@ export async function handleDesktopRestore(
     log.warn(
       `Desktop ${command} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
     );
+    const obstacle = desktopObstacle(error);
     throw new DesktopRestoreFailure(
-      command === "restorePrepareImport"
-        ? "RESTORE_PREPARE_REQUIRED"
-        : command === "restoreImport"
-          ? "RESTORE_SELECTION_REFUSED"
-          : command === "restorePreview"
-            ? "RESTORE_PREVIEW_REFUSED"
-            : "RESTORE_OPERATION_REFUSED",
+      obstacle === "full"
+        ? "RESTORE_CAPACITY_REQUIRED"
+        : // The chosen backup lies elsewhere, so its folder is not the one to put right.
+          obstacle === "forbidden" && command !== "restoreImport"
+          ? "RESTORE_FOLDER_REFUSED"
+          : command === "restorePrepareImport"
+            ? "RESTORE_PREPARE_REQUIRED"
+            : command === "restoreImport"
+              ? "RESTORE_SELECTION_REFUSED"
+              : command === "restorePreview"
+                ? unlocking(params)
+                  ? "RESTORE_PREVIEW_REFUSED"
+                  : "RESTORE_BACKUP_DAMAGED"
+                : "RESTORE_OPERATION_REFUSED",
     );
   }
+}
+
+/** Whether the owner gave something to open the backup with, which may be what is wrong. */
+function unlocking(params: unknown): boolean {
+  const { recoveryCode, recoveryEnvelope } = (params ?? {}) as Record<string, unknown>;
+  return Boolean(recoveryCode) || recoveryEnvelope !== undefined;
 }

@@ -122,6 +122,7 @@ export const access = {
   "access.pairingReq.signIn.passkey": "signed in with a passkey",
   "access.pairingReq.wantsToConnect": "{name} wants to connect",
   "access.pairingReq.revokedBefore": "You removed this device before. Approve only if it's back in your hands.",
+  "access.pairingReq.alsoCollects": "Approving also lets it collect sources from that computer.",
   "access.pairingReq.showCodeQuestion": "Does {name} show this code?",
   "access.pairingReq.otherGoogleAccount": "This isn't the Google account you connected with.",
   "access.pairingReq.rememberApple": "Remember this Apple Account",

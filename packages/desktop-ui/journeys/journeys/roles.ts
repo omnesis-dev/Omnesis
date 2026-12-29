@@ -30,13 +30,8 @@ async function join(stage: Stage, elsewhere: Elsewhere, how: "collect" | "use"):
   await stage.click("join-sign-in");
   await elsewhere.signIn();
   await stage.click(await stage.first("runtime-prompt-choice-", WORK_MS));
-  await elsewhere.signIn();
+  // One sign-in and one code, also for a computer that collects.
   await compare(stage, elsewhere);
-  if (how === "collect") {
-    await elsewhere.signIn();
-    await stage.read(/^Step 2 of 2 · Check/u, WORK_MS);
-    await compare(stage, elsewhere);
-  }
   await stage.see("sidebar-place-search", WORK_MS);
 }
 
@@ -125,6 +120,7 @@ async function writePolicy(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.click("policy-rule-0");
   await stage.click("policy-rule-existence", { part: "deny" });
   await stage.back();
+  await stage.front(name);
   await stage.click("policy-review");
   await stage.see("policy-diff");
   await stage.picture("policy-changes");
@@ -169,17 +165,15 @@ export const rolesJourneys: readonly AccountJourney[] = [
     async run(stage, elsewhere) {
       await create(stage, elsewhere);
       const newcomer = await elsewhere.arrive();
-      // It asks twice: to use the library, then to collect for it.
-      for (const purpose of ["use", "collect"]) {
-        const code = await newcomer.code();
-        await stage.click("sidebar-approvals");
-        const { props } = await stage.see("device-code");
-        if (props?.["text"] !== code)
-          throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
-        await stage.picture(`asks-to-${purpose}`);
-        await stage.click("device-request-approve");
-        await stage.gone("device-code");
-      }
+      // It asks once: to use the library and to collect for it.
+      const code = await newcomer.code();
+      await stage.click("sidebar-approvals");
+      const { props } = await stage.see("device-code");
+      if (props?.["text"] !== code)
+        throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
+      await stage.picture("asks-to-join");
+      await stage.click("device-request-approve");
+      await stage.gone("device-code");
       await newcomer.joined();
       await stage.click("sidebar-place-devices");
       await stage.titled("device-row-", newcomer.name);
@@ -188,7 +182,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   },
   {
     id: "role-collect",
-    title: "Join the library of another computer, collect a folder for it, then stop collecting",
+    title: "Join the library of another computer, collect a folder for it, stop, then start again",
     areas: ["setup", "sources/add", "library", "devices", "assistants/policies"],
     starts: "account",
     async run(stage, elsewhere) {
@@ -212,6 +206,15 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.click("sidebar-place-sources");
       await stage.see("sources-uses-library-only");
       await stage.picture("stopped");
+      await find(stage, note);
+      // An owner who changes their mind again signs in for it once more.
+      await stage.click("sidebar-place-sources");
+      await stage.click("sources-start-collecting");
+      await stage.click("collecting-start");
+      await elsewhere.signIn();
+      await compare(stage, elsewhere);
+      await stage.see("collecting-on", WORK_MS);
+      await stage.picture("again");
       await find(stage, note);
     },
   },
@@ -345,6 +348,68 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.press("Return");
       await stage.read(new RegExp(answer, "u"), WORK_MS);
       await find(stage, record);
+    },
+  },
+  {
+    id: "answers-fail",
+    title:
+      "Ask while the AI service refuses, then breaks off, and get the answer once it works again",
+    areas: ["ask"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await join(stage, elsewhere, "use");
+      await stage.click("sidebar-place-ask");
+      await elsewhere.assistant("refuses its key");
+      await stage.fill("chat-input", "When is the regatta?");
+      await stage.press("Return");
+      await stage.see("chat-failure-remedy", WORK_MS);
+      await stage.picture("refused");
+      await elsewhere.assistant("breaks off");
+      await stage.click("chat-ask-again");
+      await stage.read(/was cut off/u, WORK_MS);
+      await stage.picture("broken-off");
+      await elsewhere.assistant("answers");
+      await stage.click("chat-ask-again");
+      await stage.read(new RegExp(answer, "u"), WORK_MS);
+      await stage.gone("chat-ask-again");
+      await stage.picture("answered");
+    },
+  },
+  {
+    id: "removed-elsewhere",
+    title: "Be removed from the library on another device, reconnect, then choose another library",
+    areas: ["devices", "connection", "checklist", "lifecycle"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await join(stage, elsewhere, "collect");
+      await openCollecting(stage);
+      await stage.see("collecting-stop", WORK_MS);
+      await elsewhere.remove("collection");
+      await stage.click("sidebar-place-setup");
+      await stage.see("setup-reconnect", WORK_MS);
+      await stage.picture("collection-removed");
+      await stage.click("setup-reconnect");
+      await stage.click("collecting-reconnect");
+      await elsewhere.signIn();
+      await compare(stage, elsewhere);
+      await stage.see("collecting-on", WORK_MS);
+      await addNotes(stage, elsewhere);
+      await find(stage, note);
+
+      await elsewhere.remove("access");
+      await stage.see("pairing-repair-sign-in", WORK_MS);
+      await stage.picture("access-removed");
+      // Its owner may be done with that library instead.
+      await stage.click("account-other-library");
+      await stage.read(/Your library on the other computer/u);
+      await stage.picture("other-library");
+      await stage.click("settings-reset-confirm", { part: "confirm" });
+      await stage.see("reset-setup", WORK_MS);
+      await stage.click("reset-setup");
+      await stage.startedAgain(WORK_MS);
+      await stage.see("setup-welcome", WORK_MS);
+      if (!(await elsewhere.holds(note.word)))
+        throw new Error("The library on the other computer lost what this one collected.");
     },
   },
   {

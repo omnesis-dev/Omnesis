@@ -24,7 +24,8 @@ async function openRegular(path: string): Promise<{ file: FileHandle; info: BigI
   );
   try {
     const info = await file.stat({ bigint: true });
-    if (!info.isFile() || info.size === 0n) throw new Error("Not a regular file.");
+    if (!info.isFile()) throw new Error("Not a regular file.");
+    if (info.size === 0n) throw new RangeError("That file is empty.");
     return { file, info };
   } catch (error) {
     await file.close();
@@ -36,9 +37,10 @@ export async function selectFile(path: string, maxBytes: number): Promise<FileSe
   const { file, info } = await openRegular(path);
   await file.close();
   const owned = process.getuid === undefined || info.uid === BigInt(process.getuid());
-  if (!owned || info.nlink !== 1n || info.size > BigInt(maxBytes)) {
-    throw new Error("That file cannot be used.");
+  if (info.size > BigInt(maxBytes)) {
+    throw Object.assign(new Error("That file is too large."), { code: "ENOSPC" });
   }
+  if (!owned || info.nlink !== 1n) throw new Error("That file cannot be used.");
   return {
     path,
     device: String(info.dev),
@@ -62,6 +64,54 @@ export async function readRecoveryFile(path: string): Promise<Record<string, unk
   } finally {
     await file.close();
   }
+}
+
+/** Why a chosen backup was not taken. */
+export function backupFileProblem(error: unknown): string {
+  if (error instanceof RangeError) return "That file is empty. Choose another copy of your backup.";
+  switch ((error as NodeJS.ErrnoException | null)?.code) {
+    case "ENOSPC":
+      return "There isn’t enough free space to open this backup. Free some space, then choose it again.";
+    case "EACCES":
+    case "EPERM":
+      return "Omnesis isn’t allowed to open that file. Check its permissions, or choose another copy.";
+    case "ENOENT":
+    case "EIO":
+      return "That file can’t be read any more. Check that its disk is connected, then choose it again.";
+    default:
+      return "That file can’t be used. Choose a backup that belongs to you.";
+  }
+}
+
+/** Why a chosen recovery file was not taken. */
+export function recoveryFileProblem(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "EACCES" || code === "EPERM")
+    return "Omnesis isn’t allowed to open that file. Check its permissions, or choose another copy.";
+  if (code === "ENOENT" || code === "EIO")
+    return "That file can’t be read any more. Check that its disk is connected, then choose it again.";
+  return "That isn’t an Omnesis recovery file. Choose the file you saved.";
+}
+
+/** What a system answers when a file cannot be written where its owner chose. */
+const WRITE_PROBLEMS: Readonly<Record<string, string>> = {
+  ENOSPC: "There isn’t enough free space there.",
+  EDQUOT: "There isn’t enough free space there.",
+  EFBIG: "That disk can’t hold a file this large.",
+  EACCES: "Omnesis isn’t allowed to write to that place.",
+  EPERM: "Omnesis isn’t allowed to write to that place.",
+  EROFS: "Nothing can be written to that disk.",
+  ENOENT: "That place isn’t there any more. Its disk may have been disconnected.",
+  ENODEV: "That place isn’t there any more. Its disk may have been disconnected.",
+  EIO: "That disk doesn’t answer. It may have been disconnected.",
+  ENOTCONN: "That disk doesn’t answer. It may have been disconnected.",
+};
+
+export function writeProblem(error: unknown): string | undefined {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code !== undefined && Object.hasOwn(WRITE_PROBLEMS, code)
+    ? WRITE_PROBLEMS[code]
+    : undefined;
 }
 
 /** Creates a file only its owner can read. It never replaces or follows an existing one. */

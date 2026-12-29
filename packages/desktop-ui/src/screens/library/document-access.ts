@@ -7,6 +7,8 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { agentIcon } from "../assistants/agents.js";
+import { failureCard } from "./failure-card.js";
 import type { App } from "../../app/app.js";
 
 const verdict = z.looseObject({ readable: z.boolean(), text: z.string() });
@@ -19,7 +21,14 @@ const access = z.looseObject({
     z.looseObject({
       id: z.string(),
       name: z.string(),
-      agents: z.array(z.looseObject({ id: z.string(), name: z.string(), kind: z.string() })),
+      agents: z.array(
+        z.looseObject({
+          id: z.string(),
+          name: z.string(),
+          kind: z.string(),
+          app: z.string().nullish(),
+        }),
+      ),
       answer: verdict,
       direct: verdict,
     }),
@@ -95,69 +104,69 @@ export class DocumentAccess extends Screen {
   }
 
   render(): UiNode {
-    return ui.page(
-      {
-        title: "Who can read this?",
-        subtitle: "Only you can see this check.",
-        width: "reading",
-      },
-      this.#content(),
-    );
+    return ui.page({ title: "Who can read this?", width: "reading" }, this.#content());
   }
 
   #content(): Children {
     if (this.#failure) {
-      return ui.statusCard({
-        key: "failure",
-        name: "document-access-failed",
-        kind: "failed",
-        title: this.#failure,
-        actions: ui.button({
-          name: "document-access-retry",
-          title: "Try Again",
-          onActivate: () => void this.#load(),
-        }),
+      return failureCard("document-access-failed", this.#failure, {
+        name: "document-access-retry",
+        again: () => void this.#load(),
       });
     }
     const current = this.#access;
     if (!current) return ui.skeleton({ key: "loading", shape: "rows", count: 5 });
     const source = sourceIdentity(this.app, current.sourceId);
+    const { answer, owner } = current.notes;
     return [
-      ui.group(
-        { key: "document" },
-        ui.row({
-          title: current.title || "Untitled",
-          subtitle: [source.name, current.accountLabel].filter(Boolean).join(" · "),
-          icon: source.icon,
-        }),
+      ui.stack(
+        { key: "document", gap: "tight" },
+        ui.text({ style: "title", text: current.title || "Untitled" }),
+        ui.stack(
+          { direction: "horizontal", gap: "tight", align: "center" },
+          ui.icon({ icon: source.icon, size: 16 }),
+          ui.text({
+            tone: "secondary",
+            text: [source.name, current.accountLabel].filter(Boolean).join(" · "),
+          }),
+        ),
+      ),
+      ui.stack(
+        { key: "notes", gap: "tight" },
+        [answer, owner || "Only you can see this check."].map(
+          (note, index) =>
+            note !== "" &&
+            ui.text({ key: String(index), style: "caption", tone: "secondary", text: note }),
+        ),
       ),
       current.levels.length === 0 &&
         ui.text({
           key: "nobody",
           text: "There are no access levels, so no assistant can read this document.",
         }),
-      current.levels.map((level) =>
-        ui.group(
-          {
-            key: level.id,
-            name: `document-access-${level.id}`,
-            title: level.name,
-            description: level.agents.length === 0 ? "No connections" : undefined,
-          },
-          level.agents.map((agent) =>
-            ui.row({
-              key: agent.id,
-              title: agent.name,
-              subtitle: agent.kind === "device" ? "Integration" : undefined,
-              icon: { symbol: "assistants" },
-            }),
-          ),
-          verdictRow("answer", "Use for answers", level.answer),
-          verdictRow("direct", "Read the original", level.direct),
+      current.levels.map(({ id, name, agents, answer: use, direct }) =>
+        ui.card(
+          { key: id, name: `document-access-${id}`, padded: true },
+          ui.text({ style: "heading", text: name }),
+          agents.length === 0
+            ? ui.text({ key: "nobody", tone: "secondary", text: "No connections" })
+            : ui.stack(
+                { key: "agents", direction: "horizontal", gap: "normal", wrap: true },
+                agents.map((agent) =>
+                  ui.stack(
+                    { key: agent.id, direction: "horizontal", gap: "tight", align: "center" },
+                    ui.icon({ icon: agentIcon(this.app, agent.app), size: 16 }),
+                    ui.text({
+                      text: agent.kind === "device" ? `${agent.name} (integration)` : agent.name,
+                    }),
+                  ),
+                ),
+              ),
+          ui.divider({ key: "rule" }),
+          verdictLine(`document-access-${id}-answer`, "Use for answers", use),
+          verdictLine(`document-access-${id}-direct`, "Read the original", direct),
         ),
       ),
-      current.levels.length > 0 &&
-        ui.text({ key: "note", style: "caption", tone: "secondary", text: current.notes.answer }),
       ui.group(
         { key: "details" },
         ui.expander(
@@ -199,16 +208,28 @@ export class DocumentAccess extends Screen {
   }
 }
 
-const verdictRow = (key: string, title: string, value: z.infer<typeof verdict>): UiNode =>
-  ui.row({
-    key,
-    title,
-    subtitle: value.text,
-    icon: { symbol: value.readable ? "check" : "lock" },
-    status: value.readable
-      ? { kind: "ready", label: "Allowed" }
-      : { kind: "off", label: "Blocked" },
-  });
+/** "Use for answers · Allowed" with its sign, and why. */
+const verdictLine = (name: string, title: string, value: z.infer<typeof verdict>): UiNode =>
+  ui.stack(
+    { key: name, direction: "horizontal", gap: "tight", align: "start" },
+    ui.icon({
+      icon: value.readable ? { symbol: "check", tint: "mint" } : { symbol: "lock" },
+      size: 18,
+    }),
+    ui.stack(
+      { gap: "tight" },
+      ui.text({
+        name,
+        spans: [
+          { text: `${title} · `, bold: true },
+          value.readable
+            ? { text: "Allowed", bold: true, tone: "success" }
+            : { text: "Blocked", bold: true, tone: "secondary" },
+        ],
+      }),
+      ui.text({ style: "caption", tone: "secondary", text: value.text }),
+    ),
+  );
 
 function describe(field: FilterField): string {
   if (field.state !== "present") return field.stateText || "Not recorded";

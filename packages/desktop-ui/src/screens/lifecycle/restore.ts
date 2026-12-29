@@ -13,6 +13,16 @@ import type { RestoreFlow, RestorePreview, RestoreReview } from "./restore-flow.
 
 const MAX_RULES = 50;
 
+/** Whether the backup file can be read without its key. */
+const readable = (preview: RestorePreview): boolean => preview.protection !== "encrypted-payloads";
+
+const lines = (texts: readonly string[]): UiNode | false =>
+  texts.length > 0 &&
+  ui.stack(
+    { gap: "tight" },
+    texts.map((text) => ui.text({ key: text, text })),
+  );
+
 export class RestoreScreen extends Screen {
   readonly #app: App;
   readonly #flow: RestoreFlow;
@@ -20,6 +30,8 @@ export class RestoreScreen extends Screen {
   #code = "";
   #readable = false;
   #recordings: RecordingReview | undefined;
+  /** The sign-in is over this page, which goes back among the others once the library is open. */
+  #signingIn = false;
 
   constructor(app: App, flow: RestoreFlow) {
     super();
@@ -31,6 +43,13 @@ export class RestoreScreen extends Screen {
         this.#recordings ??= this.adopt(new RecordingReview(app, true));
       }),
     );
+    this.own(
+      app.session.subscribe(() => {
+        if (!this.#signingIn || !app.session.library) return;
+        this.#signingIn = false;
+        app.handBack(this);
+      }),
+    );
     flow.onReplacing = () => app.takeOver(this);
     flow.onUntouched = () => app.handBack(this);
     // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
@@ -40,14 +59,26 @@ export class RestoreScreen extends Screen {
     });
   }
 
+  /** Whether the owner may still go back from the sign-in, as no library is being replaced. */
+  get postponable(): boolean {
+    return this.#flow.step === "signIn";
+  }
+
+  /** Puts setup's sign-in over this page, which goes on by itself afterwards. */
+  #signIn(): void {
+    this.#signingIn = true;
+    this.#app.takeOver(this);
+  }
+
   override shown(): void {
+    this.#signingIn = false;
     this.#flow.open();
   }
 
   render(): UiNode {
     const flow = this.#flow;
     return ui.page(
-      { name: "restore", title: this.#title(), width: "reading" },
+      { name: "restore", title: this.#title(), width: "reading", footer: this.#footer() },
       ui.stack(
         { gap: "loose" },
         flow.failure !== undefined &&
@@ -61,7 +92,6 @@ export class RestoreScreen extends Screen {
             name: "restore-progress",
             label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
           }),
-        flow.busy && flow.step === "select" && flow.file && this.#cancel(),
       ),
     );
   }
@@ -80,7 +110,7 @@ export class RestoreScreen extends Screen {
       case "elsewhere":
         return ui.statusCard({
           name: "restore-elsewhere",
-          kind: "info",
+          kind: "off",
           title: `Your library is kept on ${session.state?.homeName ?? "another computer"}`,
           message: "Open Omnesis there to restore a backup.",
         });
@@ -93,22 +123,24 @@ export class RestoreScreen extends Screen {
             tone: "secondary",
             text: "Stop Omnesis on any other computer that keeps this library. You may need to connect your devices again.",
           }),
-          ui.group(
-            {},
-            ui.checkRow({
-              name: "restore-home",
-              title: `Keep the restored library on ${words.thisComputer}`,
-              value: this.#here,
-              disabled: flow.busy,
-              onChange: (value) => this.#change(() => (this.#here = value)),
-            }),
-          ),
-          this.#main("restore-prepare", "Continue", () => flow.prepareHome(), !this.#here),
+          ui.checkRow({
+            name: "restore-home",
+            plain: true,
+            title: `Keep the restored library on ${words.thisComputer}`,
+            value: this.#here,
+            disabled: flow.busy,
+            onChange: (value) => this.#change(() => (this.#here = value)),
+          }),
         ];
+      case "signIn":
+        return ui.statusCard({
+          name: "restore-sign-in",
+          kind: "attention",
+          title: "Connect your Omnesis account first",
+          message: `Omnesis links the library on ${words.thisComputer} to your account, then comes back here for your backup.`,
+        });
       case "checking":
-        return flow.failure === undefined
-          ? ui.skeleton({ shape: "rows", count: 2 })
-          : this.#main("restore-begin", "Try Again", () => flow.begin());
+        return flow.failure === undefined && ui.skeleton({ shape: "rows", count: 2 });
       case "select":
         return [
           ui.group(
@@ -154,7 +186,7 @@ export class RestoreScreen extends Screen {
               ? "Omnesis keeps your library stopped until you start it, or go back to the library you had before."
               : "Omnesis keeps your library stopped until you go back to the one you had before.",
           }),
-          this.#continue("Start Omnesis"),
+          flow.canStart && this.#goBackLink(),
         ];
       case "unverified":
         return ui.statusCard({
@@ -169,25 +201,75 @@ export class RestoreScreen extends Screen {
     }
   }
 
+  /** The backup came without the recovery file that opens it. */
+  get #lacksRecoveryFile(): boolean {
+    const { preview } = this.#flow;
+    return preview?.needsRecoveryCode === true && !preview.hasRecoveryEnvelope;
+  }
+
+  /** What closes the step: the way out at one edge, the way on at the other. */
+  #footer(): Children {
+    const flow = this.#flow;
+    switch (flow.step) {
+      case "chooseHome":
+        return this.#main("restore-prepare", "Continue", () => flow.prepareHome(), !this.#here);
+      case "signIn":
+        return this.#main("restore-connect-account", "Connect My Account", () => this.#signIn());
+      case "checking":
+        return (
+          flow.failure !== undefined && this.#main("restore-begin", "Try Again", () => flow.begin())
+        );
+      case "select":
+        return flow.busy && flow.file && this.#cancel();
+      case "unlock":
+        return this.#main(
+          "restore-unlock",
+          "Open Backup",
+          () => this.#submitCode(),
+          this.#code === "" || (this.#lacksRecoveryFile && !flow.recoveryFile),
+          this.#anotherFile(),
+        );
+      case "review": {
+        const { preview } = flow;
+        if (!preview || preview.needsRecoveryCode) return undefined;
+        return this.#main(
+          "restore-apply",
+          "Replace My Library…",
+          () => this.#apply(),
+          readable(preview) && !this.#readable,
+          this.#anotherFile(),
+        );
+      }
+      case "applied":
+        return this.#continue("Start Omnesis and Finish");
+      case "interrupted":
+        return this.#continue("Start Omnesis");
+      case "finished":
+        return this.#main("restore-done", "Open My Library", () => this.#app.release(this));
+      default:
+        return undefined;
+    }
+  }
+
   #unlock(): Children {
     const flow = this.#flow;
-    const missing = flow.preview?.needsRecoveryCode === true && !flow.preview.hasRecoveryEnvelope;
+    const missing = this.#lacksRecoveryFile;
     return [
       ui.text({
         text: `Enter the recovery code you saved for this backup. The key of ${this.#app.words.thisComputer} stays the same.`,
       }),
+      ui.textRow({
+        name: "restore-code",
+        label: "Recovery code",
+        input: "secret",
+        value: this.#code,
+        disabled: flow.busy,
+        focus: true,
+        onChange: (value) => this.#change(() => (this.#code = value)),
+        onSubmit: () => this.#submitCode(),
+      }),
       ui.group(
         {},
-        ui.textRow({
-          name: "restore-code",
-          label: "Recovery code",
-          input: "secret",
-          value: this.#code,
-          disabled: flow.busy,
-          focus: true,
-          onChange: (value) => this.#change(() => (this.#code = value)),
-          onSubmit: () => this.#submitCode(),
-        }),
         ui.row({
           name: "restore-recovery-file",
           title: flow.recoveryFile ?? "Recovery file",
@@ -200,13 +282,6 @@ export class RestoreScreen extends Screen {
             () => flow.chooseRecoveryFile(),
           ),
         }),
-      ),
-      this.#main(
-        "restore-unlock",
-        "Open Backup",
-        () => this.#submitCode(),
-        this.#code === "" || (missing && !flow.recoveryFile),
-        this.#anotherFile(),
       ),
     ];
   }
@@ -222,45 +297,44 @@ export class RestoreScreen extends Screen {
     if (preview.needsRecoveryCode) return null;
     const { formats } = this.#app;
     const { summary } = preview;
-    const readable = preview.protection !== "encrypted-payloads";
-    const amount = (title: string, value: number | undefined) =>
-      value !== undefined && ui.row({ title, value: formats.number(value) });
+    const amount = (label: string, value: number | undefined) =>
+      value === undefined ? [] : [{ label, value: formats.number(value) }];
+    const file = this.#flow.file?.name;
     return [
       ui.group(
         { title: "In this backup" },
-        ui.row({ title: "File", value: this.#flow.file?.name }),
-        preview.createdAt && ui.row({ title: "Made", value: formats.dateTime(preview.createdAt) }),
-        preview.version && ui.row({ title: "Made by", value: `Omnesis ${preview.version}` }),
-        amount("Documents", summary.documents),
-        amount("Sources", summary.sources),
-        amount("Watches", summary.watches),
-        amount("Analytics rows", summary.analyticsRows),
-        preview.includedData.map((title) => ui.row({ title, icon: { symbol: "check" } })),
+        ui.card(
+          { padded: true },
+          ui.facts({
+            items: [
+              ...(file ? [{ label: "File", value: file }] : []),
+              ...(preview.createdAt
+                ? [{ label: "Made", value: formats.dateTime(preview.createdAt) }]
+                : []),
+              ...(preview.version
+                ? [{ label: "Made by", value: `Omnesis ${preview.version}` }]
+                : []),
+              ...amount("Documents", summary.documents),
+              ...amount("Sources", summary.sources),
+              ...amount("Watches", summary.watches),
+              ...amount("Analytics rows", summary.analyticsRows),
+            ],
+          }),
+          lines(preview.includedData),
+        ),
       ),
       preview.consequences.length > 0 &&
-        ui.group(
-          { title: "What changes" },
-          preview.consequences.map((title) => ui.row({ title, icon: { symbol: "info" } })),
-        ),
-      readable &&
-        ui.group(
-          {},
-          ui.checkRow({
-            name: "restore-readable",
-            title: "I understand the backup file itself isn’t encrypted",
-            subtitle:
-              "It may hold readable private information. Omnesis doesn’t change or remove it.",
-            value: this.#readable,
-            onChange: (value) => this.#change(() => (this.#readable = value)),
-          }),
-        ),
-      this.#main(
-        "restore-apply",
-        "Replace My Library…",
-        () => this.#apply(),
-        readable && !this.#readable,
-        this.#anotherFile(),
-      ),
+        ui.group({ title: "What changes" }, lines(preview.consequences)),
+      readable(preview) &&
+        ui.checkRow({
+          name: "restore-readable",
+          plain: true,
+          title: "I understand the backup file itself isn’t encrypted",
+          subtitle:
+            "It may hold readable private information. Omnesis doesn’t change or remove it.",
+          value: this.#readable,
+          onChange: (value) => this.#change(() => (this.#readable = value)),
+        }),
     ];
   }
 
@@ -291,7 +365,7 @@ export class RestoreScreen extends Screen {
           })
         : ui.statusCard({
             name: "restore-applied",
-            kind: "attention",
+            kind: "paused",
             title: back ? "Your previous library is back in place" : "Your backup is in place",
             message: "Start Omnesis so it can check that the library opens and is encrypted.",
           }),
@@ -304,18 +378,26 @@ export class RestoreScreen extends Screen {
       outcome?.status === "committed" &&
         ui.group(
           { title: "Paused until you review it" },
-          ui.row({ title: "Sources", value: formats.number(outcome.sourcesPaused) }),
-          ui.row({ title: "Watches", value: formats.number(outcome.watchesPaused) }),
-          ui.row({ title: "Automatic deletion", value: "Paused" }),
-          ui.row({
-            name: "restore-models",
-            title: "Models",
-            subtitle: "Your connections are kept. Choose what each is used for in Settings.",
-            value: "Paused",
-          }),
+          ui.card(
+            { padded: true },
+            ui.facts({
+              name: "restore-paused",
+              items: [
+                { label: "Sources", value: formats.number(outcome.sourcesPaused) },
+                { label: "Watches", value: formats.number(outcome.watchesPaused) },
+                { label: "Automatic deletion", value: "Paused" },
+                { label: "Models", value: "Paused" },
+              ],
+            }),
+            ui.text({
+              name: "restore-models",
+              tone: "secondary",
+              text: "Your model connections are kept. Choose what each is used for in Settings.",
+            }),
+          ),
         ),
       savedChoices && this.#savedChoices(savedChoices),
-      this.#continue("Start Omnesis and Finish"),
+      this.#goBackLink(),
     ];
   }
 
@@ -323,10 +405,26 @@ export class RestoreScreen extends Screen {
     const flow = this.#flow;
     return this.#buttons([
       this.#button("restore-later", "Finish Later", () => this.#leaveUnfinished()),
-      flow.canGoBack &&
-        this.#button("restore-go-back", "Go Back to My Previous Library…", () => this.#goBack()),
-      flow.canStart && this.#button("restore-start", title, () => flow.start(), "suggested"),
+      flow.canStart
+        ? this.#button("restore-start", title, () => flow.start(), "suggested")
+        : flow.canGoBack && this.#goBackButton("suggested"),
     ]);
+  }
+
+  /** Beside the way on, going back is the quieter choice. */
+  #goBackLink(): Children {
+    return (
+      this.#flow.canGoBack && ui.stack({ direction: "horizontal" }, this.#goBackButton("link"))
+    );
+  }
+
+  #goBackButton(style: "suggested" | "link"): UiNode {
+    return this.#button(
+      "restore-go-back",
+      "Go Back to My Previous Library…",
+      () => this.#goBack(),
+      style,
+    );
   }
 
   /** The library stays stopped, and setup offers the rest of the restore. */
@@ -389,11 +487,6 @@ export class RestoreScreen extends Screen {
           }),
         ),
       savedChoices && this.#savedChoices(savedChoices),
-      this.#main(
-        "restore-done",
-        "Open My Library",
-        leave(() => {}),
-      ),
     ];
   }
 
@@ -412,36 +505,41 @@ export class RestoreScreen extends Screen {
         title: "Your choices before the restore",
         description: "Restoring doesn’t turn these back on.",
       },
-      Object.entries(review.modelAssignments)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([role, model]) => model !== null && ui.row({ title: roleTitle(role), value: model })),
-      rules.slice(0, MAX_RULES).map((rule) =>
-        ui.row({
-          title: name(rule.sourceId),
-          value: `Kept ${formats.number(rule.maxAgeDays)} days`,
+      ui.card(
+        { padded: true },
+        ui.facts({
+          items: [
+            ...Object.entries(review.modelAssignments)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .flatMap(([role, model]) =>
+                model === null ? [] : [{ label: roleTitle(role), value: model }],
+              ),
+            ...rules.slice(0, MAX_RULES).map((rule) => ({
+              label: name(rule.sourceId),
+              value: `Kept ${formats.number(rule.maxAgeDays)} days`,
+            })),
+            ...(rules.length > MAX_RULES
+              ? [{ label: "More sources", value: formats.number(rules.length - MAX_RULES) }]
+              : []),
+            {
+              label: "Activity history",
+              value: review.activityRetention.maxAge ?? "Kept without a limit",
+            },
+          ],
         }),
       ),
-      rules.length > MAX_RULES &&
-        ui.row({ title: `${formats.number(rules.length - MAX_RULES)} more sources` }),
-      ui.row({
-        title: "Activity history",
-        value: review.activityRetention.maxAge ?? "Kept without a limit",
-      }),
     );
   }
 
-  #buttons(children: Children): UiNode {
-    return ui.stack(
-      { direction: "horizontal", justify: "end", gap: "normal", wrap: true },
-      children,
-    );
+  #buttons(children: Children, justify: "fill" | "end" = "fill"): UiNode {
+    return ui.stack({ direction: "horizontal", justify, gap: "normal", wrap: true }, children);
   }
 
   #button(
     name: string,
     title: string,
     action: () => unknown,
-    style: "normal" | "suggested" = "normal",
+    style: "normal" | "suggested" | "link" = "normal",
   ): UiNode {
     return ui.button({
       name,
@@ -464,17 +562,20 @@ export class RestoreScreen extends Screen {
     before?: UiNode,
   ): UiNode {
     const busy = this.#flow.busy;
-    return this.#buttons([
-      before,
-      ui.button({
-        name,
-        title,
-        style: "suggested",
-        isDefault: true,
-        disabled: disabled || busy,
-        onActivate: () => void action(),
-      }),
-    ]);
+    return this.#buttons(
+      [
+        before,
+        ui.button({
+          name,
+          title,
+          style: "suggested",
+          isDefault: true,
+          disabled: disabled || busy,
+          onActivate: () => void action(),
+        }),
+      ],
+      before ? "fill" : "end",
+    );
   }
 
   #cancel(): UiNode {

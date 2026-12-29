@@ -150,6 +150,26 @@ describe("a new conversation", () => {
     expect(ui.find("chat-notice")).toBeUndefined();
   });
 
+  it("takes the question along when the library no longer has the conversation", async () => {
+    await begin("When is the spring concert?");
+    await say("In May.");
+    await finish();
+    const gone = (): never => {
+      throw refusal(404);
+    };
+    library.on("POST", "/agent/sessions/c1/messages", gone);
+    library.on("POST", "/agent/sessions", gone);
+    await ask("And who plays?");
+    expect(ui.text()).toContain("no longer in your library");
+    expect(ui.get("chat-input").props).toMatchObject({ value: "And who plays?", disabled: true });
+    library.on("POST", "/agent/sessions", library.answerSession("c2"));
+    library.on("POST", "/agent/sessions/c2/messages", () => ({ userMessageId: "u2" }));
+    await ui.act("chat-start-new");
+    expect(ui.get("chat-input").props.value).toBe("And who plays?");
+    await ui.act("chat-input", "submit", "And who plays?");
+    expect(library.to("POST", "/agent/sessions/c2/messages")).toHaveLength(1);
+  });
+
   it("keeps the question and what was typed after it when the conversation cannot start", async () => {
     let refuse = (_: Error): void => {};
     library.on("POST", "/agent/sessions", () => new Promise((_, reject) => (refuse = reject)));
@@ -165,6 +185,14 @@ describe("a new conversation", () => {
     library.on("POST", "/agent/sessions", library.answerSession("c1"));
     await ui.act("chat-input", "submit", "When is the spring concert?\nAnd who plays?");
     expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+  });
+
+  it("says that the library is out of reach when that keeps a conversation from starting", async () => {
+    library.on("POST", "/agent/sessions", () => Promise.reject(new TypeError("fetch failed")));
+    await open();
+    await ask("When is the spring concert?");
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?");
+    expect(ui.get("chat-notice").props.title).toContain("can’t reach your library");
   });
 
   it("starts again from the toolbar and keeps what was typed", async () => {
@@ -208,7 +236,9 @@ describe("a question from outside the page", () => {
     await open();
     askQuestion(app, "Where is the tent?");
     await ui.settle();
-    expect(ui.get("chat-held-question").props.message).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(questions()).toEqual([]);
     expect(ui.get("chat-empty-title").props.title).toContain("Choose an AI model");
     await ui.act("chat-setup-model");
     expect(app.nav.place).toBe("settings");
@@ -237,9 +267,25 @@ describe("a question from outside the page", () => {
     library.on("GET", "/agent/model", { ...testModel, available: false });
     await open();
     await ask("Where is the tent?");
-    expect(ui.get("chat-input").props.value).toBe("");
-    await ui.act("chat-held-edit");
     expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    await ui.act("chat-input", "change", "Where is the tent, and");
+    expect(ui.find("chat-held-question")).toBeUndefined();
+
+    library.on("GET", "/agent/model", testModel);
+    app.show("ask");
+    await eventually(() => expect(ui.get("chat-empty-title").kind).toBe("landing"));
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(0);
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent, and");
+  });
+
+  it("does not send what was already being written along with it", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    await ui.act("chat-input", "change", "And who plays?");
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?\nAnd who plays?");
     expect(ui.find("chat-held-question")).toBeUndefined();
   });
 });
@@ -346,7 +392,8 @@ describe("an answer being written", () => {
     });
     await ui.settle();
     expect(ui.get("chat-plan").props.title).toBe("Plan · 1 of 2 done");
-    expect(ui.get("chat-research").kind).toBe("group");
+    expect(ui.find("chat-research")).toBeDefined();
+    expect(ui.text()).toContain("Researching");
     expect(ui.text()).toContain("Reading 1 document");
     library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
     await finish();
@@ -498,10 +545,56 @@ describe("a failed answer", () => {
     expect(ui.find("chat-ask-again")).toBeUndefined();
   });
 
+  it.each([
+    [401, "didn’t accept its key"],
+    [403, "didn’t accept its key"],
+    [402, "out of credit"],
+  ])("sends the owner to the service's settings after HTTP %i", async (status, words) => {
+    await begin();
+    await finish({
+      stopReason: "error",
+      failure: { code: "http_api_error", message: "refused", provider: { status } },
+    });
+    expect(kinds("statusCard").find((node) => node.props.kind === "failed")!.props.title).toContain(
+      words,
+    );
+    expect(ui.get("chat-failure-remedy").props.title).toBe("Open AI Settings");
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it.each([
+    [{ code: "http_api_error", provider: { status: 429 } }, "too many requests"],
+    [{ code: "http_request_error" }, "Check your internet connection"],
+    [{ code: "http_request_timeout" }, "took too long"],
+    [{ code: "http_stream_error" }, "was cut off"],
+    [{ code: "codex_usage_limited" }, "usage limit"],
+    [{ code: "claude_code_usage_limited" }, "usage limit"],
+    [{ code: "anthropic_usage_limited", provider: { status: 429 } }, "usage limit"],
+    [
+      { code: "http_api_error", provider: { status: 429, type: "insufficient_quota" } },
+      "out of credit",
+    ],
+    [{ code: "codex_not_authenticated" }, "didn’t accept its key or sign-in"],
+  ])("says what stopped the answer: %o", async (failure, words) => {
+    await begin();
+    await finish({ stopReason: "error", failure });
+    expect(ui.text()).toContain(words);
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it("says that an answer was stopped before its first word", async () => {
+    await begin();
+    await finish({ stopReason: "canceled" });
+    expect(ui.text()).toContain("Response stopped.");
+    expect(ui.text()).not.toContain("incomplete");
+  });
+
   it("ends a conversation that became too long", async () => {
     await begin();
     await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
     expect(ui.get("chat-input").props.disabled).toBe(true);
+    // The failed answer says why; nothing repeats it above the composer.
+    expect(ui.text().match(/too long|no longer fits/g)).toHaveLength(1);
     await ui.act("chat-start-new");
     expect(ui.get("chat-empty-title").kind).toBe("landing");
   });

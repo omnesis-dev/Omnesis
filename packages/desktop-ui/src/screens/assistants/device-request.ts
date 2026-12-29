@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { passkeyPrompt } from "../passkey.js";
 import { expiry, sentence, Trouble } from "./shared.js";
 import { RequestScreen } from "./waiting.js";
+import type { App } from "../../app/app.js";
 import type { DeviceRequest } from "../../library/approvals.js";
 import type { Icon } from "../../protocol/shapes.js";
 
@@ -33,16 +35,13 @@ const signIns: { readonly [signIn: string]: { words: string; remember: string; h
   },
 };
 
-export const deviceIcon = (request: DeviceRequest): Icon =>
+const deviceIcon = (request: DeviceRequest): Icon =>
   kinds[request.kind]?.icon ?? { symbol: "devices" };
 
 /** A device that signed in with the owner's account and waits to be let in. */
 export class DeviceRequestScreen extends RequestScreen<"device"> {
-  readonly #strict = this.adopt(new Trouble("ask-always-failure"));
   /** The owner's choice; undefined follows what the library suggests. */
   #remember: boolean | undefined;
-  #denied = false;
-  #askAlways: "offered" | "saving" | "saved" = "offered";
 
   protected readonly fallback = {
     approve: "This device could not be approved. It may have stopped asking.",
@@ -71,9 +70,8 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
   }
 
   protected override finished(answer: "approve" | "deny"): void {
-    // A refused device may be someone else's, which deserves a word before the page closes.
-    if (answer === "approve") super.finished(answer);
-    else this.#denied = true;
+    super.finished(answer);
+    if (answer === "deny") this.app.nav.push(new DeviceDeniedScreen(this.app, this.request));
   }
 
   render(): UiNode {
@@ -96,7 +94,7 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
         width: "reading",
       },
       this.trouble.render(),
-      this.#denied ? this.#afterDenial() : this.#question(),
+      this.#question(),
     );
   }
 
@@ -110,6 +108,11 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
           name: "device-removed-before",
           kind: "attention",
           title: "You removed this device before. Approve only if it’s back in your hands.",
+        }),
+      request.companion &&
+        ui.text({
+          name: "device-also-collects",
+          text: "Approving also lets it collect sources from that computer.",
         }),
       ui.group(
         { title: `Does ${request.name} show this code?` },
@@ -147,17 +150,37 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
           }),
     ];
   }
+}
 
-  #afterDenial(): Children {
-    const google = this.request.signIn === "google";
-    return [
+/** A refused device may be someone else's, which deserves a word. */
+export class DeviceDeniedScreen extends Screen {
+  readonly #strict = this.adopt(new Trouble("ask-always-failure"));
+  #askAlways: "offered" | "saving" | "saved" = "offered";
+
+  constructor(
+    private readonly app: App,
+    private readonly request: DeviceRequest,
+  ) {
+    super();
+  }
+
+  render(): UiNode {
+    const { name, signIn } = this.request;
+    return ui.page(
+      {
+        name: "device-denied-page",
+        title: `${name} was not let in`,
+        icon: deviceIcon(this.request),
+        width: "reading",
+      },
       ui.statusCard({
         name: "device-denied",
         kind: "off",
-        title: "This device was not let in.",
-        message: google
-          ? "If you didn’t try to connect a device, someone may know your Google password."
-          : "If you didn’t try to connect a device, someone may be signed in to your Omnesis account.",
+        title: "It can use nothing from your library.",
+        message:
+          signIn === "google"
+            ? "If you didn’t try to connect a device, someone may know your Google password."
+            : "If you didn’t try to connect a device, someone may be signed in to your Omnesis account.",
       }),
       this.#strict.render(),
       this.#askAlways === "saved" &&
@@ -181,7 +204,7 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
           onActivate: () => this.app.nav.leave(this),
         }),
       ),
-    ];
+    );
   }
 
   async #alwaysAsk(): Promise<void> {
@@ -228,10 +251,14 @@ export class JoinRequestScreen extends RequestScreen<"join"> {
         width: "reading",
       },
       this.trouble.render(),
-      ui.group(
-        {},
-        ui.row({ key: "machine", title: "Computer", value: os ? `${machine} (${os})` : machine }),
-        ui.row({ key: "login", title: "Asks through Tailscale as", value: login }),
+      ui.card(
+        { padded: true },
+        ui.facts({
+          items: [
+            { label: "Computer", value: os ? `${machine} (${os})` : machine },
+            { label: "Asks through Tailscale as", value: login },
+          ],
+        }),
       ),
       !this.gone &&
         this.item.expiresAt !== undefined &&

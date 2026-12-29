@@ -1012,7 +1012,8 @@ final class DesktopStore {
         // failures intact, including any apply, recovery or cleanup failure.
         let rejectedBackup = delivered && envelope.ok == false &&
             ((command == "restoreImport" && envelope.error?.code == "RESTORE_SELECTION_REFUSED") ||
-                (command == "restorePreview" && envelope.error?.code == "RESTORE_PREVIEW_REFUSED"))
+                (command == "restorePreview" &&
+                    ["RESTORE_PREVIEW_REFUSED", "RESTORE_BACKUP_DAMAGED"].contains(envelope.error?.code)))
         let scheduled = command == "updateCheck" && envelope.id == scheduledCheck?.id ? scheduledCheck : nil
         if let scheduled {
             scheduledCheck = nil

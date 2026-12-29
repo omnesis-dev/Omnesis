@@ -3,6 +3,8 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { CollectingScreen } from "../devices/collecting.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { policyOf } from "./actions.js";
 import {
   addedOf,
@@ -32,7 +34,15 @@ function addedLabel(app: App, added: readonly SourceRow[]): string {
 }
 
 /** One kind of source: to connect it, or to open what there is of it. */
-export function choiceTile(app: App, { id: type }: SourceDescriptor, name: string): UiNode {
+export function choiceTile(
+  app: App,
+  { id: type, provider }: SourceDescriptor,
+  name: string,
+  /** One of the few to start with, which says whose it is instead of whether it is there. */
+  first = false,
+  /** The page the choice is made on, when it is done with once the source is connected. */
+  catalogue?: Screen,
+): UiNode {
   const added = addedOf(app.library.sources ?? [], type);
   const named = { type, accountId: "" };
   return ui.tile({
@@ -40,12 +50,13 @@ export function choiceTile(app: App, { id: type }: SourceDescriptor, name: strin
     name,
     title: sourceName(app, named),
     icon: sourceIcon(app, named),
-    square: true,
-    detail: addedLabel(app, added),
+    ...(first
+      ? { detail: provider?.name === sourceName(app, named) ? undefined : provider?.name }
+      : { square: true, detail: addedLabel(app, added) }),
     onActivate: () =>
       app.nav.push(
         added.length === 0
-          ? new SourceSetupScreen(app, type)
+          ? new SourceSetupScreen(app, type, undefined, catalogue)
           : added.length === 1
             ? new SourceScreen(app, added[0]!.id)
             : new AddedSourcesScreen(app, type),
@@ -80,11 +91,11 @@ class AddedSourcesScreen extends Screen {
         addedOf(app.library.sources ?? [], this.#type).map((source) => this.#row(source)),
       ),
       next &&
-        ui.group(
-          {},
-          ui.row({
+        ui.stack(
+          { direction: "horizontal", justify: "start" },
+          ui.button({
             name: "added-sources-another",
-            icon: { symbol: "add" },
+            symbol: "add",
             title: nextSetupTitles[next],
             onActivate: () => app.nav.push(new SourceSetupScreen(app, this.#type)),
           }),
@@ -111,13 +122,26 @@ class AddedSourcesScreen extends Screen {
 }
 
 /** Shown while no computer has said yet what it can collect. */
-export const findingSources = (name: string): UiNode =>
-  ui.statusCard({
-    name,
-    kind: "working",
-    title: "Finding available sources",
-    message: "They appear here as soon as a computer that collects is on.",
-  });
+export const findingSources = (app: App, name: string): UiNode =>
+  collectorRefused(app)
+    ? ui.statusCard({
+        name: `${name}-refused`,
+        kind: "attention",
+        title: `${app.words.ThisComputer} needs to reconnect`,
+        message: "Your library no longer accepts what it collects, so its sources can’t be added.",
+        actions: ui.button({
+          name: `${name}-reconnect`,
+          title: "Reconnect…",
+          style: "suggested",
+          onActivate: () => app.nav.push(new CollectingScreen(app)),
+        }),
+      })
+    : ui.statusCard({
+        name,
+        kind: "working",
+        title: "Finding available sources",
+        message: "They appear here as soon as a computer that collects is on.",
+      });
 
 /** Every kind of source that the library's devices can collect. */
 export class AddSourceScreen extends Screen {
@@ -156,7 +180,10 @@ export class AddSourceScreen extends Screen {
     const app = this.#app;
     const { items, waiting } = app.library.descriptors;
     if (items === undefined)
-      return [findingSources("add-source-loading"), ui.skeleton({ shape: "tiles", count: 12 })];
+      return [
+        findingSources(app, "add-source-loading"),
+        ui.skeleton({ shape: "tiles", count: 12 }),
+      ];
     const query = this.#query.trim();
     const visible = sourceChoices(items).filter((choice) => matchesQuery(choice, query));
     if (visible.length === 0 && !waiting) {
@@ -170,7 +197,7 @@ export class AddSourceScreen extends Screen {
       ];
     }
     return [
-      waiting && findingSources("add-source-loading"),
+      waiting && findingSources(app, "add-source-loading"),
       choiceGroups.map(([id, title]) => {
         const members = visible.filter((choice) => groupOf(choice) === id);
         return (
@@ -179,7 +206,9 @@ export class AddSourceScreen extends Screen {
             { key: id, title },
             ui.grid(
               { minTileWidth: TILE_WIDTH },
-              members.map((choice) => choiceTile(app, choice, `add-source-${choice.id}`)),
+              members.map((choice) =>
+                choiceTile(app, choice, `add-source-${choice.id}`, false, this),
+              ),
             ),
           )
         );

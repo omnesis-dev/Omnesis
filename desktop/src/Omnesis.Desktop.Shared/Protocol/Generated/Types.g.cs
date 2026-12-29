@@ -31,6 +31,8 @@ public sealed record Hello
     public required string Locale { get; init; }
     /// <summary>An IANA name.</summary>
     public required string TimeZone { get; init; }
+    /// <summary>Whether the system's clock counts to 24. The locale decides if absent.</summary>
+    public bool? Clock24 { get; init; }
     /// <summary>Started in the background, without a window.</summary>
     public bool? Hidden { get; init; }
     /// <summary>The desktop shows tray icons.</summary>
@@ -93,6 +95,8 @@ public enum SymbolName
     Code,
     [JsonStringEnumMemberName("collection")]
     Collection,
+    [JsonStringEnumMemberName("compose")]
+    Compose,
     [JsonStringEnumMemberName("computer")]
     Computer,
     [JsonStringEnumMemberName("connection")]
@@ -135,10 +139,14 @@ public enum SymbolName
     Hourglass,
     [JsonStringEnumMemberName("image")]
     Image,
+    [JsonStringEnumMemberName("inbox")]
+    Inbox,
     [JsonStringEnumMemberName("info")]
     Info,
     [JsonStringEnumMemberName("key")]
     Key,
+    [JsonStringEnumMemberName("laptop")]
+    Laptop,
     [JsonStringEnumMemberName("library")]
     Library,
     [JsonStringEnumMemberName("link")]
@@ -169,6 +177,8 @@ public enum SymbolName
     Notification,
     [JsonStringEnumMemberName("off")]
     Off,
+    [JsonStringEnumMemberName("offline")]
+    Offline,
     [JsonStringEnumMemberName("pause")]
     Pause,
     [JsonStringEnumMemberName("people")]
@@ -439,6 +449,8 @@ public enum TabStyle
     Tabs,
     [JsonStringEnumMemberName("segments")]
     Segments,
+    [JsonStringEnumMemberName("places")]
+    Places,
 }
 
 public sealed record Span
@@ -468,6 +480,17 @@ public sealed record Option
     public string? Badge { get; init; }
     /// <summary>Choosing it leads to a loss: its title is in the danger colour while it is chosen.</summary>
     public bool? Destructive { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RadioStyle>))]
+public enum RadioStyle
+{
+    [JsonStringEnumMemberName("rows")]
+    Rows,
+    [JsonStringEnumMemberName("cards")]
+    Cards,
+    [JsonStringEnumMemberName("plain")]
+    Plain,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TextInput>))]
@@ -560,6 +583,8 @@ public enum ButtonStyle
     Suggested,
     [JsonStringEnumMemberName("destructive")]
     Destructive,
+    [JsonStringEnumMemberName("removal")]
+    Removal,
     [JsonStringEnumMemberName("flat")]
     Flat,
     [JsonStringEnumMemberName("link")]
@@ -621,6 +646,14 @@ public enum SkeletonShape
     Image,
 }
 
+public sealed record Fact
+{
+    public required string Label { get; init; }
+    public required string Value { get; init; }
+    /// <summary>Draw the sign of this state before the value.</summary>
+    public StatusKind? Status { get; init; }
+}
+
 public sealed record Column
 {
     public required string Id { get; init; }
@@ -645,6 +678,8 @@ public sealed record DataRow
 public sealed record Cell
 {
     public string? Text { get; init; }
+    /// <summary>The text names the record.</summary>
+    public bool? Strong { get; init; }
     public string? Detail { get; init; }
     public Icon? Icon { get; init; }
     public Status? Status { get; init; }
@@ -754,6 +789,8 @@ public sealed record ComputerState
     public bool? Portable { get; init; }
     /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>
     public bool? Sleeps { get; init; }
+    /// <summary>Whether the system shows this application's notifications. Absent when it does not say.</summary>
+    public bool? Notifications { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SystemSettingsPage>))]
@@ -763,6 +800,8 @@ public enum SystemSettingsPage
     Power,
     [JsonStringEnumMemberName("startup")]
     Startup,
+    [JsonStringEnumMemberName("notifications")]
+    Notifications,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AppCommand>))]

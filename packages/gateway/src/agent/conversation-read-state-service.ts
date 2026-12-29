@@ -79,6 +79,8 @@ export interface ConversationReadStatePort {
    * transient surface shows only the answer it requested, not the transcript.
    */
   expectContentViewed(conversationId: string, messageId: string, durationMs: number): void;
+  /** Whether the conversation, or the given answer in it, is being looked at right now. */
+  isViewing(conversationId: string, messageId?: string): boolean;
   /** Release a transient presentation when its accepted turn settles without content. */
   finishExpectedContent(conversationId: string, messageId: string): void;
   /** The unread subset of the given conversations, in one read. */
@@ -243,9 +245,8 @@ export class ConversationReadStateService implements ConversationReadStatePort {
     return this.ttlMs();
   }
 
-  /** Whether the operator is believed to be looking at this right now. */
-  isViewing(conversationId: string): boolean {
-    return this.isViewingAt(conversationId, this.now());
+  isViewing(conversationId: string, messageId?: string): boolean {
+    return this.isViewingAt(conversationId, this.now(), messageId);
   }
 
   private isViewingAt(conversationId: string, now: number, messageId?: string): boolean {

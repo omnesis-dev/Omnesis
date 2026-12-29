@@ -9,6 +9,7 @@ import {
   ensurePrivateDirSync,
   GATEWAY_SHUTDOWN_BUDGET_MS,
   installParentShutdownHandler,
+  startFailureExitCode,
 } from "@omnesis/core";
 import { HostedProcessLauncher, setProcessLauncher } from "./process-launcher/index.js";
 import { resolveTlsBundle } from "./tls.js";
@@ -87,6 +88,7 @@ function fatal(error: unknown): Promise<never> {
   return fatalPromise;
 }
 async function finishFatal(error: unknown): Promise<never> {
+  const exitCode = () => (stopping ? 0 : startFailureExitCode(error));
   for (const step of startup.snapshot().steps) {
     if (step.state === "running") startup.fail(step.id);
   }
@@ -102,19 +104,19 @@ async function finishFatal(error: unknown): Promise<never> {
     armBootTimeout();
   }
   if (listenerIsOpen()) void listener.shutdown.close(listener.server, 1_000);
-  const drainingRuntime = runtimeShutdown?.(stopping ? 0 : 1);
+  const drainingRuntime = runtimeShutdown?.(exitCode());
   await operations.drain();
   if (drainingRuntime || runtimeShutdown) {
     if (bootTimeout) clearTimeout(bootTimeout);
-    await (drainingRuntime ?? runtimeShutdown!(stopping ? 0 : 1));
-    return await ownedProcesses.finish(() => process.exit(stopping ? 0 : 1));
+    await (drainingRuntime ?? runtimeShutdown!(exitCode()));
+    return await ownedProcesses.finish(() => process.exit(exitCode()));
   }
   // Keep install ownership until process exit: partial runtime worker handles
   // may still exist, so releasing the lock here would admit another writer.
   if (listenerIsOpen()) await listener.shutdown.close(listener.server, 1_000);
   return await ownedProcesses.finish(() => {
     launcher.dispose();
-    process.exit(stopping ? 0 : 1);
+    process.exit(exitCode());
   });
 }
 function listenerIsOpen(): boolean {

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate, midSentence } from "../../app/friendly-date.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { failureCard } from "../library/failure-card.js";
 import { avatar } from "./avatar.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import type { App } from "../../app/app.js";
@@ -56,21 +56,38 @@ export const sourceIcons = (app: App, sourceIds: readonly string[] | null | unde
 export const documentCount = (app: App, count: number): string =>
   count === 1 ? "1 document" : `${app.formats.number(count)} documents`;
 
+const AGES = [
+  ["year", 365 * 86_400],
+  ["month", 30 * 86_400],
+  ["week", 7 * 86_400],
+  ["day", 86_400],
+  ["hour", 3600],
+  ["minute", 60],
+] as const;
+
+/** "3 weeks ago". Undefined when the library does not know when. */
+export function timeAgo(app: App, value: string | null | undefined): string | undefined {
+  const at = Date.parse(value ?? "");
+  if (Number.isNaN(at)) return undefined;
+  const seconds = Math.max(0, (Date.now() - at) / 1000);
+  const [unit, length] = AGES.find(([, size]) => seconds >= size) ?? [undefined, 1];
+  return unit
+    ? new Intl.RelativeTimeFormat(app.formats.locale).format(-Math.floor(seconds / length), unit)
+    : app.formats.relative(at);
+}
+
 export function personRow(
   app: App,
   person: PersonSummary,
   name: string,
   onActivate: () => void,
 ): UiNode {
-  const seen = friendlyDate(app.formats, person.lastSeen);
+  const seen = timeAgo(app, person.lastSeen);
   return ui.row({
     name,
     title: person.canonicalName || "Unnamed person",
     badge: person.isSelf ? "You" : undefined,
-    subtitle: [
-      documentCount(app, person.documentCount ?? 0),
-      seen && `last seen ${midSentence(seen)}`,
-    ]
+    subtitle: [documentCount(app, person.documentCount ?? 0), seen && `last seen ${seen}`]
       .filter(Boolean)
       .join(" · "),
     icon: avatar(person.canonicalName || "?"),
@@ -86,16 +103,9 @@ export function listEnd<T extends { readonly id: string }>(
 ): Children {
   if (list.loadingMore) return ui.skeleton({ key: "more", shape: "rows", count: 2 });
   if (!list.moreFailed) return null;
-  return ui.statusCard({
-    key: "more-failed",
-    name: `${name}-more-failed`,
-    kind: "failed",
-    title: "The rest could not be loaded.",
-    actions: ui.button({
-      name: `${name}-more`,
-      title: "Try Again",
-      onActivate: () => void list.more(),
-    }),
+  return failureCard(`${name}-more-failed`, "The rest could not be loaded.", {
+    name: `${name}-more`,
+    again: () => void list.more(),
   });
 }
 
@@ -104,16 +114,9 @@ export function listFailure<T extends { readonly id: string }>(
   name: string,
 ): Children {
   if (!list.failure) return null;
-  return ui.statusCard({
-    key: "failure",
-    name: `${name}-failed`,
-    kind: "failed",
-    title: list.failure,
-    actions: ui.button({
-      name: `${name}-retry`,
-      title: "Try Again",
-      onActivate: () => void list.reload(),
-    }),
+  return failureCard(`${name}-failed`, list.failure, {
+    name: `${name}-retry`,
+    again: () => void list.reload(),
   });
 }
 

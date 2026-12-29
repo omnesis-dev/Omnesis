@@ -51,17 +51,14 @@ export class ComputerChoices extends Model {
   }
 
   appearance(): UiNode {
-    return ui.group(
-      { title: "Appearance" },
-      ui.selectRow({
-        name: "desktop-appearance",
-        title: "Colors",
-        icon: { symbol: "eye" },
-        value: this.#theme ?? chosenTheme(this.#app),
-        options: themes,
-        onChange: (value) => this.#setTheme(value as Theme),
-      }),
-    );
+    return ui.selectRow({
+      name: "desktop-appearance",
+      title: "Appearance",
+      icon: { symbol: "eye" },
+      value: this.#theme ?? chosenTheme(this.#app),
+      options: themes,
+      onChange: (value) => this.#setTheme(value as Theme),
+    });
   }
 
   #setTheme(theme: Theme): void {

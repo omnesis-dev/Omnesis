@@ -5,7 +5,8 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { agentIcon, iconOf, nameOf } from "./agents.js";
 import { ConnectionRequestScreen } from "./connection-request.js";
-import { deviceIcon, DeviceRequestScreen, JoinRequestScreen } from "./device-request.js";
+import { deviceCards, type DeviceItem } from "./device-cards.js";
+import { DeviceRequestScreen, JoinRequestScreen } from "./device-request.js";
 import { HeldAnswerScreen } from "./held-answer.js";
 import { expiry, sentence } from "./shared.js";
 import { RequestScreen } from "./waiting.js";
@@ -41,8 +42,11 @@ export function requestScreen(app: App, item: Waiting): Screen {
 export const openRequest = (app: App, item: Waiting): void =>
   app.nav.push(requestScreen(app, item));
 
+/** A request that is read on its own page before it is decided. */
+type Listed = Exclude<Waiting, DeviceItem>;
+
 /** The names the macOS application gives the same rows. */
-function rowName({ kind, request }: Waiting): string {
+function rowName({ kind, request }: Listed): string {
   switch (kind) {
     case "connection":
       return `approval-connection-${request.id}`;
@@ -54,14 +58,10 @@ function rowName({ kind, request }: Waiting): string {
       return `approval-watch-change-${request.watchId}`;
     case "watchTask":
       return `approval-watch-task-${request.watchId}`;
-    case "device":
-      return `approval-device-${request.requestId}`;
-    case "join":
-      return `tailscale-join-${request.id}`;
   }
 }
 
-function requestRow(app: App, item: Waiting): UiNode {
+function requestRow(app: App, item: Listed): UiNode {
   const row = (options: Omit<Parameters<typeof ui.row>[0], "name" | "onActivate">): UiNode =>
     ui.row({
       name: rowName(item),
@@ -103,44 +103,45 @@ function requestRow(app: App, item: Waiting): UiNode {
         maxLines: 2,
         icon: { symbol: "watch" },
       });
-    case "device":
-      return row({
-        title: `${item.request.name} wants to use your library`,
-        subtitle: [
-          `Approve only if you are setting it up now and it shows ${item.request.verificationCode}.`,
-          left && `${sentence(left)}.`,
-        ]
-          .filter(Boolean)
-          .join(" "),
-        maxLines: 3,
-        icon: deviceIcon(item.request),
-      });
-    case "join":
-      return row({
-        title: `${item.request.name} wants to collect for your library`,
-        subtitle: ["Approve only if you are setting it up now.", left && `${sentence(left)}.`]
-          .filter(Boolean)
-          .join(" "),
-        maxLines: 2,
-        icon: { symbol: "computer" },
-      });
   }
 }
 
 export type RequestsAbout = "assistants" | "devices" | "all";
 
-const isAbout = ({ kind }: Waiting, about: RequestsAbout): boolean =>
-  about === "all" || (kind === "device" || kind === "join") === (about === "devices");
+const isDevice = (item: Waiting): item is DeviceItem =>
+  item.kind === "device" || item.kind === "join";
 
-/** The rows of one page's requests, or nothing while none waits. */
+/** One page's requests, or nothing while none waits: a card per device, below the rows of the others. */
 export function waitingGroup(app: App, about: RequestsAbout): Children {
-  const { approvals } = app.library;
-  const items = approvals.waiting.filter((item) => isAbout(item, about));
-  if (items.length === 0) return undefined;
-  return ui.group(
-    { name: `waiting-${about}`, ...(about === "all" ? {} : { title: "Waiting for you" }) },
-    items.map((item) => requestRow(app, item)),
-  );
+  const { waiting } = app.library.approvals;
+  const listed =
+    about === "devices" ? [] : waiting.filter((item): item is Listed => !isDevice(item));
+  const devices = about === "assistants" ? [] : waiting.filter(isDevice);
+  if (listed.length + devices.length === 0) return undefined;
+  return [
+    notificationsOff(app),
+    listed.length > 0 &&
+      ui.group(
+        { name: `waiting-${about}`, ...(about === "all" ? {} : { title: "Waiting for you" }) },
+        listed.map((item) => requestRow(app, item)),
+      ),
+    deviceCards(app, devices, (item) => openRequest(app, item)),
+  ];
+}
+
+/** An owner who expects a notification would otherwise wait for one that never comes. */
+function notificationsOff(app: App): UiNode | undefined {
+  if (app.readiness.notifies !== false) return undefined;
+  return ui.statusCard({
+    name: "approval-notifications-off",
+    kind: "attention",
+    title: "Notifications are off for Omnesis, so requests only show here.",
+    actions: ui.button({
+      name: "approval-notifications-off-action",
+      title: "Turn On…",
+      onActivate: () => app.run(app.call("openSystemSettings", { page: "notifications" })),
+    }),
+  });
 }
 
 export const approvalsTitle = "Approvals waiting";
@@ -187,7 +188,7 @@ export class ApprovalsScreen extends Screen {
     const { app } = this;
     const { approvals } = app.library;
     return ui.page(
-      { name: "approvals", title: approvalsTitle },
+      { name: "approvals", title: approvalsTitle, width: "wide" },
       approvals.failed &&
         ui.statusCard({
           name: "approvals-failure",

@@ -50,6 +50,7 @@ internal sealed class MainWindow
         window.AddAction(close);
         window.SetHelpOverlay((Gtk.ShortcutsWindow)Gtk.Builder.NewFromString(Look.Read("shortcuts.ui"), -1).GetObject("shortcuts")!);
         window.OnCloseRequest += (_, _) => Closing();
+        DialogFocus.Keep(window);
         window.OnNotify += (_, change) =>
         {
             if (change.Pspec.GetName() == "is-active") application.Send(app => app.Focus(window.GetIsActive()));
@@ -162,13 +163,13 @@ internal sealed class MainWindow
     /// <returns>Whether the window stays.</returns>
     private bool Closing()
     {
-        if (Kit.Layout != WindowLayout.Library)
+        if (Kit.Layout != WindowLayout.Library && !Kit.KeepsWorking)
         {
             application.Leave(startAgain: false);
             return true;
         }
 
-        // Omnesis keeps collecting. Starting it again shows this window.
+        // Omnesis keeps collecting, or finishes what setup began. Starting it again shows this window.
         Leave();
         application.Send(app => app.Visibility(false));
         return true;

@@ -256,7 +256,7 @@ struct DesktopJoinStep: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Text(collect
-                ? "Two steps in your browser. First, approve library access. Then approve background collection so this Mac can sync without administrator access."
+                ? "Sign in once in your browser, then approve this Mac on a device that already uses your library. A library with an older version of Omnesis asks a second time."
                 : "You can turn on collection later in Settings.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             HStack(spacing: DesktopDesignTokens.Space.medium) {

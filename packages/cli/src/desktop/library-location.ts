@@ -17,7 +17,12 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { describeWindowsVolume, secureWindowsPrivatePathSync } from "@omnesis/platform";
-import { selectedDesktopDirectory } from "./generation.js";
+import { unregisterDesktopBackgroundService } from "./background-service.js";
+import {
+  DesktopLibraryFolderError,
+  desktopProfileForGeneration,
+  selectedDesktopDirectory,
+} from "./generation.js";
 import { desktopPlatform } from "./platform/index.js";
 import type { LibraryLocation } from "@omnesis/desktop-ui";
 
@@ -119,6 +124,31 @@ export async function selectDesktopLibraryLocation(parent: string): Promise<void
     await rm(staging, { recursive: true, force: true });
     await rm(wrapper, { recursive: true, force: true });
     throw error;
+  }
+}
+
+/**
+ * Lets go of a library whose disk is gone, so that Omnesis can be set up again here. The record of
+ * where it was is kept beside the new one: a disk that turns up again is as it was left.
+ */
+export async function leaveMissingDesktopLibrary(
+  unregister = unregisterDesktopBackgroundService,
+): Promise<void> {
+  const anchor = anchorDirectory();
+  const wrapper = missingLibrary(anchor);
+  if (wrapper === undefined)
+    throw refused("Omnesis can reach your library again, so nothing was changed.");
+  await unregister(desktopProfileForGeneration(join(wrapper, "Data")));
+  await rename(anchor, `${anchor}.missing-${randomUUID()}`);
+}
+
+function missingLibrary(anchor: string): string | undefined {
+  try {
+    selectedDesktopDirectory(anchor);
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof DesktopLibraryFolderError)) throw error;
+    return error.reason === "away" && !existsSync(error.folder) ? error.folder : undefined;
   }
 }
 

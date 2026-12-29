@@ -20,8 +20,9 @@ on This Mac** to open the system sign-in window. You can open the library while
 this Mac connects for collection. Setup waits for the collector to pair before
 showing that everything is ready, even in an empty library.
 
-If you choose background collection, the two approvals cover library access
-and background syncing separately. Setup counts sources across the library.
+If you choose background collection, one sign-in and one approval cover library
+access and background syncing. A library with an older version of Omnesis, or an
+approval given in an older app, asks for the second one separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
 on the affected computer and open technical details for diagnostics.
 

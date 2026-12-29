@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { needsReconnecting } from "../devices/kinds.js";
+import { isPlain } from "../../app/failures.js";
 import type { App } from "../../app/app.js";
 import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
 import type { SourceRow } from "../../library/library.js";
@@ -20,7 +21,10 @@ function isInterruption(text: string): boolean {
   if (code !== undefined) return OFFLINE_CODES.includes(Number(code));
   return (
     /^java\.net\.(?:ConnectException|UnknownHostException): /.test(text) ||
-    /^Failed to connect to [^\s/]*\/[^\s/]+:\d+$/.test(text)
+    /^Failed to connect to [^\s/]*\/[^\s/]+:\d+$/.test(text) ||
+    /(?:^|: )(?:fetch failed|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)(?: \S+)?|connect E(?:NET|HOST)UNREACH(?: \S+)*)$/.test(
+      text,
+    )
   );
 }
 
@@ -31,8 +35,55 @@ function isInterruption(text: string): boolean {
  */
 const asksForSignIn = (text: string): boolean => /\bomnesis\s+sources\s+reauth(?:\s|$)/i.test(text);
 
+/** What the library answered a device that was handing over items, without the envelope around it. */
+function refusal(text: string): string | undefined {
+  const [, status, body = ""] = /^Gateway error (\d{3}): ([\s\S]*)$/.exec(text) ?? [];
+  if (status === undefined) return undefined;
+  if (status === "507")
+    return "There isn’t enough free space for new items. Collection continues by itself once there is room.";
+  const reason = /"error"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(body)?.[1];
+  try {
+    const said: unknown = reason && JSON.parse(reason);
+    if (typeof said === "string" && isPlain(said)) return said;
+  } catch {
+    // A body cut short has no reason to repeat.
+  }
+  return "Your library couldn’t take in the new items.";
+}
+
+/** What a system error says about a file or folder, after the name of what could not be read. */
+const FILE_REASONS: Readonly<Record<string, string>> = {
+  ENOENT: "it isn’t there any more. It may have been moved, or its disk disconnected.",
+  ENOTDIR: "it isn’t a folder.",
+  EACCES: "its permissions don’t allow it.",
+  EPERM: "its permissions don’t allow it.",
+  EIO: "its disk doesn’t answer.",
+  ENOTCONN: "its disk doesn’t answer.",
+  EHOSTDOWN: "its disk doesn’t answer.",
+  ESTALE: "its disk doesn’t answer.",
+  EBUSY: "another program is using it.",
+  EMFILE: "too many files are open on its computer.",
+  ENOSPC: "its computer has no space left.",
+};
+const FILE_ERROR = /(?:^|: )(E[A-Z]+): [^:]+?, [a-z]+(?: '([^']*)'(?: -> '[^']*')?)?$/;
+
+/** The same report with the system's own words for a file replaced by ones an owner can use. */
+function fileError(text: string): string | undefined {
+  const match = FILE_ERROR.exec(text);
+  const reason = match && FILE_REASONS[match[1]!];
+  if (!reason) return undefined;
+  const subject =
+    text.slice(0, match.index).trim() ||
+    (match[2] ? `Omnesis can’t read ${match[2]}` : "Omnesis can’t read a file or folder");
+  return `${subject}: ${reason}`;
+}
+
 /** An error in words an owner can use. Some devices report the text of their network library. */
 export function spokenError(text: string): string {
+  const refused = refusal(text);
+  if (refused !== undefined) return refused;
+  const unreadable = fileError(text);
+  if (unreadable !== undefined) return unreadable;
   if (asksForSignIn(text)) return "Sign in again to resume collection.";
   if (/\bomnesis\s+keyring\s+/i.test(text))
     return "Unlock the keyring on the computer collecting this source.";
@@ -160,7 +211,6 @@ export function sourceStatus(
   if (!source.enabled) return { kind: "paused", label: "Paused" };
   if (!health) return undefined;
   const all = reports(health);
-  const syncing = all.find(({ state }) => state === "syncing");
   const lost = app.library.devices?.filter(needsReconnecting) ?? [];
   if (lost.some(({ id }) => all.some(({ deviceId }) => deviceId === id))) {
     return { kind: "attention", label: "Needs reconnecting" };
@@ -169,19 +219,12 @@ export function sourceStatus(
   if (problems.includes("access")) return { kind: "attention", label: "Needs permission" };
   if (problems.includes("signIn")) return { kind: "attention", label: "Sign in again" };
   if (problems.includes("failure")) return { kind: "failed", label: "Needs attention" };
-  if (syncing) {
-    const fraction = progressFraction(syncing);
-    return {
-      kind: "working",
-      label:
-        fraction === undefined
-          ? "Collecting"
-          : `Collecting ${app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })}`,
-    };
+  if (all.some(({ state }) => state === "syncing")) {
+    return { kind: "working", label: "Collecting" };
   }
   if (problems.includes("expiring")) return { kind: "attention", label: "Sign in soon" };
   if (all.some((report) => waitsForConnection(report)) || health.state === "rate-limited") {
-    return { kind: "info", label: "Retrying soon" };
+    return { kind: "working", label: "Retrying soon" };
   }
   switch (health.state) {
     case "synced":
@@ -191,7 +234,7 @@ export function sourceStatus(
       // Items arrive when an app sends them, so there is no first collection to wait for.
       return source.pushBased === true
         ? { kind: "ready", label: "Automatic" }
-        : { kind: "info", label: "Starts soon" };
+        : { kind: "working", label: "Starts soon" };
     case "unavailable":
       return { kind: "off", label: "Computer offline" };
     case "paused":
@@ -203,18 +246,18 @@ export function sourceStatus(
 
 /**
  * The state to show beside a source: what the owner just asked for, unless something is wrong, which
- * a request that was only accepted does not change.
+ * a request that was only accepted does not change. Nothing while no state is known.
  */
 export function shownStatus(
   known: Status | undefined,
   progress?: { readonly label: string; readonly busy: boolean },
-): Status {
+): Status | undefined {
   if (progress?.busy) return { kind: "working", label: progress.label };
   const needsOwner = known?.kind === "attention" || known?.kind === "failed";
   if (progress && !needsOwner && progress.label !== known?.label) {
-    return { kind: "info", label: progress.label };
+    return { kind: "working", label: progress.label };
   }
-  return known ?? { kind: "off", label: "Waiting for news" };
+  return known;
 }
 
 /** One state for every source together, as far as each has reported. */
@@ -257,9 +300,10 @@ export interface SourceProblem {
 }
 
 function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
-  const list = (
-    health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? [])
-  ).map(spokenError);
+  const list = (health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? []))
+    // The card says by itself that Omnesis goes on trying; a step is something to do.
+    .filter((step) => !/^It is retried on the next sync\.?$/i.test(step))
+    .map(spokenError);
   return health.remediation?.restartRequired
     ? [...list, "Then restart Omnesis on that computer."]
     : list;

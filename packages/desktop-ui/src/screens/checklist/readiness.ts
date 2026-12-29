@@ -3,6 +3,7 @@
 
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { needsAttention, problemKind, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
@@ -93,11 +94,6 @@ export class ChecklistReadiness extends Model implements Readiness {
   /** What the owner has to put right first. */
   get title(): string | undefined {
     return this.first?.title;
-  }
-
-  /** The first repair is one the owner may live without. */
-  get optional(): boolean {
-    return this.first?.id === "power";
   }
 
   get first(): Requirement | undefined {
@@ -214,6 +210,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#computer?.openAtLogin;
   }
 
+  /** Whether the system shows the application's notifications. Undefined until it says. */
+  get notifies(): boolean | undefined {
+    return this.#computer?.notifications;
+  }
+
   /** Reads what the system says about this computer again. */
   async refreshComputer(): Promise<void> {
     let read: ComputerState;
@@ -259,8 +260,9 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (answer === "ready") this.#closedSince = undefined;
         // Every attempt to open it reads as a check, so that alone does not start the wait again.
         if (answer === "ready" || answer === "checking") return { state: answer };
-        this.#closedSince ??= Date.now();
-        if (answer === "unavailable" && Date.now() - this.#closedSince < ROUTE_MS) return CHECKING;
+        const now = this.#app.session.clock.now();
+        this.#closedSince ??= now;
+        if (answer === "unavailable" && now - this.#closedSince < ROUTE_MS) return CHECKING;
         return {
           state: "attention",
           title: "Check remote access",
@@ -274,7 +276,7 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (state.mode === "joined") {
           return {
             state: "attention",
-            title: `Check ${state.homeName ?? "the computer that keeps your library"}`,
+            title: `Can’t reach ${state.homeName ?? "the computer that keeps your library"}`,
             detail: "Make sure it’s on, awake and online. Omnesis keeps trying.",
           };
         }
@@ -340,7 +342,9 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
-    if (local !== undefined && this.#own(local).length === 0) {
+    const removed = collectorRefused(this.#app);
+    const idle = local !== undefined && this.#own(local).length === 0;
+    if (idle && !removed) {
       this.#offlineSince = undefined;
       return READY;
     }
@@ -353,13 +357,16 @@ export class ChecklistReadiness extends Model implements Readiness {
       this.#heardBy = library;
       return READY;
     }
-    this.#offlineSince ??= Date.now();
+    const now = this.#app.session.clock.now();
+    this.#offlineSince ??= now;
     const allowed = this.#heardBy === library ? OFFLINE_MS : START_MS;
-    if (!refused && Date.now() - this.#offlineSince < allowed) return CHECKING;
+    if (!refused && now - this.#offlineSince < allowed) return CHECKING;
     return {
       state: "attention",
       title: `${this.#app.words.ThisComputer} needs to reconnect`,
-      detail: "Its sources stay as they are until it does.",
+      detail: idle
+        ? "Your library no longer accepts what it collects."
+        : "Its sources stay as they are until it does.",
     };
   }
 

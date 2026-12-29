@@ -33,5 +33,11 @@ it("does not blame a stranger when only the issuer record changed", async () => 
   expect(ui.get("security-hold-summary").props.text).toContain("changed");
   expect(ui.text()).toContain("connection service is reconfigured");
   expect(ui.text()).not.toContain("didn’t create");
-  expect(ui.get("security-hold-details").props.text).toContain("issuer record changed");
+  await ui.act("security-hold-copy");
+  expect(ui.calls).toContainEqual({
+    method: "copyText",
+    params: {
+      text: "Omnesis security hold: certificate issuer record changed\nEvidence: issuer-record",
+    },
+  });
 });

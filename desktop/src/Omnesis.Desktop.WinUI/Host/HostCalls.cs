@@ -111,6 +111,7 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
         OpenAtLogin = Registration.OpensAtLogin(),
         Portable = Power.HasBattery(),
         Sleeps = Power.SleepsPluggedIn(),
+        Notifications = notifications.Allowed(),
     });
 
     public Task OpenSystemSettings(OpenSystemSettingsParams parameters) => Launch(
@@ -118,6 +119,7 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
         {
             SystemSettingsPage.Power => "ms-settings:powersleep",
             SystemSettingsPage.Startup => "ms-settings:startupapps",
+            SystemSettingsPage.Notifications => "ms-settings:notifications",
         }),
         "The settings of Windows did not open.");
 

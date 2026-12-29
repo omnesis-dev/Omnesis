@@ -62,6 +62,12 @@ const plain = (extra: object = {}) => ({
   ...extra,
 });
 
+/** Six coloured dots, which fill the room of a picture. */
+const PICTURE = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mPo33Fv37XX366tYojpyqtYULViVwsAf80L59puvBsAAAAASUVORK5CYII=",
+  "base64",
+);
+
 let library: StubLibrary;
 let opened: App | undefined;
 
@@ -235,8 +241,8 @@ describe("a document", () => {
       ],
     });
     library.on("GET", "/documents/file-a/preview", () => ({
-      mime: "image/jpeg",
-      data: Buffer.from("a"),
+      mime: "image/png",
+      data: PICTURE,
       name: undefined,
     }));
     library.on("GET", "/documents/file-a", plain({ id: "file-a", title: "a.jpg" }));
@@ -259,6 +265,7 @@ describe("a document", () => {
     const tile = ui.get("document-attachment-file-a");
     expect(tile.props.detail).toBe("JPG · 2 kB");
     expect(tile.slots.get("children")![0]!.props.asset).toBeDefined();
+    expect(ui.find("document-preview")).toBeUndefined();
     await ui.act("document-attachment-file-a");
     expect(ui.page.props.title).toBe("a.jpg");
   });
@@ -355,6 +362,8 @@ describe("a document", () => {
     const { ui } = await open();
     await ui.act("chat-document-original");
     expect(ui.calls.at(-1)).toMatchObject({ params: { url: "https://chat.example.com/1" } });
+    await ui.act("document-address", "link", "https://chat.example.com/1");
+    expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(2);
   });
 
   it("copies the document’s ID", async () => {
@@ -428,7 +437,7 @@ describe("a document", () => {
     expect(ui.page.props.title).toBe("Weekend plans, again");
   });
 
-  it("shows its facts and tags, and folds only the identifiers", async () => {
+  it("shows its facts, its tags and what identifies it", async () => {
     library.on(
       "GET",
       "/documents/doc-1",
@@ -443,10 +452,37 @@ describe("a document", () => {
       { title: "travel" },
       { title: "spring" },
     ]);
-    const identified = (): boolean => ui.all().some(({ props }) => props.label === "Document ID");
-    expect(identified()).toBe(false);
-    await ui.act("document-identifiers", "toggle", true);
-    expect(identified()).toBe(true);
+    expect(ui.find("document-address")).toBeUndefined();
+    expect(JSON.stringify(ui.all().flatMap(({ props }) => props.items ?? []))).toContain(
+      '{"label":"Document","value":"doc-1"}',
+    );
+    await ui.act("document-copy-id");
+    expect(ui.calls).toContainEqual({ method: "copyText", params: { text: "doc-1" } });
+  });
+
+  it("takes no room for a picture that is not there yet, unless its size is known", async () => {
+    const preview = { url: "/documents/doc-1/preview" };
+    library.on("GET", "/documents/doc-1", plain({ preview }));
+    let send = (_: unknown): void => undefined;
+    library.on(
+      "GET",
+      "/documents/doc-1/preview",
+      () => new Promise((resolve) => void (send = resolve)),
+    );
+    const { app, ui } = await open();
+    expect(ui.find("document-preview")).toBeUndefined();
+    send({ mime: "image/png", data: PICTURE, name: undefined });
+    await ui.settle();
+    expect(ui.get("document-preview").props.asset).toBeDefined();
+    library.on("GET", "/documents/doc-2", {
+      ...plain({ preview: { url: "/documents/doc-2/preview", width: 300, height: 200 } }),
+      id: "doc-2",
+    });
+    library.on("GET", "/documents/doc-2/preview", () => new Promise(() => {}));
+    app.nav.back();
+    openDocument(app, "doc-2");
+    await ui.settle();
+    expect(ui.get("document-preview").props.aspectRatio).toBe(1.5);
   });
 
   it("says when a document is gone and tries again", async () => {
@@ -473,7 +509,7 @@ describe("who can read a document", () => {
     title: "Weekend plans",
     sourceId: SOURCE,
     accountLabel: "maya@example.com",
-    notes: { answer: "Answers are reviewed.", owner: "" },
+    notes: { answer: "Answers are reviewed.", owner: "You can always read it yourself." },
     levels,
   });
 
@@ -482,13 +518,14 @@ describe("who can read a document", () => {
     const { ui } = await open();
     await ui.act("document-access");
     expect(ui.page.props.title).toBe("Who can read this?");
-    expect(ui.page.props.subtitle).toBe("Only you can see this check.");
+    expect(ui.text()).toContain("Answers are reviewed.");
+    expect(ui.text()).toContain("You can always read it yourself.");
     expect(ui.text()).toContain("Example Assistant");
-    const rows = ui.get("document-access-work").slots.get("children")!;
-    expect(rows.map((row) => (row.props.status as { label?: string } | undefined)?.label)).toEqual([
-      undefined,
-      "Allowed",
-      "Blocked",
+    const verdict = (name: string) => ui.get(`document-access-work-${name}`).props.spans;
+    expect(verdict("answer")).toMatchObject([{ text: "Use for answers · " }, { text: "Allowed" }]);
+    expect(verdict("direct")).toMatchObject([
+      { text: "Read the original · " },
+      { text: "Blocked" },
     ]);
     await ui.act("document-filter-details", "toggle", true);
     library.on("GET", "/admin/documents/doc-1/filter-details", {

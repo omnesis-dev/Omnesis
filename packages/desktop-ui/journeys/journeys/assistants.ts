@@ -41,7 +41,7 @@ export const assistantsJourneys: readonly Journey[] = [
       const level = await createLevel(stage, name, async () => {
         await stage.click("assistant-access-notes");
         await stage.click("assistant-access-answer");
-        await stage.gone("assistant-access-answer-options");
+        await stage.gone("assistant-access-reviewed");
         await stage.picture("rules");
       });
       await stage.picture("created");
@@ -55,8 +55,7 @@ export const assistantsJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-assistants");
-      // Without an assistant yet, the page itself asks for the first one.
-      await stage.click(await stage.first("assistant-connect"));
+      await stage.click("assistant-connect");
       await stage.picture("assistants");
       await stage.click("connect-assistant-claudeCode");
       await stage.gone("connect-assistant-chatgpt");
@@ -126,11 +125,8 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.see("connection-code");
       await stage.read(new RegExp(`^${assistant.code}$`, "u"));
       await stage.picture("asked");
-      await stage.click("assistant-access-sources");
       await stage.click("assistant-access-sources-allow-all");
       await stage.picture("sources");
-      await stage.back();
-      await stage.front(`${name} wants to use your library`);
       await stage.click("assistant-allow");
       await stage.front(`${name} may use your library`);
       if (!(await assistant.mayUseLibrary())) throw new Error("The assistant was not let in.");
@@ -141,7 +137,8 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.see("assistant-disconnect");
       await stage.picture("connection");
       await stage.click("assistant-disconnect");
-      await stage.click("assistant-disconnect-confirm", { part: "delete" });
+      await stage.click("assistant-disconnect-level");
+      await stage.click("assistant-disconnect-confirm");
       await stage.gone("assistant-disconnect");
     },
   },

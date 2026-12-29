@@ -71,6 +71,9 @@ export async function askDelete(app: App, id: string, name: string): Promise<boo
   return agreed;
 }
 
+/** Marks the policy that a new access level starts with. */
+export const defaultBadge = (): UiNode => ui.badge({ text: "Default", tone: "accent" });
+
 const formatted = (name: string, text: string): UiNode =>
   ui.card({ padded: true }, ui.richText({ name, blocks: markdownBlocks(text) }));
 
@@ -193,16 +196,15 @@ export class PolicyScreen extends Screen {
         name: "policy",
         title: model.name,
         subtitle: [
-          model.isDefault ? "Default privacy policy" : "Privacy policy",
+          "Privacy policy",
           value?.version !== undefined && `Version ${value.version}`,
           value?.updatedAt && `saved ${midSentence(shortDate(this.app, value.updatedAt) ?? "")}`,
         ]
           .filter(Boolean)
           .join(" · "),
-        icon: { symbol: "privacy" },
         width: "reading",
-        actions:
-          value &&
+        actions: value && [
+          model.isDefault && defaultBadge(),
           ui.menuButton({
             name: "policy-actions",
             title: "Policy Actions",
@@ -227,11 +229,16 @@ export class PolicyScreen extends Screen {
             ],
             onChoose: (choice) => this.#choose(choice),
           }),
-        footer: model.dirty && this.#saveBar(),
+        ],
       },
       this.#trouble.render(),
-      model.notice &&
-        ui.statusCard({ name: "policy-notice", kind: "attention", title: model.notice }),
+      model.moved &&
+        ui.statusCard({
+          name: "policy-notice",
+          kind: "attention",
+          title: "The policy changed elsewhere since you began",
+          message: "Your changes are kept. Compare them with the latest version before you save.",
+        }),
       value === undefined
         ? (document.problem() ?? ui.skeleton({ shape: "text", count: 8 }))
         : [
@@ -259,72 +266,75 @@ export class PolicyScreen extends Screen {
     return [
       byPart ? policyParts(this.app, model, policy) : this.#text(policy.table !== null),
       ui.stack(
-        { gap: "normal", align: "start" },
+        { direction: "horizontal", justify: "fill", align: "center" },
         ui.text({
           name: "policy-count",
           text: `${formats.number(model.draft.length)} of ${formats.number(MAX_POLICY)} characters`,
           style: "caption",
           tone: model.draft.length > MAX_POLICY ? "danger" : "secondary",
         }),
-        policy.table !== null &&
-          ui.button({
-            name: "policy-editing",
-            title: byPart ? "Edit as Text" : "Edit by Section",
-            onActivate: () => {
-              this.#asText = byPart;
-              this.changed();
-            },
-          }),
+        ui.stack(
+          { direction: "horizontal", justify: "end", wrap: true },
+          policy.table !== null &&
+            ui.button({
+              name: "policy-editing",
+              title: byPart ? "Edit as Text" : "Edit by Section",
+              ...(byPart ? {} : { style: "flat" as const }),
+              onActivate: () => {
+                this.#asText = byPart;
+                this.changed();
+              },
+            }),
+          model.dirty && [
+            ui.button({
+              name: "policy-discard",
+              title: "Discard Changes",
+              onActivate: () => model.discard(),
+            }),
+            ui.button({
+              name: "policy-review",
+              title: "Review and Save…",
+              style: "suggested",
+              disabled: model.problem !== undefined,
+              onActivate: () => this.app.nav.push(new PolicyReviewScreen(this.app, model)),
+            }),
+          ],
+        ),
       ),
     ];
   }
 
-  #text(readable: boolean): UiNode {
+  #text(readable: boolean): Children {
     const model = this.#model;
-    return ui.group(
-      {
-        title: "Policy",
-        description: [
-          "Before an answer leaves your library, it is checked against this text. You can use Markdown.",
+    return [
+      ui.text({
+        tone: "secondary",
+        text: [
+          "An answer is checked against this text before it leaves your library. You can use Markdown.",
           !readable &&
             "Omnesis can’t show this policy section by section, so it is edited as text.",
         ]
           .filter(Boolean)
           .join(" "),
-      },
-      ui.textRow({
-        name: "policy-editor",
-        label: "Privacy policy text",
-        input: "multiline",
-        document: true,
-        value: shownInField(model.draft),
-        ...(model.dirty && model.problem ? { error: model.problem } : {}),
-        onChange: (text) => {
-          // Stays on the text being typed, even once it reads as sections.
-          this.#asText = true;
-          model.edit(keepLineEndings(model.draft, text));
-        },
       }),
-    );
-  }
-
-  #saveBar(): UiNode {
-    const model = this.#model;
-    return ui.stack(
-      { direction: "horizontal", justify: "end", gap: "normal" },
-      ui.button({
-        name: "policy-discard",
-        title: "Discard Changes",
-        onActivate: () => model.discard(),
-      }),
-      ui.button({
-        name: "policy-review",
-        title: "Review and Save…",
-        style: "suggested",
-        disabled: model.problem !== undefined,
-        onActivate: () => this.app.nav.push(new PolicyReviewScreen(this.app, model)),
-      }),
-    );
+      ui.card(
+        { padded: true },
+        ui.textRow({
+          name: "policy-editor",
+          label: "Privacy policy text",
+          input: "multiline",
+          bare: true,
+          document: true,
+          value: shownInField(model.draft),
+          ...(model.dirty && model.problem ? { error: model.problem } : {}),
+          onChange: (text) => {
+            // Stays on the text being typed, even once it reads as sections.
+            this.#asText = true;
+            model.edit(keepLineEndings(model.draft, text));
+          },
+        }),
+      ),
+    ];
   }
 
   #history(current: PolicyText): UiNode {
@@ -344,7 +354,7 @@ export class PolicyScreen extends Screen {
           subtitle: versionLine(this.app, version),
           icon: { symbol: isCurrent ? "check" : "history" },
           ...(isCurrent
-            ? { badge: "Current" }
+            ? { trailing: ui.badge({ text: "Current", tone: "success" }) }
             : {
                 onActivate: () =>
                   this.app.nav.push(new PolicyVersionScreen(this.app, this.#model, version)),

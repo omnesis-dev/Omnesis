@@ -21,6 +21,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         store.state = DesktopState(phase: .waiting, mode: "home")
         let refusals: [(String, String, String?)] = [
             ("restorePreview", "RESTORE_PREVIEW_REFUSED", nil),
+            ("restorePreview", "RESTORE_BACKUP_DAMAGED", nil),
             ("restoreImport", "RESTORE_SELECTION_REFUSED", "Check your library connection."),
         ]
         for (command, code, existing) in refusals {

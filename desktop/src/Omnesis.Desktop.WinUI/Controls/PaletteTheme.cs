@@ -247,13 +247,31 @@ internal static class PaletteTheme
         ("ToggleSwitchStrokeOffDisabled", Palette.Decorative),
     ];
 
+    /// <summary>The words of a state are a little nearer to the ink than its sign, to be readable on its tint.</summary>
+    private static PaletteColor Darker(PaletteColor tone)
+    {
+        return new(Mix(tone.Light, Palette.Ink.Light), Mix(tone.Dark, Palette.Ink.Dark));
+
+        static uint Mix(uint from, uint to) => Part(from, to, 16) | Part(from, to, 8) | Part(from, to, 0);
+
+        static uint Part(uint from, uint to, int shift) =>
+            (uint)Math.Round((((from >> shift) & 0xFF) * 0.85) + (((to >> shift) & 0xFF) * 0.15)) << shift;
+    }
+
     /// <summary>What Omnesis draws itself. The contrast themes have the same names in Theme.xaml.</summary>
     private static IEnumerable<(string Name, PaletteColor Color, double Opacity)> Own() =>
     [
         ("OmnesisWindowBrush", Palette.Canvas, 1),
         ("OmnesisSidebarBrush", Palette.Sidebar, 1),
         ("OmnesisRowBrush", Palette.Grouped, 1),
+        ("OmnesisChoiceBrush", Palette.Surface, 1),
         ("OmnesisSelectedBrush", Palette.Selected, 1),
+        ("OmnesisAccentWordsBrush", Darker(Palette.Accent), 1),
+        ("OmnesisSuccessWordsBrush", Darker(Palette.Success), 1),
+        ("OmnesisWarningWordsBrush", Darker(Palette.Warning), 1),
+        ("OmnesisDangerWordsBrush", Darker(Palette.Danger), 1),
+        ("OmnesisAccentBorderBrush", Palette.Accent, 0.45),
+        ("OmnesisSuccessBorderBrush", Palette.Success, 0.55),
         ("OmnesisHighlightBrush", Palette.Accent, 0.16),
         ("OmnesisAddedBrush", Palette.Success, 0.28),
         ("OmnesisRemovedBrush", Palette.Danger, 0.28),
@@ -266,7 +284,7 @@ internal static class PaletteTheme
         ("OmnesisRoseTileBrush", Palette.Rose, 0.12),
         ("OmnesisWarningTileBrush", Palette.Warning, 0.14),
         ("OmnesisDangerTileBrush", Palette.Danger, 0.12),
-        ("OmnesisOwnWordsBrush", Palette.Accent, 0.18),
+        ("OmnesisOwnWordsBrush", Palette.Accent, 0.1),
         ("OmnesisComposerBorderBrush", Palette.Border, 1),
         ("OmnesisComposerFocusBrush", Palette.Accent, 1),
         ("OmnesisLandingBaseBrush", Palette.LandingBase, 1),

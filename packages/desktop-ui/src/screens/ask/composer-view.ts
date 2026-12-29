@@ -143,7 +143,9 @@ const composer = (app: App, chat: Chat, send: (text: string) => void): UiNode =>
         ui.button({
           name: "chat-interrupt",
           title: "Stop This Answer and Send",
+          symbol: "send",
           style: "flat",
+          iconOnly: true,
           tooltip: "Stop this answer and send your message now",
           onActivate: () => app.run(chat.send(undefined, true)),
         }),

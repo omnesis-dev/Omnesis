@@ -48,7 +48,7 @@ const ORIGINS: Readonly<Record<string, string>> = {
 };
 
 interface Notice {
-  readonly kind: "ready" | "failed" | "info";
+  readonly kind: "ready" | "failed" | "attention";
   readonly title: string;
   readonly message?: string;
 }
@@ -121,9 +121,9 @@ export class SettingsEditor extends Model {
       if (this.#outdated) {
         return ui.statusCard({
           name: "source-settings-outdated",
-          kind: "info",
-          title:
-            "Update Omnesis on the computer that keeps your library before editing these settings",
+          kind: "off",
+          title: "These settings can’t be changed here yet",
+          message: "Update Omnesis on the computer that keeps your library first.",
         });
       }
       return this.#loadFailure
@@ -135,6 +135,7 @@ export class SettingsEditor extends Model {
             actions: ui.button({
               name: "source-settings-omnesis-retry",
               title: "Try Again",
+              style: "suggested",
               busy: this.#loading,
               onActivate: () => {
                 void this.load();
@@ -151,38 +152,43 @@ export class SettingsEditor extends Model {
     const showsAdvanced = this.#advanced || edited;
     const groups = settingsGroups(settings, (field) => showsAdvanced || !field.advanced);
     return [
+      this.#hostNote(settings),
+      (groups.length > 0 || advanced.length > 0) &&
+        ui.card(
+          { name: "source-settings-omnesis", padded: true },
+          groups.map((group) => this.#group(group, settings)),
+          advanced.length > 0 &&
+            !edited &&
+            ui.button({
+              name: "source-settings-advanced",
+              title: showsAdvanced
+                ? "Hide Advanced Settings"
+                : advanced.length === 1
+                  ? "Show 1 Advanced Setting"
+                  : `Show ${this.#app.formats.number(advanced.length)} Advanced Settings`,
+              style: "link",
+              onActivate: () => {
+                this.#advanced = !this.#advanced;
+                this.changed();
+              },
+            }),
+          this.#saving || this.dirty ? this.#commands(settings) : undefined,
+        ),
+      // Where the owner just pressed Save, on however long a page.
       this.#notice &&
         ui.statusCard({
           name: "source-settings-omnesis-notice",
           kind: this.#notice.kind,
           title: this.#notice.title,
           message: this.#notice.message,
+          reveal: true,
           onClose: () => this.#say(undefined),
-        }),
-      this.#hostNote(settings),
-      groups.map((group) => this.#group(group, settings)),
-      advanced.length > 0 &&
-        !edited &&
-        ui.button({
-          name: "source-settings-advanced",
-          title: showsAdvanced
-            ? "Hide advanced settings"
-            : advanced.length === 1
-              ? "Show 1 advanced setting"
-              : `Show ${this.#app.formats.number(advanced.length)} advanced settings`,
-          style: "link",
-          onActivate: () => {
-            this.#advanced = !this.#advanced;
-            this.changed();
-          },
         }),
     ];
   }
 
-  /** The bar that saves, while there is something to save. */
-  footer(): UiNode | undefined {
-    const settings = this.#settings;
-    if (!settings || !this.dirty) return undefined;
+  /** What saves, while there is something to save. */
+  #commands(settings: SourceSettings): UiNode {
     const labels = this.#readAgainLabels(settings);
     const offersReadAgain = labels.length > 0 && this.#canReadAgain();
     const invalid = this.#invalid(settings);
@@ -194,7 +200,7 @@ export class SettingsEditor extends Model {
           text: `${labels.join(", ")}: items already in your library keep the old value until Omnesis reads the source again. Nothing is deleted.`,
         }),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        { direction: "horizontal", gap: "normal", justify: "fill" },
         ui.button({
           name: "source-settings-omnesis-discard",
           title: "Discard Changes",
@@ -205,21 +211,24 @@ export class SettingsEditor extends Model {
             this.#say(undefined);
           },
         }),
-        offersReadAgain &&
+        ui.stack(
+          { direction: "horizontal", gap: "normal" },
+          offersReadAgain &&
+            ui.button({
+              name: "source-settings-omnesis-save-resync",
+              title: "Save and Read Again",
+              disabled: this.#saving || invalid,
+              onActivate: () => void this.#save(true),
+            }),
           ui.button({
-            name: "source-settings-omnesis-save-resync",
-            title: "Save and Read Again",
+            name: "source-settings-omnesis-save",
+            title: "Save",
+            style: "suggested",
+            busy: this.#saving,
             disabled: this.#saving || invalid,
-            onActivate: () => void this.#save(true),
+            onActivate: () => void this.#save(false),
           }),
-        ui.button({
-          name: "source-settings-omnesis-save",
-          title: "Save",
-          style: "suggested",
-          busy: this.#saving,
-          disabled: this.#saving || invalid,
-          onActivate: () => void this.#save(false),
-        }),
+        ),
       ),
     );
   }
@@ -240,23 +249,24 @@ export class SettingsEditor extends Model {
   #group(group: SettingsGroup, settings: SourceSettings): UiNode {
     const deviceId = deviceOf(group.scope);
     const member = settings.members.find((row) => row.deviceId === deviceId);
-    const titles =
+    const { title, about } =
       group.owner === "device"
         ? {
             title: `On ${deviceId === thisCollector(this.#app) ? this.#app.words.thisComputer : (member?.name ?? deviceName(this.#app, deviceId!))}${member?.online === false ? " (offline)" : ""}`,
-            description:
+            about:
               settings.members.length > 1
                 ? "Each computer that collects this source keeps its own."
                 : undefined,
           }
         : group.owner === "source"
-          ? { title: "What to collect" }
+          ? { title: "What to collect", about: undefined }
           : {
               title: "Omnesis settings",
-              description: "Every source has these. A value set here applies to this source only.",
+              about: "Every source has these. A value set here applies to this source only.",
             };
     return ui.group(
-      { key: `${group.scope}-${group.owner}`, ...titles },
+      { key: `${group.scope}-${group.owner}`, title },
+      about !== undefined && ui.text({ style: "caption", tone: "secondary", text: about }),
       group.fields.flatMap((field) => this.#field(group, field, deviceId)),
     );
   }
@@ -308,16 +318,20 @@ export class SettingsEditor extends Model {
     if (!draft && (!own || field.required)) return [node];
     return [
       node,
-      ui.button({
-        name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
-        title: draft
-          ? `Undo Change to “${field.label}”`
-          : `Use Inherited Value for “${field.label}”`,
-        style: "link",
-        disabled: this.#saving,
-        onActivate: () =>
-          this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
-      }),
+      ui.stack(
+        { key: `${name}-back`, direction: "horizontal", justify: "end" },
+        ui.button({
+          name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
+          title: draft ? "Undo" : "Use Inherited Value",
+          tooltip: draft
+            ? `Undo the change to “${field.label}”`
+            : `Use the inherited value for “${field.label}”`,
+          style: "link",
+          disabled: this.#saving,
+          onActivate: () =>
+            this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
+        }),
+      ),
     ];
   }
 
@@ -449,7 +463,7 @@ export class SettingsEditor extends Model {
   }): Notice {
     if (answer.refusal !== undefined) {
       return {
-        kind: "info",
+        kind: "attention",
         title: "Saved, but the source was not read again",
         message: plainFailure(
           new LibraryRefusal(409, undefined, answer.refusal, undefined),

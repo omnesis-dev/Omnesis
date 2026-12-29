@@ -51,6 +51,11 @@ async function open(state: LifecycleState = collectingState, system: object = {}
 }
 
 /** What the page ticks off, by what it says. */
+const rowNames = (): (string | undefined)[] =>
+  ui
+    .get("setup-readiness")
+    .slots.get("children")!
+    .map(({ name }) => name);
 const ready = () =>
   ui
     .all()
@@ -131,12 +136,19 @@ describe("whether this computer is ready", () => {
     );
     expect(needs()).toEqual(["power", "storage", "route", "access", "sources"]);
     expect(app.readiness.title).toBe("Keep this computer awake");
-    expect(ui.get("setup-hero").props.title).toBe("5 things need you on this computer");
+    expect(ui.get("setup-hero").props.title).toBe("Keep this computer awake");
     const suggested = ui
       .all()
       .filter(({ kind: type, props }) => type === "button" && props.style === "suggested");
-    expect(suggested.map(({ name }) => name)).toEqual(["setup-power"]);
+    expect(suggested.map(({ name }) => name)).toEqual([]);
     expect(ready()).toEqual(["Library connected and protected", "Opens when you sign in"]);
+    // What is wrong stays at its place among what is fine.
+    expect(rowNames().slice(0, 4)).toEqual([
+      "setup-ready-library",
+      "setup-ready-startup",
+      "setup-requirement-power",
+      "setup-requirement-storage",
+    ]);
   });
 
   it("leaves opening at sign-in to the settings: the library runs without the application", async () => {
@@ -147,8 +159,8 @@ describe("whether this computer is ready", () => {
 
   it("asks to keep a desktop computer awake, as advice the owner may refuse", async () => {
     await open(collectingState, { sleeps: true });
-    expect(ui.get("setup-hero").props.title).toBe("One thing needs you on this computer");
-    expect(app.readiness).toMatchObject({ title: "Keep this computer awake", optional: true });
+    expect(ui.get("setup-hero").props.title).toBe("Keep this computer awake");
+    expect(app.readiness).toMatchObject({ title: "Keep this computer awake" });
     await ui.act("setup-power");
     expect(ui.page.props.title).toBe("Keep this computer awake");
     expect(ui.text()).not.toContain("lid");
@@ -159,6 +171,8 @@ describe("whether this computer is ready", () => {
     await app.readiness.refreshComputer();
     await ui.settle();
     expect(ui.get("keep-awake-ready")).toBeDefined();
+    await ui.act("keep-awake-guide");
+    expect(ui.calls.at(-1)?.method).toBe("openUrl");
     const badges = () => ui.all().filter(({ kind }) => kind === "icon");
     expect(badges().map(({ props }) => props.description)).toEqual([
       "Step 1, done",
@@ -207,6 +221,17 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.state).toBe("checking");
     await pass(ui, 33_000);
     expect(app.readiness.title).toBe("Check remote access");
+  });
+
+  it("leads back from a removal on another device, even before the first source", async () => {
+    library.sources = [];
+    library.devices = [computer(HERE, "Desk", { online: false, revokedAt: 5 })];
+    await open(joinedState);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+    app.show("setup");
+    await ui.settle();
+    await ui.act("setup-reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
   });
 
   it("gives a collector a minute to come back before it needs its owner", async () => {
@@ -363,13 +388,13 @@ describe("the optional steps", () => {
     await open();
     expect(ui.get("setup-iphone").props).toMatchObject({
       detail: "Paired, currently offline",
-      status: { label: "Done" },
+      status: { kind: "ready" },
     });
     library.devices = [computer(HERE, "Desk"), phone(true)];
     library.sources = [source("notes", { deviceId: HERE })];
     await pass(ui, 30_000);
     expect(ui.get("setup-iphone").props.detail).toBe("Connected");
-    expect(ui.get("setup-sources").props.status).toMatchObject({ label: "Done" });
+    expect(ui.get("setup-sources").props.status).toEqual({ kind: "ready" });
   });
 
   it("show what is done and lead to what is not", async () => {
@@ -384,7 +409,7 @@ describe("the optional steps", () => {
     expect(ui.get("setup-sources").props.status).toBeUndefined();
     expect(ui.get("setup-models").props).toMatchObject({
       detail: "Example 1",
-      status: { label: "Done" },
+      status: { kind: "ready" },
     });
     expect(ui.get("setup-link").props.status).toBeUndefined();
     await ui.act("setup-sources");
@@ -471,8 +496,8 @@ describe("the optional steps", () => {
       return {};
     });
     await open();
-    expect(ui.text()).toContain("Share installation reports");
+    expect(ui.text()).toContain("Omnesis counts active installations");
     await ui.act("reports-allow");
-    expect(ui.text()).not.toContain("Share installation reports");
+    expect(ui.find("reports-question")).toBeUndefined();
   });
 });

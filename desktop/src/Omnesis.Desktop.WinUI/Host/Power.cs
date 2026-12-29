@@ -15,12 +15,13 @@ internal static partial class Power
     public static bool HasBattery() => GetSystemPowerStatus(out Supply supply) && (supply.Battery & NoBattery) == 0;
 
     /// <summary>Whether the computer goes to sleep by itself while it is plugged in.</summary>
-    public static bool SleepsPluggedIn()
+    /// <returns>Null when Windows does not say.</returns>
+    public static bool? SleepsPluggedIn()
     {
-        if (PowerGetActiveScheme(0, out nint scheme) != 0) return false;
+        if (PowerGetActiveScheme(0, out nint scheme) != 0) return null;
         try
         {
-            return PowerReadACValueIndex(0, scheme, SleepSettings, SleepAfter, out uint seconds) == 0 && seconds > 0;
+            return PowerReadACValueIndex(0, scheme, SleepSettings, SleepAfter, out uint seconds) == 0 ? seconds > 0 : null;
         }
         finally
         {

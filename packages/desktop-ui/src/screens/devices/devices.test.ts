@@ -143,12 +143,31 @@ describe("the list of devices", () => {
   it("invites the first device", async () => {
     await open();
     expect(ui.text()).not.toContain("Your devices");
+    expect(ui.text()).toContain("Use your library everywhere");
+    // The computer that keeps the library stays below, where it can be renamed.
+    expect(rows()).toEqual(["Desk"]);
+    await app.close();
+    library.devices.push(phone());
+    await open();
+    expect(ui.find("devices-none")).toBeUndefined();
     await app.close();
     library.devices = [];
     await open();
-    expect(ui.text()).toContain("Use your library everywhere");
+    expect(ui.get("devices-none")).toBeDefined();
     await ui.act("devices-connect");
     expect(ui.page.name).toBe("connect-device");
+  });
+
+  it("draws a computer as its name says, and this one as the system does", async () => {
+    library.devices.push(computer(THERE, "Studio iMac"), computer("travel", "Travel notebook"));
+    await open();
+    const symbol = (name: string) => (ui.get(`device-row-${name}`).props.icon as Icon).symbol;
+    expect(symbol("Studio iMac")).toBe("computer");
+    expect(symbol("Travel notebook")).toBe("laptop");
+    ui.results.set("readComputer", { portable: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(symbol("Desk")).toBe("computer");
   });
 
   it("renames a device, and says when the name is taken", async () => {
@@ -288,7 +307,7 @@ describe("connecting a phone", () => {
     expect((ui.get("phone-pairing-qr").props.modules as string[]).length).toBeGreaterThan(20);
     const numbers = ui.all().flatMap(({ props }) => (props.icon as Icon)?.monogram ?? []);
     expect(numbers).toEqual(["1", "2", "3"]);
-    expect(ui.text()).toContain("The code works at home and away.");
+    expect(ui.text()).toContain("The code works at home and away, once.");
     await ui.act("phone-pairing-store");
     expect(ui.calls.at(-1)?.params.url).toContain("apps.apple.com");
     library.devices.push(phone());
@@ -322,7 +341,7 @@ describe("connecting a phone", () => {
   it("leads to Setup when the library has no address a phone can use", async () => {
     library.on("GET", "/admin/cloud-relay", relay({ certificate: { state: "failed" } }));
     await connect();
-    expect(ui.get("phone-pairing-error").props.message).toBe(
+    expect(ui.get("phone-pairing-error").props.text).toBe(
       "Omnesis couldn’t secure the address of this computer. Review remote access in Setup.",
     );
     expect(library.to("POST", PAIR)).toEqual([]);
@@ -340,15 +359,14 @@ describe("connecting a phone", () => {
     });
     await connect();
     await ui.act("passkey-cancel");
-    expect(ui.get("phone-pairing-error").props.message).toContain("passkey is needed");
+    expect(ui.get("phone-pairing-error").props.text).toContain("passkey is needed");
   });
 
   it("brings a phone back as itself, not as a new one", async () => {
     library.devices.push(phone({ needsPairing: true, revokedAt: 5 }));
     await open();
-    // Bringing it back comes before connecting another one.
     expect(ui.get(`device-reconnect-${PHONE}`).props.style).toBe("suggested");
-    expect(ui.get("devices-connect").props.style).toBe("normal");
+    expect(ui.get("devices-connect").props.style).toBe("suggested");
     await ui.act(`device-reconnect-${PHONE}`);
     expect(library.to("POST", PAIR)[0]!.body).toEqual({ kind: "ios", repairDeviceId: PHONE });
     expect(ui.text()).toContain("choose Reconnect");
@@ -364,6 +382,16 @@ describe("connecting something without the app", () => {
     await ui.act("devices-connect");
     await ui.act("connect-device-cli");
     expect(ui.text()).toContain("omnesis pair CODE-1 --gateway-url https://home.example.com");
+  });
+
+  it("shows a code to type for a computer that has to reconnect", async () => {
+    library.devices.push(computer(THERE, "Studio", { needsPairing: true, revokedAt: 5 }));
+    await open();
+    await ui.act(`device-reconnect-${THERE}`);
+    expect(ui.page.props.title).toBe("Reconnect Studio");
+    expect(ui.get("pairing-code").props.text).toBe("CODE-1");
+    await ui.act("pairing-code", "copy");
+    expect(ui.calls).toContainEqual({ method: "copyText", params: { text: "CODE-1" } });
   });
 
   it("explains another computer first, and keeps the terminal behind it", async () => {
@@ -412,7 +440,6 @@ describe("collecting on this computer", () => {
     app.show("devices");
     await ui.settle();
     await ui.act(`device-reconnect-${HERE}`);
-    expect(ui.find("collecting-stop")).toBeUndefined();
     lifecycle.raise({
       id: "a",
       kind: "accountConnect",
@@ -438,6 +465,22 @@ describe("collecting on this computer", () => {
     ]);
     expect(library.to("POST", PAIR)).toEqual([]);
     expect(ui.get("collecting-on")).toBeDefined();
+  });
+
+  it("offers both ways on after its owner removed it on another device", async () => {
+    const here = library.devices.findIndex(({ id }) => id === HERE);
+    library.devices[here] = { ...library.devices[here]!, needsPairing: false, revokedAt: 5 };
+    await collecting();
+    expect(ui.get("collecting-disconnected").props.title).toBe("This computer needs to reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
+    library.on("GET", IMPACT, () => {
+      throw refusal(404);
+    });
+    await ui.act("collecting-stop");
+    lifecycle.answers.set("setCollecting", () => ({ ...joinedState, collecting: false }));
+    await ui.act("collecting-confirm-stop");
+    expect(library.to("DELETE", `/admin/devices/${HERE}`)).toEqual([]);
+    expect(commands()).toEqual([{ command: "setCollecting", params: { collect: false } }]);
   });
 
   it("stops and keeps what it collected", async () => {
