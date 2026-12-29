@@ -177,7 +177,7 @@ describe("TaskChecks ledger", () => {
     const request = () =>
       JSON.parse(records.at(-1)!.payload!.requestJson) as { state: Record<string, unknown> };
     expect(request().state.owner_interest).toEqual(interest);
-    expect(records.at(-1)!.rubricVersion).toBe("task-check-v3");
+    expect(records.at(-1)!.rubricVersion).toBe("task-check-v4");
 
     await checks(true, true).noteIsNew({
       runId: "run_checks",
