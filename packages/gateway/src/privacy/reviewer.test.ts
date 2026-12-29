@@ -217,7 +217,7 @@ describe("PrivacyReviewer", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.review).toMatchObject({
-      recipeVersion: "privacy-reviewer-v8",
+      recipeVersion: "privacy-reviewer-v9",
       provider: "review-provider",
       model: "review-model",
       confidence: 0.97,
