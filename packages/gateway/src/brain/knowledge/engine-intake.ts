@@ -448,9 +448,11 @@ export class KnowledgeIntake {
         `SELECT DISTINCT source_id AS sourceId FROM source_inventories WHERE ${included.sql} ORDER BY source_id<=?,source_id LIMIT ?`,
       )
       .all(...included.params, after, Math.min(cfg.bootstrapBatchSize, room));
+    let scanned = false;
     for (const { sourceId } of sources) {
       const mark = this.inventoryMark(sourceId, true);
       if (this.exhausted.isResting("inventory", sourceId, mark, deps.clock())) continue;
+      scanned = true;
       const docs = await knowledgeSelectionReads(deps).knowledgeDiscoveryBacklog({
         phase: "organization",
         sourceId,
@@ -479,12 +481,14 @@ export class KnowledgeIntake {
         );
       }
     }
-    if (sources.length)
+    // Keep the last real scan and any rotation past resting sources durable.
+    const next = sources.at(-1)?.sourceId;
+    if (next !== undefined && (!checkpoint || scanned || next !== after))
       await deps.writeGate["knowledge.checkpoint"](
         {
           id: "knowledge:inventory:source",
           expectedRevision: checkpoint?.revision ?? 0,
-          value: { sourceId: sources.at(-1)!.sourceId },
+          value: { sourceId: next },
         },
         deps.clock(),
       );
@@ -681,7 +685,8 @@ export class KnowledgeIntake {
       }
       remaining = nextRound;
     }
-    if (lastSourceId !== undefined)
+    // An empty read map means this pass visited only resting sources.
+    if (lastSourceId !== undefined && (!checkpoint || read.size > 0 || lastSourceId !== after))
       await this.context.deps.writeGate["knowledge.checkpoint"](
         {
           id: "knowledge:bootstrap:source",

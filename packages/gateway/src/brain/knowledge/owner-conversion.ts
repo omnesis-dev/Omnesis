@@ -69,6 +69,42 @@ export function legacyOwnerConversionFingerprint(
   ]);
 }
 
+/** A full page advances past deferred owners too. Keep both the scan of already
+ * converted owners and the potentially wide evidence reads on the reader. */
+export function selectLegacyOwnerPage(
+  db: Database.Database,
+  kind: KnowledgeOwnerKind,
+  after: string,
+  limit: number,
+  now: number,
+) {
+  const [, table] = LEGACY_OWNER_TABLES.find(([name]) => name === kind)!;
+  const rows = db
+    .prepare<
+      [string, string, number],
+      { id: string; retryAt: number | null; fingerprint: string | null }
+    >(
+      `SELECT o.id,d.retry_at AS retryAt,d.input_fingerprint AS fingerprint FROM ${table} o
+       LEFT JOIN knowledge_conversion_deferrals d ON d.kind=? AND d.owner_id=o.id
+       WHERE o.id>? AND NOT EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id)
+         AND NOT EXISTS(SELECT 1 FROM knowledge_node_tombstones t WHERE t.id=o.id)
+       ORDER BY o.id LIMIT ?`,
+    )
+    .all(kind, after, limit);
+  return {
+    empty: rows.length === 0,
+    next: rows.length === limit ? rows.at(-1)!.id : "",
+    ids: rows
+      .filter(
+        (row) =>
+          row.retryAt === null ||
+          row.retryAt <= now ||
+          legacyOwnerConversionFingerprint(db, kind, row.id) !== row.fingerprint,
+      )
+      .map((row) => row.id),
+  };
+}
+
 function deferralReason(error: KnowledgeStorageError): LegacyConversionDeferralReason | null {
   if (error instanceof LegacyOwnerConversionError) return error.reason;
   return error.code === "reference_invalid" ||

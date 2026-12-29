@@ -142,6 +142,7 @@ it("reads the knowledge ledgers on the main handle only through index seeks", as
 
 /** Statements the engine runs only through its selection reads. */
 const OFF_MAIN: Array<[string, RegExp]> = [
+  ["legacy owner conversion", /LEFT JOIN knowledge_conversion_deferrals/],
   [
     "obsolete route scan",
     /FROM knowledge_routing_hints h\s+WHERE \(h\.source_id,h\.source_revision/,

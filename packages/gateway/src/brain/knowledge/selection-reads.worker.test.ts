@@ -197,6 +197,30 @@ it("selects the same due reviews on the worker as on the handle", async () => {
   expect(await worker.knowledgeDueReviews(options)).toEqual(expected);
 });
 
+it("pages unconverted owners on the worker as on the handle", async () => {
+  for (const id of ["first", "second"])
+    createOpenLoop(
+      db,
+      {
+        id,
+        createdByRun: "run",
+        title: "Check the schedule",
+        state: "open",
+        importance: 0.4,
+        confidence: 0.8,
+      },
+      reviewNow,
+    );
+  const expected = await direct.knowledgeLegacyOwnerPage("loop", "", 1, reviewNow);
+  expect(expected).toEqual({ empty: false, ids: ["first"], next: "first" });
+  expect(await worker.knowledgeLegacyOwnerPage("loop", "", 1, reviewNow)).toEqual(expected);
+  expect(await worker.knowledgeLegacyOwnerPage("loop", expected.next, 2, reviewNow)).toEqual({
+    empty: false,
+    ids: ["second"],
+    next: "",
+  });
+});
+
 it("nominates a loop for outcome-policy revalidation on the worker as on the handle", async () => {
   createOpenLoop(
     db,

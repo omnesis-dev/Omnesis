@@ -74,6 +74,7 @@ beforeEach(() => {
     knowledgeRoutePage: vi.fn(async () => null),
     knowledgeMatchChanges: vi.fn(async () => ({ matches: [], replyTicket: null })),
     knowledgePlanningWork: vi.fn(() => Promise.resolve([])),
+    knowledgeLegacyOwnerPage: vi.fn(async () => ({ ids: [], next: "", empty: true })),
     knowledgeRecoverableBatches: vi.fn(() => Promise.resolve([])),
     knowledgeDecisionPayloadSubjects: vi.fn(() => Promise.resolve(null)),
   };

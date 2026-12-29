@@ -1725,6 +1725,8 @@ historical or recent-inventory scan finds nothing left to admit rests for thirty
 minutes before that lane scans it again, so an idle engine does not reread every
 covered document on each tick; a later page of the source's initial inventory, or
 a changed horizon, recent window or exclusion list, ends the rest at once.
+When all visited sources are resting, only a change of cursor needs a write.
+A real scan still records its progress even if it finds no work.
 
 Initial collector enumerations carry a durable inventory identity through the
 generic cursor-page protocol. Partial pages and collector restarts keep that
@@ -1827,7 +1829,12 @@ evidence, ignores generated mirror documents it cites, and drops deleted or
 removed ones; an owner whose every source is gone converts as unsupported text.
 An owner the sweep cannot convert (it is hidden, or it cites too many sources)
 is set aside with its reason and an input fingerprint. The sweep skips it until that fingerprint changes or a backed-off
-retry comes due: minutes for a write race, hours to a week for an input refusal.
+retry comes due, from minutes for a write race to a week for an input refusal.
+A reader worker selects each page. An empty pass from the beginning of a
+collection lets the sweep skip it until the collection changes, the usual
+review delay expires or the engine restarts. Owners set aside for retry still
+get their evidence and deadline checks. The writer records the first pass,
+cursor changes and conversion attempts.
 `conversionProgress` in bootstrap status and `conversion` in
 `/admin/brain/knowledge/status` count converted owners and set-aside owners by
 reason, and each sweep pass that converts or sets aside an owner logs one line.

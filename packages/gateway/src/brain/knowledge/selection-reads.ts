@@ -39,6 +39,7 @@ import {
   type KnowledgeDiscoveryBacklogOptions,
 } from "./discovery.js";
 import { listRecoverableKnowledgeBatches } from "./batch-recovery.js";
+import { selectLegacyOwnerPage } from "./owner-conversion.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -53,6 +54,7 @@ import type Database from "better-sqlite3";
 export const KNOWLEDGE_ENGINE_READS = {
   /** The planner's pending-work window; see `listKnowledgePlanningWork`. */
   knowledgePlanningWork: listKnowledgePlanningWork,
+  knowledgeLegacyOwnerPage: selectLegacyOwnerPage,
   knowledgePrepareCues: prepareKnowledgeCues,
   knowledgeReplyProfileReview: selectReplyProfileReview,
   knowledgeSupersededRoutes: selectSupersededRoutes,

@@ -4764,6 +4764,57 @@ describe("explicit initial inventory admission", () => {
         .all(),
     ).toEqual([{ subject_id: "first-page" }, { subject_id: "second-page" }]);
   });
+  it.each([1, 2])(
+    "advances both admission cursors only on a scan or rotation (source count %i)",
+    async (count) => {
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: true },
+        knowledge: { bootstrapBatchSize: 1 },
+      });
+      db.prepare(
+        "INSERT INTO cognition_engine_state(key,value) VALUES('bootstrap_started_at',?)",
+      ).run(String(now));
+      createSourceInventoryTables(db);
+      const old = now - settings.bootstrap.horizonMs - 1;
+      inventorySource("first", old);
+      if (count === 2) {
+        source("second", "v1", "Archived record.", old);
+        db.prepare("UPDATE documents SET source_id='later' WHERE id='second'").run();
+        recordSourceInventoryPage(
+          db,
+          "later",
+          "",
+          { ...inventory, id: "12345678-1234-4234-8234-123456789013" },
+          false,
+          now,
+        );
+      }
+      db.exec("DELETE FROM knowledge_changes");
+      const cursors = () =>
+        db
+          .prepare(
+            `SELECT json_extract(value_json,'$.sourceId') AS source,revision FROM knowledge_checkpoints
+             WHERE id IN ('knowledge:inventory:source','knowledge:bootstrap:source')`,
+          )
+          .all();
+      const both = (source: string, revision: number) => [
+        { source, revision },
+        { source, revision },
+      ];
+      await engine.tick();
+      expect(cursors()).toEqual(both("fictional", 1));
+      await engine.tick();
+      expect(cursors()).toEqual(count === 1 ? both("fictional", 1) : both("later", 2));
+      // Every source is resting. A shorter page still owes the next source its turn.
+      await engine.tick();
+      expect(cursors()).toEqual(both("fictional", count === 1 ? 1 : 3));
+      now += EXHAUSTED_SOURCE_REST_MS;
+      await engine.tick();
+      expect(cursors()).toEqual(count === 1 ? both("fictional", 2) : both("later", 4));
+      await new KnowledgeEngine(engine.deps).tick();
+      expect(cursors()).toEqual(both("fictional", count === 1 ? 3 : 5));
+    },
+  );
   it("does not admit recent inventory dated before the history horizon", async () => {
     createSourceInventoryTables(db);
     settings = resolveBrainSettings({ bootstrap: { enabled: false, horizon: "7d" } });
