@@ -338,6 +338,23 @@ describe("an answer being written", () => {
     expect(dots()).toBe(false);
   });
 
+  it("puts the picture of a found document in the place of its icon", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ a: {} });
+    await begin();
+    library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
+    library.emit("agent.tool.result", {
+      toolCallId: "t1",
+      tool: "search_documents",
+      result: { kind: "search.results", results: [document("a"), document("b")] },
+    });
+    await ui.settle();
+    expect(ui.get("ask-tool-activity-t1-0").props).toMatchObject({
+      current: "Letter a",
+      currentIcon: { asset: expect.stringContaining("/documents/a/preview") },
+    });
+  });
+
   it("shows what the model thinks until it says something", async () => {
     await begin();
     library.emit("agent.thinking.delta", { messageId: "m1", delta: "**Looking** at the calendar" });
@@ -361,6 +378,7 @@ describe("an answer being written", () => {
   });
 
   it("shows the plan and the researchers of an in-depth question", async () => {
+    library.imageUnderstanding = true;
     await open();
     await ui.act("chat-input", "change", "/deep");
     await ui.act("chat-command-deep-research");
@@ -382,6 +400,7 @@ describe("an answer being written", () => {
         ],
       },
     });
+    library.pictures({ a: {} });
     library.emit("agent.subagent.spawned", { subagentId: "r1", title: "Prices" });
     library.emit("agent.subagent.event", {
       subagentId: "r1",
@@ -395,6 +414,9 @@ describe("an answer being written", () => {
     expect(ui.find("chat-research")).toBeDefined();
     expect(ui.text()).toContain("Researching");
     expect(ui.text()).toContain("Reading 1 document");
+    expect(kinds("icon").map(({ props }) => props.icon)).toContainEqual(
+      expect.objectContaining({ asset: expect.stringContaining("/documents/a/preview") }),
+    );
     library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
     await finish();
     expect(ui.find("chat-research")).toBeUndefined();
@@ -652,6 +674,76 @@ describe("the sources of an answer", () => {
     await ui.act("chat-document-late");
     expect(ui.find("chat-document-late")).toBeDefined();
     expect(kinds("page")).toHaveLength(2);
+  });
+
+  it("show the picture of a cited document that has one", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
+    await begin();
+    await say("In May.");
+    cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+    cite("early", {});
+    await finish();
+    expect(kinds("image").map((node) => node.props)).toMatchObject([
+      { asset: expect.stringContaining("/documents/late/preview"), aspectRatio: 1.5 },
+    ]);
+    expect(ui.get("document-image-description").props.title).toBe("Image description");
+    expect(ui.text()).toContain("A stage at dusk.");
+    expect(ui.text()).toContain("Written by AI (example-1). It can be wrong.");
+    const asked = library.to("POST", "/documents/bulk").map(({ body }) => body);
+    // The description comes with a document's text, so only the one with a picture is read whole.
+    expect(asked).toEqual([
+      { ids: ["late"], summary: true },
+      { ids: ["late"] },
+      { ids: ["early"], summary: true },
+    ]);
+  });
+
+  it.each([false, undefined])(
+    "show no picture and look none up without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
+      await begin();
+      library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
+      library.emit("agent.tool.result", {
+        toolCallId: "t1",
+        tool: "search_documents",
+        result: { kind: "search.results", results: [document("late")] },
+      });
+      await ui.settle();
+      expect(ui.get("ask-tool-activity-t1-0").props.currentIcon).not.toHaveProperty(
+        "asset",
+        expect.stringContaining("/preview"),
+      );
+      await say("In May.");
+      cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+      await finish();
+      expect(kinds("image")).toEqual([]);
+      expect(ui.find("document-image-description")).toBeUndefined();
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
+  it("show the picture of the document a cited record belongs to", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ receipt: {} });
+    await begin();
+    await say("In May.");
+    library.emit("agent.tool.result", {
+      toolCallId: "r",
+      tool: "cite_record",
+      result: {
+        kind: "cite_record.recorded",
+        recordKey: "tickets:1",
+        title: "Concert ticket",
+        boundDocumentId: "receipt",
+      },
+    });
+    await finish();
+    expect(kinds("image").map((node) => node.props)).toMatchObject([
+      { description: "Preview of Concert ticket" },
+    ]);
   });
 
   it("open the web addresses written in a quotation and its note", async () => {

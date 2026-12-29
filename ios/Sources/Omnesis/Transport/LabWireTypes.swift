@@ -9,20 +9,23 @@ public struct LabFlags: Decodable, Sendable {
     public let tasks: Bool
     public let watches: Bool
     public let realtimeCalling: Bool
+    public let imageUnderstanding: Bool
 
     public init(
         brain: Bool = false,
         tasks: Bool = false,
         watches: Bool = false,
-        realtimeCalling: Bool = false
+        realtimeCalling: Bool = false,
+        imageUnderstanding: Bool = false
     ) {
         self.brain = brain
         self.tasks = tasks
         self.watches = watches
         self.realtimeCalling = realtimeCalling
+        self.imageUnderstanding = imageUnderstanding
     }
 
-    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, realtimeCalling }
+    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, realtimeCalling, imageUnderstanding }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -30,6 +33,7 @@ public struct LabFlags: Decodable, Sendable {
         tasks = try values.decodeIfPresent(Bool.self, forKey: .tasks) ?? false
         watches = try values.decodeIfPresent(Bool.self, forKey: .watches) ?? false
         realtimeCalling = try values.decodeIfPresent(Bool.self, forKey: .realtimeCalling) ?? false
+        imageUnderstanding = try values.decodeIfPresent(Bool.self, forKey: .imageUnderstanding) ?? false
     }
 }
 
@@ -67,5 +71,11 @@ extension StatusSnapshot {
 
     public var watchesEnabled: Bool {
         lab?.watches ?? experimental
+    }
+
+    /// Whether the gateway keeps, searches and describes pictures. Everything the
+    /// app shows or sends for it waits for this.
+    public var imageUnderstandingEnabled: Bool {
+        lab?.imageUnderstanding == true
     }
 }

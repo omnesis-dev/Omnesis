@@ -190,7 +190,8 @@ WorkManager upload tied to the original gateway and device. A successful receipt
 removes the queued bytes. Tap an attachment in Notes to read its document. Its menu
 offers original downloads when retained and refresh for fully enriched links. Screenshots and standard images are always
 sent for OCR as still images without camera metadata. The gateway discards the
-pixels after processing. QR codes are included as text without opening their links.
+pixels after processing, except for a small copy, at most 768 pixels on its longer side,
+while Image Understanding is on in Omnesis Lab. QR codes are included as text without opening their links.
 Camera RAW and general archives are skipped. Other supported documents and
 audio can be retained explicitly, including any embedded metadata.
 Contact cards include only selected fields.

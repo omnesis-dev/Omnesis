@@ -4,14 +4,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import picomatch from "picomatch";
 import {
   createLogger,
   computeContentHash,
   resolveAttachmentConfig,
   shouldExtractAttachment,
+  isFileOfContent,
+  toErrorMessage,
   type AttachmentExtractionConfig,
+  type ExtractionResult,
 } from "@omnesis/core";
 import {
   defineSource,
@@ -26,10 +29,19 @@ import {
   config as configSchema,
   FilterListNotReadyError,
   withFilterLists,
+  canReadContent,
+  type ContentPassPage,
   type SourceInstance,
+  type SyncCursor,
   type SyncProgress,
 } from "@omnesis/source-sdk";
-import { continuationExternalIds, type DocumentInput, type SyncIssue } from "@omnesis/types";
+import {
+  continuationExternalIds,
+  isTransientSyncError,
+  SyncError,
+  type DocumentInput,
+  type SyncIssue,
+} from "@omnesis/types";
 import { FileIdentityStore } from "./identity-store.js";
 import {
   ALLOWED_EXTENSIONS,
@@ -46,7 +58,7 @@ import {
   isProtectedAbsolutePath,
   subtreePruneReason,
 } from "./policy.js";
-import { normalizeFile } from "./normalizer.js";
+import { normalizeFile, type NormalizedFile } from "./normalizer.js";
 import { readLocalFileBytes } from "./file-read.js";
 import { exactFileIdentity, fileIdentityKey } from "./identity.js";
 import { applyWindowsEntryFlags } from "./windows-entries.js";
@@ -72,6 +84,51 @@ const CURSOR_VERSION = 1;
  * that must complete.
  */
 const PAGE_SIZE = 50;
+/** PDFs one page of a resync limited to them reads. */
+const PASS_FILES_PER_PAGE = 10;
+
+/** The last file a resync limited to PDFs read. */
+interface PassPosition {
+  mtime: number;
+  path: string;
+}
+
+/**
+ * Where a resync limited to PDFs stands. `folders` are the ones it still owes:
+ * they could not be read when it came to them, so it goes through them again,
+ * alone, once it is done with the others.
+ */
+interface PassCursor {
+  at?: PassPosition;
+  folders?: string[];
+}
+
+/** What such a resync has to read, and the folders whose tracked PDFs it cannot see. */
+interface PassWork {
+  files: PassFile[];
+  unreadFolders: string[];
+}
+
+/** A tracked PDF, with the id its document has or would have. */
+interface PassFile extends PassPosition {
+  file: LocalFileEntry;
+  stableId: string;
+}
+
+function passCursor(cursor: SyncCursor | null): PassCursor {
+  const { mtime, path, folders } = cursor ?? {};
+  return {
+    ...(typeof mtime === "number" && typeof path === "string" ? { at: { mtime, path } } : {}),
+    ...(Array.isArray(folders)
+      ? { folders: folders.filter((folder): folder is string => typeof folder === "string") }
+      : {}),
+  };
+}
+
+/** Last modified first; files modified at the same moment keep one order. */
+function comparePass(a: PassPosition, b: PassPosition): number {
+  return b.mtime - a.mtime || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+}
 
 /** The tracked files left out as too large to read, as the issue an operator sees. */
 function oversizedIssue(
@@ -532,6 +589,7 @@ export default defineSource({
   unitName: "files",
   catalogRank: 60,
   readsAttachments: true,
+  contentPasses: [{ content: "pdfs" }],
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
   // the union is the truth, and identical paths on two machines are two
@@ -779,6 +837,83 @@ export default defineSource({
      */
     let knownDirectories: string[] | undefined;
 
+    const cutoffMs = dataCutoff ? new Date(dataCutoff).getTime() : null;
+
+    const scanFiles = async (): Promise<ScanResult> =>
+      process.platform === "win32" ? applyWindowsEntryFlags(scanRoots(), roots) : scanRoots();
+
+    /** What a resync limited to PDFs still has to read, after the page that returned `cursor`. */
+    let pass: (PassWork & { cursor: string }) | undefined;
+
+    /**
+     * The PDFs on the disk as the last sync recorded them, after `at` and, with
+     * `folders`, in those alone. One the sync has not recorded, or that changed
+     * since, is left to the next sync.
+     */
+    async function passWork({ at, folders }: PassCursor): Promise<PassWork> {
+      const [known, scan] = [await identities.read(), await scanFiles()];
+      // A folder reached through a link has another name once the link resolves
+      // again. One that is no longer known by its name is looked for in them all.
+      const scope = folders?.every((folder) => roots.includes(folder)) ? folders : roots;
+      const inScope = (path: string): boolean => {
+        const root = rootOf(path);
+        return root !== null && scope.includes(root);
+      };
+      const files = scan.files
+        .flatMap((file): PassFile[] => {
+          const state = known[file.absolutePath];
+          if (!state || !isFileOfContent(file.mimeType, "pdfs")) return [];
+          if (changedOnDisk(state, file) || !inScope(file.absolutePath)) return [];
+          if (cutoffMs !== null && file.mtime < cutoffMs) return [];
+          return [{ file, stableId: state.stableId, mtime: file.mtime, path: file.absolutePath }];
+        })
+        .filter((file) => at === undefined || comparePass(at, file) < 0)
+        .sort(comparePass);
+      const seen = new Set(scan.files.map((file) => file.absolutePath));
+      const unreadFolders = new Set<string>();
+      for (const [path, { mtime }] of Object.entries(known)) {
+        if (seen.has(path) || extname(path).toLowerCase() !== ".pdf") continue;
+        if (cutoffMs !== null && mtime < cutoffMs) continue;
+        const root = rootOf(path);
+        // Under no configured folder: it may be in any that cannot be read.
+        for (const folder of root === null ? scan.gaps.keys() : [root]) {
+          if (scan.gaps.has(folder) && scope.includes(folder)) unreadFolders.add(folder);
+        }
+      }
+      return { files, unreadFolders: [...unreadFolders] };
+    }
+
+    /** The documents of one PDF, none when it holds no text, or `"failed"`. */
+    async function readPdf({ file, stableId }: PassFile): Promise<DocumentInput[] | "failed"> {
+      if (!shouldExtractAttachment(file.mimeType, file.size, attachmentConfig).extract)
+        return "failed";
+      try {
+        const bytes = readLocalFileBytes(file, { roots });
+        const result = await extractAttachment!(bytes, file.mimeType, {
+          maxTextLength: attachmentConfig.maxTextLength,
+        });
+        if (result === null) return "failed";
+        return result.noText ? [] : documentsOf(file, result, stableId).docs;
+      } catch (error) {
+        if (isTransientSyncError(error)) throw error;
+        log.warn(`Failed to read file ${file.displayPath}: ${toErrorMessage(error)}`);
+        return "failed";
+      }
+    }
+
+    /** What a file read through the extraction pipeline becomes, in the partition of its folder. */
+    function documentsOf(
+      file: LocalFileEntry,
+      { text, extra, pages }: Pick<ExtractionResult, "text" | "extra" | "pages">,
+      stableId: string,
+    ): NormalizedFile {
+      const allExtra = typeof pages === "number" ? { ...extra, pages } : extra;
+      const normalized = normalizeFile(file, text, allExtra, providerId, sourceId, stableId);
+      const partitionKey = partitionOf(rootOf(file.absolutePath)!);
+      for (const doc of normalized.docs) doc.partitionKey = partitionKey;
+      return normalized;
+    }
+
     const instance: SourceInstance<LocalFilesSyncCursor> = {
       probePermissionAccess: ({ signal }) =>
         probeRootReadAccess({ signal, roots: roots.map((path) => ({ path })) }),
@@ -793,7 +928,60 @@ export default defineSource({
       watchDirectoryPaths: roots,
       watchFileExtensions: Object.keys(ALLOWED_EXTENSIONS).map((e) => `.${e}`),
 
+      /**
+       * One page of a resync limited to PDFs. The files are found by a scan of
+       * the folders and only PDFs are opened. Every tracked file is named by the
+       * snapshots whether or not it was read, so a PDF read here for the first
+       * time needs no record; the source's cursor is left alone. A folder that
+       * holds tracked PDFs and cannot be read is owed until it can be: the page
+       * that comes to it fails, so the pass does not end as if it had read them.
+       */
+      async syncContent(cursor, { content, signal }) {
+        const page: ContentPassPage = {
+          documents: [],
+          cursor: {},
+          hasMore: false,
+          seen: 0,
+          failed: 0,
+        };
+        if (content !== "pdfs" || !canReadContent(content, { attachmentConfig, extractAttachment }))
+          return page;
+        const position = passCursor(cursor);
+        const { files, unreadFolders } =
+          pass?.cursor === JSON.stringify(cursor) ? pass : await passWork(position);
+        pass = undefined;
+        if (position.folders && !position.at && unreadFolders.length > 0) {
+          throw new SyncError(
+            "transient",
+            `Cannot read the PDFs under ${unreadFolders.map((folder) => displayPath(folder)).join(", ")}`,
+          );
+        }
+        const owed = position.folders ? { folders: position.folders } : {};
+        let chars = 0;
+        while (files.length > 0) {
+          if (page.seen >= PASS_FILES_PER_PAGE || chars >= PAGE_TEXT_BUDGET_CHARS) break;
+          signal.throwIfAborted();
+          const next = files.shift()!;
+          const read = await readPdf(next);
+          page.seen++;
+          if (read === "failed") page.failed = (page.failed ?? 0) + 1;
+          else {
+            page.documents.push(...read);
+            for (const { content: text } of read) chars += text.length;
+          }
+          page.cursor = { mtime: next.mtime, path: next.path, ...owed };
+        }
+        if (files.length > 0) {
+          pass = { cursor: JSON.stringify(page.cursor), files, unreadFolders };
+          return { ...page, hasMore: true };
+        }
+        return unreadFolders.length > 0
+          ? { ...page, cursor: { folders: unreadFolders }, hasMore: true }
+          : { ...page, cursor: {} };
+      },
+
       async sync(cursor) {
+        pass = undefined;
         const isV1Cursor = cursor?.version === CURSOR_VERSION;
         const { fileMap: stored, generation } = await identities.begin();
         // Journal-only entries may come from an upload that never committed.
@@ -813,10 +1001,7 @@ export default defineSource({
         if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
 
-        const scan =
-          process.platform === "win32"
-            ? await applyWindowsEntryFlags(scanRoots(), roots)
-            : scanRoots();
+        const scan = await scanFiles();
         let permissionDenied = scan.permissionDenied === true;
         // The cutoff decides what is worth reading. It does not decide what is
         // on the disk, so it is applied to the queue and not to the scan: a
@@ -824,8 +1009,6 @@ export default defineSource({
         // unzipped over, touched — is still present, and dropping it from the
         // enumeration would ask for the deletion of a document that is fine.
         const allFiles = [...scan.files].sort((a, b) => a.mtime - b.mtime);
-        const cutoffMs = dataCutoff ? new Date(dataCutoff).getTime() : null;
-
         const nowMs = Date.now();
         const filesToProcess: LocalFileEntry[] = [];
         for (const file of allFiles) {
@@ -974,7 +1157,7 @@ export default defineSource({
           if (batch.length >= PAGE_SIZE || pageTextChars >= PAGE_TEXT_BUDGET_CHARS) break;
           batch.push(file);
           let text: string;
-          let extra: Record<string, unknown> | undefined;
+          let extracted: Pick<ExtractionResult, "extra" | "pages"> = {};
           try {
             if (file.via === "text") {
               if (file.size > textByteCeiling) {
@@ -1016,10 +1199,7 @@ export default defineSource({
                 continue;
               }
               text = result.text;
-              extra = result.extra;
-              if (typeof result.pages === "number") {
-                extra = { ...(extra ?? {}), pages: result.pages };
-              }
+              extracted = result;
             }
           } catch (err) {
             if (isReadAccessDenied(err)) permissionDenied = true;
@@ -1068,16 +1248,12 @@ export default defineSource({
               delete newFileMap[otherPath];
             }
           }
-          const { docs, contentHash } = normalizeFile(
+          const { docs, contentHash } = documentsOf(
             file,
-            text,
-            extra,
-            providerId,
-            sourceId,
+            { text, extra: extracted.extra, pages: extracted.pages },
             stableId,
           );
-          const partitionKey = partitionOf(rootOf(file.absolutePath)!);
-          for (const doc of docs) doc.partitionKey = partitionKey;
+          const { partitionKey } = docs[0]!;
           const prevAtPath = previousFileMap[file.absolutePath];
           const unchanged =
             prevAtPath !== undefined &&

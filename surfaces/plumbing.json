@@ -33,6 +33,7 @@
         "ui/common/Grouped*.kt",
         "ui/common/Landing.kt",
         "ui/common/Loadable.kt",
+        "ui/common/PassProgress.kt",
         "ui/common/PullToRefresh.kt",
         "ui/common/TimeFormat.kt",
         "/android/core-designsystem/"
@@ -75,6 +76,7 @@
         "lib/format.js",
         "lib/fuzzy-match.js",
         "lib/i18n.js",
+        "lib/image-understanding.js",
         "lib/lazy.js",
         "lib/locale-format.js",
         "lib/storage.js",

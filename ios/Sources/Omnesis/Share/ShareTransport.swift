@@ -8,6 +8,7 @@ import Foundation
 struct ShareAccess: Sendable {
     static let key = "share.credential.v1"
     static let options = "share.preferences.v1"
+    static let imageUnderstanding = "share.image-understanding.v1"
     let keychain: any PairingStore
 
     static var current: ShareAccess? {
@@ -40,6 +41,22 @@ struct ShareAccess: Sendable {
             guard let value = String(data: raw, encoding: .utf8) else { throw ShareError.unavailable }
             try keychain.set(value, forKey: Self.key)
         }
+    }
+
+    /// Whether the paired gateway has Image Understanding on, as the app last
+    /// read it. Kept by pairing, so it never speaks for another gateway.
+    func keepsSmallCopies() -> Bool {
+        guard let credential = try? read() else { return false }
+        return (try? keychain.get(Self.imageUnderstanding)) == credential.authorityID
+    }
+
+    func record(imageUnderstanding on: Bool) throws {
+        guard on else {
+            try keychain.delete(Self.imageUnderstanding)
+            return
+        }
+        guard !keepsSmallCopies() else { return }
+        try keychain.set(read().authorityID, forKey: Self.imageUnderstanding)
     }
 
     func preferences() throws -> SharePreferences {

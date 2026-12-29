@@ -5,7 +5,10 @@ package dev.omnesis.android.feature.photos.setup
 
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import dev.omnesis.android.feature.photos.PhotosAccess
 import dev.omnesis.android.feature.photos.PhotosIntegration
 import dev.omnesis.android.feature.photos.PhotosSessionProvider
@@ -32,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 /** How a Photos enable reads once the grant is known: a selection is its own outcome, not a failure. */
 fun photosSetupOutcome(access: PhotosAccess): SetupOutcome = when (access) {
@@ -79,8 +83,16 @@ class PhotosSetupStep @Inject constructor(
     override val order: Int = 30
     override val group: SetupGroup = SetupGroup.SOURCE
     override val sourceId: String = integration.sourceId
-    override val copy = PhotosSetupCopy
-    override val illustration: (@Composable () -> Unit) = { PhotosSetupIllustration() }
+
+    private var imageUnderstanding by mutableStateOf(false)
+
+    init {
+        scope.launch { sessions.imageUnderstanding.collect { imageUnderstanding = it } }
+    }
+
+    /** Read while composing, so an open page says the new words when Image Understanding is switched. */
+    override val copy get() = photosSetupCopy(imageUnderstanding)
+    override val illustration: (@Composable () -> Unit) = { PhotosSetupIllustration(imageUnderstanding = imageUnderstanding) }
     override val outcomes: Flow<SetupOutcome?> = sequence.outcomes
 
     override fun availability(): SetupAvailability = SetupAvailability.Available

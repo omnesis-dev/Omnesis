@@ -230,7 +230,6 @@ export function boundDirectAuditValue(value: unknown): unknown {
 
 export class DirectMcpService {
   private readonly byName: ReadonlyMap<DirectMcpToolName, ToolHandle>;
-  private readonly toolsManifest: readonly DirectMcpToolManifest[];
 
   constructor(
     handles: readonly ToolHandle[],
@@ -273,7 +272,13 @@ export class DirectMcpService {
       return [name, handle] as const;
     });
     this.byName = new Map(selected);
-    this.toolsManifest = selected.map(([name, handle]) => {
+    // A tool this server cannot describe is refused at the start, not when a client connects.
+    this.toolsManifest();
+  }
+
+  /** Read from the handles each time: a Lab feature can change what they say. */
+  private toolsManifest(): DirectMcpToolManifest[] {
+    return [...this.byName].map(([name, handle]) => {
       const inputSchema = toolInputJsonSchema(handle.schema) as Record<string, unknown>;
       if (name === "fetch_many") constrainFetchManyManifest(inputSchema);
       injectDirectGroupingParams(inputSchema);
@@ -318,7 +323,7 @@ export class DirectMcpService {
 
   manifest(authorization?: CorpusAuthorization): readonly DirectMcpToolManifest[] {
     const available = new Set(this.activeHandles().map((handle) => handle.name));
-    return this.toolsManifest.filter(
+    return this.toolsManifest().filter(
       (tool) =>
         available.has(tool.name) &&
         (!authorization?.restricted || RESTRICTED_DIRECT_MCP_TOOL_NAME_SET.has(tool.name)),
@@ -603,6 +608,7 @@ export function createGatewayDirectMcpService(deps: GatewayDirectMcpDeps): Direc
   ) =>
     buildBuiltinTools({
       experimental: experimentalVisible() && !authorization?.restricted,
+      imageUnderstanding: () => labFeatureEnabled(deps.db, "imageUnderstanding"),
       ports: observeScopeReadPorts(
         authorization?.restricted
           ? {

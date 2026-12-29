@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
+  addImageUnderstandingLabFeature,
   addSignInAnywhereLabFeature,
   addSourceFiltersLabFeature,
   initializeLabFlags,
@@ -39,6 +40,7 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
+import { addSourceContentPasses } from "./migration-source-content-passes.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
 import { addAnswerAgentAppApprovalsColumn } from "./migration-agent-app-approvals.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
@@ -63,6 +65,8 @@ import { addInventoryFullRead } from "./migration-inventory-full-read.js";
 import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentCaptionsTable } from "./document-captions.js";
+import { createPictureDocumentIndex } from "./picture-documents.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
@@ -413,6 +417,21 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     up: addSignInAnywhereLabFeature,
   },
   {
+    key: "2026-12-26-document-captions",
+    description: "store the descriptions the image-captioner model writes of pictures",
+    invalidatesSourceCursors: false,
+    up: createDocumentCaptionsTable,
+  },
+  {
+    // The offers it writes name sources that hold documents by then; a source
+    // added later never needs one.
+    key: "2026-12-26-source-content-passes",
+    description:
+      "record the resyncs limited to one kind of content, and offer pictures on stored sources",
+    invalidatesSourceCursors: false,
+    up: addSourceContentPasses,
+  },
+  {
     key: "2026-12-24-note-shares",
     description: "Store ordered note attachments and pending share extraction work",
     invalidatesSourceCursors: false,
@@ -436,6 +455,18 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         ON knowledge_work(subject_kind,reason,status,last_error)
         WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`);
     },
+  },
+  {
+    key: "2026-12-28-picture-documents",
+    description: "list the documents that are pictures without reading every document",
+    invalidatesSourceCursors: false,
+    up: createPictureDocumentIndex,
+  },
+  {
+    key: "2026-12-28-image-understanding-lab",
+    description: "add the explicit Image Understanding Lab opt-in",
+    invalidatesSourceCursors: false,
+    up: addImageUnderstandingLabFeature,
   },
 ];
 

@@ -170,7 +170,7 @@ class SourceAdminScreenshotTest {
 
     @Test fun resyncing_one_device() = sheet("source_resync_one_device") {
         ResyncSheetBody(
-            "Notes", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = { _, _ -> }, onCancel = {},
+            "Notes", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = {}, onCancel = {},
             initialMode = ResyncMode.FROM_SCRATCH, members = ResyncMembers(shared.members, shared.memberModes), initialDeviceId = travel.id,
         )
     }

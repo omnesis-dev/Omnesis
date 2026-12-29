@@ -36,6 +36,34 @@ export const sourceRow = z.looseObject({
   joinCandidates: z.array(z.string()).nullish(),
   pushBased: z.boolean().nullish(),
   resyncModes: z.array(z.string()).nullish(),
+  /** What the library can read again on its own, without the rest of the source. */
+  resyncContents: z
+    .array(
+      z.looseObject({
+        content: z.string(),
+        narrow: z.boolean().nullish(),
+        note: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  /** Readings of only the pictures or the PDFs, asked for or offered. */
+  contentPasses: z
+    .array(
+      z.looseObject({
+        content: z.string(),
+        /** `offered`, `waiting`, `running`, `done` or `failed`. */
+        state: z.string(),
+        seen: z.number().default(0),
+        added: z.number().default(0),
+        /** Items that could not be fetched. */
+        failed: z.number().default(0),
+        /** Reading the whole source does it, which goes on to the end. */
+        whole: z.boolean().nullish(),
+        /** Why it stopped before the end. */
+        reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
   hasSettings: z.boolean().nullish(),
   lastSyncedAt: z.string().nullish(),
 });
@@ -97,6 +125,8 @@ export class Library extends Model {
     this.health = this.adopt(new HealthMonitor(api));
     this.conversations = this.adopt(new Conversations(api, unsent));
     this.approvals = this.adopt(new Approvals(api));
+    // What a source can read again on its own comes and goes with it.
+    this.own(this.followImageUnderstanding(() => void this.refresh()));
   }
 
   start(): void {
@@ -139,6 +169,24 @@ export class Library extends Model {
       ),
     );
     return descriptors;
+  }
+
+  /**
+   * Whether the owner turned on Image Understanding in Omnesis Lab. Without it, and until the
+   * library says so, nothing about the content of pictures shows anywhere.
+   */
+  get imageUnderstanding(): boolean {
+    return this.approvals.features.imageUnderstanding;
+  }
+
+  /** Calls `follow` whenever the owner turns Image Understanding on or off. */
+  followImageUnderstanding(follow: (on: boolean) => void): () => void {
+    let on = this.imageUnderstanding;
+    return this.approvals.subscribe(() => {
+      if (on === this.imageUnderstanding) return;
+      on = this.imageUnderstanding;
+      follow(on);
+    });
   }
 
   /** Undefined until they are first read. */

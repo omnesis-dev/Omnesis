@@ -8,6 +8,7 @@ import Foundation
 public protocol PhotosSetupHost: AnyObject {
     var photosEnabled: Bool { get }
     var photosAccess: PhotosAccessState { get }
+    var imageUnderstandingEnabled: Bool { get }
     func enablePhotos(activationChoice: MobileSourceActivationChoice?) async -> MobileSourceEnableResult
 }
 
@@ -44,6 +45,25 @@ public struct PhotosSetupStep: PhoneSetupStep {
         symbol: "photo.on.rectangle"
     )
 
+    /// The same page on a gateway that can keep small copies of photos.
+    public static let copyOfferingSmallCopies: PhoneSetupCopy = {
+        var copy = PhotosSetupStep.copy
+        copy.row = "What's in them, never the originals"
+        copy.value = "Find anything you photographed by what's in it. "
+            + "Omnesis looks at your photos on this iPhone and sends what it finds."
+        copy.ledger?.stays = ["Your original photos"]
+        copy.fine = "You can allow all photos or a selection, and add more later. "
+            + "In Settings you can also keep small copies on your gateway, to search photos by what they show."
+        return copy
+    }()
+
+    /// The same page while "Find photos by what they show" is on.
+    public static let copySendingSmallCopies: PhoneSetupCopy = {
+        var copy = PhotosSetupStep.copyOfferingSmallCopies
+        copy.ledger?.sent.append("A small copy of each photo")
+        return copy
+    }()
+
     unowned let host: any PhotosSetupHost
 
     public var id: String {
@@ -55,7 +75,7 @@ public struct PhotosSetupStep: PhoneSetupStep {
     }
 
     public var copy: PhoneSetupCopy {
-        Self.copy
+        host.imageUnderstandingEnabled ? Self.copyOfferingSmallCopies : Self.copy
     }
 
     public var rowState: PhoneSetupRowState {

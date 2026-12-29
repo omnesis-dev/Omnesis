@@ -276,15 +276,21 @@ struct ShareItemIcon: View {
 
     var body: some View {
         Group {
-            if item.kind == "file" {
-                FileTypeIcon(mimeType: item.mimeType, filename: item.name, size: 26)
+            if let preview = item.preview {
+                SmallDocumentPicture(preview: preview, side: 44) { fileIcon }
+            } else if item.kind == "file" {
+                fileIcon
             } else {
                 Image(systemName: item.kind == "url" ? "link" : "text.quote")
                     .font(.title2).foregroundStyle(Theme.accent)
             }
         }
-        .frame(width: 32)
+        .frame(width: item.preview == nil ? 32 : 44)
         .accessibilityHidden(true)
+    }
+
+    private var fileIcon: some View {
+        FileTypeIcon(mimeType: item.mimeType, filename: item.name, size: 26)
     }
 }
 

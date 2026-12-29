@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,9 +67,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.FileTypeIcon
 import dev.omnesis.android.designsystem.components.MiddleEllipsisText
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.transport.dto.DocumentSummary
+import dev.omnesis.android.ui.document.DocumentPictureThumbnail
+import dev.omnesis.android.ui.document.ImageDescription
 import dev.omnesis.android.ui.document.canOpenLink
 import dev.omnesis.android.ui.document.openFirstLink
 import dev.omnesis.android.ui.document.openableDocUrls
@@ -79,6 +84,7 @@ import dev.omnesis.android.transport.dto.AgentTrailEventPerson
 import dev.omnesis.android.transport.dto.AgentTrailEventRelated
 import dev.omnesis.android.transport.dto.AgentTrailRecord
 import dev.omnesis.android.transport.dto.AgentTrailRecordKeyField
+import dev.omnesis.android.ui.document.rememberDocumentPictures
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -419,6 +425,10 @@ fun TrailTimeline(
      *  [CitationsDrawer]) can pin one sticky tab per event at the event's anchor Y.
      *  Keyed by the event's index in [events]. Mirrors iOS `TrailEventFrameKey`. */
     onEventFrame: ((Int, androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
+    /** False while the timeline is laid out but out of sight, so it fetches no pictures yet. */
+    showPictures: Boolean = true,
+    /** Whether a document's picture comes with what a model wrote about it. */
+    showDescriptions: Boolean = false,
 ) {
     if (events.isEmpty()) {
         TrailEmptyState(modifier)
@@ -428,6 +438,8 @@ fun TrailTimeline(
     val authorColors = buildQuoteAuthorColorMap(events, annotations)
     val visibleDocIds = inTimelineDocIds(events)
     val rows = rowsForRender(events, catalog, fallback)
+    val pictureDocIds = visibleDocIds + events.mapNotNull { it.record?.boundDocumentId }
+    val pictures = rememberDocumentPictures(if (showPictures) pictureDocIds else emptySet(), withDescriptions = showDescriptions)
 
     Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
         rows.forEachIndexed { idx, row ->
@@ -441,6 +453,8 @@ fun TrailTimeline(
                     isFirst = isFirst,
                     isLast = isLast,
                     visibleDocIds = visibleDocIds,
+                    pictures = pictures,
+                    showDescriptions = showDescriptions,
                     authorColors = authorColors,
                     catalog = catalog,
                     onOpenDocument = onOpenDocument,
@@ -573,6 +587,8 @@ private fun TrailRow(
     isFirst: Boolean,
     isLast: Boolean,
     visibleDocIds: Set<String>,
+    pictures: Map<String, DocumentSummary>,
+    showDescriptions: Boolean,
     authorColors: Map<String, Color>,
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
@@ -602,6 +618,8 @@ private fun TrailRow(
                 isAttachment = false,
                 docAnnotations = event.doc?.let { annotations.byDoc[it.documentId] },
                 visibleDocIds = visibleDocIds,
+                pictures = pictures,
+                showDescriptions = showDescriptions,
                 authorColors = authorColors,
                 catalog = catalog,
                 onOpenDocument = onOpenDocument,
@@ -611,6 +629,8 @@ private fun TrailRow(
                     attachment = att,
                     docAnnotations = att.doc?.let { annotations.byDoc[it.documentId] },
                     visibleDocIds = visibleDocIds,
+                    pictures = pictures,
+                    showDescriptions = showDescriptions,
                     authorColors = authorColors,
                     catalog = catalog,
                     onOpenDocument = onOpenDocument,
@@ -692,6 +712,8 @@ private fun TrailEventBody(
     isAttachment: Boolean,
     docAnnotations: AgentDocAnnotations?,
     visibleDocIds: Set<String>,
+    pictures: Map<String, DocumentSummary>,
+    showDescriptions: Boolean,
     authorColors: Map<String, Color>,
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
@@ -701,7 +723,9 @@ private fun TrailEventBody(
     // to head the row — render the record body instead. Records never nest as attachments, so
     // this only fires at top level.
     if (doc == null) {
-        event.record?.let { TrailRecordBody(record = it, time = event.at, onOpenDocument = onOpenDocument) }
+        event.record?.let {
+            TrailRecordBody(it, time = event.at, pictures = pictures, showDescriptions = showDescriptions, onOpenDocument = onOpenDocument)
+        }
         return
     }
 
@@ -746,6 +770,8 @@ private fun TrailEventBody(
             event.record?.let { TrailRecordKeyFields(it.keyFields) }
         }
 
+        TrailPicture(pictures[doc.documentId], doc.title, showDescriptions) { onOpenDocument(doc.documentId) }
+
         // Related-edge lines ("cites X" / "attached to X" / …)
         visibleRelated.forEach { rel ->
             RelatedRow(rel, catalog, onOpenDocument)
@@ -770,6 +796,22 @@ private fun TrailEventBody(
             }
         }
     }
+}
+
+/** The picture of a cited document, opening it on tap, and what a model wrote about it. */
+@Composable
+private fun TrailPicture(found: DocumentSummary?, title: String, showDescription: Boolean, onOpen: () -> Unit) {
+    val name = stringResource(R.string.document_picture_of, title)
+    DocumentPictureThumbnail(
+        found?.preview,
+        Modifier
+            .padding(vertical = 2.dp)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = name },
+        width = 96.dp,
+        height = 66.dp,
+    )
+    if (showDescription) found?.caption?.let { ImageDescription(it, compact = true) }
 }
 
 @Composable
@@ -836,6 +878,8 @@ private fun RelatedRow(
 private fun TrailRecordBody(
     record: AgentTrailRecord,
     time: String?,
+    pictures: Map<String, DocumentSummary>,
+    showDescriptions: Boolean,
     onOpenDocument: (String) -> Unit,
 ) {
     val title = record.title.ifEmpty { record.tableDisplayName.ifEmpty { "(record)" } }
@@ -890,6 +934,7 @@ private fun TrailRecordBody(
         }
 
         TrailRecordKeyFields(record.keyFields)
+        boundDocId?.let { id -> TrailPicture(pictures[id], title, showDescriptions) { onOpenDocument(id) } }
     }
 }
 
@@ -939,6 +984,8 @@ private fun TrailAttachment(
     attachment: AgentTrailEvent,
     docAnnotations: AgentDocAnnotations?,
     visibleDocIds: Set<String>,
+    pictures: Map<String, DocumentSummary>,
+    showDescriptions: Boolean,
     authorColors: Map<String, Color>,
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
@@ -954,6 +1001,8 @@ private fun TrailAttachment(
                 isAttachment = true,
                 docAnnotations = docAnnotations,
                 visibleDocIds = visibleDocIds,
+                pictures = pictures,
+                showDescriptions = showDescriptions,
                 authorColors = authorColors,
                 catalog = catalog,
                 onOpenDocument = onOpenDocument,

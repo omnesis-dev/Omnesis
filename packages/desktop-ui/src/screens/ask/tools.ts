@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { documentsIn, fields, list, words, type ToolResult } from "./events.js";
+import { documentsIn, fields, list, words, type DocRef, type ToolResult } from "./events.js";
 import type { SymbolName } from "../../protocol/shapes.js";
 
 /**
@@ -167,6 +167,8 @@ export interface ToolLine {
   readonly text: string;
   readonly sourceId?: string;
   readonly symbol?: SymbolName;
+  /** The document the line names. */
+  readonly documentId?: string;
 }
 
 const MAX_LINES = 12;
@@ -188,7 +190,9 @@ export function toolLines(result: ToolResult): ToolLine[] {
   };
   switch (result.kind) {
     case "document": {
-      for (const ref of documentsIn(result)) add(ref.title, { sourceId: ref.sourceId });
+      for (const ref of documentsIn(result)) {
+        add(ref.title, { sourceId: ref.sourceId, documentId: ref.documentId });
+      }
       const content = fields(result.document).content;
       const body =
         typeof content === "string" ? content.split("\n").filter((line) => line.trim()) : [];
@@ -208,8 +212,10 @@ export function toolLines(result: ToolResult): ToolLine[] {
     case "event_trail.built":
       for (const event of list(result.events)) {
         const { doc, record } = fields(event);
-        if (doc) add(fields(doc).title, { sourceId: fields(doc).sourceId as string });
-        else add(fields(record).title, { symbol: "database" });
+        if (doc) {
+          const { documentId, sourceId, title } = doc as DocRef;
+          add(title, { sourceId, documentId });
+        } else add(fields(record).title, { symbol: "database" });
       }
       break;
     case "loops.searched":
@@ -220,7 +226,10 @@ export function toolLines(result: ToolResult): ToolLine[] {
       break;
     default:
       for (const ref of documentsIn(result)) {
-        add(ref.title ?? fields(ref).snippet, { sourceId: ref.sourceId });
+        add(ref.title ?? fields(ref).snippet, {
+          sourceId: ref.sourceId,
+          documentId: ref.documentId,
+        });
       }
   }
   return lines;

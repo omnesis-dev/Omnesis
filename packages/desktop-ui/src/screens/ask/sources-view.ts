@@ -7,6 +7,7 @@ import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import { itemTitle } from "../library/item-title.js";
+import type { DocumentPictures } from "../../library/document-pictures.js";
 import type { App } from "../../app/app.js";
 import type { Evidence, Quote } from "./evidence.js";
 
@@ -26,7 +27,11 @@ const fieldValue = (value: unknown): string =>
   value === null || value === undefined || value === "" ? "—" : String(value);
 
 /** What the conversation cites, in the order it happened, with the words that were quoted. */
-export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
+export function sourcesView(
+  app: App,
+  evidence: readonly Evidence[],
+  pictures: DocumentPictures,
+): UiNode {
   const authors = new Map<string, string>();
   const colour = (author: string | undefined): string | undefined => {
     if (!author) return undefined;
@@ -71,16 +76,18 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
         const source = record.sourceId ? sourceIdentity(app, record.sourceId) : undefined;
         const document = record.boundDocumentId;
         const table = record.tableDisplayName;
+        const title = itemTitle(record.title, table || "Record");
         return ui.timelineItem(
           {
             key: `record-${item.key}`,
             name: `chat-document-${item.key}`,
-            title: itemTitle(record.title, table || "Record"),
+            title,
             subtitle: record.title ? table : undefined,
             icon: source?.icon ?? { symbol: "database" },
             ...when,
             ...(document ? { onActivate: () => openDocument(app, document, record) } : {}),
           },
+          document && pictures.draw(document, title),
           record.keyFields?.map((field, index) =>
             ui.text({
               key: `field-${index}`,
@@ -97,12 +104,13 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
       const { ref, note, quotes } = item.document;
       const source = ref.sourceId ? sourceIdentity(app, ref.sourceId) : undefined;
       const original = [ref.url, ref.appUrl].find(canOpen);
+      const title = itemTitle(ref.title);
       const spoken = ref.documentType === "conversation";
       return ui.timelineItem(
         {
           key: `document-${item.key}`,
           name: `chat-document-${item.key}`,
-          title: itemTitle(ref.title),
+          title,
           icon: source?.icon ?? { symbol: "document" },
           ...when,
           onActivate: () => openDocument(app, ref.documentId, ref),
@@ -118,6 +126,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
               onActivate: () => app.run(app.call("openUrl", { url: original })),
             }),
         },
+        pictures.draw(ref.documentId, title),
         note && ui.text({ key: "note", spans: linkedSpans(note), tone: "secondary", onLink }),
         quotes.map((quote, index) => quotation(quote, index, spoken)),
       );

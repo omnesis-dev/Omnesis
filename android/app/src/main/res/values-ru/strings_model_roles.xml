@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_image_search">Поиск изображений</string>
+    <string name="model_role_image_search_about">Находит фотографии и вложенные изображения по тому, что на них показано. Читает маленькие копии, которые хранит ваш gateway, моделью, понимающей и изображения, и слова. Текстовый поиск работает одинаково с ней и без неё.</string>
+    <string name="model_role_image_descriptions">Описания изображений</string>
+    <string name="model_role_image_descriptions_about">Составляет краткое описание каждой фотографии и вложенного изображения, чтобы текстовый поиск и ассистент могли использовать то, что на них показано. Читает маленькие копии, которые хранит ваш gateway, чат-моделью, понимающей изображения.</string>
+</resources>

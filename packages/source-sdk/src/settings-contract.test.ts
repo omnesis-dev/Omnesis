@@ -165,7 +165,7 @@ describe("Omnesis's own settings", () => {
 
   test("offer a source only the settings that do something for it", () => {
     const names = (subject: Parameters<typeof frameworkSettingsFor>[0]) =>
-      frameworkSettingsFor(subject).map((setting) => setting.name);
+      frameworkSettingsFor(subject, false).map((setting) => setting.name);
     expect(names({})).toEqual([
       "syncInterval",
       "maxAge",
@@ -186,12 +186,12 @@ describe("Omnesis's own settings", () => {
   });
 
   test("a source's own interval is the interval's default", () => {
-    const interval = frameworkSettingsFor({ defaultSyncInterval: "12h" }).find(
+    const interval = frameworkSettingsFor({ defaultSyncInterval: "12h" }, false).find(
       (setting) => setting.name === "syncInterval",
     );
     expect(interval).toMatchObject({ default: "12h" });
     // A source that declares none syncs at the collector's built-in interval.
-    expect(frameworkSettingsFor({}).find((s) => s.name === "syncInterval")).toMatchObject({
+    expect(frameworkSettingsFor({}, false).find((s) => s.name === "syncInterval")).toMatchObject({
       default: "5m",
     });
   });
@@ -210,7 +210,7 @@ describe("Omnesis's own settings", () => {
 
   test("attachment settings are offered only for a source that reads attachments", () => {
     const names = (subject: Parameters<typeof frameworkSettingsFor>[0]) =>
-      frameworkSettingsFor(subject).map((setting) => setting.name);
+      frameworkSettingsFor(subject, false).map((setting) => setting.name);
     expect(names({ readsAttachments: false })).toEqual(["syncInterval", "maxAge"]);
     expect(names({ readsAttachments: true })).toContain("attachmentTypes");
     // Declared, it decides whatever else the source is.

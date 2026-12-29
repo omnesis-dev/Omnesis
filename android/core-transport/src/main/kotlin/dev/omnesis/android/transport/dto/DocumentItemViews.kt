@@ -108,7 +108,7 @@ data class DocumentContinuationView(
  * Reads [delegate]'s optional field so that it can never fail the object
  * around it: a value of any other shape decodes as `null`.
  */
-private fun <T : Any> Decoder.decodeOrAbsent(delegate: KSerializer<T?>): T? {
+internal fun <T : Any> Decoder.decodeOrAbsent(delegate: KSerializer<T?>): T? {
     val input = this as? JsonDecoder ?: return delegate.deserialize(this)
     val element = input.decodeJsonElement()
     return try {

@@ -43,7 +43,7 @@ enum class PhotosPhase {
 }
 
 data class PhotosCursor(
-    /** Access epoch; increments when a restricted library expands to FULL. */
+    /** Access epoch; increments when a restricted library shows photos it did not before. */
     val accessGeneration: Long = 0,
     /**
      * A restored FULL grant is a safety re-baseline over documents that may
@@ -80,6 +80,27 @@ data class PhotosCursor(
     /** Stamped once the BACKFILL phase drains and the cursor reaches STEADY. */
     val backfillCompletedAt: String? = null,
 ) {
+    /** Whether the passes up to this cursor went through [asset], so its document has been pushed. */
+    fun covers(asset: PhotoAssetRef): Boolean {
+        val seenInEarlierPhase = asset.isUpTo(maxSeenDateAddedSec, maxSeenId)
+        val seenInThisPhase = asset.isUpTo(lastAssetDateAddedSec, lastAssetId)
+        return when (phase) {
+            PhotosPhase.SCREENSHOTS -> asset.isScreenshot && seenInThisPhase
+            PhotosPhase.RECENT ->
+                if (asset.isScreenshot) seenInEarlierPhase
+                else recentCutoffSec != null && asset.dateAddedSec >= recentCutoffSec && seenInThisPhase
+            PhotosPhase.BACKFILL ->
+                if (asset.isScreenshot || (recentCutoffSec != null && asset.dateAddedSec >= recentCutoffSec)) seenInEarlierPhase
+                else seenInThisPhase
+            PhotosPhase.STEADY -> seenInThisPhase
+        }
+    }
+
+    private fun PhotoAssetRef.isUpTo(dateAdded: Long?, assetId: String?): Boolean {
+        if (dateAdded == null || assetId == null) return false
+        return dateAddedSec < dateAdded || (dateAddedSec == dateAdded && id.toLong() <= assetId.toLong())
+    }
+
     fun toJsonElement(): JsonElement = buildJsonObject {
         put("accessGeneration", JsonPrimitive(accessGeneration))
         if (preserveRichAnalysis) put("preserveRichAnalysis", JsonPrimitive(true))

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_image_search">画像検索</string>
+    <string name="model_role_image_search_about">写真や添付画像を、写っている内容から見つけます。gatewayが保存している小さなコピーを、画像と言葉の両方を理解するモデルで読み取ります。テキスト検索はこのモデルがあってもなくても同じように動作します。</string>
+    <string name="model_role_image_descriptions">画像の説明</string>
+    <string name="model_role_image_descriptions_about">写真や添付画像ごとに短い説明を書き、テキスト検索とアシスタントが写っている内容を利用できるようにします。gatewayが保存している小さなコピーを、画像を理解するチャットモデルで読み取ります。</string>
+</resources>

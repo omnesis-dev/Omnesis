@@ -68,6 +68,29 @@ covering the exact reviewed authority. Do not create a second pending ledger or
 make an integration implement a new UI when adding an approval kind. See
 `docs/approval-hook.md` for the transport and adapter contract.
 
+### A content pass reads one kind of file beside the ordinary sync
+
+"Only pictures" and "only PDFs" are not resync modes that reset a cursor: each
+is a row in `source_content_passes` with a position of its own. The collector
+learns of it from the sync state it reads anyway, and runs it after its
+ordinary pages under the same write epoch and lease. The gateway admits a
+document from a pass only where nothing, or a weaker reading, is stored
+(`data/content-pass-admission.ts`), so a pass can add and never remove.
+Whether a source reads a content alone is declared by the source and announced
+by the collector; a host that cannot gets a resync in place of the whole
+source, and the pass completes with it; that one cannot be stopped, since the
+source's own cursor was reset. Do not add a second path that re-reads
+part of a source.
+
+The same comparison protects every ordinary write: `metadata.contentState`
+says how much of an item a document holds, and
+`data/document-content-state.ts` keeps the fuller reading of an unchanged
+item. Providers declare the state; none compares readings itself.
+
+- Runner: `packages/collector/src/content-pass-runner.ts`
+- Table and progress: `data/repositories/SourceContentPassRepository.ts`
+- Offers and listing: `http/services/source-content-passes.ts`
+
 ### Nx selects logical work; host dispatchers admit physical work
 
 Nx is the repository authority for workspace dependencies, affected projects,

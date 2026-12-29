@@ -355,6 +355,7 @@ struct DesktopWatchRequestView: View {
                         if let document = Self.document(for: sample) {
                             DesktopListRow(
                                 title: document.title, detail: identity?.name, art: identity?.art ?? DesktopIdentityArt(symbol: "doc.text"),
+                                documentId: document.id,
                                 action: { reading = document }
                             )
                             .accessibilityIdentifier("watch-example-\(index)")
@@ -364,6 +365,7 @@ struct DesktopWatchRequestView: View {
                         }
                     }
                 }
+                .documentPictures(for: estimate.samples.compactMap { Self.document(for: $0)?.id })
             }
         }
     }

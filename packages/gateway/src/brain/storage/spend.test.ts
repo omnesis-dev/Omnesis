@@ -8,6 +8,7 @@ import type Database from "better-sqlite3";
 type Db = Database.Database;
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { MENTION_WORTH_GATE_SPEND_MECHANISM } from "../../enrichment/dates/config.js";
+import { IMAGE_CAPTIONS_SPEND_MECHANISM } from "../../image-captions/prompt.js";
 import {
   getCognitionSpendDayTotal,
   listCognitionSpend,
@@ -131,28 +132,29 @@ describe("cognition spend tracking", () => {
     expect(getCognitionSpendDayTotal(db, "2026-06-30")).toBeNull();
   });
 
-  test("the day total the cognition budget reads leaves out the mention worth gate", () => {
-    recordCognitionSpend(db, "2026-07-03", "data", "model-x", {
-      promptTokens: 50,
-      completionTokens: 5,
-    });
-    recordCognitionSpend(
-      db,
-      "2026-07-03",
-      MENTION_WORTH_GATE_SPEND_MECHANISM,
-      "jev-test",
-      { promptTokens: 90_000, completionTokens: 0 },
-      { countRun: false },
-    );
-    expect(getCognitionSpendDayTotal(db, "2026-07-03")).toMatchObject({
-      runs: 1,
-      promptTokens: 50,
-    });
-    // The gate's spend is still recorded, and listed.
-    expect(
-      listCognitionSpend(db).some((row) => row.mechanism === MENTION_WORTH_GATE_SPEND_MECHANISM),
-    ).toBe(true);
-  });
+  test.each([MENTION_WORTH_GATE_SPEND_MECHANISM, IMAGE_CAPTIONS_SPEND_MECHANISM])(
+    "the day total the cognition budget reads leaves out %s",
+    (outside) => {
+      recordCognitionSpend(db, "2026-07-03", "data", "model-x", {
+        promptTokens: 50,
+        completionTokens: 5,
+      });
+      recordCognitionSpend(
+        db,
+        "2026-07-03",
+        outside,
+        "jev-test",
+        { promptTokens: 90_000, completionTokens: 0 },
+        { countRun: false },
+      );
+      expect(getCognitionSpendDayTotal(db, "2026-07-03")).toMatchObject({
+        runs: 1,
+        promptTokens: 50,
+      });
+      // Its spend is still recorded, and listed.
+      expect(listCognitionSpend(db).some((row) => row.mechanism === outside)).toBe(true);
+    },
+  );
 
   test("cache-read and cache-creation tokens fold into the bucket's totals", () => {
     recordCognitionSpend(db, "2026-07-01", "data", "model-x", {

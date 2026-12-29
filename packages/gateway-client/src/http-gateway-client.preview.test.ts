@@ -83,6 +83,17 @@ describe("HttpGatewayClient.putDocumentPreview", () => {
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(upload.bytes);
   });
 
+  test("says since when the gateway has the image", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ stored: true, storedAt: "2026-01-15T10:00:06.000Z" }),
+    );
+    const client = new HttpGatewayClient("https://gateway.example.com", "test-key");
+    expect(await client.putDocumentPreview(upload)).toEqual({
+      outcome: "stored",
+      storedAt: "2026-01-15T10:00:06.000Z",
+    });
+  });
+
   test("reads the code and Retry-After of a refusal, and sends nothing twice", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

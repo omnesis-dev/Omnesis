@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -46,6 +48,12 @@ import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.PrivacyWatchFiringSample
+import dev.omnesis.android.ui.document.CompactRowPicture
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import dev.omnesis.android.ui.watches.WatchSignalBus
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
@@ -509,9 +517,12 @@ private fun SubscriptionApprovalBody(
         }
         detail.firingEstimate?.let { estimate ->
             item { TrustedTextCard("Expected activity", estimate.explanation) }
-            val titles = estimate.samples.mapNotNull { it.title }
-            if (titles.isNotEmpty()) {
-                item { TrustedTextCard("Examples from replay", titles.joinToString("\n")) }
+            val samples = estimate.samples.filter { it.title != null }
+            if (samples.isNotEmpty()) {
+                item {
+                    if (showsDocumentPictures) WatchSamplesCard(samples)
+                    else TrustedTextCard("Examples from replay", samples.joinToString("\n") { it.title.orEmpty() })
+                }
             }
         }
         item { TrustedTextCard("What to watch for", detail.condition.description) }
@@ -641,6 +652,31 @@ private fun TrustedTextCard(title: String, text: String, footnote: String? = nul
         )
         footnote?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
+    }
+}
+
+/** What the condition would have matched: each document's title, after its picture or an icon. */
+@Composable
+private fun WatchSamplesCard(samples: List<PrivacyWatchFiringSample>) {
+    val c = OmTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        Text(stringResource(R.string.privacy_watch_samples), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+        PicturesFor(samples.mapNotNullTo(mutableSetOf()) { it.docId }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(c.bgSecondary, RoundedCornerShape(OmRadius.medium))
+                    .padding(OmSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
+            ) {
+                samples.forEach { sample ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+                        DocumentRowPicture(rowPicture(sample.docId), CompactRowPicture)
+                        Text(sample.title.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                    }
+                }
+            }
         }
     }
 }

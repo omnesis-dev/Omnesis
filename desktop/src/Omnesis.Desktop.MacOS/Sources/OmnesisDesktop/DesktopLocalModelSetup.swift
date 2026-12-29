@@ -46,9 +46,16 @@ struct DesktopLocalModelSetup: Decodable, Equatable {
 struct DesktopModelsRead: Decodable {
     let overview: ModelsOverview
     let localSetup: [String: DesktopLocalModelSetup]
+    /// The services offered for a role that has its own, by role; other roles use the general list.
+    let roleProviders: [String: [ProviderPreset]]
+
+    private struct RoleProviders: Decodable {
+        let role: String
+        let providers: [ProviderPreset]?
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case localSetup
+        case localSetup, capabilities
     }
 
     init(from decoder: Decoder) throws {
@@ -56,5 +63,10 @@ struct DesktopModelsRead: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // A newer library may report a state this app does not know; the overview still loads.
         localSetup = (try? container.decodeIfPresent([String: DesktopLocalModelSetup].self, forKey: .localSetup)) ?? [:]
+        let roles = (try? container.decodeIfPresent([RoleProviders].self, forKey: .capabilities)) ?? []
+        roleProviders = Dictionary(
+            roles.compactMap { row in row.providers.map { (row.role, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 }

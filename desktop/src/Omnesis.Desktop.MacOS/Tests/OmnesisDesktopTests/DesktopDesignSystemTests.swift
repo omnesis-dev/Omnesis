@@ -208,6 +208,34 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    func testBurstOfAppearanceChangesInOneTurnSettlesOnTheLastRequest() async throws {
+        // Several system and preference changes land before SwiftUI renders a frame.
+        // Content and window must both settle on the final request.
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        try await withMountedProbe(.systemInheritance) { mounted in
+            for _ in 0 ..< 3 {
+                NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+                mounted.defaults.set(DesktopAppearance.light.rawValue, forKey: DesktopAppearance.storageKey)
+                NSApp.appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+                mounted.defaults.set(DesktopAppearance.dark.rawValue, forKey: DesktopAppearance.storageKey)
+                try await wait(mounted, phase: .explicitPreference, mode: .dark) {
+                    mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua &&
+                        mounted.observation.scheme == .dark
+                }
+                NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+                mounted.defaults.set(DesktopAppearance.dark.rawValue, forKey: DesktopAppearance.storageKey)
+                mounted.defaults.set(DesktopAppearance.system.rawValue, forKey: DesktopAppearance.storageKey)
+                NSApp.appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+                try await wait(mounted, phase: .returnToSystem, mode: .system) {
+                    mounted.window.appearance == nil &&
+                        mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua &&
+                        mounted.observation.scheme == .light
+                }
+            }
+        }
+    }
+
     func testExplicitLightSurvivesWindowAppearanceResetOnDarkSystem() async throws {
         let previous = NSApp.appearance
         defer { NSApp.appearance = previous }
@@ -443,9 +471,24 @@ final class DesktopDesignSystemTests: XCTestCase {
         let observation: Observation
         @Environment(\.colorScheme) private var scheme
         var body: some View {
+            // Record the value each update renders rather than accumulating change events:
+            // SwiftUI skips an onChange action that fires more than once in a frame, which
+            // would leave the observation behind the scheme the content actually renders.
             Text("Appearance observation").padding(24)
-                .onAppear { observation.scheme = scheme }
-                .onChange(of: scheme) { observation.scheme = scheme }
+                .background(SchemeRecorder(scheme: scheme, observation: observation))
+        }
+    }
+
+    private struct SchemeRecorder: NSViewRepresentable {
+        let scheme: ColorScheme
+        let observation: Observation
+
+        func makeNSView(context: Context) -> NSView {
+            NSView()
+        }
+
+        func updateNSView(_ view: NSView, context: Context) {
+            observation.scheme = scheme
         }
     }
 

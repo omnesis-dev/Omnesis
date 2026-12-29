@@ -2,6 +2,7 @@
   "references": [
     { "path": "evals/brain-tasks" },
     { "path": "evals/briefs" },
+    { "path": "evals/image-captions" },
     { "path": "evals/search" },
     { "path": "evals/speakers" },
     { "path": "evals/watch" },

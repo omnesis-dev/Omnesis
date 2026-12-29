@@ -1096,6 +1096,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         ${simulatorFails ? "exit 70" : 'echo "00000000-0000-0000-0000-000000000017"'}
       `,
       );
+      executable(
+        join(bin, "sqlite3"),
+        `
+        [[ "$1" == /simulator/Library/TCC/TCC.db && "$2" == *"client = 'dev.omnesis.sharefixture'" ]]
+        echo "full-access" >> "$TEST_CALLS"
+      `,
+      );
       executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
       executable(join(scripts, "ci/resolve-ios-packages.sh"), 'echo "packages" >> "$TEST_CALLS"');
       executable(
@@ -1126,6 +1133,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         fi
       `,
       );
+      executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
       executable(
         join(bin, "curl"),
         `
@@ -1137,7 +1145,6 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         echo '{"items":[{"id":"person"}]}'
       `,
       );
-      executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
       executable(
         join(bin, "xcodebuild"),
         `
@@ -1177,6 +1184,12 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       executable(
         join(bin, "xcrun"),
         `
+        if [[ "$1 $2" == "simctl bootstatus" ]]; then exit 0; fi
+        if [[ "$1 $2" == "simctl privacy" ]]; then
+          echo "$4-$5:$3:$6" >> "$TEST_CALLS"
+          exit 0
+        fi
+        if [[ "$1 $2" == "simctl getenv" ]]; then echo "/simulator"; exit 0; fi
         if [[ "$1 $2" == "simctl spawn" ]]; then
           [[ "$*" == *"category == \\"share\\""* ]]
           echo "share-log:$3" >> "$TEST_CALLS"
@@ -1285,6 +1298,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     discovered,
     "fixture:start",
     "start:300",
+    "grant-photos:00000000-0000-0000-0000-000000000017:dev.omnesis.sharefixture",
+    "full-access",
     // The live tests use a genuinely paired owner phone, which pins the certificate.
     "pair:ios:abcd12",
     "fixture:seed",
@@ -1487,6 +1502,11 @@ function bootstrap(failedFeature = "") {
       fi
     `,
     );
+    executable(
+      join(bin, "xcrun"),
+      'if [[ "$2" == privacy ]]; then echo "$4-$5:$3:$6" >> "$TEST_CALLS"; fi',
+    );
+    executable(join(bin, "sqlite3"), "exit 0");
     executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
     executable(join(bin, "xcodebuild"), 'echo xcodebuild >> "$TEST_CALLS"; exit 59');
     const result = spawnSync("bash", [join(scripts, "run-ios-e2e.sh")], {
@@ -1523,6 +1543,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       "lab:tasks",
       "lab:watches",
       "people",
+      "grant-photos:Fixture phone:dev.omnesis.sharefixture",
       "pair",
       "fixture:seed",
       "xcodebuild",

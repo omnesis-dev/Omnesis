@@ -65,6 +65,8 @@ export interface SearchPortFilters {
   documentTypes?: string[];
   dateFrom?: string;
   dateTo?: string;
+  /** Only documents that are pictures. */
+  imagesOnly?: boolean;
 }
 
 export interface SearchPortResult {
@@ -72,6 +74,8 @@ export interface SearchPortResult {
   query: string;
   durationMs: number;
   totalCandidates?: number;
+  /** What the model needs to know to read these results, when anything. */
+  note?: string;
   results: ReadonlyArray<DocRef>;
 }
 

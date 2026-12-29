@@ -3,7 +3,8 @@
 
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { docBodySchema, type ToolResult, type TrailEvent } from "@omnesis/core";
+import { captionText, withoutCaptionLabel } from "@omnesis/agent";
+import { CAPTION_LABEL, docBodySchema, type ToolResult, type TrailEvent } from "@omnesis/core";
 import { BROWSER_FIND_AGENT_RESULT_LIMIT, type FindSearchResult } from "./types.js";
 import type { RecordPort, ToolHandle, ToolPorts } from "@omnesis/agent";
 
@@ -211,6 +212,8 @@ export class BrowserFindEvidence {
 export function createBrowserResultsTool(options: {
   evidence: BrowserFindEvidence;
   ports: Pick<ToolPorts, "document" | "record">;
+  /** Whether a document's picture can carry a description to quote from. */
+  imageUnderstanding?: boolean;
   limit?: number;
   onResults(results: FindSearchResult[]): void;
 }): ToolHandle {
@@ -227,7 +230,9 @@ export function createBrowserResultsTool(options: {
       "Document destinations must be a retrieved document's source URL or an exact URL in its body. " +
       "For SQL results copy a rowIdentities reference; the destination must match a provider-declared stored row URL or its bound document. " +
       "Use the document or record title, or a verbatim stored text span; other titles fall back to the evidence title. " +
-      "A snippet must be a verbatim passage from the supporting document or stored row text. Omit it when the row has no useful text. Never invent URLs or evidence.",
+      "A snippet must be a verbatim passage from the supporting document" +
+      (options.imageUnderstanding ? ", its image description (`caption`)" : "") +
+      " or stored row text. Omit it when the row has no useful text. Never invent URLs or evidence.",
     schema: browserResultsSchema,
     async invoke(raw, context): Promise<ToolResult> {
       const parsed = browserResultsSchema.safeParse(raw);
@@ -342,7 +347,11 @@ export function createBrowserResultsTool(options: {
           };
         const parsedBody = docBodySchema.safeParse(matched.document);
         const content = parsedBody.success ? (parsedBody.data.content ?? "") : "";
-        if (item.snippet && !content.includes(item.snippet))
+        const described =
+          item.snippet !== undefined && !content.includes(item.snippet)
+            ? captionPassage(matched.document, item.snippet)
+            : undefined;
+        if (item.snippet && !content.includes(item.snippet) && described === undefined)
           return {
             kind: "error",
             code: "ungrounded_snippet",
@@ -357,7 +366,7 @@ export function createBrowserResultsTool(options: {
               : matched.ref.title?.slice(0, 512) || url,
           sourceUrl: url,
           sourceId: matched.ref.sourceId,
-          chunkText: item.snippet ?? content.slice(0, 600),
+          chunkText: described ?? item.snippet ?? content.slice(0, 600),
           sourceCreatedAt: parsedBody.success ? parsedBody.data.sourceCreatedAt : undefined,
           evidence: documents.flatMap((document) =>
             document
@@ -387,4 +396,12 @@ export function createBrowserResultsTool(options: {
       return { kind: "structured", resultType: "browser.results", data: { count: presented.size } };
     },
   };
+}
+
+/** A verbatim passage of the description of the document's picture, labelled as a model's words. */
+function captionPassage(document: unknown, snippet: string): string | undefined {
+  const passage = withoutCaptionLabel(snippet);
+  return passage !== "" && captionText(document)?.includes(passage)
+    ? `${CAPTION_LABEL} ${passage}`
+    : undefined;
 }

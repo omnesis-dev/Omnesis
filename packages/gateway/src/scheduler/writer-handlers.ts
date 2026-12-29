@@ -19,6 +19,7 @@ import {
   type NotificationDeliveryHealth,
   type SourceType,
   type MultiDeviceMode,
+  type ResyncContent,
   type SyncRemediation,
 } from "@omnesis/types";
 import { writeShare, type ShareWrite } from "../shares/storage.js";
@@ -144,6 +145,12 @@ import {
   skipNewNotes,
 } from "../brain/note-agent/storage.js";
 import { advanceOccWatermark } from "../data/occ-materialized.js";
+import {
+  hideReplacedCaptions,
+  setDocumentCaption,
+  touchDocumentCaptions,
+  type DocumentCaptionWrite,
+} from "../data/document-captions.js";
 import { deleteSourceItemsStep } from "../data/document-items.js";
 import {
   preparePendingSourcePage,
@@ -448,6 +455,12 @@ import {
   revokeSyncAttempt,
   resetMemberCursor,
   resetSourceCursors,
+  requestContentPass,
+  offerContentPass,
+  commitContentPass,
+  cancelContentPass,
+  type ContentPassCancel,
+  type ContentPassCommit,
   reserveActiveReauthReminder,
   releaseReauthReminder,
   type SourceStatsAggregation,
@@ -1043,12 +1056,33 @@ export const writerHandlers = {
     sourceId: string,
     deviceId: string,
     retainCursor = true,
+    askedContent?: ResyncContent,
   ): void => {
-    resetMemberCursor(db, sourceId, deviceId, retainCursor);
+    resetMemberCursor(db, sourceId, deviceId, retainCursor, askedContent);
   },
-  "db.resetSourceCursors": (db: Db, sourceId: string, memberRows: boolean): void => {
-    resetSourceCursors(db, sourceId, memberRows);
+  "db.resetSourceCursors": (
+    db: Db,
+    sourceId: string,
+    memberRows: boolean,
+    asked?: { content: ResyncContent; streamIds: readonly string[] },
+  ): void => {
+    resetSourceCursors(db, sourceId, memberRows, asked);
   },
+  "db.requestContentPass": (
+    db: Db,
+    sourceId: string,
+    streamIds: readonly string[],
+    content: ResyncContent,
+  ): void => requestContentPass(db, sourceId, streamIds, content),
+  "db.offerContentPass": (
+    db: Db,
+    streams: readonly { sourceId: string; streamId: string }[],
+    content: ResyncContent,
+  ): void => offerContentPass(db, streams, content),
+  "db.commitContentPass": (db: Db, commit: ContentPassCommit): boolean =>
+    commitContentPass(db, commit),
+  "db.cancelContentPass": (db: Db, sourceId: string, content: ResyncContent): ContentPassCancel =>
+    cancelContentPass(db, sourceId, content),
 
   "db.setSyncState": (
     db: Db,
@@ -1812,6 +1846,12 @@ export const writerHandlers = {
     usage: CognitionRunUsage,
     opts?: { countRun?: boolean },
   ): void => recordCognitionSpend(db, day, mechanism, modelId, usage, opts),
+  "captions.set": (db: Db, caption: DocumentCaptionWrite): boolean =>
+    setDocumentCaption(db, caption),
+  "captions.touch": (db: Db, after: string, limit: number): string | null =>
+    touchDocumentCaptions(db, after, limit),
+  "captions.hideReplaced": (db: Db, pictures: Array<{ documentId: string; etag: string }>): void =>
+    hideReplacedCaptions(db, pictures),
   // Open-loop / brief / notes mutations (the Brain's tool layer).
   "cognition.openLoopCreate": (
     db: Db,

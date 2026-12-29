@@ -15,14 +15,17 @@
  * deterministically instead of racing the wall clock.
  */
 
-import type { Logger } from "@omnesis/core";
+import { isPictureMimeType, type Logger } from "@omnesis/core";
 import type {
+  AttachedPicture,
   DocumentPreviewOffer,
   DocumentPreviewOutcome,
+  PictureRenderFn,
   ProviderHost,
   RenderedDocumentPreview,
   SourceAnalyticsAccess,
   SourceHost,
+  SourcePictures,
   SourcePreviewSink,
 } from "../source-host.js";
 
@@ -148,6 +151,35 @@ export function fakePreviewSink(): FakePreviewSink {
   };
 }
 
+/**
+ * The host's picture desk, recording what a source hands it.
+ *
+ * It keeps every picture unless `worthKeeping` says otherwise, and remembers
+ * which got a document without text, as the real one does.
+ */
+export interface FakePictures extends SourcePictures {
+  readonly considered: readonly AttachedPicture[];
+}
+
+export function fakePictures(
+  worthKeeping: (picture: AttachedPicture) => boolean = () => true,
+): FakePictures {
+  const considered: AttachedPicture[] = [];
+  const described = new Set<string>();
+  return {
+    considered,
+    consider(picture) {
+      considered.push(picture);
+      const describe =
+        isPictureMimeType(picture.mimeType) && picture.read !== "text" && worthKeeping(picture);
+      if (describe) described.add(picture.externalId);
+      else described.delete(picture.externalId);
+      return Promise.resolve(describe);
+    },
+    isDescribed: (externalId) => described.has(externalId),
+  };
+}
+
 export interface FakeHostOptions {
   /** Defaults to a temp-shaped path; supply a real one when the source writes. */
   stateDir?: string;
@@ -163,6 +195,9 @@ export interface FakeHostOptions {
   analytics?: SourceAnalyticsAccess;
   /** Pass `fakePreviewSink()` for a source that declares `documentPreviews`. */
   previews?: SourcePreviewSink;
+  /** Pass `fakePictures()` for a source that hands over the pictures it finds. */
+  pictures?: SourcePictures;
+  renderPicture?: PictureRenderFn;
 }
 
 /** Account-scoped services, for testing a provider's shared context. */
@@ -186,5 +221,7 @@ export function fakeSourceHost(options: FakeHostOptions = {}): SourceHost {
     includeAudioTypes: options.includeAudioTypes ?? false,
     analytics: options.analytics,
     previews: options.previews,
+    pictures: options.pictures,
+    renderPicture: options.renderPicture,
   };
 }
