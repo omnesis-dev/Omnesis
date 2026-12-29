@@ -51,10 +51,10 @@ final class PrivacyReviewCopyTests: XCTestCase {
         XCTAssertEqual(privacyReviewFindings(fallbackCause: .hardStop, findings: findings).count, 1)
     }
 
-    /// The gateway's full cause list decodes, and only the four causes that
-    /// mean the check never ran suppress its findings — the same four the
+    /// The gateway's full cause list decodes, and only the three causes that
+    /// mean the check never ran suppress its findings — the same three the
     /// portal and Android use, so no surface hides what the others show.
-    func testEveryReviewerFallbackCauseDecodesAndOnlyFourSuppressFindings() {
+    func testEveryReviewerFallbackCauseDecodesAndOnlyThreeSuppressFindings() {
         let decoded = [
             "not_configured", "request_failed", "context_window_exceeded", "output_truncated",
             "invalid_output", "low_confidence", "policy_requires_review", "hard_stop",
@@ -68,7 +68,7 @@ final class PrivacyReviewCopyTests: XCTestCase {
         let suppressing = decoded.filter { privacyReviewUnavailable($0) }
         XCTAssertEqual(
             suppressing,
-            [.notConfigured, .requestFailed, .invalidOutput, .lowConfidence]
+            [.notConfigured, .requestFailed, .invalidOutput]
         )
     }
 
@@ -96,6 +96,24 @@ final class PrivacyReviewCopyTests: XCTestCase {
             privacyPauseCopy(fallbackCause: .contextWindowExceeded, rationale: "Reviewer ran long.")
                 .message,
             "Reviewer ran long."
+        )
+    }
+
+    /// A check that ran but was not sure still found something: the owner sees
+    /// its findings and its own words, under a title that says so.
+    func testAnUnsureCheckKeepsItsFindingsAndSaysItWasNotSure() {
+        let findings = [finding(category: "schedule", disposition: .allow)]
+        XCTAssertEqual(
+            privacyReviewFindings(fallbackCause: .lowConfidence, findings: findings).count,
+            1
+        )
+        let copy = privacyPauseCopy(fallbackCause: .lowConfidence, rationale: "A date is unclear.")
+        XCTAssertEqual(copy.title, "The privacy check was not sure")
+        XCTAssertEqual(copy.message, "A date is unclear.")
+        XCTAssertTrue(copy.quotesTheReviewer)
+        XCTAssertEqual(
+            privacyPauseCopy(fallbackCause: .outputTruncated, rationale: "It ran long.").title,
+            "Automatic privacy check unavailable"
         )
     }
 

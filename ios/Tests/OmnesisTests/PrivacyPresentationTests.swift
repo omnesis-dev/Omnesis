@@ -190,6 +190,24 @@ final class PrivacyPresentationTests: XCTestCase {
         )
     }
 
+    func testDecisionCopySaysWhenTheCheckItselfWasTheTrouble() {
+        func refused(_ cause: PrivacyReviewFallbackCause) -> String {
+            privacyExchangeDecisionCopy(exchange(
+                outcome: .notShared,
+                approvalStatus: nil,
+                fallbackCause: cause,
+                denialReason: .approvalNotAvailable
+            ))
+        }
+        for cause in [PrivacyReviewFallbackCause.requestFailed, .outputTruncated] {
+            XCTAssertEqual(
+                refused(cause),
+                "Omnesis could not verify this automatically. Nothing was shared."
+            )
+        }
+        XCTAssertTrue(refused(.lowConfidence).hasPrefix("The privacy check was not sure enough"))
+    }
+
     func testSharedOutcomeWinsOverAContradictoryUnavailableApprovalReason() {
         let contradictory = exchange(
             outcome: .shared,
