@@ -1429,6 +1429,7 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
         payload,
         deps.cfg.excludedSources,
         deps.tasksEnabled !== false,
+        deps.clock(),
       );
       if (pair.status === "restricted")
         return "Time-overlap check unavailable. Do not act on this pair.";

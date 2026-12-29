@@ -51,6 +51,8 @@ export interface CollisionSweepDeps {
   reads?: CollisionSweepReads;
   writeGate: DailyEnqueuerWriteOps;
   clock: Clock;
+  /** Session boundary for recovering a lost final time-overlap claim. */
+  startedAt?: number;
   /** Minimum hours between sweeps. */
   getCadenceHours: () => number;
   /** Max collision-judge runs to enqueue per sweep. */
@@ -124,14 +126,18 @@ export async function runCollisionSweepPass(
         ? await reads.collisionTemporalCandidates({
             limit: maxPerSweep - enqueued,
             now,
+            ...(deps.startedAt !== undefined ? { startedAt: deps.startedAt } : {}),
             horizonDays: Math.max(1, deps.getTimeHorizonDays()),
           })
         : [];
     for (const c of timeCandidates) {
-      await deps.writeGate.enqueueCognitionRun(
+      const result = await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
           kind: "synthesis",
+          ...(c.abandonedRunId !== undefined && deps.startedAt !== undefined
+            ? { replaceAbandoned: { runId: c.abandonedRunId, startedAt: deps.startedAt } }
+            : {}),
           payload: {
             focus: "collision",
             temporalAnnotationIds: c.temporalAnnotationIds,
@@ -142,7 +148,7 @@ export async function runCollisionSweepPass(
         },
         now,
       );
-      enqueued += 1;
+      if (result.outcome !== "deferred") enqueued += 1;
     }
     const overflow = candidates[immediate.length];
     if (overflow && enqueued < maxPerSweep) await enqueueLoop(overflow);

@@ -230,6 +230,17 @@ describe("the collision sweep task", () => {
     ]);
   });
 
+  test("the temporal reader distinguishes this session's start from the sweep clock", async () => {
+    const reads = stubReads({});
+    let now = NOW;
+    const task = collisionTask({ reads, clock: () => now });
+    now += 2 * HOUR;
+    await task.run(undefined, taskCtx);
+    expect(reads.collisionTemporalCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({ startedAt: NOW, now }),
+    );
+  });
+
   test("loop joins at the cap leave no read for the temporal arm", async () => {
     const task = collisionTask({ maxPerSweep: 1, reads: stubReads({ loops: [loopCandidate] }) });
     await task.run(undefined, taskCtx);

@@ -541,10 +541,12 @@ export class BrainBench {
    * Restart with the saved virtual instant in place before maintenance starts.
    * Rewinding after boot could strand admissions due at the newer boot clock.
    */
-  async restartGateway(): Promise<void> {
+  async restartGateway(
+    options: { signal?: "SIGTERM" | "SIGKILL"; whileStopped?: () => void } = {},
+  ): Promise<void> {
     if (this.virtualClock && this.lastClockSet !== null)
       this.gatewayEnvironment.OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS = String(this.lastClockSet);
-    await this.harness.restartGateway();
+    await this.harness.restartGateway(options);
     this.db?.close();
     this.db = null;
   }

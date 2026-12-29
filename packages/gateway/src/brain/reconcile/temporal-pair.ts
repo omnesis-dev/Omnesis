@@ -22,6 +22,7 @@ export function temporalPair(
   payload: CognitionSynthesisRunPayload,
   excluded: readonly string[],
   tasksEnabled: boolean,
+  now: number,
 ): Pair {
   const ids = payload.temporalAnnotationIds;
   if (!ids || ids.length !== 2 || ids[0] === ids[1]) return { status: "stale" };
@@ -31,6 +32,9 @@ export function temporalPair(
     if (
       !a ||
       !b ||
+      // Planning includes the last millisecond shared by both entries.
+      // After it, even a restricted pair can settle without reading proof.
+      Math.min(a.intervalEndMs, b.intervalEndMs) < now ||
       a.intervalEndMs < b.intervalStartMs ||
       b.intervalEndMs < a.intervalStartMs ||
       (payload.temporalVersions &&

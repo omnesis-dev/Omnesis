@@ -522,6 +522,12 @@ pass's enqueues already landed. `drainUntilQuiet` returns as soon as the QUEUE i
 which can be before an enqueuer has ticked at all, so "advance the clock, sleep, assert
 nothing new" proves nothing. Gate on the marker instead.
 
+`brain-temporal-recovery.e2e.test.ts` holds the fifth attempt of an overlap
+review through a sweep, then uses `bench.restartGateway({ signal: "SIGKILL",
+whileStopped })` to interrupt the synthetic gateway and release the reply.
+The next sweep replaces that claim once. An overlap with excluded evidence
+waits until the shared interval ends and settles without a puppet call.
+
 `drainUntilQuiet` polls `/admin/brain/pulse` and the durable maintenance buffers.
 Run settlement or a change in maintenance phases, input generations, batch revisions
 or cascade cursors resets its stall timer, even when the pending total is unchanged.

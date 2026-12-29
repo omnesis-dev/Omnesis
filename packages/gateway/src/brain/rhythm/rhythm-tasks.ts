@@ -448,6 +448,7 @@ export function createCognitionRhythmTasks(
         const result = await runWithPriority("background", () =>
           runCollisionSweepPass({
             db: opts.db,
+            startedAt,
             ...(opts.collisionReads ? { reads: opts.collisionReads } : {}),
             writeGate: opts.writeGate,
             clock,

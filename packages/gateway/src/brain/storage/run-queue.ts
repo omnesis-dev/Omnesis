@@ -159,6 +159,8 @@ export interface EnqueueCognitionRunInput {
   maxDeferMs?: number;
   /** Decay only. Exclusive start time of the current gateway session. */
   decaySessionStart?: number;
+  /** Replace only this abandoned claim. A changed queue row defers the enqueue. */
+  replaceAbandoned?: { runId: string; startedAt: number };
   /**
    * How a loop-scoped `time_based` check resolves a collision with a
    * pending, never-claimed check for the same loop on the same UTC day.
@@ -175,17 +177,17 @@ export type ScheduleConflictPolicy = "refuse" | "merge" | "add";
 /**
  * `inserted` — a new row was created. `folded` — a pending row with the
  * same dedupe key existed; its payload (and schedule) were replaced and its
- * id is returned instead of the input's. `deferred` — a decay sweep
- * reached a check during its claim. Its current schedule stays intact,
- * and the next sweep must reconcile the successor after settlement.
+ * id is returned instead of the input's. `deferred` — a decay check is
+ * still running or the observed abandoned claim no longer qualifies.
+ * No work changed. A later sweep can reconcile the live state.
  * `merged` — a loop-scoped
  * `time_based` check joined the pending same-loop, same-day check: that
  * row's instruction now carries both, and its id and schedule are returned.
  * `refused` — the same collision, but nothing was written: either no policy
  * resolved it (`pending_check`) or a merge would push the stored instruction
  * past `SCHEDULED_INSTRUCTION_MAX_CHARS` (`instruction_full`). Every outcome
- * reports `nextAttemptAt` — the time the run the call landed on (or collided
- * with) will actually be claimable, never an echo of the request.
+ * reports `nextAttemptAt` for the affected queue row. If a deferred
+ * replacement finds no pending row it returns the observation time.
  */
 export type EnqueueCognitionRunResult =
   | { outcome: "inserted" | "folded" | "merged" | "deferred"; runId: string; nextAttemptAt: number }
@@ -264,6 +266,10 @@ export function enqueueCognitionRun(
   input: EnqueueCognitionRunInput,
   now: number,
 ): EnqueueCognitionRunResult {
+  if (input.replaceAbandoned) {
+    const { replaceAbandoned, ...fresh } = input;
+    return replaceAbandonedClaim(db, fresh, replaceAbandoned, now);
+  }
   const nextAttemptAt = input.notBefore ?? now;
   if (input.dedupeKey !== undefined) {
     const existing = getPendingRunByDedupeKey(db, input.dedupeKey);
@@ -299,22 +305,12 @@ export function enqueueCognitionRun(
             existing.attempts < DEFAULT_COGNITION_RUN_MAX_ATTEMPTS
           )
             return defer;
-          // A final attempt lost before this session will never be claimed
-          // again. Never reap a long-running check in this session. Failure
-          // and replacement commit together, including on insert conflicts.
-          const claimedBefore = decayRecoveryCutoff(input.decaySessionStart, now);
-          if (existing.lastAttemptAt > claimedBefore) return defer;
-          return db.transaction((): EnqueueCognitionRunResult => {
-            if (
-              !failExhaustedCognitionRun(db, existing.id, {
-                maxAttempts: DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
-                claimedBefore,
-                now,
-              })
-            )
-              return defer;
-            return enqueueCognitionRun(db, input, now);
-          })();
+          return replaceAbandonedClaim(
+            db,
+            input,
+            { runId: existing.id, startedAt: input.decaySessionStart },
+            now,
+          );
         }
       }
       // A fold replaces the pending payload. The waker computes it from a read
@@ -1403,8 +1399,48 @@ export function cancelScheduledRunsForLoop(db: Db, loopId: string): number {
     .run(loopId, loopId).changes;
 }
 
-function decayRecoveryCutoff(startedAt: number, now: number): number {
+/** A final claim in the current session stays protected regardless of age. */
+export function abandonedClaimCutoff(startedAt: number, now: number): number {
   return Math.min(startedAt - 1, now - COGNITION_RUN_STALE_MS);
+}
+
+/** Recheck on the writer. A stale reader must never fold into a successor
+ * or recreate a run that settled before the write. Failure and replacement
+ * commit together, including on insert conflicts. */
+function replaceAbandonedClaim(
+  db: Db,
+  input: EnqueueCognitionRunInput,
+  claim: NonNullable<EnqueueCognitionRunInput["replaceAbandoned"]>,
+  now: number,
+): EnqueueCognitionRunResult {
+  return db.transaction((): EnqueueCognitionRunResult => {
+    const key = input.dedupeKey;
+    if (key === undefined) throw new Error("Claim recovery requires a dedupe key");
+    const current = getPendingRunByDedupeKey(db, key);
+    if (
+      !current ||
+      current.id !== claim.runId ||
+      current.kind !== input.kind ||
+      current.lastAttemptAt === null ||
+      current.lastAttemptAt < current.nextAttemptAt ||
+      !failExhaustedCognitionRun(db, current.id, {
+        maxAttempts: DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+        claimedBefore: abandonedClaimCutoff(claim.startedAt, now),
+        now,
+      })
+    )
+      return {
+        outcome: "deferred",
+        runId: current?.id ?? claim.runId,
+        nextAttemptAt: current?.nextAttemptAt ?? now,
+      };
+    const result = enqueueCognitionRun(db, input, now);
+    // Ordinary inserts tolerate duplicate ids. Recovery must actually add a
+    // successor, otherwise leave the abandoned row available for retry.
+    if (result.outcome !== "inserted" || getPendingRunByDedupeKey(db, key)?.id !== input.id)
+      throw new Error("Abandoned claim replacement was not inserted");
+    return result;
+  })();
 }
 
 /** An abandoned final claim needs a new schedule even without a loop edit. */
@@ -1428,7 +1464,7 @@ export function pendingDecaySchedules(
     )
     .all(
       DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
-      startedAt === undefined ? null : decayRecoveryCutoff(startedAt, now),
+      startedAt === undefined ? null : abandonedClaimCutoff(startedAt, now),
       prefix,
       prefix + "\u{10ffff}",
     );

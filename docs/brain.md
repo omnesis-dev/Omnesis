@@ -2778,8 +2778,14 @@ A collision sweep shares capacity between related loops and overlapping
 time entries. It reserves a place for a time pair when both queues are busy.
 With one slot, priority alternates by cadence period. The job binds both
 annotation revisions and rechecks the interval and source visibility before
-showing the pair. A vanished or changed pair can settle without inference.
-Restricted evidence defers review. Editing either entry permits a fresh check.
+showing the pair. Restricted evidence defers review only through the last
+millisecond shared by both entries. A vanished, changed or expired pair can
+settle without inference. Editing either entry permits a fresh check.
+
+If the gateway stopped during the final allowed attempt, a later sweep can
+replace that attempt while the overlap is still relevant. The claim must
+predate this session and be at least an hour old. The writer checks the same
+pending run again and records its failure and replacement together.
 
 An overlap by itself says nothing about whether the owner has a conflict.
 The agent checks the window and supporting sources. A versioned pair needs a

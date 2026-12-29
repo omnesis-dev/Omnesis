@@ -31,6 +31,7 @@
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { deadlineDueDay } from "../deadlines.js";
 import { SYNTHESIS_DEDUPE_PREFIX } from "../run-payloads.js";
+import { abandonedClaimCutoff, DEFAULT_COGNITION_RUN_MAX_ATTEMPTS } from "../storage/run-queue.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -303,7 +304,8 @@ const TEMPORAL_ANNOTATION_MAX_SPAN_DAYS = 35;
 
 /**
  * Overlapping pairs of the forward window's fine-grained live entries, soonest
- * overlap first. Binds: now, horizon end, max span, limit. The window CTE
+ * overlap first. Binds: now, horizon end, max span, abandoned claim cutoff,
+ * limit. A null cutoff protects every pending run. The window CTE
  * seeks `idx_temporal_annotations_end` (pinned, and asserted by a plan test):
  * without it the planner may walk every entry by start time, and pairing that
  * walk is quadratic in the whole history.
@@ -318,22 +320,30 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
        AND (interval_end_ms - interval_start_ms) <= ?
   )
   SELECT a.id AS a_id, b.id AS b_id, a.revision AS a_version, b.revision AS b_version,
+         p.id AS abandoned_run_id,
          MAX(a.interval_start_ms, b.interval_start_ms) AS overlap_start,
          MIN(a.interval_end_ms, b.interval_end_ms) AS overlap_end
     FROM window_entries a
     JOIN window_entries b ON a.id < b.id
+    LEFT JOIN cognition_runs p INDEXED BY idx_cognition_runs_pending_dedupe
+      ON p.status='pending' AND p.kind='synthesis'
+     AND p.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
+     AND json_extract(p.payload_json,'$.temporalVersions[0]')=a.revision
+     AND json_extract(p.payload_json,'$.temporalVersions[1]')=b.revision
    WHERE a.interval_start_ms <= b.interval_end_ms
      AND a.interval_end_ms >= b.interval_start_ms
+     AND (p.id IS NULL OR (p.attempts >= ${DEFAULT_COGNITION_RUN_MAX_ATTEMPTS}
+          AND p.last_attempt_at >= p.next_attempt_at AND p.last_attempt_at <= ?))
      AND NOT EXISTS (
        SELECT 1 FROM temporal_annotation_documents da
          JOIN temporal_annotation_documents dbx ON dbx.document_id = da.document_id
         WHERE da.annotation_id = a.id AND dbx.annotation_id = b.id
      )
      AND NOT EXISTS (
-       SELECT 1 FROM cognition_runs r
-        WHERE r.kind = 'synthesis' AND r.status IN ('pending','completed')
+       SELECT 1 FROM cognition_runs r INDEXED BY idx_cognition_runs_dedupe
+        WHERE r.kind = 'synthesis' AND r.status = 'completed'
           AND r.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
-          AND (r.status='pending' OR r.completed_at >= MAX(a.updated_at, b.updated_at))
+          AND r.completed_at >= MAX(a.updated_at, b.updated_at)
           AND json_extract(r.payload_json,'$.temporalVersions[0]')=a.revision
           AND json_extract(r.payload_json,'$.temporalVersions[1]')=b.revision
      )
@@ -341,6 +351,8 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
    LIMIT ?`;
 
 export interface TemporalAnnotationCollisionCandidate {
+  /** Writer guard only. Never part of the synthesis payload. */
+  abandonedRunId?: string;
   /** The overlapping annotations (2 ids), sorted — a stable identity for the pair. */
   temporalAnnotationIds: string[];
   temporalVersions: [number, number];
@@ -349,6 +361,8 @@ export interface TemporalAnnotationCollisionCandidate {
 }
 
 export interface FindTemporalAnnotationCollisionCandidatesOptions {
+  /** Without a known session boundary no pending claim can be recovered. */
+  startedAt?: number;
   /** Max candidate pairs returned (soonest overlap first). */
   limit: number;
   /** Clock reading for the forward horizon. */
@@ -370,6 +384,8 @@ export interface FindTemporalAnnotationCollisionCandidatesOptions {
  * carry no schedulable tension; pairs sharing a source document are the
  * SAME event seen twice (reconcile's problem, not a collision); pairs the
  * judge already settled re-enter only when an entry was updated since.
+ * A pending review of these versions keeps its place unless its final
+ * attempt was abandoned before this session and has aged out.
  */
 export function findTemporalAnnotationCollisionCandidates(
   db: Db,
@@ -391,19 +407,27 @@ export function findTemporalAnnotationCollisionCandidates(
   // sorted dedupe suffix.
   const rows = db
     .prepare<
-      [number, number, number, number],
+      [number, number, number, number | null, number],
       {
         a_id: string;
         b_id: string;
+        abandoned_run_id: string | null;
         a_version: number;
         b_version: number;
         overlap_start: number;
         overlap_end: number;
       }
     >(TEMPORAL_COLLISION_PAIRS_SQL)
-    .all(now, horizonEndMs, maxSpanMs, limit);
+    .all(
+      now,
+      horizonEndMs,
+      maxSpanMs,
+      opts.startedAt === undefined ? null : abandonedClaimCutoff(opts.startedAt, now),
+      limit,
+    );
 
   return rows.map((r) => ({
+    ...(r.abandoned_run_id !== null ? { abandonedRunId: r.abandoned_run_id } : {}),
     temporalAnnotationIds: [r.a_id, r.b_id],
     temporalVersions: [r.a_version, r.b_version],
     matchedBy: [`time-overlap:${utcDay(r.overlap_start)}..${utcDay(r.overlap_end)}`],

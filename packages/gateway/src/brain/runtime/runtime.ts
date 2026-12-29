@@ -799,16 +799,18 @@ export async function createCognitionRuntime(
       const collision =
         run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
       if (collision?.focus === "collision" && collision.temporalAnnotationIds?.length) {
+        const now = clock();
         const pair = temporalPair(
           deps.db,
           collision,
           excludedSources(),
           labFeatureEnabled(deps.db, "tasks"),
+          now,
         );
         if (pair.status === "stale") return "complete";
         if (pair.status === "restricted") {
           const hours = Math.max(1, deps.getSettings().collision.cadenceHours);
-          return { deferUntil: clock() + hours * 3_600_000 };
+          return { deferUntil: now + hours * 3_600_000 };
         }
       }
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;

@@ -50,7 +50,7 @@ afterEach(() => {
     if (existsSync(path + suffix)) unlinkSync(path + suffix);
 });
 
-function runtime() {
+function runtime(clock = () => NOW) {
   return createCognitionRuntime({
     db,
     writeGate: directWriteGate(db),
@@ -58,7 +58,7 @@ function runtime() {
     syncStatus: {} as unknown as CognitionRuntimeDeps["syncStatus"],
     analyticsDb: {} as unknown as CognitionRuntimeDeps["analyticsDb"],
     getSettings: () => resolveBrainSettings({ excludedSources }),
-    clock: () => NOW,
+    clock,
     log,
   });
 }
@@ -68,6 +68,47 @@ function run(kind: ClaimedCognitionRun["kind"], payload: unknown): ClaimedCognit
 }
 
 describe("runs queued for an excluded subject", () => {
+  test("a restricted pair stops waiting immediately after its inclusive overlap ends", async () => {
+    const day = 86_400_000;
+    for (const [id, offset] of [
+      ["ta_late", 8],
+      ["ta_early", 7],
+    ] as const)
+      insertTemporalAnnotation(
+        db,
+        {
+          id,
+          intervalStartMs: NOW + offset * day,
+          intervalEndMs: NOW + (offset + 2) * day - 1,
+          precision: "range",
+          canonical: null,
+          sentence: "Workshop reservation",
+          createdByRun: "run_seed",
+          documentIds: id === "ta_late" ? ["doc-session"] : ["doc-mail"],
+        },
+        NOW,
+      );
+    const pair = run("synthesis", {
+      focus: "collision",
+      temporalAnnotationIds: ["ta_early", "ta_late"],
+      temporalVersions: [1, 1],
+    });
+    let now = NOW + 9 * day - 1;
+    const rt = await runtime(() => now);
+    expect(await rt.preflight!(pair)).toEqual({ deferUntil: now + day });
+    excludedSources = [];
+    expect(await rt.preflight!(pair)).toBe("continue");
+    expect(await rt.promptBuilder(pair)).toContain("Workshop reservation");
+    // Time can advance after admission, even if neither revision changed.
+    now++;
+    expect(await rt.promptBuilder(pair)).not.toContain("Workshop reservation");
+    expect(await rt.preflight!(pair)).toBe("complete");
+    excludedSources = ["codex"];
+    expect(await rt.preflight!(pair)).toBe("complete");
+    now = NOW + 120 * day;
+    expect(await rt.preflight!(pair)).toBe("complete");
+  });
+
   test("a restricted collision waits for readmission and rechecks evidence and revisions before rendering", async () => {
     for (const id of ["ta_one", "ta_two"])
       insertTemporalAnnotation(
