@@ -102,7 +102,7 @@ internal sealed class WinViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events) => new TimelineItemView(events, kit);
 
-    public INodeView<QuotationProps> Quotation() => new QuotationView();
+    public INodeView<QuotationProps> Quotation(QuotationEvents events) => new QuotationView(events);
 
     public INodeView<LandingProps> Landing() => new LandingView();
 

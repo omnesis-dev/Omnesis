@@ -674,6 +674,42 @@ describe("the sources of an answer", () => {
     ]);
   });
 
+  it("open the web addresses written in a quotation and its note", async () => {
+    await begin();
+    await say("Here.");
+    cite(
+      "video",
+      {},
+      {
+        quote: "Watch https://example.com/video.",
+        note: "Saved from www.example.org",
+      },
+    );
+    await finish();
+    const quotation = kinds("quotation")[0]!;
+    expect(quotation.props.spans).toEqual([
+      { text: "Watch " },
+      { text: "https://example.com/video", link: "https://example.com/video" },
+      { text: "." },
+    ]);
+    expect(quotation.props.noteSpans).toEqual([
+      { text: "Saved from " },
+      { text: "www.example.org", link: "https://www.example.org" },
+    ]);
+    ui.runtime.receive({
+      type: "event",
+      seq: 99,
+      node: quotation.id,
+      name: "link",
+      value: "https://example.com/video",
+    });
+    await ui.settle();
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "openUrl",
+      params: { url: "https://example.com/video" },
+    });
+  });
+
   it("copies an answer and says so", async () => {
     await begin();
     await say("In **May**.");

@@ -78,6 +78,37 @@ describe("timeline source action", () => {
     expect(host.querySelector(".graph-debug-event-child .graph-debug-event-doc").getAttribute("href")).toBe("/portal/doc/doc-attachment");
   });
 
+  test("opens web addresses in quotes, notes and record fields in a new tab", () => {
+    const event = (documentId, documentType) => ({
+      at: null, kind: "document", people: [], doc: { ...documentRef, documentId, documentType },
+    });
+    const annotations = (id) => ({
+      note: `Note https://example.com/${id}/note`,
+      quotes: [{ quote: `Watch https://example.com/${id}/quote.`, note: `Why https://example.com/${id}/why` }],
+    });
+    render(h(TimelineColumn, {
+      events: [
+        event("note", "note"),
+        event("chat", "conversation"),
+        { at: null, kind: "record", record: {
+          recordKey: "record-example", title: "Saved page", sourceId: "example-web:account",
+          keyFields: [{ label: "Address", value: "https://example.com/record" }, { label: "Visits", value: 3 }],
+        } },
+      ],
+      annotations: { byDoc: { note: annotations("note"), chat: annotations("chat") } },
+    }), host);
+    const links = [...host.querySelectorAll(".graph-debug-event-annotation a, dd a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      ...["note", "chat"].flatMap((id) => ["note", "quote", "why"].map((part) => `https://example.com/${id}/${part}`)),
+      "https://example.com/record",
+    ]);
+    expect(links.every((link) => link.getAttribute("target") === "_blank" && link.getAttribute("rel") === "noopener noreferrer")).toBe(true);
+    expect(host.querySelector("blockquote").textContent).toBe("Watch https://example.com/note/quote.");
+    expect(host.querySelectorAll("dd")[1].textContent).toBe("3");
+    links[0].click();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
   test("leaves record-only citations without a fabricated source action", () => {
     render(h(TimelineColumn, {
       events: [{ at: null, kind: "record", record: { recordKey: "record-example", title: "Activity total", sourceId: "example-activity:account" } }],

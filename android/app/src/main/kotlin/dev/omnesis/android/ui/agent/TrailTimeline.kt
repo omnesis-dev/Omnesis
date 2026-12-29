@@ -965,7 +965,7 @@ private fun TrailRecordKeyFields(keyFields: List<AgentTrailRecordKeyField>) {
                     modifier = Modifier.weight(0.4f, fill = false),
                 )
                 Text(
-                    field.value ?: "—",
+                    linkedText(field.value ?: "—", OmTheme.colors.accent),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                     color = OmTheme.colors.textSecondary,
                     modifier = Modifier.weight(0.6f),
@@ -1031,7 +1031,7 @@ private fun BarQuoteAnnotation(entry: AgentQuoteEntry) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    entry.quote,
+                    linkedText(entry.quote, OmTheme.colors.accent),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontStyle = FontStyle.Italic),
                     color = OmTheme.colors.textSecondary,
                 )
@@ -1092,7 +1092,7 @@ private fun BubbleBody(entry: AgentQuoteEntry, authorColors: Map<String, Color>)
             )
         }
         Text(
-            entry.quote,
+            linkedText(entry.quote, OmTheme.colors.accent),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
             color = OmTheme.colors.textPrimary,
         )
@@ -1115,7 +1115,7 @@ private fun AnnotationNoteLabel(
             modifier = Modifier.size(8.dp).padding(top = 2.dp).alpha(0.5f),
         )
         Text(
-            text,
+            linkedText(text, OmTheme.colors.accent),
             style = MaterialTheme.typography.bodySmall.copy(
                 fontSize = fontSize,
                 fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
