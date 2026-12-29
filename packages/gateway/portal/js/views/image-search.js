@@ -124,7 +124,7 @@ function usePushedSources() {
  * `keepsDescriptions` says the gateway writes descriptions, which outlive the
  * copies they came from; `describes` that a model is chosen for them.
  */
-export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false, describes = false }) {
+export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false, describes = false, imageCaptions = null }) {
   const { status, failed, refresh } = imageSearch;
   const [asking, setAsking] = useState(null); // null | { kind: "reembed" } | { kind: "delete", source }
   const [busy, setBusy] = useState(false);
@@ -172,7 +172,7 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null, keeps
       : html`<${Status} status=${status} assignmentReason=${assignmentReason} busy=${busy} onReembed=${() => setAsking({ kind: "reembed" })} />`}
     ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
     <${Copies} status=${status} busy=${busy} headingRef=${copiesHeading} onDelete=${(source) => setAsking({ kind: "delete", source })} />
-    <${OlderPictures} imageSearch=${imageSearch} modelChosen=${status.state !== "off" || describes} />
+    <${OlderPictures} imageSearch=${imageSearch} imageCaptions=${imageCaptions?.status} modelChosen=${status.state !== "off" || describes} />
     ${status.olderPictures ? null : html`<p class="cap-detail-hint">${t("settings.models.image.phonePhotos")}</p>`}
     <${ConfirmModal}
       open=${asking !== null}

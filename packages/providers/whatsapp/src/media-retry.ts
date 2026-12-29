@@ -50,6 +50,52 @@ export function buildMediaRetryContext(
  */
 const TERMINAL_MEDIA_STATUS = new Set([404, 410, 412]);
 
+/**
+ * The status WhatsApp's CDN answers for an address whose signature has expired.
+ * The file itself may still be on the phone, which uploads it again when asked.
+ * Baileys asks only after a 404 or 410.
+ */
+const EXPIRED_ADDRESS_STATUS = 403;
+
+/** How long the phone has to answer. One that is on and connected does within seconds. */
+const PHONE_ANSWER_TIMEOUT_MS = 20_000;
+
+/** The phone was asked to upload a file again and did not answer in time. */
+export class PhoneSilentError extends Error {
+  constructor() {
+    super("the phone did not answer");
+  }
+}
+
+/**
+ * Run `download`, and when the address of `message` has expired, ask the phone
+ * to upload the file again and run it once more on the message it answers with.
+ */
+export async function downloadAskingPhone<T>(
+  message: WAMessage,
+  ctx: MediaRetryContext | undefined,
+  download: (message: WAMessage) => Promise<T>,
+): Promise<T> {
+  try {
+    return await download(message);
+  } catch (error) {
+    if (!ctx || mediaErrorStatus(error) !== EXPIRED_ADDRESS_STATUS) throw error;
+    return await download(await answerOfPhone(ctx.reuploadRequest(message)));
+  }
+}
+
+async function answerOfPhone<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const silence = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PhoneSilentError()), PHONE_ANSWER_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([answer, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function mediaErrorStatus(err: unknown): number | undefined {
   if (err && typeof err === "object") {
     const e = err as { output?: { statusCode?: number }; statusCode?: number };

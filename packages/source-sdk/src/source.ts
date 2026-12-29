@@ -143,6 +143,8 @@ export interface ContentPassPage {
   seen: number;
   /** How many of them could not be read, and are not tried again by this pass. */
   failed?: number;
+  /** Of the failed ones, how many no later pass can read either: the service no longer has them. */
+  gone?: number;
   /**
    * The service asked to wait: with `hasMore`, the rest is read in a later
    * sync. The page's documents count, and `cursor` may stay where it was.

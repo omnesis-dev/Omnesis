@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Se vuelve a leer todo en busca de PDF",
   "sources.pass.pdfsKept": "Los PDF ya obtenidos se conservan.",
   "sources.pass.pdfsUnread": { one: "No se pudo obtener {failed} PDF.", other: "No se pudieron obtener {failed} PDF." },
+  "sources.pass.pdfsGone": { one: "{gone} PDF ya no está disponible.", other: "{gone} PDF ya no están disponibles." },
   "sources.pass.stopAria": "Detener «{content}» para {source}",
   "sources.pass.againAria": "Reintentar «{content}» para {source}",
   "sources.notices.problem": {

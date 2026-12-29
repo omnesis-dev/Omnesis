@@ -94,6 +94,7 @@ describe("image descriptions", () => {
     );
     expect(ui.get("image-descriptions-describe-existing").props).toMatchObject({
       title: "Describe the 1,240 existing pictures too",
+      subtitle: "Without this, only new pictures are described.",
       value: true,
     });
     expect(ui.text()).not.toContain("A paid service charges");
@@ -111,6 +112,23 @@ describe("image descriptions", () => {
         },
       },
     ]);
+  });
+
+  it("say where the existing pictures come from, each source once, when the library knows", async () => {
+    tests.library.on("GET", "/portal/source-meta.json", {
+      photos: { label: "Photos" },
+      mail: { label: "Mail" },
+    });
+    const { ui, page } = await open(
+      { ...off, sources: ["photos:a@example.com", "photos:b@example.com", "mail:a@example.com"] },
+      false,
+    );
+    await page();
+    await ui.act(`model-backend-${ROLE}`, "change", "studio");
+    await ui.act(`model-choice-${ROLE}-studio/see`);
+    expect(ui.get("image-descriptions-describe-existing").props.subtitle).toBe(
+      "They come from Photos and Mail.\nWithout this, only new pictures are described.",
+    );
   });
 
   it("name who receives the pictures before a service is used", async () => {
@@ -282,9 +300,12 @@ describe("image descriptions", () => {
       sources: [{ sourceId: PHOTOS, images: 2, bytes: 900 }],
       olderPictures: [{ sourceId: PHOTOS, state: "offered" }],
     });
-    const { app, ui, page } = await open(state());
+    const { app, ui, page } = await open(state({ recipient: "ai.example.com" }));
     await page();
     expect(ui.find(`older-pictures-start-${PHOTOS}`)).toBeDefined();
+    expect(ui.get("older-pictures").props.description).toContain(
+      "Fetched pictures are sent to ai.example.com, like new ones.",
+    );
     expect(ui.get("model-choice-image-captioner-none").props.subtitle).toBe(
       "If you turn this off, new pictures get no description. Descriptions already written stay.",
     );

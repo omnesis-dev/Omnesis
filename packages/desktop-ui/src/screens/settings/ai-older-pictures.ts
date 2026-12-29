@@ -6,7 +6,13 @@ import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
-import { KEEPS_EVERYTHING, LONG_READ, MAY_MISS_INLINE, WHOLE_SOURCE } from "../older-content.js";
+import {
+  KEEPS_EVERYTHING,
+  LONG_READ,
+  MAY_MISS_CLOUD,
+  MAY_MISS_INLINE,
+  WHOLE_SOURCE,
+} from "../older-content.js";
 import { Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -21,6 +27,8 @@ export const olderPictures = z.looseObject({
   added: z.number().default(0),
   /** How many could not be read. */
   failed: z.number().default(0),
+  /** Of the failed ones, how many no later reading can fetch either. */
+  gone: z.number().default(0),
   /** Why it stopped before the end, from a library that says so. */
   reason: z.string().nullish(),
   /** The source is paused, so nothing goes on until it is resumed. */
@@ -32,6 +40,10 @@ type Pass = z.infer<typeof olderPictures>;
 const ACTIVE = new Set(["waiting", "running"]);
 export const isReading = (passes: readonly Pass[] | null | undefined): boolean =>
   passes?.some(({ state }) => ACTIVE.has(state)) === true;
+
+/** Names as English lists them, each once: "a, b, and c". */
+export const listed = (names: readonly string[]): string =>
+  new Intl.ListFormat("en").format(new Set(names));
 
 /** Whose it is, where the library knows more than one place to collect from. */
 export function accountOf(app: App, sourceId: string): string | undefined {
@@ -66,9 +78,13 @@ export class OlderPictures extends Model {
 
   /**
    * Nothing for a library that cannot read pictures again on their own. `read`: a model reads
-   * pictures, so what arrives is dealt with by itself.
+   * pictures, so what arrives is dealt with by itself. `recipients`: the outside services doing so.
    */
-  render(passes: readonly Pass[] | null | undefined, read: boolean): Children {
+  render(
+    passes: readonly Pass[] | null | undefined,
+    read: boolean,
+    recipients: readonly string[],
+  ): Children {
     if (!passes) return undefined;
     return ui.group(
       {
@@ -81,7 +97,11 @@ export class OlderPictures extends Model {
                 read
                   ? "New pictures are included automatically. Pictures from before need to be fetched again from each source."
                   : "Fetching older pictures gives them a small copy. They become searchable or described once you choose a model."
-              } ${KEEPS_EVERYTHING}`,
+              } ${KEEPS_EVERYTHING}${
+                recipients.length > 0
+                  ? ` Fetched pictures are sent to ${listed(recipients)}, like new ones.`
+                  : ""
+              }`,
             }
           : {}),
       },
@@ -99,7 +119,8 @@ export class OlderPictures extends Model {
     const { sourceId, state } = pass;
     const { name, icon } = sourceIdentity(this.#app, sourceId);
     const active = ACTIVE.has(state);
-    const unread = active ? 0 : pass.failed;
+    const gone = active ? 0 : pass.gone;
+    const unread = active ? 0 : Math.max(0, pass.failed - gone);
     const finished = state === "done" && unread === 0;
     const startable = !active && !finished;
     // A source read again in full goes on to the end: the library refuses to stop it.
@@ -108,6 +129,7 @@ export class OlderPictures extends Model {
       accountOf(this.#app, sourceId),
       this.#progress(pass),
       unread > 0 && `${this.#pictures(unread)} could not be fetched.`,
+      gone > 0 && `${this.#pictures(gone)} ${gone === 1 ? "is" : "are"} no longer available.`,
       active && wholeSource && "This source is read in one go and can’t be stopped.",
       // What to know before starting, said again when it can be started again.
       startable && wholeSource && WHOLE_SOURCE,
@@ -115,6 +137,7 @@ export class OlderPictures extends Model {
         pass.note === "may-miss-expired" &&
         "Pictures the service no longer keeps cannot be fetched.",
       startable && pass.note === "may-miss-inline" && MAY_MISS_INLINE,
+      startable && pass.note === "may-miss-cloud-only" && MAY_MISS_CLOUD,
       this.#failed.get(sourceId),
     ].filter(Boolean);
     const busy = this.#work.is(sourceId);

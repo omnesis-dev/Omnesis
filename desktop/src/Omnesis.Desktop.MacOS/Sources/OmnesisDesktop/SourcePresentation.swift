@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
+import Omnesis
 import os
 
 /// How many items each source holds and when it last brought something in, read from `GET /status`
@@ -14,6 +15,8 @@ struct DesktopSourceCounts: Equatable {
     /// How much of each source search can already find, 0–100. Absent while the library has nothing
     /// of that source to index, or does not index at all.
     var indexed: [String: Int] = [:]
+    /// The pictures being read or described now, whichever source they are from.
+    var pictures: PictureActivity?
 
     static let empty = DesktopSourceCounts()
 
@@ -41,6 +44,8 @@ extension DesktopAPI {
             let documents: Documents?
             let analyticsCountByType: [String: Int]?
             let latestActivityBySource: [String: Activity]?
+            let imageSearch: ImageSearchStatus?
+            let imageCaptions: ImageCaptionsStatus?
         }
         struct IndexStats: Decodable {
             struct Source: Decodable {
@@ -55,6 +60,7 @@ extension DesktopAPI {
         // Indexing is a detail of the table; a library that can't say leaves the column empty.
         let index: IndexStats? = try? await request("GET", "index/stats")
         var counts = DesktopSourceCounts(documents: status.documents?.total)
+        counts.pictures = PictureActivity(imageSearch: status.imageSearch, imageCaptions: status.imageCaptions)
         for source in sources {
             let analytics = status.analyticsCountByType?[source.id] ?? status.analyticsCountByType?[source.type]
             counts.items[source.id] = DesktopSourceCounts.resolve(
@@ -95,7 +101,8 @@ struct DesktopSourceStatus: Equatable {
     }
 
     /// A missing report or a stale snapshot cannot promise the whole library is current.
-    static func summary(_ rows: [Self?], reachable: Bool) -> Self {
+    /// Neither can one whose pictures are still being read or described.
+    static func summary(_ rows: [Self?], reachable: Bool, pictures: PictureActivity? = nil) -> Self {
         guard reachable else { return Self(kind: .off, label: "Last known status") }
         guard !rows.isEmpty else { return Self(kind: .working, label: "Removing sources") }
         let reported = rows.compactMap { $0 }
@@ -105,7 +112,9 @@ struct DesktopSourceStatus: Equatable {
         }
         if let working = reported.first(where: { $0.kind == .working }) { return working }
         guard reported.count == rows.count else { return Self(kind: .off, label: "Waiting for updates") }
-        if reported.allSatisfy({ $0.kind == .ready }) { return Self(kind: .ready, label: "All up to date") }
+        if reported.allSatisfy({ $0.kind == .ready }) {
+            return pictures.map { Self(kind: .working, label: $0.headline) } ?? Self(kind: .ready, label: "All up to date")
+        }
         if let first = reported.first, reported.allSatisfy({ $0 == first }) { return first }
         return Self(kind: .off, label: "Some sources aren’t collecting")
     }

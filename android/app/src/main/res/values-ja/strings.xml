@@ -1734,6 +1734,8 @@
     <string name="device_care_pair_certificate_aside">この証明書をすでに信頼しているブラウザなら、上のコードはまだ有効です。</string>
     <string name="sources_up_to_date">最新</string>
     <string name="sources_indexing">インデックス中 %1$s%%</string>
+    <string name="sources_reading_pictures">画像を読み取り中 %1$s%%</string>
+    <string name="sources_describing_pictures">画像の説明を作成中 %1$s%%</string>
     <string name="sources_indexer_off">インデクサーOFF</string>
     <plurals name="sources_stat_sources">
         <item quantity="other">ソース</item>
@@ -1921,6 +1923,7 @@
     <string name="image_captions_by_ai">説明はAIが書いたもので、間違っていることがあります。常にその旨が表示されます。</string>
     <string name="image_captions_existing_toggle">既存の画像の説明も書く</string>
     <string name="image_captions_existing_hint">オフの場合は、新しい画像だけに説明が書かれます。</string>
+    <string name="image_captions_existing_sources">取得元: %1$s</string>
     <string name="image_captions_use">このモデルを使う</string>
     <string name="older_pictures_title">以前の画像</string>
     <string name="older_pictures_intro">新しい画像は自動的に対象になります。以前の画像は、ソースごとに取得し直す必要があります。</string>
@@ -1929,9 +1932,11 @@
     <string name="older_pictures_whole_source">ソース全体を読み直します。時間がかかることがあります。</string>
     <string name="older_pictures_may_miss">サービス側にもう残っていない画像は取得できません。</string>
     <string name="older_pictures_may_miss_inline">メッセージの本文中に配置された画像は、取得できないことがあります。</string>
+    <string name="older_pictures_may_miss_cloud">クラウドにだけあり、コンピューターにないファイルは取得できません。</string>
     <string name="older_pictures_paused">ソースは一時停止中です。再開すると続きます。</string>
     <string name="resync_content_may_miss">サービス側にもう残っていないファイルは取得できません。</string>
     <string name="older_pictures_nothing_deleted">何も削除されません。取得できなくなったものについては、Omnesisがすでに読み取った内容が残ります。</string>
+    <string name="older_pictures_sent">取得した画像は、新しい画像と同じように%1$sに送信されます。</string>
     <string name="older_pictures_phones">スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると、自動的に追加されます。</string>
     <string name="older_pictures_waiting">開始を待っています</string>
     <string name="older_pictures_failed">途中で停止しました。取得済みのものは残ります。</string>
@@ -1960,6 +1965,9 @@
     <plurals name="content_pass_pdfs_unread">
         <item quantity="other">%1$s件のPDFを取得できませんでした。</item>
     </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="other">%1$s件のPDFはもう入手できません。</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="other">既存の画像%1$s枚の説明も書く</item>
     </plurals>
@@ -1982,6 +1990,9 @@
     </plurals>
     <plurals name="older_pictures_unreadable">
         <item quantity="other">%1$s枚の画像を取得できませんでした。</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="other">%1$s枚の画像はもう入手できません。</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="other">完了しました。%1$s枚の画像を追加しました。</item>

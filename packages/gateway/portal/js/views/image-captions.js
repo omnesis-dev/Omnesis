@@ -11,7 +11,8 @@ import { patchAdminConfig, redescribeImages } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { imageCaptionsProgress, imageCaptionsProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
-import { formatNumber } from "../lib/locale-format.js";
+import { sourceLabel } from "../lib/format.js";
+import { formatList, formatNumber } from "../lib/locale-format.js";
 import { OlderPictures } from "./older-pictures.js";
 
 const describeExistingPatch = (describeExisting) => ({ inference: { imageCaptions: { describeExisting } } });
@@ -130,7 +131,7 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
         />`}
     ${!status && failed ? html`<div class="cap-detail-warn" role="alert">${t("settings.models.caption.loadError")}</div>` : null}
     ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
-    ${!status || status.state === "off" ? null : html`<${OlderPictures} imageSearch=${imageSearch} />`}
+    ${!status || status.state === "off" ? null : html`<${OlderPictures} imageSearch=${imageSearch} imageCaptions=${status} />`}
     <${ConfirmModal}
       open=${asking}
       title=${t("settings.models.caption.redescribeTitle")}
@@ -143,7 +144,7 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
   </div>`;
 }
 
-function ExistingPictures({ images, initial, charges, onChange }) {
+function ExistingPictures({ images, sources = [], initial, charges, onChange }) {
   const [checked, setChecked] = useState(initial);
   return html`<div class="caption-existing">
     <label class="caption-existing-choice">
@@ -152,7 +153,9 @@ function ExistingPictures({ images, initial, charges, onChange }) {
         checked=${checked}
         onChange=${(event) => { setChecked(event.currentTarget.checked); onChange(event.currentTarget.checked); }}
       />
-      <span>${t("settings.models.caption.describeExistingCount", { count: images, images: formatNumber(images) })}<small>${t("settings.models.caption.describeExistingHint")}</small></span>
+      <span>${t("settings.models.caption.describeExistingCount", { count: images, images: formatNumber(images) })}${sources.length > 0
+        ? html`<small>${t("settings.models.caption.existingSources", { sources: formatList([...new Set(sources.map(sourceLabel))]) })}</small>`
+        : null}<small>${t("settings.models.caption.describeExistingHint")}</small></span>
     </label>
     ${charges ? html`<p>${t("settings.models.image.charges")}</p>` : null}
   </div>`;
@@ -176,7 +179,7 @@ export function captionAssignment({ status, model, recipient, allowsRemote }) {
         ${recipient ? html`<p>${t("settings.models.caption.remoteBody", { recipient })}</p>` : null}
         <p>${t("settings.models.caption.assignBody")} ${t("settings.models.caption.byAi")}</p>
         ${images > 0
-          ? html`<${ExistingPictures} images=${images} initial=${describeExisting} charges=${Boolean(recipient)} onChange=${(value) => { describeExisting = value; }} />`
+          ? html`<${ExistingPictures} images=${images} sources=${status?.sources} initial=${describeExisting} charges=${Boolean(recipient)} onChange=${(value) => { describeExisting = value; }} />`
           : recipient ? html`<p>${t("settings.models.image.charges")}</p>` : null}
         ${recipient && !allowsRemote ? html`<p>${t("settings.models.image.remotePermission")}</p>` : null}
       `,

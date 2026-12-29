@@ -916,7 +916,7 @@ describe("WhatsAppMessagesSource", () => {
           pictures: fakePictures(),
         });
         const page = await later.syncContent(null, { content: "pictures", signal });
-        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1 });
+        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1, gone: 1 });
         expect(store.getMessageById("1234@s.whatsapp.net", "img-1")).toEqual(stored);
       });
 
@@ -941,6 +941,76 @@ describe("WhatsAppMessagesSource", () => {
         expect(download.mock.calls.map(([msg]) => msg.id)).toEqual(
           [6, 5, 4, 3, 2, 1, 0].map((i) => `img-${i}`),
         );
+      });
+
+      test("leaves the rest for later when the phone answers for none, and always moves on", async () => {
+        store.addMessages(
+          Array.from({ length: 5 }, (_, i) => photo(`img-${i}`, at + i * 60, 90_000 + i)),
+        );
+        const asked: string[] = [];
+        const attSource = createAttSource({
+          downloadMedia: async (msg) => {
+            asked.push(msg.id);
+            return { kind: "transient", error: "the phone did not answer", phoneSilent: true };
+          },
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ hasMore: true, wait: true, seen: 3, failed: 3, gone: 0 });
+        const rest = await attSource.syncContent(page.cursor, { content: "pictures", signal });
+        expect(rest).toMatchObject({ hasMore: false, seen: 2, failed: 2 });
+        expect(asked).toEqual(["img-4", "img-3", "img-2", "img-1", "img-0"]);
+      });
+
+      test("goes on past files the phone does not answer for while it answers for others", async () => {
+        store.addMessages(
+          Array.from({ length: 5 }, (_, i) => photo(`img-${i}`, at + i * 60, 90_000 + i)),
+        );
+        const attSource = createAttSource({
+          downloadMedia: async (msg) =>
+            msg.id === "img-2"
+              ? bytes(msg)
+              : { kind: "transient", error: "the phone did not answer", phoneSilent: true },
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ hasMore: false, seen: 5, failed: 4 });
+      });
+
+      test("asks once more for a file the ordinary syncs gave up on", async () => {
+        store.addMessages([photo("img-1")]);
+        store.recordMediaOutcome("1234@s.whatsapp.net", "img-1", {
+          kind: "terminal",
+          error: "gave up",
+        });
+        expect(store.getMessageById("1234@s.whatsapp.net", "img-1")?.mediaState).toBe(
+          "unavailable",
+        );
+        const attSource = createAttSource({
+          downloadMedia: bytes,
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ seen: 1, failed: 0, gone: 0 });
+        expect(page.documents).toHaveLength(1);
+      });
+
+      test("counts a picture without a download key as gone, and one that may come later as not", async () => {
+        const keyless = photo("img-1");
+        store.addMessages([
+          { ...keyless, media: { ...keyless.media!, mediaKey: undefined } },
+          photo("img-2", at + 60, 91_000),
+        ]);
+        const attSource = createAttSource({
+          downloadMedia: async () => ({ kind: "transient", error: "socket hang up" }),
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ hasMore: false, seen: 2, failed: 2, gone: 1 });
       });
 
       test("waits where it is while the link is down", async () => {

@@ -19,11 +19,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendStatus
 import dev.omnesis.android.transport.dto.CapabilityMeta
 import dev.omnesis.android.transport.dto.CatalogEntry
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.InferenceOverview
 import dev.omnesis.android.transport.dto.ManifestEntry
 import dev.omnesis.android.transport.dto.ModelsOverview
@@ -104,6 +106,7 @@ class PictureModelsUiTest {
         choose("here/vision")
         compose.onNodeWithText("will receive", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Describe the 3 existing pictures too").assertIsDisplayed()
+        compose.onNodeWithText("They come from", substring = true).assertDoesNotExist()
         compose.onNodeWithText("paid service", substring = true).assertDoesNotExist()
         compose.onNode(hasText("Use this model") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
@@ -264,6 +267,71 @@ class PictureModelsUiTest {
         assertEquals(listOf("include chat:local"), this.done)
     }
 
+    @Test fun pictures_gone_for_good_are_told_from_those_to_try_again() {
+        val some = OlderPictures("chat:local", narrow = true, state = "done", added = 38, failed = 5, gone = 3)
+        var row by mutableStateOf(some)
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { OlderPicturesSection(listOf(row), null, null, SourceCatalog(), {}, {}) }
+        }
+        compose.onNodeWithText("2 pictures could not be fetched.").assertExists()
+        compose.onNodeWithText("3 pictures are no longer available.").assertExists()
+        compose.onNodeWithText("Try again").assertExists()
+
+        compose.runOnIdle { row = some.copy(failed = 1, gone = 1, note = ResyncContentNote.MAY_MISS_CLOUD_ONLY) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Done. 38 pictures added.").assertExists()
+        compose.onNodeWithText("1 picture is no longer available.").assertExists()
+        compose.onNodeWithText("could not be fetched", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("in the cloud", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+
+        // A reading that stopped early can always be tried again.
+        compose.runOnIdle { row = some.copy(state = "failed", failed = 3) }
+        compose.waitForIdle()
+        compose.onNodeWithText("3 pictures are no longer available.").assertExists()
+        compose.onNodeWithText("could not be fetched", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertExists()
+    }
+
+    private val search = ImageSearchStatus("ready", recipient = "ai.example.com")
+    private val captions = ImageCaptionsStatus("ready", recipient = "api.northstar.example")
+
+    @Test fun the_pages_of_both_models_name_everyone_the_fetched_pictures_are_sent_to() {
+        var role by mutableStateOf(IMAGE_CAPTIONER_ROLE)
+        var searching by mutableStateOf(search)
+        var describing by mutableStateOf(captions)
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                ModelPickerContent(
+                    capability.copy(role = role), overview, currentlyConfigured = true, imageSearch = searching,
+                    pictures = PictureModelsUi(captions = describing, older = sources),
+                )
+            }
+        }
+        val both = "Fetched pictures are sent to ai.example.com and api.northstar.example, like new ones."
+        for (page in listOf(IMAGE_CAPTIONER_ROLE, IMAGE_EMBEDDER_ROLE)) {
+            compose.runOnIdle { role = page }
+            compose.waitForIdle()
+            compose.onNodeWithText(both).assertExists()
+        }
+        compose.runOnIdle { describing = captions.copy(recipient = "ai.example.com") }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fetched pictures are sent to ai.example.com, like new ones.").assertExists()
+        compose.runOnIdle {
+            searching = search.copy(state = "off")
+            describing = captions.copy(recipient = null)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fetched pictures are sent", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun the_existing_pictures_name_their_sources_each_once() {
+        val from = listOf("chat:a@example.com", "chat:b@example.com", "notes:local")
+        show("here", PictureModelsUi(ImageCaptionsStatus("off", images = 3, sources = from)))
+        choose("here/vision")
+        compose.onNodeWithText("They come from chat and notes.").assertIsDisplayed()
+    }
+
     @Test fun a_paused_source_says_why_nothing_moves_and_can_still_be_stopped() {
         show(null, PictureModelsUi(older = listOf(OlderPictures("chat:local", narrow = true, state = "waiting", paused = true))), configured = true)
         compose.onNodeWithText("The source is paused. This continues when you resume it.").assertExists()
@@ -272,11 +340,12 @@ class PictureModelsUiTest {
     }
 
     @Test fun what_can_be_missed_is_said_before_starting() {
-        val notes = listOf(ResyncContentNote.MAY_MISS_INLINE, ResyncContentNote.MAY_MISS_EXPIRED, "from-a-newer-gateway")
+        val notes = listOf(ResyncContentNote.MAY_MISS_INLINE, ResyncContentNote.MAY_MISS_EXPIRED, ResyncContentNote.MAY_MISS_CLOUD_ONLY, "from-a-newer-gateway")
         show(null, PictureModelsUi(older = notes.map { OlderPictures("mail:$it", narrow = true, state = "offered", note = it) }), configured = true)
         compose.onNodeWithText("Pictures placed inside the text of a message can be missed.").assertExists()
         compose.onNodeWithText("Pictures the service no longer keeps cannot be fetched.").assertExists()
-        assertEquals(3, compose.onAllNodesWithText("Include older pictures").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Files that are only in the cloud, not on the computer, can’t be fetched.").assertExists()
+        assertEquals(4, compose.onAllNodesWithText("Include older pictures").fetchSemanticsNodes().size)
     }
 
     @Test fun one_answer_is_awaited_at_a_time() {

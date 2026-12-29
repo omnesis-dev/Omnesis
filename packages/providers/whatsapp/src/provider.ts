@@ -16,6 +16,7 @@ import makeWASocket, {
   type proto,
   type Contact,
   type LIDMapping,
+  type WAMessage,
   type WAMessageKey,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
@@ -37,7 +38,12 @@ import {
 import { ProviderId, AccountId } from "@omnesis/types";
 import { MessageStore, isDownloadableMedia } from "./message-store.js";
 import { extractMessage } from "./message-extractor.js";
-import { buildMediaRetryContext, classifyMediaDownloadError } from "./media-retry.js";
+import {
+  buildMediaRetryContext,
+  classifyMediaDownloadError,
+  downloadAskingPhone,
+  PhoneSilentError,
+} from "./media-retry.js";
 import { MediaByteCache } from "./media-cache.js";
 import {
   createWhatsAppPairingOrder,
@@ -367,6 +373,9 @@ export async function pairFlow(
   }
 }
 
+/** The provider that holds each link's one connection in this process, by auth directory. */
+const linkHolders = new Map<string, WhatsAppProvider>();
+
 /**
  * WhatsApp provider using Baileys (WhatsApp Web multi-device protocol).
  * Each instance represents one WhatsApp account.
@@ -496,8 +505,28 @@ export class WhatsAppProvider implements Provider {
     log.debug(`Auth dir: ${this.authDir}`);
   }
 
+  /**
+   * Connect, taking the link over from the provider that holds it in this
+   * process: a source that is rebuilt is created before the one it replaces is
+   * disposed of, and WhatsApp allows a link one connection. The other gets it
+   * back when this one cannot connect.
+   */
   async authenticate(): Promise<void> {
-    await this.connect();
+    const { authDir } = this;
+    const holder = linkHolders.get(authDir);
+    const previous = holder !== this && holder?.shuttingDown === false ? holder : undefined;
+    linkHolders.set(authDir, this);
+    try {
+      if (previous) await previous.suspend();
+      await this.connect();
+    } catch (error) {
+      if (previous && linkHolders.get(authDir) === this) {
+        await this.suspend();
+        linkHolders.set(authDir, previous);
+        await previous.resume();
+      }
+      throw error;
+    }
   }
 
   async isAuthenticated(): Promise<boolean> {
@@ -632,6 +661,9 @@ export class WhatsAppProvider implements Provider {
     // can't act after teardown.
     this.connectionGeneration++;
     this.shuttingDown = true;
+    for (const [authDir, holder] of linkHolders) {
+      if (holder === this) linkHolders.delete(authDir);
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -857,7 +889,9 @@ export class WhatsAppProvider implements Provider {
       // the engine's wall-clock kill (failing the entire page); a bounded
       // timeout instead yields a transient failure that backs off per-message.
       const buffer = await withTimeout(
-        downloadMediaMessage(fakeProto as any, "buffer", {}, ctx),
+        downloadAskingPhone(fakeProto as WAMessage, ctx, (message) =>
+          downloadMediaMessage(message, "buffer", {}, ctx),
+        ),
         MEDIA_DOWNLOAD_TIMEOUT_MS,
         `media download ${msg.id}`,
       );
@@ -866,6 +900,8 @@ export class WhatsAppProvider implements Provider {
       const classification = classifyMediaDownloadError(err);
       const reason = err instanceof Error ? err.message : String(err);
       log.debug(`Media download (${classification}) failed for ${msg.id}: ${reason}`);
+      if (err instanceof PhoneSilentError)
+        return { kind: "transient", error: reason, phoneSilent: true };
       return { kind: classification, error: reason };
     }
   }

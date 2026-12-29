@@ -1748,6 +1748,8 @@
     <string name="device_care_pair_certificate_aside">Der Code oben ist weiterhin gültig, für einen Browser, der diesem Zertifikat bereits vertraut.</string>
     <string name="sources_up_to_date">Aktuell</string>
     <string name="sources_indexing">Indexierung %1$s %%</string>
+    <string name="sources_reading_pictures">Bilder werden gelesen: %1$s %%</string>
+    <string name="sources_describing_pictures">Bilder werden beschrieben: %1$s %%</string>
     <string name="sources_indexer_off">Indexer aus</string>
     <plurals name="sources_stat_sources">
         <item quantity="one">Quelle</item>
@@ -1938,6 +1940,7 @@
     <string name="image_captions_by_ai">Beschreibungen werden von KI geschrieben und können falsch sein. Sie sind immer entsprechend gekennzeichnet.</string>
     <string name="image_captions_existing_toggle">Vorhandene Bilder ebenfalls beschreiben</string>
     <string name="image_captions_existing_hint">Ohne diese Option werden nur neue Bilder beschrieben.</string>
+    <string name="image_captions_existing_sources">Sie stammen aus %1$s.</string>
     <string name="image_captions_use">Dieses Modell verwenden</string>
     <string name="older_pictures_title">Ältere Bilder</string>
     <string name="older_pictures_intro">Neue Bilder werden automatisch einbezogen. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden.</string>
@@ -1946,9 +1949,11 @@
     <string name="older_pictures_whole_source">Die gesamte Quelle wird erneut gelesen. Das kann lange dauern.</string>
     <string name="older_pictures_may_miss">Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
     <string name="older_pictures_may_miss_inline">Bilder, die im Text einer Nachricht stehen, können fehlen.</string>
+    <string name="older_pictures_may_miss_cloud">Dateien, die nur in der Cloud und nicht auf dem Computer liegen, können nicht abgerufen werden.</string>
     <string name="older_pictures_paused">Die Quelle ist pausiert. Es geht weiter, sobald Sie sie fortsetzen.</string>
     <string name="resync_content_may_miss">Dateien, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
     <string name="older_pictures_nothing_deleted">Es wird nichts gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat.</string>
+    <string name="older_pictures_sent">Abgerufene Bilder werden wie neue an %1$s gesendet.</string>
     <string name="older_pictures_phones">Fotos vom Telefon werden von selbst nachgeholt, sobald auf dem jeweiligen Telefon „Fotos nach ihrem Inhalt finden“ eingeschaltet ist.</string>
     <string name="older_pictures_waiting">Wartet auf den Start</string>
     <string name="older_pictures_failed">Vorzeitig beendet. Was bereits abgerufen wurde, bleibt erhalten.</string>
@@ -1977,6 +1982,10 @@
     <plurals name="content_pass_pdfs_unread">
         <item quantity="one">%1$s PDF konnte nicht abgerufen werden.</item>
         <item quantity="other">%1$s PDFs konnten nicht abgerufen werden.</item>
+    </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="one">%1$s PDF ist nicht mehr verfügbar.</item>
+        <item quantity="other">%1$s PDFs sind nicht mehr verfügbar.</item>
     </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Auch das %1$s vorhandene Bild beschreiben</item>
@@ -2007,6 +2016,10 @@
     <plurals name="older_pictures_unreadable">
         <item quantity="one">%1$s Bild konnte nicht abgerufen werden.</item>
         <item quantity="other">%1$s Bilder konnten nicht abgerufen werden.</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="one">%1$s Bild ist nicht mehr verfügbar.</item>
+        <item quantity="other">%1$s Bilder sind nicht mehr verfügbar.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Fertig. %1$s Bild hinzugefügt.</item>

@@ -12,3 +12,6 @@ export const LONG_READ = "This can take long and cannot be stopped, only paused 
 export const MAY_MISS = "Files the service no longer keeps cannot be fetched.";
 /** For a service whose listing leaves out pictures placed inside a message. */
 export const MAY_MISS_INLINE = "Pictures placed inside the text of a message can be missed.";
+/** For an app that leaves some of its files in the cloud. */
+export const MAY_MISS_CLOUD =
+  "Files that are only in the cloud, not on the computer, can’t be fetched.";

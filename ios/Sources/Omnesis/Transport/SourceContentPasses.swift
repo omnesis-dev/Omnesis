@@ -14,6 +14,7 @@ public enum ResyncContentNote: String, Sendable {
     case wholeSource = "whole-source"
     case mayMissExpired = "may-miss-expired"
     case mayMissInline = "may-miss-inline"
+    case mayMissCloudOnly = "may-miss-cloud-only"
 }
 
 /// A kind of content the source's listing offers to fetch again.
@@ -66,6 +67,8 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
     public let added: Int
     /// The pictures that could not be fetched.
     public let failed: Int
+    /// Those of `failed` that no later pass can fetch either.
+    public let gone: Int
     /// The source is paused, so a pass that is underway waits for it.
     public let paused: Bool
     public let note: ResyncContentNote?
@@ -74,6 +77,11 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
 
     public var id: String {
         sourceId
+    }
+
+    /// The pictures another try may still fetch.
+    public var retryable: Int {
+        max(0, failed - gone)
     }
 
     /// Whether finding the pictures means reading the whole source again.
@@ -94,6 +102,7 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         seen: Int = 0,
         added: Int = 0,
         failed: Int = 0,
+        gone: Int = 0,
         paused: Bool = false,
         note: ResyncContentNote? = nil,
         reason: String? = nil
@@ -104,12 +113,13 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         self.seen = seen
         self.added = added
         self.failed = failed
+        self.gone = gone
         self.paused = paused
         self.note = note
         self.reason = reason
     }
 
-    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, failed, paused, note, reason }
+    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, failed, gone, paused, note, reason }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -119,6 +129,7 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         seen = values.lenient(Int.self, forKey: .seen) ?? 0
         added = values.lenient(Int.self, forKey: .added) ?? 0
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
+        gone = values.lenient(Int.self, forKey: .gone) ?? 0
         paused = values.lenient(Bool.self, forKey: .paused) ?? false
         note = values.lenient(String.self, forKey: .note).flatMap(ResyncContentNote.init)
         reason = values.lenient(String.self, forKey: .reason).flatMap { $0.isEmpty ? nil : $0 }
@@ -133,6 +144,8 @@ public struct SourceContentPass: Decodable, Hashable, Sendable {
     public let seen: Int
     public let added: Int
     public let failed: Int
+    /// Those of `failed` that no later pass can read either.
+    public let gone: Int
     /// Why a pass that failed stopped, from a gateway that says so.
     public let reason: String?
     /// A re-read of the whole source carries it, which goes on to its end.
@@ -144,6 +157,7 @@ public struct SourceContentPass: Decodable, Hashable, Sendable {
         seen: Int = 0,
         added: Int = 0,
         failed: Int = 0,
+        gone: Int = 0,
         reason: String? = nil,
         whole: Bool = false
     ) {
@@ -152,11 +166,12 @@ public struct SourceContentPass: Decodable, Hashable, Sendable {
         self.seen = seen
         self.added = added
         self.failed = failed
+        self.gone = gone
         self.reason = reason
         self.whole = whole
     }
 
-    private enum CodingKeys: String, CodingKey { case content, state, seen, added, failed, reason, whole }
+    private enum CodingKeys: String, CodingKey { case content, state, seen, added, failed, gone, reason, whole }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -165,8 +180,14 @@ public struct SourceContentPass: Decodable, Hashable, Sendable {
         seen = values.lenient(Int.self, forKey: .seen) ?? 0
         added = values.lenient(Int.self, forKey: .added) ?? 0
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
+        gone = values.lenient(Int.self, forKey: .gone) ?? 0
         reason = values.lenient(String.self, forKey: .reason).flatMap { $0.isEmpty ? nil : $0 }
         whole = values.lenient(Bool.self, forKey: .whole) ?? false
+    }
+
+    /// What another try may still read.
+    public var retryable: Int {
+        max(0, failed - gone)
     }
 
     /// Whether the owner sees it on the source's page: under way, or stopped

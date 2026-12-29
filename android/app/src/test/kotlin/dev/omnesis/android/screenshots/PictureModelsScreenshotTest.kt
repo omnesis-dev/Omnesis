@@ -119,11 +119,13 @@ class PictureModelsScreenshotTest {
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
     fun unavailable_german() = capture("unavailable_german", dark = true) { Captioner(unavailable) }
 
-    @Test fun confirm() = capture("confirm") { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}) }
+    private val from = listOf("WhatsApp", "Gmail", "Google Drive")
+
+    @Test fun confirm() = capture("confirm") { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}, from) }
 
     @Test
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
-    fun confirm_german() = capture("confirm_german", dark = true) { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}) }
+    fun confirm_german() = capture("confirm_german", dark = true) { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}, from) }
 
     @Test fun confirm_local() = capture("confirm_local") { DescribeImagesDialog("Vision 2", null, 12, true, {}, {}) }
 
@@ -144,16 +146,16 @@ class PictureModelsScreenshotTest {
     )
 
     private val ended = listOf(
-        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "done", seen = 3_210, added = 1_204, failed = 6, note = ResyncContentNote.MAY_MISS_INLINE),
-        OlderPictures("whatsapp:local", narrow = true, state = "done", seen = 90, added = 90),
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "done", seen = 3_210, added = 1_204, failed = 6, gone = 2, note = ResyncContentNote.MAY_MISS_INLINE),
+        OlderPictures("whatsapp:local", narrow = true, state = "done", seen = 90, added = 87, failed = 3, gone = 3),
         OlderPictures("notion:studio", narrow = false, state = "done", seen = 412, added = 57, failed = 1),
     )
 
     @Composable
-    private fun Embedder(older: List<OlderPictures>, error: PictureModelsUi.OlderError? = null) = ModelPickerContent(
+    private fun Embedder(older: List<OlderPictures>, error: PictureModelsUi.OlderError? = null, captions: ImageCaptionsStatus? = null) = ModelPickerContent(
         cap = embedder, overview = overview, currentlyConfigured = true,
         imageSearch = ImageSearchStatus("ready", "vision/embed-1", images = 5_787, embedded = 5_787, bytes = 354_000_000),
-        pictures = PictureModelsUi(older = older, olderError = error), pictureActions = PictureModelActions(catalog),
+        pictures = PictureModelsUi(captions = captions, older = older, olderError = error), pictureActions = PictureModelActions(catalog),
     )
 
     @Test fun older_offered() = capture("older_offered") { Embedder(older) }
@@ -161,6 +163,12 @@ class PictureModelsScreenshotTest {
     @Test fun older_under_way() = capture("older_under_way", dark = true) { Embedder(underWay) }
 
     @Test fun older_offered_dark() = capture("older_offered_dark", dark = true) { Embedder(older) }
+
+    private val inTheCloud = listOf(OlderPictures("google-drive:studio", narrow = true, state = "offered", note = ResyncContentNote.MAY_MISS_CLOUD_ONLY))
+
+    @Test fun older_sent() = capture("older_sent") { Embedder(inTheCloud, captions = describing) }
+
+    @Test fun older_sent_dark() = capture("older_sent_dark", dark = true) { Embedder(inTheCloud, captions = describing) }
 
     @Test fun older_whole_asks() = capture("older_whole_asks") {
         Confirm(stringResource(R.string.older_whole_title, catalog.fullLabel("notion:studio")), stringResource(R.string.older_whole_body), stringResource(R.string.older_whole_confirm), danger = false, onDismiss = {}) {}

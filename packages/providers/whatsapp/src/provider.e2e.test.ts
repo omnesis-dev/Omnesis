@@ -314,6 +314,60 @@ describe("Provider Connection Lifecycle", () => {
     expect(createSocketCount()).toBe(1);
   });
 
+  test("a second provider of a link takes it over before it connects", async () => {
+    const configDir = makeTempDir();
+    const accountId = "+5511999990000";
+    const first = await createConnectedProvider({ configDir, accountId });
+    const { factory, emitter, endCalled } = createMockSocketFactory({ meJid: ME_JID });
+    const order: string[] = [];
+    const suspend = first.provider.suspend.bind(first.provider);
+    vi.spyOn(first.provider, "suspend").mockImplementation(async () => {
+      await suspend();
+      order.push("first closed");
+    });
+    const second = new WhatsAppProvider(accountId, configDir, {
+      createSocket: (...args) => {
+        order.push("second opened");
+        return factory.createSocket(...args);
+      },
+    });
+    const connecting = second.authenticate();
+    await vi.waitFor(() => expect(order).toEqual(["first closed", "second opened"]));
+    emitter.emit("connection.update", { connection: "open" });
+    await connecting;
+    // Disposing of the replaced one leaves the link with the second.
+    await first.provider.disconnect();
+    expect(endCalled()).toBe(false);
+    await second.disconnect();
+  });
+
+  test("a second provider that cannot connect gives the link back", async () => {
+    const configDir = makeTempDir();
+    const accountId = "+5511999990000";
+    const first = await createConnectedProvider({ configDir, accountId });
+    const resume = vi.spyOn(first.provider, "resume");
+    const second = new WhatsAppProvider(accountId, configDir, {
+      createSocket: () => Promise.reject(new Error("no route")),
+    });
+    await expect(second.authenticate()).rejects.toThrow("no route");
+    expect(resume).toHaveBeenCalledOnce();
+    await first.provider.disconnect();
+  });
+
+  test("a provider the owner switched off stays off when another one of its link fails", async () => {
+    const configDir = makeTempDir();
+    const accountId = "+5511999990000";
+    const first = await createConnectedProvider({ configDir, accountId });
+    await first.provider.suspend();
+    const resume = vi.spyOn(first.provider, "resume");
+    const second = new WhatsAppProvider(accountId, configDir, {
+      createSocket: () => Promise.reject(new Error("no route")),
+    });
+    await expect(second.authenticate()).rejects.toThrow("no route");
+    expect(resume).not.toHaveBeenCalled();
+    await first.provider.disconnect();
+  });
+
   // Disabling a push source must stop its connection (suspend), not leave the
   // reconnect loop running headless — otherwise a re-enable stacks a second
   // socket that fights the first for the one allowed device connection (the

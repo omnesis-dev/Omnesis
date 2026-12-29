@@ -83,8 +83,11 @@ const log = createLogger("source:whatsapp");
  */
 export type MediaDownloadResult =
   | { kind: "ok"; data: Uint8Array }
-  /** `offline`: the link to WhatsApp is down, so no file can be had for now. */
-  | { kind: "transient"; error: string; offline?: true }
+  /**
+   * `offline`: the link to WhatsApp is down, so no file can be had for now.
+   * `phoneSilent`: the phone was asked for the file and did not answer.
+   */
+  | { kind: "transient"; error: string; offline?: true; phoneSilent?: true }
   | { kind: "terminal"; error: string };
 
 /** Function to download media from the WhatsApp CDN (with re-upload retry). */
@@ -115,6 +118,8 @@ const MEDIA_CONTINUATION_MARGIN_MS = 15 * 60_000;
 /** Archived messages one page of a resync limited to some content looks at, and files it downloads. */
 const PASS_MESSAGES_PER_PAGE = 500;
 const PASS_FILES_PER_PAGE = 5;
+/** Files the phone does not answer for with none arriving in between, before the pass leaves the rest to a later sync. */
+const PASS_SILENT_FILES = 3;
 
 /** Where a resync limited to some content goes on, as its last page left it. */
 function archivedPosition(cursor: SyncCursor | null): ArchivedPosition | undefined {
@@ -149,6 +154,16 @@ interface PassDay {
   /** Its pictures, or its PDFs, by message id. */
   wanted: ReadonlyMap<string, PassFile>;
   describe: (msg: StoredMessage) => string;
+}
+
+/**
+ * Why a pass has nothing of a file. `gone`: no later read can bring it either.
+ * `silent`: the phone did not answer for it.
+ */
+interface PassMiss {
+  why: string;
+  gone?: true;
+  silent?: true;
 }
 
 interface MediaAttemptBudget {
@@ -300,6 +315,8 @@ export class WhatsAppMessagesSource {
   private registerConnectionError?: (handler: (error: string) => void) => void;
   private unregisterConnectionError?: (handler: (error: string) => void) => void;
   private connectionFailure?: () => WhatsAppConnectionFailure | null;
+  /** How many files the pass under way has nothing of, by reason. */
+  private readonly passMisses = new Map<string, number>();
 
   constructor(
     private store: MessageStore,
@@ -377,7 +394,15 @@ export class WhatsAppMessagesSource {
     cursor: SyncCursor | null,
     { content, signal }: { content: ResyncContent; signal: AbortSignal },
   ): Promise<ContentPassPage> {
-    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    const page = {
+      documents: [],
+      cursor: {},
+      hasMore: false,
+      seen: 0,
+      failed: 0,
+      gone: 0,
+    } as ContentPassPage & { failed: number; gone: number };
+    if (cursor === null) this.passMisses.clear();
     const host = {
       attachmentConfig: this.attachmentConfig,
       extractAttachment: this.extractAttachment,
@@ -409,6 +434,7 @@ export class WhatsAppMessagesSource {
       contactIndex: buildContactIndex(contacts, lidPhoneMap),
     };
     let open: PassDay | undefined;
+    let silent = 0;
     for (const { chatJid, timestamp, id } of messages) {
       const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
       if (open?.date !== date || open.chatJid !== chatJid) {
@@ -421,8 +447,16 @@ export class WhatsAppMessagesSource {
         const documents = await this.readForPass(open, file, content);
         if (documents === "offline") return goOnFrom(true);
         page.seen++;
-        if (documents === "failed") page.failed = (page.failed ?? 0) + 1;
-        else if (documents.length > 0) {
+        if (Array.isArray(documents)) silent = 0;
+        if (!Array.isArray(documents)) {
+          page.failed++;
+          if (documents.gone) page.gone++;
+          this.passMisses.set(documents.why, (this.passMisses.get(documents.why) ?? 0) + 1);
+          if (documents.silent && ++silent === PASS_SILENT_FILES) {
+            at = { chatJid, timestamp, id };
+            return goOnFrom(true);
+          }
+        } else if (documents.length > 0) {
           if (documents.every((doc) => doc.metadata.contentState === undefined))
             read.push(file.msg);
           this.store.recordAttachmentDocuments(
@@ -436,7 +470,19 @@ export class WhatsAppMessagesSource {
       }
       at = { chatJid, timestamp, id };
     }
-    return messages.length === PASS_MESSAGES_PER_PAGE ? goOnFrom(false) : page;
+    if (messages.length === PASS_MESSAGES_PER_PAGE) return goOnFrom(false);
+    this.reportPassMisses(content);
+    return page;
+  }
+
+  /** Say why files are missing at the end of a pass, as far as this process read it. */
+  private reportPassMisses(content: ResyncContent): void {
+    if (this.passMisses.size === 0) return;
+    const reasons = [...this.passMisses].sort(([, a], [, b]) => b - a).slice(0, 10);
+    log.info(
+      `${this.id}: ${content} not read, by reason: ${reasons.map(([why, count]) => `${why} (${count})`).join(", ")}`,
+    );
+    this.passMisses.clear();
   }
 
   /** What reading a day's files for a pass needs; undefined for a day that shows nothing. */
@@ -479,27 +525,32 @@ export class WhatsAppMessagesSource {
 
   /**
    * One file for a resync limited to its kind: the documents it becomes, none
-   * when it adds none, `"failed"` when it cannot be had, `"offline"` when no
+   * when it adds none, why when it cannot be had, `"offline"` when no
    * file can be for now. A picture is downloaded for its small copy and its
    * text is not read. A PDF the ordinary syncs still have to read is left to them.
+   * One they marked unavailable is asked for once more: they also give up on a
+   * file whose address had expired or whose phone was off.
    */
   private async readForPass(
     day: PassDay,
     { msg, filename, mimeType, externalId, childMeta }: PassFile,
     content: ResyncContent,
-  ): Promise<DocumentInput[] | "failed" | "offline"> {
+  ): Promise<DocumentInput[] | PassMiss | "offline"> {
     if (content === "pdfs" && msg.mediaState === "pending") return [];
-    if (
-      // WhatsApp and the phone have both said it is gone.
-      msg.mediaState === "unavailable" ||
-      !hasDownloadKeys(msg) ||
-      !shouldExtractAttachment(mimeType, childMeta.sizeBytes, this.attachmentConfig).extract
-    ) {
-      return "failed";
-    }
+    if (!hasDownloadKeys(msg)) return { why: "no download key", gone: true };
+    if (!shouldExtractAttachment(mimeType, childMeta.sizeBytes, this.attachmentConfig).extract)
+      return { why: "excluded by the attachment settings" };
     const download = await this.downloadMedia!(msg);
     if (download.kind !== "ok") {
-      return download.kind === "transient" && download.offline ? "offline" : "failed";
+      if (download.kind === "terminal") return { why: "no longer available", gone: true };
+      if (download.offline) return "offline";
+      return {
+        why: download.error
+          .replaceAll(msg.id, "a file")
+          .replace(/https?:\S+/g, "its address")
+          .slice(0, 120),
+        ...(download.phoneSilent ? { silent: true } : {}),
+      };
     }
     const { result, describe } = await readAttachmentWithPicture(
       { extractAttachment: this.extractAttachment!, pictures: this.pictures },
@@ -516,7 +567,7 @@ export class WhatsAppMessagesSource {
       return [buildMediaAttachmentDocument(day.parent, filename, { ...childMeta, description })];
     }
     if (content === "pictures") return [];
-    if (!result) return "failed";
+    if (!result) return { why: "unreadable" };
     if (result.noText) return [];
     return buildAttachmentDocuments(day.parent, filename, result, childMeta);
   }

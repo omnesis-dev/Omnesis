@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "PDFのためにすべてを読み直し中",
   "sources.pass.pdfsKept": "取得済みのPDFは残ります。",
   "sources.pass.pdfsUnread": { other: "{failed}件のPDFを取得できませんでした。" },
+  "sources.pass.pdfsGone": { other: "{gone}件のPDFはもう入手できません。" },
   "sources.pass.stopAria": "{source}の「{content}」を停止",
   "sources.pass.againAria": "{source}の「{content}」を再試行",
   "sources.notices.problem": {

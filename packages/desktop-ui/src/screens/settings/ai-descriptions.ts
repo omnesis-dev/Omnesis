@@ -4,9 +4,12 @@
 import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
 import { query } from "../../library/api.js";
+import { sourceIdentity } from "../../library/catalog.js";
+import { describingProgress, pictureDescriptionStatus } from "../../library/picture-work.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { CHARGES } from "./ai-images.js";
+import { listed } from "./ai-older-pictures.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -18,15 +21,7 @@ const EARLIER_SERVE = "Each picture keeps its earlier description until the new 
 const WRITTEN_BY_AI =
   "Descriptions are written by AI and can be wrong. They are always marked as such.";
 
-const imageCaptions = z.looseObject({
-  /** `off`, `describing`, `ready` or `unavailable`. */
-  state: z.string(),
-  images: z.number().default(0),
-  described: z.number().default(0),
-  /** Pictures the model had nothing to say about. */
-  nothing: z.number().default(0),
-  failed: z.number().default(0),
-  waiting: z.number().default(0),
+const imageCaptions = pictureDescriptionStatus.extend({
   /** Pictures being described again, whose earlier descriptions still serve. */
   again: z.number().default(0),
   reason: z.string().nullish(),
@@ -34,6 +29,8 @@ const imageCaptions = z.looseObject({
   /** Who receives the small copies, when the model runs outside the library's computer. */
   recipient: z.string().nullish(),
   describeExisting: z.boolean().nullish(),
+  /** The sources the pictures come from, the largest first. An older library does not say. */
+  sources: z.array(z.string()).nullish(),
   /** The library can describe again only the pictures the model could not. */
   retriesFailed: z.boolean().nullish(),
 });
@@ -42,19 +39,10 @@ type State = z.infer<typeof imageCaptions>;
 const pictures = (app: App, count: number): string =>
   `${app.formats.number(count)} ${count === 1 ? "picture" : "pictures"}`;
 
-/**
- * How far describing is. Every picture the model answered or failed on is done, so this ends also
- * when some got no description. While only new pictures are described, the others are left out.
- */
-function progressOf({ described, nothing, failed, waiting, images }: State) {
-  const done = described + nothing + failed;
-  return { done, total: waiting > 0 ? done + waiting : images };
-}
-
 /** How many of the kept copies have a description, in one line. */
 export function descriptionProgress(app: App, state: State | undefined): string | undefined {
   if (state?.state === "describing") {
-    const { done, total } = progressOf(state);
+    const { done, total } = describingProgress(state);
     if (state.again > 0) {
       return `Describing again: ${app.formats.number(done)} of ${app.formats.number(total)} done`;
     }
@@ -158,7 +146,7 @@ export class ImageDescriptions extends Model {
       );
     }
     const describing = state.state === "describing";
-    const { done, total } = progressOf(state);
+    const { done, total } = describingProgress(state);
     const newOnly = state.describeExisting === false;
     const notes = [
       state.again > 0 && EARLIER_SERVE,
@@ -297,6 +285,7 @@ class DescribeDialog extends Screen {
   render(): UiNode {
     const { model, recipient, state } = this.#question;
     const images = state?.images ?? 0;
+    const sources = (state?.sources ?? []).map((id) => sourceIdentity(this.#app, id).name);
     const cancel = (): void => this.#app.nav.leave(this);
     return ui.dialog(
       {
@@ -332,7 +321,12 @@ class DescribeDialog extends Screen {
           ui.checkRow({
             name: "image-descriptions-describe-existing",
             title: `Describe the ${this.#app.formats.number(images)} existing ${images === 1 ? "picture" : "pictures"} too`,
-            subtitle: "Without this, only new pictures are described.",
+            subtitle: [
+              sources.length > 0 && `They come from ${listed(sources)}.`,
+              "Without this, only new pictures are described.",
+            ]
+              .filter(Boolean)
+              .join("\n"),
             value: this.#existing,
             onChange: (value) => {
               this.#existing = value;

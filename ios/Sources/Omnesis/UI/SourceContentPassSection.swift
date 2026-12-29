@@ -68,7 +68,7 @@ enum SourceContentPassPreview {
         source([
             SourceContentPass(content: .pictures, state: .running, seen: 1840, added: 212),
             SourceContentPass(
-                content: .pdfs, state: .failed, seen: 31, added: 4, failed: 2, reason: "The service stopped answering."
+                content: .pdfs, state: .failed, seen: 31, added: 4, failed: 3, gone: 1, reason: "The service stopped answering."
             ),
         ]),
         source([SourceContentPass(content: .pdfs, state: .running, seen: 220, added: 9, whole: true)]),

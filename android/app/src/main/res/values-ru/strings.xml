@@ -1776,6 +1776,8 @@
     <string name="device_care_pair_certificate_aside">Код выше всё ещё действует для браузера, который уже доверяет этому сертификату.</string>
     <string name="sources_up_to_date">Актуально</string>
     <string name="sources_indexing">Индексация: %1$s %%</string>
+    <string name="sources_reading_pictures">Чтение изображений: %1$s %%</string>
+    <string name="sources_describing_pictures">Описание изображений: %1$s %%</string>
     <string name="sources_indexer_off">Индексатор выключен</string>
     <plurals name="sources_stat_sources">
         <item quantity="one">источник</item>
@@ -1972,6 +1974,7 @@
     <string name="image_captions_by_ai">Описания пишет ИИ, и в них могут быть ошибки. Они всегда помечены соответствующим образом.</string>
     <string name="image_captions_existing_toggle">Описывать и уже имеющиеся изображения</string>
     <string name="image_captions_existing_hint">Без этого описываются только новые изображения.</string>
+    <string name="image_captions_existing_sources">Источники: %1$s.</string>
     <string name="image_captions_use">Использовать эту модель</string>
     <string name="older_pictures_title">Прежние изображения</string>
     <string name="older_pictures_intro">Новые изображения добавляются автоматически. Прежние нужно заново получить из каждого источника.</string>
@@ -1980,9 +1983,11 @@
     <string name="older_pictures_whole_source">Весь источник читается заново. Это может занять много времени.</string>
     <string name="older_pictures_may_miss">Изображения, которые сервис больше не хранит, получить нельзя.</string>
     <string name="older_pictures_may_miss_inline">Изображения, вставленные в текст сообщения, могут быть пропущены.</string>
+    <string name="older_pictures_may_miss_cloud">Файлы, которые есть только в облаке, а не на компьютере, получить нельзя.</string>
     <string name="older_pictures_paused">Источник приостановлен. Продолжится после возобновления.</string>
     <string name="resync_content_may_miss">Файлы, которые сервис больше не хранит, получить нельзя.</string>
     <string name="older_pictures_nothing_deleted">Ничего не удаляется. Для того, что больше нельзя получить, остаётся уже прочитанное Omnesis.</string>
+    <string name="older_pictures_sent">Полученные изображения отправляются на %1$s, как и новые.</string>
     <string name="older_pictures_phones">Фото с телефона добавятся сами, когда на этом телефоне включено «Находить фото по тому, что на них изображено».</string>
     <string name="older_pictures_waiting">Ожидает запуска</string>
     <string name="older_pictures_failed">Остановлено до завершения. Полученное сохранено.</string>
@@ -2013,6 +2018,12 @@
         <item quantity="few">Не удалось получить PDF: %1$s.</item>
         <item quantity="many">Не удалось получить PDF: %1$s.</item>
         <item quantity="other">Не удалось получить PDF: %1$s.</item>
+    </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="one">Больше недоступно PDF: %1$s.</item>
+        <item quantity="few">Больше недоступно PDF: %1$s.</item>
+        <item quantity="many">Больше недоступно PDF: %1$s.</item>
+        <item quantity="other">Больше недоступно PDF: %1$s.</item>
     </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Описать и уже имеющиеся изображения (%1$s)</item>
@@ -2057,6 +2068,12 @@
         <item quantity="few">Не удалось получить изображений: %1$s.</item>
         <item quantity="many">Не удалось получить изображений: %1$s.</item>
         <item quantity="other">Не удалось получить изображений: %1$s.</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="one">Больше недоступно изображений: %1$s.</item>
+        <item quantity="few">Больше недоступно изображений: %1$s.</item>
+        <item quantity="many">Больше недоступно изображений: %1$s.</item>
+        <item quantity="other">Больше недоступно изображений: %1$s.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Готово. Добавлено изображений: %1$s.</item>

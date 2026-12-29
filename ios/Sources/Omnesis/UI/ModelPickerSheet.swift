@@ -155,6 +155,7 @@ struct ModelPickerSheet: View {
                     option: option,
                     recipient: ModelManagement.imageCopiesRecipient(option, overview: overview),
                     existing: picturesToDescribe,
+                    sources: pictureWork?.descriptions?.sources ?? [],
                     describesExisting: pictureWork?.descriptions?.describeExisting ?? true
                 ) { describesExisting in
                     path = []
@@ -361,7 +362,7 @@ struct ModelPickerSheet: View {
     private var olderPictures: some View {
         if let work = pictureWork, let older = work.older,
            PictureModelSections.offersOlderPictures(role: cap.role, descriptions: work.descriptions ?? imageDescriptions) {
-            OlderPicturesSection(older: older, work: work)
+            OlderPicturesSection(older: older, work: work, imageSearch: imageSearch)
         }
     }
 }

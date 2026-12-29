@@ -1748,6 +1748,8 @@
     <string name="device_care_pair_certificate_aside">O código acima continua válido para um navegador que já confia neste certificado.</string>
     <string name="sources_up_to_date">Em dia</string>
     <string name="sources_indexing">Indexando: %1$s%%</string>
+    <string name="sources_reading_pictures">Lendo imagens: %1$s%%</string>
+    <string name="sources_describing_pictures">Descrevendo imagens: %1$s%%</string>
     <string name="sources_indexer_off">Indexador desligado</string>
     <plurals name="sources_stat_sources">
         <item quantity="one">fonte</item>
@@ -1938,6 +1940,7 @@
     <string name="image_captions_by_ai">As descrições são escritas por IA e podem estar erradas. Elas são sempre identificadas como tal.</string>
     <string name="image_captions_existing_toggle">Descrever também as imagens existentes</string>
     <string name="image_captions_existing_hint">Sem esta opção, só as novas imagens são descritas.</string>
+    <string name="image_captions_existing_sources">Elas vêm de %1$s.</string>
     <string name="image_captions_use">Usar este modelo</string>
     <string name="older_pictures_title">Imagens mais antigas</string>
     <string name="older_pictures_intro">As novas imagens são incluídas automaticamente. As anteriores precisam ser buscadas de novo em cada fonte.</string>
@@ -1946,9 +1949,11 @@
     <string name="older_pictures_whole_source">A fonte inteira é lida de novo. Isso pode demorar bastante.</string>
     <string name="older_pictures_may_miss">As imagens que o serviço não guarda mais não podem ser buscadas.</string>
     <string name="older_pictures_may_miss_inline">As imagens colocadas dentro do texto de uma mensagem podem ficar de fora.</string>
+    <string name="older_pictures_may_miss_cloud">Arquivos que estão só na nuvem, e não no computador, não podem ser buscados.</string>
     <string name="older_pictures_paused">A fonte está pausada. Isso continua quando você retomar.</string>
     <string name="resync_content_may_miss">Os arquivos que o serviço não guarda mais não podem ser buscados.</string>
     <string name="older_pictures_nothing_deleted">Nada é excluído. O que não puder mais ser buscado mantém o que o Omnesis já leu.</string>
+    <string name="older_pictures_sent">As imagens buscadas são enviadas para %1$s, como as novas.</string>
     <string name="older_pictures_phones">As fotos do celular são incluídas sozinhas quando “Encontrar fotos pelo que elas mostram” está ativado naquele celular.</string>
     <string name="older_pictures_waiting">Aguardando para começar</string>
     <string name="older_pictures_failed">Parou antes do fim. O que foi buscado permanece.</string>
@@ -1977,6 +1982,10 @@
     <plurals name="content_pass_pdfs_unread">
         <item quantity="one">Não foi possível buscar %1$s PDF.</item>
         <item quantity="other">Não foi possível buscar %1$s PDFs.</item>
+    </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="one">%1$s PDF não está mais disponível.</item>
+        <item quantity="other">%1$s PDFs não estão mais disponíveis.</item>
     </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Descrever também a imagem existente (%1$s)</item>
@@ -2007,6 +2016,10 @@
     <plurals name="older_pictures_unreadable">
         <item quantity="one">Não foi possível buscar %1$s imagem.</item>
         <item quantity="other">Não foi possível buscar %1$s imagens.</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="one">%1$s imagem não está mais disponível.</item>
+        <item quantity="other">%1$s imagens não estão mais disponíveis.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Concluído. %1$s imagem adicionada.</item>

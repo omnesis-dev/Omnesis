@@ -28,6 +28,8 @@ export interface OlderPictures {
   added: number;
   /** Pictures the pass could not read. */
   failed: number;
+  /** Of the failed ones, how many no later pass can read either. */
+  gone?: number;
   /** Of a `failed` pass, why it stopped before the end. */
   reason?: string;
   /** The source is paused, so a pass goes on only once it is resumed. */
@@ -106,8 +108,9 @@ export function contentPassStatuses(
   return offered.flatMap(({ content }: { content: ResyncContent }) => {
     const streams = passes.filter((pass) => pass.content === content);
     if (streams.length === 0) return [];
-    const sum = (key: "seen" | "added" | "failed") =>
-      streams.reduce((total, pass) => total + pass[key], 0);
+    const sum = (key: "seen" | "added" | "failed" | "gone") =>
+      streams.reduce((total, pass) => total + (pass[key] ?? 0), 0);
+    const gone = sum("gone");
     const requestedAt = streams.flatMap((pass) => pass.requestedAt ?? []).sort()[0];
     const state = STATE_ORDER.find((candidate) =>
       streams.some((pass) => pass.state === candidate),
@@ -121,6 +124,7 @@ export function contentPassStatuses(
         seen: sum("seen"),
         added: sum("added"),
         failed: sum("failed"),
+        ...(gone > 0 ? { gone } : {}),
         ...(reason ? { reason } : {}),
         ...(streams.some(isWholeRead) ? { whole: true as const } : {}),
       },

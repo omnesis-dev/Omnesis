@@ -38,6 +38,7 @@ interface PassRow {
   seen: number;
   added: number;
   failed: number;
+  gone: number;
   reason: string | null;
 }
 
@@ -59,6 +60,7 @@ function toPass(row: PassRow): StoredContentPass | null {
     seen: row.seen,
     added: row.added,
     failed: row.failed,
+    ...(row.gone > 0 ? { gone: row.gone } : {}),
     ...(row.reason === null ? {} : { reason: row.reason }),
   };
 }
@@ -150,7 +152,7 @@ export function requestContentPass(
      ON CONFLICT(source_id, device_id, content) DO UPDATE SET
        state = 'waiting', cursor = NULL, cursor_device_id = NULL, whole = 0,
        requested_at = excluded.requested_at, updated_at = excluded.updated_at,
-       seen = 0, added = 0, failed = 0, reason = NULL
+       seen = 0, added = 0, failed = 0, gone = 0, reason = NULL
      WHERE source_content_passes.state NOT IN ('waiting', 'running')
         OR source_content_passes.whole = 1`,
   );
@@ -178,7 +180,7 @@ export function offerContentPass(
      ON CONFLICT(source_id, device_id, content) DO UPDATE SET
        state = 'offered', cursor = NULL, cursor_device_id = NULL, whole = 0,
        requested_at = NULL, updated_at = excluded.updated_at,
-       seen = 0, added = 0, failed = 0, reason = NULL
+       seen = 0, added = 0, failed = 0, gone = 0, reason = NULL
      WHERE source_content_passes.state != 'waiting'
         OR source_content_passes.whole = 0`,
   );
@@ -217,7 +219,7 @@ export function carryContentPassesByWholeRead(
   db.prepare(
     `UPDATE source_content_passes SET
        state = 'waiting', whole = 1, cursor = NULL, cursor_device_id = NULL,
-       requested_at = $now, updated_at = $now, seen = 0, added = 0, failed = 0,
+       requested_at = $now, updated_at = $now, seen = 0, added = 0, failed = 0, gone = 0,
        reason = NULL
      WHERE source_id = $source AND ($stream IS NULL OR device_id = $stream)
        AND (state != 'done' OR content = $content)`,
@@ -261,6 +263,8 @@ export interface ContentPassCommit {
   seen: number;
   added: number;
   failed: number;
+  /** Of the failed ones, how many no later pass can read either. */
+  gone?: number;
   /** Why the pass has failed, as the owner is told it. */
   reason?: string;
 }
@@ -314,6 +318,7 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
            added = $added + CASE WHEN $takesOver AND cursor_device_id != $device
                                   AND content = 'pictures' THEN 0 ELSE added END,
            failed = $failed + CASE WHEN $takesOver AND cursor_device_id != $device THEN 0 ELSE failed END,
+           gone = $gone + CASE WHEN $takesOver AND cursor_device_id != $device THEN 0 ELSE gone END,
            reason = $reason
          WHERE source_id = $source AND device_id = $stream AND content = $content
            AND requested_at = $requested AND whole = 0 AND state IN ('waiting', 'running')`,
@@ -328,6 +333,7 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
         seen: counted ? 0 : commit.seen,
         added: counted ? 0 : commit.added,
         failed: counted ? 0 : commit.failed,
+        gone: counted ? 0 : (commit.gone ?? 0),
         reason: commit.outcome === "failed" ? (commit.reason ?? null) : null,
         source: commit.sourceId,
         stream: commit.streamId,
@@ -365,7 +371,7 @@ export function cancelContentPass(
             `UPDATE source_content_passes SET
                state = 'offered', cursor = NULL, cursor_device_id = NULL,
                requested_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-               seen = 0, added = 0, failed = 0
+               seen = 0, added = 0, failed = 0, gone = 0
              WHERE ${live}`,
           )
         : db.prepare(`DELETE FROM source_content_passes WHERE ${live}`);

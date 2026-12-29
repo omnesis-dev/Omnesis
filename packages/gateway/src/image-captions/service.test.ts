@@ -219,7 +219,14 @@ describe("describing", () => {
     for (let day = 1; day <= 5; day++) picture(`p${day}`, day, day);
     begin();
     await vi.waitFor(() => expect(model.active).toBe(2));
-    expect(service.status()).toEqual({ state: "describing", described: 0, images: 5, nothing: 0 });
+    expect(service.status()).toEqual({
+      state: "describing",
+      described: 0,
+      images: 5,
+      nothing: 0,
+      failed: 0,
+      waiting: 5,
+    });
     open();
     await settled();
     expect([...model.shown.slice(0, 2)].sort()).toEqual([4, 5]);
@@ -236,6 +243,7 @@ describe("describing", () => {
       model: "local/vision-1",
       describeExisting: true,
       retriesFailed: true,
+      sources: ["camera:one"],
     });
   });
 
@@ -251,6 +259,17 @@ describe("describing", () => {
     begin();
     await settled();
     expect(service.status()).toMatchObject({ images: 2, described: 2 });
+    // A source of nothing but web pages is not one the pictures come from.
+    store.put({
+      documentId: page,
+      sourceId: "pages:one",
+      contentType: "image/jpeg",
+      width: 4,
+      height: 4,
+      capturedAt: "2026-05-01T10:00:00.000Z",
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 99]),
+    });
+    expect(service.details().sources).toEqual(["camera:one"]);
     expect([photo, file, pdf, page].map((id) => textOf(id) !== undefined)).toEqual([
       true,
       true,

@@ -62,13 +62,14 @@ test("a failed one, a paused source and a source read as a whole", async () => {
   await act(() => void retry.dispatchEvent(new window.Event("click")));
   expect(onRetry).toHaveBeenCalledExactlyOnceWith("pdfs");
   const [explained] = await show([
-    { content: "pdfs", state: "failed", failed: 3, reason: "The server closed the connection." },
+    { content: "pdfs", state: "failed", failed: 5, gone: 2, reason: "The server closed the connection." },
   ]);
   expect(explained!.textContent).toContain(
     "It stopped before the end: The server closed the connection.",
   );
   expect(explained!.textContent).toContain("The PDFs already fetched are kept.");
   expect(explained!.textContent).toContain("3 PDFs could not be fetched.");
+  expect(explained!.textContent).toContain("2 PDFs are no longer available.");
   const [paused] = await show([{ content: "pdfs", state: "waiting" }], { enabled: false });
   expect(paused!.textContent).toContain("The source is paused.");
   const [whole] = await show([{ content: "pdfs", state: "running" }], {

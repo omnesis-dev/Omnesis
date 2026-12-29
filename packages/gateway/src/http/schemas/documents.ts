@@ -450,6 +450,7 @@ export const commitContentPassBody = z.object({
   seen: z.number().int().nonnegative(),
   added: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
+  gone: z.number().int().nonnegative().optional(),
   /** Why the pass has failed; the end of a longer one says little more. */
   reason: z
     .string()

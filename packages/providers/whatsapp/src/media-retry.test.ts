@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, test, expect, vi } from "vitest";
-import { buildMediaRetryContext, classifyMediaDownloadError } from "./media-retry.js";
+import { afterEach, describe, test, expect, vi } from "vitest";
+import {
+  buildMediaRetryContext,
+  classifyMediaDownloadError,
+  downloadAskingPhone,
+  PhoneSilentError,
+} from "./media-retry.js";
 
 const fakeLogger = { info: vi.fn(), debug: vi.fn() } as never;
 
@@ -77,5 +82,66 @@ describe("classifyMediaDownloadError", () => {
     expect(classifyMediaDownloadError({ output: { statusCode: 418 } })).toBe("transient");
     expect(classifyMediaDownloadError("some string")).toBe("transient");
     expect(classifyMediaDownloadError(undefined)).toBe("transient");
+  });
+});
+
+describe("downloadAskingPhone", () => {
+  afterEach(() => void vi.useRealTimers());
+  const message = { key: { id: "img-1" } } as never;
+  const status = (statusCode: number) =>
+    Object.assign(new Error(`status ${statusCode}`), { output: { statusCode } });
+  const ctx = (reuploadRequest: () => Promise<unknown>) =>
+    ({ reuploadRequest: vi.fn(reuploadRequest), logger: fakeLogger }) as never as {
+      reuploadRequest: ReturnType<typeof vi.fn>;
+      logger: never;
+    };
+
+  test("an expired address is asked of the phone, and the answer is downloaded", async () => {
+    const fresh = { key: { id: "img-1" }, fresh: true };
+    const phone = ctx(async () => fresh);
+    const download = vi.fn(async (asked: unknown) => {
+      if (asked !== fresh) throw status(403);
+      return "bytes";
+    });
+    await expect(downloadAskingPhone(message, phone as never, download)).resolves.toBe("bytes");
+    expect(phone.reuploadRequest).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
+  test("the phone is not asked twice when its answer is refused too", async () => {
+    const phone = ctx(async () => message);
+    const refused = async () => Promise.reject(status(403));
+    await expect(downloadAskingPhone(message, phone as never, refused)).rejects.toThrow("403");
+    expect(phone.reuploadRequest).toHaveBeenCalledOnce();
+  });
+
+  test("any other failure, and a link that cannot ask, are left as they are", async () => {
+    const phone = ctx(async () => message);
+    await expect(
+      downloadAskingPhone(message, phone as never, () => Promise.reject(status(500))),
+    ).rejects.toThrow("500");
+    expect(phone.reuploadRequest).not.toHaveBeenCalled();
+    await expect(
+      downloadAskingPhone(message, undefined, () => Promise.reject(status(403))),
+    ).rejects.toThrow("403");
+  });
+
+  test("a phone that does not have the file is final, one that does not answer is not", async () => {
+    const without = ctx(() => Promise.reject(status(404)));
+    const expired = () => Promise.reject(status(403));
+    const final = await downloadAskingPhone(message, without as never, expired).catch(
+      (error: unknown) => error,
+    );
+    expect(classifyMediaDownloadError(final)).toBe("terminal");
+
+    vi.useFakeTimers();
+    const silent = downloadAskingPhone(
+      message,
+      ctx(() => new Promise(() => {})) as never,
+      expired,
+    ).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const error = await silent;
+    expect(error).toBeInstanceOf(PhoneSilentError);
+    expect(classifyMediaDownloadError(error)).toBe("transient");
   });
 });

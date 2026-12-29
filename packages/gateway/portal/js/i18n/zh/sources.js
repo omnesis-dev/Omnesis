@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "正在为 PDF 重新读取全部内容",
   "sources.pass.pdfsKept": "已获取的 PDF 会保留。",
   "sources.pass.pdfsUnread": { other: "有 {failed} 个 PDF 无法获取。" },
+  "sources.pass.pdfsGone": { other: "有 {gone} 个 PDF 已不可用。" },
   "sources.pass.stopAria": "停止 {source} 的“{content}”",
   "sources.pass.againAria": "重试 {source} 的“{content}”",
   "sources.notices.problem": {

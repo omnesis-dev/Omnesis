@@ -927,7 +927,9 @@
           background. The Image search page shows how many are searchable, how much disk each
           source's copies take, and lets you delete a source's copies. Because the copies are kept,
           changing the model needs nothing from your phone or your sources: the gateway reads every
-          copy again, and searches keep using the previous model until the new one has finished.
+          copy again, and searches keep using the previous model until the new one has finished. The
+          top of
+          <strong>Sources</strong> shows the progress too, also while a new model is being prepared.
           <strong>Read all pictures again</strong> repeats the pass with the same model. Clearing
           the assignment stops image search and keeps both the copies and what was already read.
         </p>
@@ -936,14 +938,16 @@
           <strong>Older pictures</strong> on the same page lists them:
           <strong>Include older pictures</strong> fetches the pictures of that source again and adds
           what is missing, with its progress and a <strong>Stop</strong> button. A stopped source is
-          offered again, and one with pictures that could not be fetched says how many and can be
-          tried again. Nothing is deleted, and what can no longer be fetched keeps what Omnesis
-          already read from it. When a fetch stops early, the page gives the reason. Where a source
-          cannot fetch only its pictures, the whole source is read again: the page asks first, and
-          that reading cannot be stopped, only paused with the source in <strong>Sources</strong>.
-          After you delete a source's small copies, its pictures are offered here again; nothing is
-          fetched until you ask. Phone photos catch up by themselves once
-          <a href="#photo-copies">Find photos by what they show</a> is on.
+          offered again. One with pictures that could not be fetched says how many and can be tried
+          again; those the service no longer has are counted on their own, and trying again would
+          not bring them. The fetched pictures go to the assigned models like new ones, and the page
+          names every service outside this machine that receives them. Nothing is deleted, and what
+          can no longer be fetched keeps what Omnesis already read from it. When a fetch stops
+          early, the page gives the reason. Where a source cannot fetch only its pictures, the whole
+          source is read again: the page asks first, and that reading cannot be stopped, only paused
+          with the source in <strong>Sources</strong>. After you delete a source's small copies, its
+          pictures are offered here again; nothing is fetched until you ask. Phone photos catch up
+          by themselves once <a href="#photo-copies">Find photos by what they show</a> is on.
         </p>
         <p>
           <code>search.image.weight</code> sets how much picture matches count beside text matches:
@@ -1122,7 +1126,8 @@
         <p>
           Pictures already kept are described too, which can be thousands of requests to the model.
           Before you assign a model, <strong>Settings → Models</strong> says how many are kept and
-          lets you choose whether they are described too or only the ones that arrive from now on
+          says which sources they come from and lets you choose whether they are described too or
+          only the ones that arrive from now on
           (<code>inference.imageCaptions.describeExisting</code>, on by default);
           <code>omnesis model assign</code> says how many pictures are kept, and who receives their
           small copies when the model runs elsewhere, before it makes the change. Once a model is
@@ -1166,8 +1171,10 @@
         </p>
         <ul>
           <li>
-            Telegram and WhatsApp may no longer serve an old attachment, and a WhatsApp file is
-            asked for only once in a pass.
+            Telegram and WhatsApp may no longer serve an old attachment. WhatsApp then asks your
+            phone to upload it again, so keep the phone online: a file the phone does not answer for
+            counts as not fetched, and one it no longer has is gone. Messages imported from a phone
+            backup carry no way to fetch their files.
           </li>
           <li>
             Gmail finds pictures by their file name, so one without a usual picture extension is
@@ -1212,9 +1219,10 @@
           <code>syncContent(cursor, { content, signal })</code> on its instance and declares each
           kind in <code>contentPasses</code>, such as
           <code>[{ content: "pictures" }, { content: "pdfs" }]</code>, with
-          <code>note: "may-miss-expired"</code> where the service stops serving old files, or
+          <code>note: "may-miss-expired"</code> where the service stops serving old files,
           <code>note: "may-miss-inline"</code> where its listing leaves out pictures placed inside a
-          message. A source that declares <code>pictureCopies</code> or
+          message, or <code>note: "may-miss-cloud-only"</code> where it finds only the files kept on
+          the computer. A source that declares <code>pictureCopies</code> or
           <code>readsAttachments</code> and no pass offers the same choice and is read again in
           full.
         </p>
@@ -1223,8 +1231,9 @@
           cursor belongs to the pass: <code>null</code> first, then whatever the page before
           returned. A page returns its <code>documents</code>, its <code>cursor</code>,
           <code>hasMore</code>, and how many files it looked at (<code>seen</code>) and could not
-          read (<code>failed</code>). There is no way to return a deletion or a snapshot, because a
-          pass removes nothing.
+          read (<code>failed</code>), and of those how many no later pass can read either
+          (<code>gone</code>). There is no way to return a deletion or a snapshot, because a pass
+          removes nothing.
         </p>
         <ul>
           <li>

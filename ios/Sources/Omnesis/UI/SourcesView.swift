@@ -273,18 +273,13 @@ private struct OverviewCard: View {
 
     /// How the index is doing, as the portal's header says it.
     private var status: some View {
-        // A document is "done" once the indexer has reached a terminal state
-        // for it: indexed, or terminally errored (an un-embeddable/unreachable
-        // doc). Folding the errored docs into completion lets this reach
-        // 100% and "Up to date" once the indexer has caught up, instead of
-        // stalling a hair under it forever on the handful it can never embed.
-        let done = (store.indexStats?.totalIndexed ?? 0) + (store.indexStats?.totalIndexErrors ?? 0)
-        let total = store.statusSnapshot?.documents.total ?? 0
-        let isOff = store.indexStats?.enabled != true || store.indexStats?.state == "disabled"
-        if isOff { return StatusLine(text: SourcesOverviewCopy.indexerOff, color: Theme.textMuted) }
-        if done >= total, done > 0 { return StatusLine(text: SourcesOverviewCopy.upToDate, color: Theme.success) }
-        let percent = min(max(Int(Double(done) / Double(max(total, 1)) * 100), 0), 100)
-        return StatusLine(text: SourcesOverviewCopy.indexing(percent), color: Theme.warning)
+        let status = SourcesOverviewStatus(index: store.indexStats, status: store.statusSnapshot)
+        let color = switch status {
+        case .off: Theme.textMuted
+        case .indexing, .pictures: Theme.warning
+        case .upToDate: Theme.success
+        }
+        return StatusLine(text: status.text, color: color)
     }
 
     /// One row of figures while they fit; two columns once larger text makes
@@ -461,6 +456,18 @@ func humanName(for type: String) -> String {
             deviceNames: PreviewMocks.deviceNames,
             statusSnapshot: PreviewMocks.statusSnapshot,
             indexStats: PreviewMocks.indexStats
+        ))
+}
+
+@available(iOS 17.0, *)
+#Preview("Sources — reading pictures") {
+    SourcesView(menuOpen: .constant(false))
+        .environment(AppStore.preview(
+            sources: PreviewMocks.sources,
+            statusesBySource: PreviewMocks.syncStatuses,
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshot(imageSearch: PhotoCopiesPreview.indexing),
+            indexStats: PreviewMocks.indexStatsComplete
         ))
 }
 

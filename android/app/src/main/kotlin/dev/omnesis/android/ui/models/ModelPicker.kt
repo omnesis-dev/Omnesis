@@ -33,6 +33,7 @@ import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.CapabilityMeta
 import dev.omnesis.android.transport.dto.CatalogEntry
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelsOverview
@@ -148,6 +149,7 @@ fun ModelPickerContent(
                         pictures.older, pictures.asking, pictures.olderError,
                         pictureActions.catalog, pictureActions.includeOlder, pictureActions.stopOlder,
                         modelChosen = currentlyConfigured || pictures.describes,
+                        recipients = pictureRecipients(imageSearch, pictures.captions),
                     )
                 }
                 RecentlyUsed(cap.role, overview, recent, busy, pickAndReturn)
@@ -171,6 +173,7 @@ fun ModelPickerContent(
             recipient = imageCopiesRecipient(option, overview),
             images = pictures.captions?.images ?: 0,
             describeExisting = pictures.captions?.describeExisting ?: true,
+            sources = pictures.captions?.sources.orEmpty().map(pictureActions.catalog::familyLabel),
             onConfirm = { existing ->
                 describingModel = null
                 provider = null
@@ -194,6 +197,12 @@ fun ModelPickerContent(
         }
     }
 }
+
+/** The outside services given the pictures, to search or describe them, whichever model's page is open. */
+private fun pictureRecipients(search: ImageSearchStatus?, captions: ImageCaptionsStatus?): List<String> = listOfNotNull(
+    search?.recipient?.takeIf { search.phase != ImageSearchStatus.Phase.OFF },
+    captions?.recipient?.takeIf { captions.phase != ImageCaptionsStatus.Phase.OFF },
+).filter { it.isNotBlank() }
 
 /** What the two picture models' pages can ask for. */
 class PictureModelActions(

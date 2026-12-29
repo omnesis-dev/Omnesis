@@ -105,12 +105,12 @@ export class CapabilityScreen extends Screen {
       this.#role === IMAGE_ROLE &&
         this.#ai.images.render(
           overview.capabilities.some(({ role }) => role === CAPTION_ROLE),
-          describes,
+          this.#ai.descriptions.state,
         ),
       this.#role === CAPTION_ROLE && [
         this.#ai.descriptions.render(),
         // Until a model describes pictures, fetching older ones is offered with image search.
-        describes && this.#ai.images.older(true),
+        describes && this.#ai.images.older(this.#ai.descriptions.state),
       ],
       this.#recent(overview, services, current),
       this.#picker(services, selected, chosen),

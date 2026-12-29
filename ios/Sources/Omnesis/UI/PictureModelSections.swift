@@ -172,10 +172,12 @@ struct RecipientLine: View {
 struct OlderPicturesSection: View {
     let older: [OlderPictures]
     let work: PictureWork
+    /// Both models read what is fetched, whichever page this is on.
+    var imageSearch: ImageSearchStatus?
 
     var body: some View {
         Section {
-            if !older.isEmpty { GatewaySettingsNote(text: PictureCopy.olderIntroduction) }
+            if !older.isEmpty { introduction }
             ForEach(older) { source in
                 OlderPicturesRow(
                     source: source, asking: work.asking.contains(source.id), failure: work.olderFailures[source.id]
@@ -190,6 +192,17 @@ struct OlderPicturesSection: View {
             GroupHeading(PictureCopy.olderTitle)
         }
         .groupedRows()
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GatewaySettingsNote(text: PictureCopy.olderIntroduction)
+            if let line = PictureCopy.fetchedAreSent(imageSearch: imageSearch, descriptions: work.descriptions) {
+                RecipientLine(line: line, addresses: [imageSearch?.recipient, work.descriptions?.recipient])
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
     }
 }
 
@@ -301,20 +314,25 @@ struct DescribePicturesSheet: View {
     /// Who receives the pictures, when the model runs elsewhere.
     let recipient: String?
     let existing: Int
+    /// The ids of the sources those pictures come from.
+    let sources: [String]
     let onConfirm: (_ describeExisting: Bool) -> Void
 
+    @Environment(AppStore.self) private var store: AppStore?
     @State private var describesExisting: Bool
 
     init(
         option: ModelManagement.PickerOption,
         recipient: String?,
         existing: Int,
+        sources: [String] = [],
         describesExisting: Bool = true,
         onConfirm: @escaping (_ describeExisting: Bool) -> Void
     ) {
         self.option = option
         self.recipient = recipient
         self.existing = existing
+        self.sources = sources
         self.onConfirm = onConfirm
         _describesExisting = State(initialValue: describesExisting)
     }
@@ -370,7 +388,16 @@ struct DescribePicturesSheet: View {
     }
 
     private var existingNote: String {
-        recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.paidPerPicture + "\n" + PictureCopy.describeExistingHint
+        [
+            PictureCopy.existingSources(sources.map(name)),
+            recipient == nil ? nil : PictureCopy.paidPerPicture,
+            PictureCopy.describeExistingHint,
+        ].compactMap(\.self).joined(separator: "\n")
+    }
+
+    private func name(_ sourceId: String) -> String {
+        let type = sourceTypeFromId(sourceId)
+        return store?.sourceLabel(forSourceId: sourceId) ?? store?.sourceDisplayName(forType: type) ?? type
     }
 }
 
@@ -415,7 +442,9 @@ enum PictureWorkPreview {
         OlderPictures(sourceId: "telegram:example", narrow: true, state: .waiting),
         OlderPictures(sourceId: "outlook:example", narrow: true, state: .running, seen: 1840, added: 212),
         OlderPictures(sourceId: "onedrive:example", narrow: true, state: .done, seen: 960, added: 75),
-        OlderPictures(sourceId: "imap:example", narrow: true, state: .done, seen: 412, added: 38, failed: 6),
+        OlderPictures(sourceId: "imap:example", narrow: true, state: .done, seen: 412, added: 38, failed: 6, gone: 2),
+        OlderPictures(sourceId: "slack:example", narrow: true, state: .done, seen: 530, added: 64, failed: 3, gone: 3),
+        OlderPictures(sourceId: "dropbox:example", narrow: true, state: .offered, note: .mayMissCloudOnly),
         OlderPictures(sourceId: "gdrive:example", narrow: true, state: .waiting, paused: true),
         OlderPictures(sourceId: "apple-notes:local", narrow: false, state: .running, seen: 220, added: 9),
         OlderPictures(sourceId: "maildir:example", narrow: true, state: .failed, seen: 31, added: 4),
@@ -449,7 +478,7 @@ enum PictureWorkPreview {
 
 @available(iOS 17.0, *)
 #Preview("Older pictures — every state") {
-    Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work()) }
+    Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work(), imageSearch: PhotoCopiesPreview.remote) }
         .groupedPage()
         .environment(AppStore.preview())
 }
@@ -466,6 +495,7 @@ enum PictureWorkPreview {
         ),
         recipient: "api.northstar.example",
         existing: 3410,
+        sources: ["google-drive:maya.reeves@example.org", "whatsapp-messages:example", "google-drive:example"],
         onConfirm: { _ in }
     )
 }

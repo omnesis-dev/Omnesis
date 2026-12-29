@@ -46,6 +46,9 @@ export type ImageSearchState = z.infer<typeof imageSearch>;
 export const CHARGES = "A paid service charges for every picture.";
 type Copies = ImageSearchState["sources"][number];
 
+/** A model that is given the pictures: `off` while none is chosen, and who receives them elsewhere. */
+export type PictureModel = Pick<ImageSearchState, "state" | "recipient">;
+
 /** How many pictures can be found by what they show, in one line. */
 export function imageProgress(app: App, state: ImageSearchState | undefined): string | undefined {
   if (state?.state === "indexing" && state.servingPrevious) {
@@ -111,23 +114,28 @@ export class ImageSearch extends Model {
     }
   }
 
-  /** The pictures from before a model read pictures. `read`: one does now. */
-  older(read: boolean): Children {
-    return this.#older.render(this.#state?.olderPictures, read);
+  /** The pictures from before a model read pictures. Both models read what is fetched. */
+  older(descriptions: PictureModel | undefined): Children {
+    const chosen = [this.#state, descriptions].filter((model) => model && model.state !== "off");
+    return this.#older.render(
+      this.#state?.olderPictures,
+      chosen.length > 0,
+      chosen.flatMap((model) => model?.recipient || []),
+    );
   }
 
   /**
    * `keepsDescriptions`: the library writes descriptions, which outlive the copies they came from.
-   * `describes`: a model writes them now.
+   * `descriptions`: how the model that writes them is doing.
    */
-  render(keepsDescriptions: boolean, describes: boolean): Children {
+  render(keepsDescriptions: boolean, descriptions: PictureModel | undefined): Children {
     const state = this.#state;
     if (!state) return undefined;
     return [
       this.#work.card("image-search-problem"),
       state.state === "off" ? this.#off() : this.#progress(state),
       this.#copies(state, keepsDescriptions),
-      this.older(state.state !== "off" || describes),
+      this.older(descriptions),
       !state.olderPictures &&
         ui.text({
           name: "image-search-phones",

@@ -301,6 +301,64 @@ describe("image search", () => {
     expect(ui.find(`older-pictures-start-${row("finished")}`)).toBeUndefined();
   });
 
+  it("tells what is gone for good from what can be tried again", async () => {
+    const at = (id: string, more: object) => ({ sourceId: `mail:${id}@example.com`, ...more });
+    withImages(
+      state({
+        olderPictures: [
+          at("some", {
+            state: "done",
+            added: 33,
+            failed: 17,
+            gone: 5,
+            note: "may-miss-cloud-only",
+          }),
+          at("all", { state: "done", added: 2, failed: 1, gone: 1, note: "may-miss-cloud-only" }),
+          at("stopped", { state: "failed", failed: 3, gone: 3 }),
+        ],
+      }),
+    );
+    const { ui, page } = await open();
+    await page();
+    const row = (id: string) => ui.get(`older-pictures-row-mail:${id}@example.com`).props.subtitle;
+    const start = (id: string) => ui.find(`older-pictures-start-mail:${id}@example.com`);
+    const cloud = "Files that are only in the cloud, not on the computer, can’t be fetched.";
+    expect(row("some")).toBe(
+      `Done. 33 pictures added.\n12 pictures could not be fetched.\n5 pictures are no longer available.\n${cloud}`,
+    );
+    expect(start("some")).toBeDefined();
+    expect(row("all")).toBe("Done. 2 pictures added.\n1 picture is no longer available.");
+    expect(start("all")).toBeUndefined();
+    expect(row("stopped")).toBe(
+      "It stopped before the end. What it brought stays.\n3 pictures are no longer available.",
+    );
+    expect(start("stopped")).toBeDefined();
+  });
+
+  it.each([
+    ["ai.example.com", "ai.example.com", "ai.example.com"],
+    ["ai.example.com", "Anthropic", "ai.example.com and Anthropic"],
+    [undefined, "Anthropic", "Anthropic"],
+  ])("says who receives fetched pictures (%s, %s)", async (search, describing, recipient) => {
+    withImages(
+      state({ recipient: search, olderPictures: [{ sourceId: PHOTOS, state: "offered" }] }),
+    );
+    tests.library.on("GET", "/admin/image-captions", { state: "ready", recipient: describing });
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get("older-pictures").props.description).toContain(
+      ` Fetched pictures are sent to ${recipient}, like new ones.`,
+    );
+  });
+
+  it("names no one while the models are on the library’s own computer or off", async () => {
+    withImages(state({ olderPictures: [{ sourceId: PHOTOS, state: "offered" }] }));
+    tests.library.on("GET", "/admin/image-captions", { state: "off", recipient: "Anthropic" });
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get("older-pictures").props.description).not.toContain("sent to");
+  });
+
   it("offers no Stop for a whole source being read again, and says what can be missed", async () => {
     const MAIL = "mail:maya@example.com";
     withImages(
