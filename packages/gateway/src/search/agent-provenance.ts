@@ -10,6 +10,7 @@ import {
   cognitionAuthoredSqlExclusion,
   isCognitionAuthoredDocument,
 } from "../brain/cognition-authored.js";
+import { readSamePictureLinks } from "../data/same-picture-links.js";
 import { readLabelledDescriptions } from "../data/document-captions.js";
 import { sourceMatchesAnyPrefix, sourcePrefixPredicate } from "../data/source-addressing.js";
 import { hiddenSourceIdsToExclude } from "./hidden-sources.js";
@@ -182,6 +183,11 @@ function identityKey(doc: Doc | undefined): string | undefined {
   return hash;
 }
 
+/** The identity of a picture other documents keep too: they all name the same first one. */
+const SAME_PICTURE = "picture:";
+const pictureKey = (id: string, others: readonly string[]): string | undefined =>
+  others.length > 0 ? `${SAME_PICTURE}${[id, ...others].sort()[0]}` : undefined;
+
 const DOC_COLUMNS = `d.id, d.source_id, substr(d.title, 1, 241) AS title, d.content_hash,
   json_extract(d.metadata, '$.documentType') AS document_type,
   d.extracted_content_hash, substr(d.content, 1, 4096) AS content_sample,
@@ -290,6 +296,16 @@ export function enrichAgentSearch(
       return docs.get(id);
     };
 
+    const pictureCopies = new Map<string, string[]>();
+    const samePicture = (id: string): string[] => {
+      let others = pictureCopies.get(id);
+      if (!others) {
+        others = readSamePictureLinks(db, [id]).get(id) ?? [];
+        pictureCopies.set(id, others);
+      }
+      return others;
+    };
+
     const groups: { hit: SearchResultItem; hash?: string; stale: boolean }[] = [];
     const seenIds = new Set<string>();
     const copyBudget = Math.min(opts.maxCopies, opts.maxNodes);
@@ -321,7 +337,10 @@ export function enrichAgentSearch(
       const stale =
         options.indexedContentHashes !== undefined &&
         options.indexedContentHashes[hit.documentId] !== current?.content_hash;
-      const hash = stale ? undefined : identityKey(current);
+      const hash =
+        stale || !current
+          ? undefined
+          : (pictureKey(current.id, samePicture(current.id)) ?? identityKey(current));
       if (hash && current) {
         const family = families.get(hash);
         if (family) {
@@ -519,17 +538,25 @@ export function enrichAgentSearch(
            AND d.id NOT IN (${family.members.map(() => "?").join(",")}) LIMIT ?`,
         );
         const remaining = copyBudget - copies.length;
-        const found = siblings.all(
-          hash,
-          ...visibleParams,
-          ...derived.params,
-          ...family.members.map((m) => m.id),
-          remaining + 1,
-        );
+        const pictured = hash.startsWith(SAME_PICTURE);
+        const found = pictured
+          ? samePicture(seed.id)
+              .filter((id) => !family.members.some((member) => member.id === id))
+              .map(get)
+              .filter((doc): doc is Doc => doc !== undefined && visible(doc.id, doc.source_id))
+          : siblings.all(
+              hash,
+              ...visibleParams,
+              ...derived.params,
+              ...family.members.map((m) => m.id),
+              remaining + 1,
+            );
         if (found.length > remaining) reasons.add(copyStop);
         for (const sibling of found) {
           if (copies.length >= copyBudget) break;
-          if (!visible(sibling.id, sibling.source_id) || identityKey(sibling) !== hash) continue;
+          if (!pictured) {
+            if (!visible(sibling.id, sibling.source_id) || identityKey(sibling) !== hash) continue;
+          }
           copies.push(copyOf(sibling));
           recordClipping(sibling);
           seeds.push(sibling);
@@ -571,6 +598,7 @@ export function enrichAgentSearch(
           opts.maxSummaryChars,
           derived,
           shared,
+          hash?.startsWith(SAME_PICTURE),
         );
       };
       const lines: string[] = [];
@@ -605,7 +633,11 @@ export function enrichAgentSearch(
       if (connected) connectedWalks++;
       const includeContext = leading || connected;
       if (copies.length > 1)
-        lines.push(`${copies.length} documents with matching extracted text are listed.`);
+        lines.push(
+          hash?.startsWith(SAME_PICTURE)
+            ? `${copies.length} documents keep this picture.`
+            : `${copies.length} documents with matching extracted text are listed.`,
+        );
       if (!includeContext && copies.length === 1 && reasons.size === 0) return hit;
       lines.push(
         `${includeContext ? describe(seed, reasons) : `${text(seed.title)} (${text(seed.source_id)})`}.`,

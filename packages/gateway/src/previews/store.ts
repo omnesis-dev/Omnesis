@@ -32,6 +32,10 @@ import { createHash } from "node:crypto";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
 import { CaptionState, ensureCaptionStateSchema } from "../image-captions/state.js";
 import { ensureImageIndexSchema } from "../image-search/vector-store.js";
+import {
+  ensureSamePictureSchema,
+  mayHaveSamePictureLinks,
+} from "../same-picture/same-picture-index.js";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type Database from "better-sqlite3";
 
@@ -158,6 +162,11 @@ export class DocumentPreviewStore {
     return new CaptionState(this.db);
   }
 
+  /** Whether documents may have links to others that keep the same picture. */
+  mayHaveSamePictureLinks(): boolean {
+    return mayHaveSamePictureLinks(this.db);
+  }
+
   static open(path: string, key: Buffer | null): DocumentPreviewStore {
     const db = openEncryptedSqlite(path, { key });
     try {
@@ -167,6 +176,7 @@ export class DocumentPreviewStore {
       migrate(db, path);
       ensureImageIndexSchema(db);
       ensureCaptionStateSchema(db);
+      ensureSamePictureSchema(db);
     } catch (error) {
       db.close();
       throw error;

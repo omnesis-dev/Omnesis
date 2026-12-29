@@ -183,6 +183,8 @@ import { ImageCaptionService } from "./image-captions/service.js";
 import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
 import { ImageSearchService } from "./image-search/service.js";
 import { createImageIndexClient } from "./image-search/image-index-client.js";
+import { createSamePictureClient } from "./same-picture/client.js";
+import { SamePictureService } from "./same-picture/service.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
@@ -2494,17 +2496,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
   });
 
+  const previewWorkerData = {
+    path: previewDbPath,
+    backgroundWorkerNice: runtime.backgroundWorkerNice,
+    ...(storageEncryption.previewDbKeyHex ? { keyHex: storageEncryption.previewDbKeyHex } : {}),
+  };
   // Image search: embeds the kept previews and finds those a query describes.
   const imageSearch = previewStore
     ? new ImageSearchService({
         store: previewStore,
-        client: createImageIndexClient({
-          path: previewDbPath,
-          backgroundWorkerNice: runtime.backgroundWorkerNice,
-          ...(storageEncryption.previewDbKeyHex
-            ? { keyHex: storageEncryption.previewDbKeyHex }
-            : {}),
-        }),
+        client: createImageIndexClient(previewWorkerData),
         resolveAssigned: () => inferenceRegistry.resolve("image-embedder"),
         resolveValue: (value) => inferenceRegistry.resolveValue("image-embedder", value),
         getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
@@ -2513,6 +2514,18 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       })
     : undefined;
   if (imageSearch) searchPipeline.setImageSearch(imageSearch);
+
+  // Links documents that keep the same picture.
+  const samePictures = previewStore
+    ? new SamePictureService({
+        store: previewStore,
+        client: createSamePictureClient(previewWorkerData),
+        writeGate,
+        picturesAmong: (ids) => ioGate.listPictureDocumentsAmong(ids),
+        enabled: imageUnderstanding,
+        assertDiskSpace: () => storagePressure.assertCanGrow(),
+      })
+    : undefined;
 
   // Image descriptions: has the assigned model describe the kept pictures.
   const loadImageCaptioner = (
@@ -3323,6 +3336,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   storagePressureHandle = storagePressure;
   imageSearch?.start();
   imageCaptions?.start();
+  samePictures?.start();
   // The first capacity measurement runs alongside the rest of startup; the
   // listener waits for it, within a bound, before opening (see below).
   void storageRuntime.start();
@@ -3381,6 +3395,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     previewStore,
     ...(imageSearch ? { imageSearch } : {}),
     ...(imageCaptions ? { imageCaptions } : {}),
+    ...(samePictures ? { samePictures } : {}),
     localMcp: () => localMcp.state(),
     portalSignals,
     onDoctorCleanupOwner: (owner) => {
@@ -5159,6 +5174,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         `searchWorkerPool.dispose threw: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
+    try {
+      // Before the writer it hands its links to.
+      await samePictures?.close();
+    } catch (err) {
+      log.error(`samePictures.close threw: ${err instanceof Error ? err.message : String(err)}`);
+    }
     try {
       // Before the writer it hands its descriptions to.
       await imageCaptions?.close();

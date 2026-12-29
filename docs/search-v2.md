@@ -190,7 +190,7 @@ attachments, calendar invitations, replies, thread membership, references and
 links — and never reach hidden sources or Omnesis-generated documents, so a
 follow-up walk never brings back what search left out. `trace_connections`
 takes an optional `includeLinkTypes` to follow others (`near-duplicate`,
-`duplicate-content`, `same-resource`, `succeeds`, `accompanies`, `bookmarks`,
+`duplicate-content`, `same-picture`, `same-resource`, `succeeds`, `accompanies`, `bookmarks`,
 `visited`, `shares-phone`). Its default depth is 2 when every seed is an
 attachment or another part of a larger document, and 4 otherwise. A walk cut
 short by its fanout or size limit carries a plain-words `note` alongside

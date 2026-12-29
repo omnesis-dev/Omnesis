@@ -690,6 +690,24 @@
           shows it beside a result.
         </p>
 
+        <h3 id="same-picture">The same picture in several places</h3>
+        <p>
+          A photo taken on a phone, the copy sent in a chat and the one attached to an email are
+          recognised as one picture, although the copies were made smaller and compressed again on
+          the way. A search shows the picture once, in its best place. The documents are linked as
+          <em>same picture as</em> in the timeline and the graph, so the agent, when it finds the
+          photo, also sees the messages it was sent in and the people there.
+        </p>
+        <p>
+          This needs no model: the gateway compares the small copies it keeps with one another, on
+          its own machine and in the background, so it covers only pictures with a kept copy. A
+          picture that was cropped, drawn on, recoloured or stretched counts as another picture, and
+          so do two pages of a scan. Two shots taken within the same second can be too alike to tell
+          apart and are then linked. A picture found in more than 12 places, such as a logo in email
+          signatures, is not linked. Turning Image Understanding off removes the links; turning it
+          on again brings them back.
+        </p>
+
         <h3 id="image-search-model">Image search model</h3>
         <p>
           The <code>image-embedder</code> role, shown as <strong>Image search</strong> in

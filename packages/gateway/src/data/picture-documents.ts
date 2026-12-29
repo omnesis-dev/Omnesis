@@ -50,10 +50,19 @@ export function unpackDocumentIds(packed: string): string[] {
   return packed === "" ? [] : packed.split("\n");
 }
 
+/** {@link pictureDocumentsAmong} as a list, which crosses threads. */
+export function listPictureDocumentsAmong(db: Db, ids: readonly string[]): string[] {
+  return [...pictureDocumentsAmong(db, ids)];
+}
+
 /** How many of `ids` are pictures. */
 export function countPictureDocuments(db: Db, ids: readonly string[]): number {
   return pictureDocumentsAmong(db, ids).size;
 }
 
 /** Served by the io worker; see `scheduler/io-read-ports.ts`. */
-export const PICTURE_DOCUMENT_READS = { packedPictureDocumentIds, countPictureDocuments };
+export const PICTURE_DOCUMENT_READS = {
+  packedPictureDocumentIds,
+  countPictureDocuments,
+  listPictureDocumentsAmong,
+};

@@ -714,6 +714,7 @@ const EDGE_TYPE_RANK: Partial<Record<GraphEdgeType, number>> = {
   accompanies: 6,
   [SAME_ENTITY_EDGE_TYPE]: 7,
   "duplicate-content": 8,
+  "same-picture": 8,
   "same-resource": 8,
   [NEAR_DUPLICATE_EDGE_TYPE]: 9,
   url: 10,

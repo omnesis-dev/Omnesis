@@ -921,3 +921,35 @@ test("a picture in the graph context carries the start of its description, the h
   );
   expect(described[0]!.imageDescription!.length).toBeLessThan(200);
 });
+
+describe("documents that keep the same picture", () => {
+  test("a photo and the copy sent in a chat are one hit that says where it went", () => {
+    const photo = doc("photo", { type: "photo", source: "camera:one", body: "IMG_0001" });
+    const sent = doc("sent", { type: "attachment", source: "chat:one", body: "Photo from a chat" });
+    doc("conversation", { type: "message", source: "chat:one", body: "Look at this" });
+    edge("photo", "sent", "same-picture");
+    edge("conversation", "sent", "contains");
+    role("jamie", "conversation", "Jamie Lopez");
+
+    for (const hits of [[photo, sent], [photo], [sent]]) {
+      const found = search(hits);
+      expect(found.map((hit) => hit.documentId)).toEqual([hits[0]!.documentId]);
+      const { copies, summary, paths } = found[0]!.provenance!;
+      expect(copies.map((copy) => copy.documentId).sort()).toEqual(["photo", "sent"]);
+      expect(summary).toContain("2 documents keep this picture.");
+      expect(summary).not.toContain("matching extracted text");
+      expect(paths.some((path) => path.documentIds.includes("conversation"))).toBe(true);
+      const context = JSON.stringify(found[0]!.provenance);
+      expect(context).toContain("The same picture is also kept as");
+      expect(context).toContain("Jamie Lopez");
+    }
+  });
+
+  test("a copy that may not be shown is neither listed nor followed", () => {
+    const photo = doc("photo", { type: "photo", source: "camera:one", body: "IMG_0001" });
+    doc("secret", { type: "attachment", body: "Photo from a chat" });
+    edge("photo", "secret", "same-picture");
+    const shown = search([photo], { excludeExternalDocuments: identities("secret") });
+    expect(JSON.stringify(shown)).not.toContain("secret");
+  });
+});

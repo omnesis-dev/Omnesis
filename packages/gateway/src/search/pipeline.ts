@@ -27,6 +27,7 @@
 import { sourceTypeOf, type SourceFilter } from "@omnesis/types";
 import { filterFieldsFor } from "../access/filter-fields.js";
 import { compileSourceFilter } from "../access/filter-sql.js";
+import { readSamePictureLinks } from "../data/same-picture-links.js";
 import { countPictureDocuments, packedPictureDocumentIds } from "../data/picture-documents.js";
 import { filterReadableDocumentIds, type DocumentAccessGrant } from "../access/filter-decision.js";
 import {
@@ -68,7 +69,7 @@ import { resolvePersonDocIds } from "./person-filter.js";
 import { shouldBrowse } from "./browse.js";
 import { mergeFilters } from "./filters.js";
 import { buildFacets } from "./facets.js";
-import { dedupeByContentHashWith } from "./dedupe.js";
+import { dedupeByContentHashWith, dropRepeatedPictures } from "./dedupe.js";
 import { describeQuery } from "./query-log.js";
 import { runCandidateGen } from "./candidate-gen.js";
 import {
@@ -1192,9 +1193,19 @@ export class SearchPipeline {
       } else {
         // Pictures that read the same, such as ten photos of one email, show
         // different things, so a search for pictures lists each of them.
+        const distinct =
+          this.gatewayDb && this.imageUnderstanding()
+            ? dropRepeatedPictures(
+                readSamePictureLinks(
+                  this.gatewayDb,
+                  ctx.results.map((hit) => hit.documentId),
+                ),
+                ctx.results,
+              )
+            : ctx.results;
         ctx.results = query.imagesOnly
-          ? ctx.results.slice(0, ctx.limit)
-          : dedupeByContentHashWith(cg.contentHashByDoc, ctx.results, ctx.limit);
+          ? distinct.slice(0, ctx.limit)
+          : dedupeByContentHashWith(cg.contentHashByDoc, distinct, ctx.limit);
         if (
           options?.graphContext &&
           v2.enabled &&

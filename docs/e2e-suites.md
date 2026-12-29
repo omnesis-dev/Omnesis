@@ -10,6 +10,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `shared-pictures.e2e.test.ts` (pictures shared from the iPhone and Android share sheets, with an image search and an image description model: a picture with no words in it is found by what it shows, only its small copy reaches the models and stays on the gateway, it survives a restart, and it goes with its note).
 
+- `same-picture-links.e2e.test.ts` (two sources on one collector and no model: a photo and its smaller, compressed copy are linked, a search shows the picture once, the document graph leads from one to the other, the links go when Image Understanding is turned off and return when it is turned on, and they survive a restart and follow a deletion).
+
 - `ocr.e2e.test.ts` (replay and loopback vision backends. JPEG and generic PNG uploads through the mobile share route yield searchable text. The gateway removes staged bytes and refuses original downloads after success, empty OCR or backend rejection, even with a stale retention flag).
 
 - `golden-corpus.e2e.test.ts` (snapshot-based ranking/people/search regression net over the LIKE-based `/documents/search`).

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Collapse `duplicate-content` and `near-duplicate` clusters of
+ * Collapse `duplicate-content`, `same-picture` and `near-duplicate` clusters of
  * document vertices into a single representative node, re-pointing
  * every incoming + outgoing edge of any cluster member at the
  * representative.
@@ -19,7 +19,7 @@
  *
  * Algorithm:
  *   1. Union-find over edges whose `type ∈ { "duplicate-content",
- *      "near-duplicate" }` AND whose two endpoints are BOTH document
+ *      "same-picture", "near-duplicate" }` AND whose two endpoints are BOTH document
  *      vertices. Edges to people don't merge anything; cross-class
  *      edges between two distinct clusters stay separate.
  *   2. For each connected component of size ≥ 2, pick a representative:
@@ -36,7 +36,7 @@
  *      the rep so the renderer still highlights the right nodes.
  */
 
-const COLLAPSIBLE_TYPES = new Set(["duplicate-content", "near-duplicate"]);
+const COLLAPSIBLE_TYPES = new Set(["duplicate-content", "same-picture", "near-duplicate"]);
 
 export function collapseDuplicateClusters(graph) {
   const vertexById = new Map(graph.vertices.map((v) => [v.id, v]));

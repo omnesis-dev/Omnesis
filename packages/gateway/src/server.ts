@@ -289,6 +289,7 @@ import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { PreviewLookup } from "./previews/attach.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
 import type { ImageCaptionService } from "./image-captions/service.js";
+import type { SamePictureService } from "./same-picture/service.js";
 import type { ImageSearchService } from "./image-search/service.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
@@ -388,6 +389,8 @@ export function createServer(
     imageSearch?: ImageSearchService;
     /** Image descriptions over the same store; absent with it. */
     imageCaptions?: ImageCaptionService;
+    /** Links between documents that keep the same picture; absent with it. */
+    samePictures?: SamePictureService;
     /**
      * Optional background-jobs registry.
      */
@@ -1759,6 +1762,7 @@ export function createServer(
     if (id === "imageUnderstanding" && imageUnderstanding() !== imageUnderstandingApplied) {
       opts?.imageSearch?.configChanged();
       opts?.imageCaptions?.configChanged();
+      opts?.samePictures?.configChanged();
       const applied = imageUnderstanding();
       await sourceService.imageUnderstandingSwitched();
       imageUnderstandingApplied = applied;

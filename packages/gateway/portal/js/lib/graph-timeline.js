@@ -49,13 +49,13 @@
 // rather than a structural connection. They surface only relative to
 // the seed (filtered below) so the timeline doesn't spam every event
 // with the full dup-cluster adjacency.
-const DUP_TYPES = new Set(["duplicate-content", "near-duplicate"]);
+const DUP_TYPES = new Set(["duplicate-content", "same-picture", "near-duplicate"]);
 
 // duplicate-content is logically symmetric (A is a duplicate of B iff
 // B is a duplicate of A) even though `document_links` stores it as
 // directed. Treat it like near-duplicate when building the per-doc
 // related list so both sides see the relationship.
-const SYMMETRIC_DUP_TYPES = new Set(["duplicate-content", "same-resource"]);
+const SYMMETRIC_DUP_TYPES = new Set(["duplicate-content", "same-picture", "same-resource"]);
 
 // Verbs for the closed `link_type` enum from `document_links`. New
 // types added to the schema later should get a row here — anything
@@ -72,6 +72,7 @@ const LINK_TYPE_VERB = {
   "calendar-event": "matches event",
   "url": "cites",
   "duplicate-content": "duplicate of",
+  "same-picture": "same picture as",
   "same-resource": "another representation of",
   "near-duplicate": "near-duplicate of",
 };
@@ -164,7 +165,7 @@ export function buildTimeline(graph) {
   // Classify each doc vertex relative to the seeds so the renderer can
   // distinguish "input document" / "duplicate of an input doc" /
   // "similar document" / a plain unrelated doc. A direct
-  // `duplicate-content` edge to ANY seed → exact duplicate; a direct
+  // `duplicate-content` or `same-picture` edge to ANY seed → duplicate; a direct
   // `near-duplicate` edge → similar. Source-agnostic: we only consume
   // shared-code link_type values.
   const seedIds = new Set(graph.seeds ?? []);
@@ -173,13 +174,13 @@ export function buildTimeline(graph) {
     if (v.kind === "document") kindByDoc.set(v.id, seedIds.has(v.id) ? "seed" : "document");
   }
   for (const e of graph.edges) {
-    if (e.type !== "duplicate-content" && e.type !== "near-duplicate") continue;
+    if (!DUP_TYPES.has(e.type)) continue;
     const other = seedIds.has(e.from) ? e.to : seedIds.has(e.to) ? e.from : null;
     if (!other) continue;
     const current = kindByDoc.get(other);
     if (current === undefined || current === "seed") continue;
-    // duplicate-content wins over near-duplicate if a vertex carries both.
-    if (e.type === "duplicate-content") kindByDoc.set(other, "duplicate");
+    // A true copy wins over near-duplicate if a vertex carries both.
+    if (e.type !== "near-duplicate") kindByDoc.set(other, "duplicate");
     else if (current !== "duplicate") kindByDoc.set(other, "similar");
   }
 
