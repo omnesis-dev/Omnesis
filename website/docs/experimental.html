@@ -2099,10 +2099,14 @@
           maintain a useful wiki about a settled decision or arrangement without creating a new
           task. The agent records the grounded page targets, a no-page decision, or a deferral with
           a bounded reason code; unchanged inputs are not reconsidered on every tick. These passes
-          share the Brain's budget and do not expand historical access. If a joint decision relied
-          on incomplete search, index publication makes that group eligible for one catch-up review
-          without waiting for its ordinary repeat interval. This can enrich an existing page or
-          confirm that no page is needed.
+          share the Brain's budget and do not expand historical access. A record marked for removal
+          drops out of these groups and out of suggestions for another look, even while cleanup is
+          pending. At the usual review interval, a group of new arrivals with spare room can bring
+          back one recent record that did not lead to a page. A unique shared reference, such as a
+          work order number, can put the two records together for review. The agent still has to
+          check the connection. If a joint decision relied on incomplete search, index publication
+          makes that group eligible for one catch-up review without waiting for its ordinary repeat
+          interval. This can enrich an existing page or confirm that no page is needed.
         </p>
         <p>
           A source excerpt does not count as a complete read. Before recording considered coverage,

@@ -5,14 +5,14 @@ import { createHash } from "node:crypto";
 import { cognitionAuthoredSqlExclusion } from "../cognition-authored.js";
 import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
 import { OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
-import { routingReferences } from "./cue-index.js";
+import { isDistinctRoutingReference, routingReferences } from "./routing-terms.js";
 import { titledEvidencePairs } from "./evidence-pairs.js";
 import { getKnowledgeNode, knowledgeNodeFence } from "./storage.js";
 import { assertCandidateGrounded } from "./discovery.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { isKnowledgeEvidenceReadable, originalVisibilityClause } from "./storage-source-fence.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import { discoveryGateCurrent, type KnowledgeDiscoveryGate } from "./work.js";
 import { KNOWLEDGE_WORK_PARKED, knowledgeWorkParkedSql } from "./work-retry.js";
@@ -44,6 +44,8 @@ export interface OrganizationCohortSelection {
   subjectLoopId?: string;
   /** Set when the selection reopens a completed cohort after a published search gap. */
   publicationRetry?: true;
+  /** Selection hint only. Drop optional history before displacing fresh evidence. */
+  companion?: { anchor: string; context: string };
 }
 export interface OrganizationCohort extends OrganizationCohortSelection {
   id: string;
@@ -168,7 +170,7 @@ function publishedRetry(
       ${skip ? "AND c.input_fingerprint NOT IN (SELECT value FROM json_each(?))" : ""}
       AND (SELECT COUNT(*) FROM knowledge_organization_members m WHERE m.cohort_id=c.id)<=?
       AND NOT EXISTS(SELECT 1 FROM knowledge_organization_members m
-        LEFT JOIN documents d ON d.id=m.source_id AND ${knowledgeSourceRevisionSql()}=m.content_hash
+        LEFT JOIN documents d ON d.id=m.source_id AND ${knowledgeSourceRevisionSql()}=m.content_hash${originalVisibilityClause(db)}
         LEFT JOIN knowledge_source_revisions r ON r.document_id=m.source_id
         WHERE m.cohort_id=c.id AND (d.id IS NULL OR COALESCE(r.deleted,0)!=0 OR NOT (${included.sql})
           ${removed ? "OR EXISTS(SELECT 1 FROM removed_sources rs WHERE rs.id=d.source_id)" : ""}))
@@ -405,7 +407,7 @@ function consideredSubjectEvidence(
       FROM open_loop_docs o JOIN documents d ON d.id=o.doc_id
       LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
       WHERE o.loop_id IN (SELECT value FROM json_each(?)) AND COALESCE(r.deleted,0)=0
-      AND ${originals.sql || "1"} AND ${included.sql}
+      AND ${originals.sql || "1"} AND ${included.sql}${originalVisibilityClause(db)}
       ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources s WHERE s.id=d.source_id)" : ""}
       AND EXISTS(SELECT 1 FROM knowledge_discovery_coverage c WHERE c.subject_id=d.id
         AND c.input_revision=${knowledgeSourceRevisionSql()} AND c.phase='organization'
@@ -509,6 +511,11 @@ export function narrowOrganizationSelection(
   return {
     sourceVersions,
     inputFingerprint: fingerprint(sourceVersions),
+    ...(selection.companion &&
+    sourceIds.includes(selection.companion.context) &&
+    sourceIds.includes(selection.companion.anchor)
+      ? { companion: selection.companion }
+      : {}),
     ...(selection.subjectLoopId ? { subjectLoopId: selection.subjectLoopId } : {}),
   };
 }
@@ -533,15 +540,46 @@ interface Passage extends Member {
   content: string;
 }
 
-/** One fresh revision can make earlier inconclusive evidence worth reading
+interface Partner {
+  anchor: string;
+  previous: Member;
+}
+
+function codesOf(row: Passage) {
+  return routingReferences(row.title + "\n" + row.content);
+}
+
+/** With several new arrivals the normal pass already has work. Add just
+ * one earlier original for a unique, unambiguous reference in this window.
+ * Count competing occurrences even on copies and multi-reference records. */
+function uniquePartner(
+  anchors: { row: Passage; codes: Map<string, string> }[],
+  candidates: Passage[],
+): Partner[] {
+  let match: Partner | undefined;
+  for (const previous of candidates) {
+    const prior = codesOf(previous);
+    for (const { row, codes } of anchors) {
+      for (const code of codes.keys()) {
+        if (!prior.has(code) || !isDistinctRoutingReference(code)) continue;
+        if (match || codes.size !== 1 || prior.size !== 1 || row.content === previous.content)
+          return [];
+        match = { anchor: row.id, previous };
+      }
+    }
+  }
+  return match ? [match] : [];
+}
+
+/** A fresh revision can make earlier inconclusive evidence worth reading
  * together. Seek a fixed window before any filtering, never walk back
  * through settled history looking for an eligible match. No writer search. */
 function recentPartners(
   db: Database.Database,
   options: OrganizationCohortOptions,
-  fresh: Member,
+  fresh: Member[],
   read: (member: Member) => Passage | undefined,
-): Member[] {
+): Partner[] {
   function unquoted(member: Member) {
     const row = read(member);
     if (!row) return;
@@ -551,8 +589,20 @@ function recentPartners(
       .trim();
     return content ? { ...row, content } : undefined;
   }
-  const anchor = unquoted(fresh);
-  if (!anchor) return [];
+  const anchors = [];
+  for (const member of fresh) {
+    const row = unquoted(member);
+    if (!row) return [];
+    anchors.push({ row, codes: codesOf(row) });
+  }
+  if (
+    fresh.length > 1 &&
+    !anchors.some(
+      ({ codes }) => codes.size === 1 && [...codes.keys()].some(isDistinctRoutingReference),
+    )
+  )
+    return [];
+  const { row: anchor, codes } = anchors[0]!;
   // A completed organized cohort always has a target. Erasing that
   // target purges the entire cohort. This keeps outcome JSON off the path.
   const recent = db.prepare<[string, number, number], { id: string; eligible: number }>(`
@@ -565,11 +615,11 @@ function recentPartners(
     ORDER BY c.created_at DESC,c.rowid DESC LIMIT 8`);
   const members = db.prepare<[string], Member>(`SELECT source_id id,content_hash revision
     FROM knowledge_organization_members WHERE cohort_id=? ORDER BY source_id LIMIT 8`);
-  const seen = new Set([fresh.id]);
+  const seen = new Set(fresh.map(({ id }) => id));
   const candidates: Passage[] = [];
   // Cap even failed, excluded and duplicate reads, including the fresh
-  // record in the same sixteen-passage budget as the comparison helper.
-  let remaining = 15;
+  // records in the same sixteen-passage budget as the comparison helper.
+  let remaining = 16 - fresh.length;
   recentWindow: for (const cohort of recent.all(
     KNOWLEDGE_DISCOVERY_POLICY,
     options.now - Math.max(options.retryMs, options.intervalMs),
@@ -581,18 +631,17 @@ function recentPartners(
       if (!cohort.eligible) continue;
       if (remaining-- === 0) break recentWindow;
       const passage = unquoted(member);
-      if (!passage || passage.content === anchor.content) continue;
+      if (!passage || (fresh.length === 1 && passage.content === anchor.content)) continue;
       candidates.push(passage);
     }
   }
   if (!candidates.length) return [];
-  const refs = (row: Passage) => routingReferences(row.title + "\n" + row.content);
-  const codes = refs(anchor);
+  if (fresh.length > 1) return uniquePartner(anchors, candidates);
   if (codes.size > 1) return [];
   const exact: Passage[] = [];
   const other: Passage[] = [];
   for (const candidate of candidates) {
-    const prior = refs(candidate);
+    const prior = codesOf(candidate);
     if (prior.size > 1) continue;
     if (codes.size && prior.size) {
       if (codes.has([...prior.keys()][0]!)) exact.push(candidate);
@@ -600,10 +649,13 @@ function recentPartners(
   }
   const paired = new Set<string>();
   for (const [a, b] of titledEvidencePairs([anchor, ...other], { minimumBodies: 1 })) {
-    if (a === fresh.id) paired.add(b!);
-    if (b === fresh.id) paired.add(a!);
+    if (a === anchor.id) paired.add(b!);
+    if (b === anchor.id) paired.add(a!);
   }
-  return [...exact, ...other.filter((row) => paired.has(row.id))];
+  return [...exact, ...other.filter((row) => paired.has(row.id))].map((previous) => ({
+    anchor: anchor.id,
+    previous,
+  }));
 }
 
 /** Read-only selection over previously interpreted evidence, never fresh history. */
@@ -652,7 +704,7 @@ export function selectOrganizationCohort(
     AND NOT EXISTS(SELECT 1 FROM knowledge_work w WHERE w.subject_kind='source' AND w.subject_id=d.id AND w.status IN ('pending','batched'))
     AND NOT ${knowledgeWorkParkedSql("'source'", "d.id", "v.input_revision")}
     AND COALESCE(r.deleted,0)=0
-    AND ${originals.sql || "1"} AND ${included.sql}
+    AND ${originals.sql || "1"} AND ${included.sql}${originalVisibilityClause(db)}
     ${metadata ? "AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
     ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources s WHERE s.id=d.source_id)" : ""}
     `;
@@ -714,28 +766,31 @@ export function selectOrganizationCohort(
     // A last singleton may pair with its neighbour; this is a fresh pair,
     // never a way to waive repeat cadence or change a publication retry.
     if (previous && members.length === 1) members.unshift(previous);
-    if (members.length >= 2) return choose(members);
+    const ordinary = members.length >= 2 ? choose(members) : null;
+    if (members.length >= 2 && (!ordinary || previous)) return ordinary;
     if (
       initialOnly &&
       cadenceElapsed &&
-      members.length === 1 &&
+      members.length > 0 &&
+      members.length < limit &&
       columns.has("title") &&
       columns.has("content")
     ) {
-      const fresh = members[0]!;
       const lookup = db.prepare<unknown[], Passage>(`SELECT d.id,v.input_revision revision,
         coalesce(substr(d.title,1,160),'') title,coalesce(substr(d.content,1,800),'') content
         ${eligible} AND v.subject_id=? AND v.input_revision=?`);
       const partners = db.transaction(() =>
-        recentPartners(db, options, fresh, (member) =>
+        recentPartners(db, options, members, (member) =>
           lookup.get(...parameters, member.id, member.revision),
         ),
       )();
-      for (const partner of partners) {
-        const selected = choose([fresh, partner]);
-        if (selected) return selected;
+      for (const { anchor, previous: context } of partners) {
+        const selected = choose([...members, context]);
+        if (selected)
+          return ordinary ? { ...selected, companion: { anchor, context: context.id } } : selected;
       }
     }
+    if (ordinary) return ordinary;
     if (!initialOnly && members.length === 1) {
       for (const context of rows(false, windows + 1)) {
         if (context.id === members[0]!.id) continue;

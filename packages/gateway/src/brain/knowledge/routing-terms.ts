@@ -115,6 +115,16 @@ export function routingReferences(input: string): Map<string, string> {
   return result;
 }
 
+/** Use only after canonicalization. Bare numbers and calendar years
+ * are too common to bring unrelated records into a joint reading. */
+export function isDistinctRoutingReference(term: string): boolean {
+  return (
+    isRoutingReference(term) &&
+    /^\p{L}{2,}\p{Nd}{3}/u.test(term) &&
+    !/^\p{L}+(?:19|20)\d{2}$/u.test(term)
+  );
+}
+
 export function isRoutingReference(term: string): boolean {
   return (
     /^#\p{Nd}{5,16}$/u.test(term) ||

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { originalVisibilityClause } from "../../brain/knowledge/storage-source-fence.js";
 import { readConversationEvidence } from "./evidence-projection.js";
 import { OMNESIS_CHAT_SOURCE_ID, OMNESIS_CHAT_PROVIDER_ID } from "./ids.js";
 import type Database from "better-sqlite3";
@@ -22,7 +23,7 @@ export function recentRetrievalOutcomes(
      )
      SELECT d.id,d.content,d.source_updated_at AS at,d.provider_id AS providerId
      FROM sample s CROSS JOIN documents d ON d.rowid=s.rid
-     WHERE length(CAST(d.content AS BLOB)) <= 65536
+     WHERE octet_length(d.content) <= 65536${originalVisibilityClause(db)}
        AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
        AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)`,
     )

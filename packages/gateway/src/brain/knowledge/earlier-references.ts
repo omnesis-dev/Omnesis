@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
-import { isRoutingReference, routingTerms } from "./routing-terms.js";
+import { isDistinctRoutingReference, isRoutingReference, routingTerms } from "./routing-terms.js";
 import { routingTransition } from "./routing-values.js";
 import type { originalHeader } from "./reply-links.js";
 import type Database from "better-sqlite3";
@@ -11,8 +11,7 @@ import type Database from "better-sqlite3";
 // question exists. Never rely on a year, a bare number or competing codes.
 export function referenceSubject(terms: readonly string[]) {
   const [code, other] = terms.filter(isRoutingReference);
-  if (other || !code || !/^\p{L}{2,}\p{Nd}{3}/u.test(code) || /^\p{L}+(?:19|20)\d{2}$/u.test(code))
-    return;
+  if (other || !code || !isDistinctRoutingReference(code)) return;
   const topic = terms.filter((t) => /^\p{L}{4,}$/u.test(t));
   return topic.length >= 2 ? { code, topic } : undefined;
 }

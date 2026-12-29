@@ -44,7 +44,7 @@ export function corroboratedReply(
     FROM documents d CROSS JOIN document_people dp ON dp.document_id=d.id
     LEFT JOIN people p ON p.id=dp.person_id
     WHERE d.id=? AND d.people_resolved_at IS NOT NULL
-      AND CASE WHEN length(CAST(d.metadata AS BLOB))<=65536 THEN json_array_length(d.metadata,'$.people')=2 END
+      AND CASE WHEN octet_length(d.metadata)<=65536 THEN json_array_length(d.metadata,'$.people')=2 END
     LIMIT 3`);
   function other(id: string, role: "sender" | "recipient") {
     const rows = parties.all(id);

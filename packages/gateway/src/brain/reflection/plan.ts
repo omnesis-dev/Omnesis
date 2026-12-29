@@ -6,6 +6,7 @@ import { recentRetrievalOutcomes } from "../../sources/omnesis-chat/retrieval-ou
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isRoutingReference, routingTerms } from "../knowledge/cue-index.js";
 import { wordOverlap } from "../interest/lookup.js";
+import { originalVisibilityClause } from "../knowledge/storage-source-fence.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { brainSourceInclusionSql, isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
@@ -42,6 +43,7 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
       : `CASE WHEN NOT EXISTS(SELECT 1 FROM source_inventory_documents WHERE document_id=d.id)
           AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND generation>0)
           THEN d.ingested_at END`;
+  const visible = originalVisibilityClause(db);
   const sample = (selection: string) =>
     db.prepare<string[], Sample>(
       `WITH sample AS MATERIALIZED (${selection})
@@ -50,7 +52,7 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
        substr(d.title,1,240) AS title,json_extract(d.metadata,'$.documentType') AS kind,
        json_extract(d.metadata,'$.extra.harness') AS harness
      FROM sample s CROSS JOIN documents d ON d.rowid=s.rid
-     WHERE ${included.sql} AND ${boundedOriginalHeaderSql} AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
+     WHERE ${included.sql} AND ${boundedOriginalHeaderSql}${visible} AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
        AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)`,
     );
   const read = sample(

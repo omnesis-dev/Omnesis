@@ -1891,7 +1891,14 @@ Repeat reviews and a lone new revision paired with prior context use
 by time alone, the reader looks in up to eight recent groups for inconclusive
 decisions. It compares at most 15 previous records with the newcomer using
 an exact identifier or an adjacent title phrase with an independent shared
-clue. Admission rechecks generation and eligibility. The match can justify a
+clue. Once routine review is due, a first group of two to seven new arrivals
+with spare room can add one earlier original from that same window. All new
+and earlier passages share a 16-record budget. Only one unambiguous pair with
+the same distinctive code qualifies. A copied body or a second match vetoes
+it. The extra record goes first if the combined regions are too large and
+drops out if its new counterpart fails screening. This uses the scheduled
+pass and does not delay a new group until the routine interval.
+Admission rechecks generation and eligibility. The match can justify a
 second look and never requires a new page. Only already-considered evidence is
 eligible; this does not admit additional history. Owners and existing wikis are
 retrieved as context. A settled decision or arrangement can justify a wiki even
@@ -2776,7 +2783,10 @@ does not advance a claim's meaning revision.
 Noticing looks for a useful connection or change across the recent window.
 It samples up to 12 records from each quarter of the window and another 12
 from the preceding window. The planner removes duplicate bodies and skips
-excluded or generated material. It uses the same metadata and title size limits
+excluded or generated material. It also checks both the sampled records and
+prior conversation hints against individual removals, including the source
+stream. A matching identifier in another stream stays eligible. It uses the
+same metadata and title size limits
 as automatic original lookups. Shared distinctive title terms suggest
 cross-source comparisons or a change over time. The run receives document IDs
 and a reason to compare, change or revisit, with up to three distinct leads.

@@ -195,9 +195,12 @@ export class KnowledgeOrganization {
       now,
     );
     if (gated === null) return selection;
-    const kept = Object.keys(selection.sourceVersions).filter((id) => !(id in low));
+    const { companion } = selection;
+    const kept = Object.keys(selection.sourceVersions).filter(
+      (id) => !(id in low) && !(companion?.context === id && companion.anchor in low),
+    );
     deps.log.info(
-      `Organization cohort screened: ${this.describe(selection)}, ${withdrawn} of ${withdrawn + kept.length} source(s) withdrawn as low worth`,
+      `Organization cohort screened: ${this.describe(selection)}, ${withdrawn} of ${Object.keys(selection.sourceVersions).length} source(s) withdrawn as low worth`,
     );
     return kept.length >= 2 ? narrowOrganizationSelection(selection, kept) : null;
   }
@@ -221,6 +224,7 @@ export class KnowledgeOrganization {
     for (const id of Object.keys(selection.sourceVersions)) {
       const item = this.context.frontier(`source:${id}`, 0);
       if (!item) {
+        if (selection.companion?.context === id) continue;
         if (!subject || selection.publicationRetry) return "unreadable_source";
         continue;
       }
@@ -249,6 +253,8 @@ export class KnowledgeOrganization {
           return reason;
       }
     }
+    const { companion } = selection;
+    if (companion && !frontier.has(companion.anchor)) frontier.delete(companion.context);
     const ids = [...frontier.keys()];
     while (ids.length >= 2) {
       const regionNodeIds = [...new Set(ids.flatMap((id) => regions.get(id)!))];
@@ -256,6 +262,12 @@ export class KnowledgeOrganization {
       if (regionNodeIds.length > cfg.maxVisitedPerSeed) {
         reason = "region_limit";
         if (selection.publicationRetry) return reason;
+        // The previous original is optional even if a fresh region is larger.
+        const contextIndex = companion ? ids.indexOf(companion.context) : -1;
+        if (contextIndex >= 0) {
+          ids.splice(contextIndex, 1);
+          continue;
+        }
         let remove = ids.length - 1;
         if (!subject) {
           for (let i = 0; i < ids.length; i++)

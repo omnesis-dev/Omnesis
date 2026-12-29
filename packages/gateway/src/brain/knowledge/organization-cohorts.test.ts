@@ -1465,13 +1465,138 @@ describe("pairing one fresh original with recent inconclusive evidence", () => {
     ).toBe(false);
   });
 
+  it("keeps removed originals out of both sides of a joint reading", () => {
+    prior();
+    arrival();
+    add("peer", "Sailing", "Adjust the jib.");
+    db.exec(`
+      ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'first';
+      ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'provider';
+      ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'record';
+      CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT,PRIMARY KEY(provider_id,source_id,external_id,stream_id));
+      INSERT INTO removed_documents VALUES('provider','source-z','record','second')`);
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+    db.exec("INSERT INTO removed_documents VALUES('provider','source-z','record','first')");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+    db.exec("INSERT INTO removed_documents VALUES('provider','source-new','record','first')");
+    expect(select(120)).toBeNull();
+  });
+
   it("prefers two fresh originals without waiting for cadence and never reopens ancient history", () => {
     prior();
     arrival();
     expect(select(601)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
     add("peer", "Sailing", "Adjust the jib.");
     expect(select(120)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
-    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+  });
+
+  it.each(["no_page", "deferred"] as const)(
+    "keeps the one concrete link through a burst after %s without displacing fresh evidence",
+    (outcome) => {
+      prior(outcome);
+      arrival();
+      add("peer", "Sailing", "Adjust the jib.");
+      const initial = select(120)!;
+      expect(initial.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+      expect(selectOrganizationCohort(db, { ...settings, limit: 2 })).toEqual(initial);
+      const linked = select(200)!;
+      expect(linked.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+      expect(linked.companion).toEqual({ anchor: "new", context: "z" });
+      expect(
+        selectOrganizationCohort(db, {
+          ...settings,
+          skipFingerprints: new Set([initial.inputFingerprint]),
+        }),
+      ).toBeNull();
+      expect(
+        selectOrganizationCohort(db, {
+          ...settings,
+          skipFingerprints: new Set([linked.inputFingerprint]),
+        }),
+      ).toEqual(initial);
+      expect(selectOrganizationCohort(db, { ...settings, excludedSources: ["source-z"] })).toEqual(
+        initial,
+      );
+      expect(select(601)).toEqual(initial);
+      db.prepare("UPDATE documents SET content_hash='v2' WHERE id='z'").run();
+      expect(
+        createOrganizationCohort(db, { ...settings, ...linked, id: "raced", batchId: "race" }, 201),
+      ).toBe(false);
+      expect(select(201)).toEqual(initial);
+    },
+  );
+
+  it.each([
+    [
+      "another earlier match",
+      "Inspection SX-0442",
+      "Review the weather notes.",
+      "zeta",
+      "No other reference.",
+    ],
+    [
+      "multiple earlier codes",
+      "Inspection SX-0442 and PP-3612",
+      "Review the weather notes.",
+      "zeta",
+      "No other reference.",
+    ],
+    [
+      "the code on two arrivals",
+      "Wind check",
+      "Review the weather notes.",
+      "zeta",
+      "SX0442 update.",
+    ],
+    ["competing pairs", "Wind AX-6113", "Review the weather notes.", "zeta", "AX6113 update."],
+    [
+      "a second code on the same record",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "SX0442 and AX6113.",
+    ],
+    [
+      "a quoted reference",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "No news.\n> SX-0442",
+    ],
+    ["a calendar year", "Wind AB-2026", "Review the weather notes.", "same", "AB2026."],
+    [
+      "a vague topic overlap",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "More news from the sienna canopy linen trial.",
+    ],
+  ])("leaves a fresh pair alone for %s", (_case, title, body, id, content) => {
+    db.prepare("UPDATE documents SET title=?, content=? WHERE id='a'").run(title, body);
+    prior();
+    if (id === "same") add("new", "Workshop", content);
+    else arrival();
+    add("peer", "Forecast", id === "same" ? "Adjust the jib." : content);
+    expect(select(200)).toEqual(select(120));
+  });
+
+  it("uses one spare slot even when the new link is last and never passes the eight-member cap", () => {
+    prior();
+    for (let i = 0; i < 6; i++) add("misc" + i, "Schedule", "No change.");
+    arrival();
+    expect(Object.keys(select(200)!.sourceVersions)).toEqual([
+      "misc0",
+      "misc1",
+      "misc2",
+      "misc3",
+      "misc4",
+      "misc5",
+      "new",
+      "z",
+    ]);
+    add("peer", "Forecast", "The wind has changed.");
+    expect(select(200)).toEqual(select(120));
   });
 
   it("never matches a newly authored transcript at selection or admission", () => {

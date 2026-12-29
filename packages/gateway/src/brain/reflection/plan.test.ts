@@ -78,6 +78,45 @@ function doc(
 function plan() {
   return planReflection(db, now, cfg);
 }
+function suppress(id: string, otherStream = false) {
+  expect(
+    db
+      .prepare(
+        `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+    SELECT provider_id,source_id,external_id,CASE WHEN ? THEN stream_id||'-other' ELSE stream_id END,?
+    FROM documents WHERE id=?`,
+      )
+      .run(Number(otherStream), now, id).changes,
+  ).toBe(1);
+}
+test.each(["compare", "change", "revisit", "hidden request"] as const)(
+  "respects the whole removal key before suggesting a reading (%s)",
+  (mode) => {
+    let hidden: string;
+    if (mode === "compare") {
+      doc("Cobalt lantern revised delivery", 1, "dispatch:one");
+      hidden = doc("Cobalt lantern order confirmation", 10, "orders");
+    } else if (mode === "change") {
+      const title = "Cerulean project allocation";
+      recurring(title, 9, "The proposal for the mezzanine rental is pending.");
+      hidden = recurring(title, 1, "The mezzanine rental is now confirmed for twelve tables.");
+    } else {
+      request("recall");
+      const conversation = db.prepare<[], { id: string }>("SELECT id FROM documents").get()!.id;
+      const original = doc("Quartz telescope maintenance", 90, "workshop:one");
+      hidden = mode === "hidden request" ? conversation : original;
+    }
+    const expected = mode === "hidden request" ? "revisit" : mode;
+    suppress(hidden, true);
+    expect(plan().leads).toMatchObject([{ mode: expected }]);
+    suppress(hidden);
+    const trace = recordStatements(db);
+    const result = plan();
+    trace.stop();
+    expect(result.leads).toEqual([]);
+    expect(ledgerScans(db, trace.statements)).toEqual([]);
+  },
+);
 test("links a fresh independent update to an older baseline, respecting exclusions and pending deletions", () => {
   const a = doc("Cobalt lantern revised delivery", 1, "dispatch:one");
   const b = doc("Cobalt lantern order confirmation", 10, "orders");
@@ -315,6 +354,41 @@ test("ignores a legacy miss and keeps a queue-only save behind a newer owner rec
   expect(plan().leads).toEqual([]);
 });
 
+test.each([65_535, 65_536, 65_537])(
+  "only considers owner misses up to 64 KiB (%i bytes)",
+  (size) => {
+    const { record } = request("recall");
+    const previous = record.messages.at(-1)!;
+    const text = previous.parts[0]!;
+    if (text.kind !== "text") throw Error("Missing fixture response");
+    const extra = size - Buffer.byteLength(renderConversation(record).body);
+    record.messages[record.messages.length - 1] = {
+      role: "assistant",
+      parts: [
+        {
+          kind: "text",
+          text: text.text + "é".repeat(Math.floor(extra / 2)) + "x".repeat(extra % 2),
+        },
+      ],
+    };
+    record.lastOwnerTurn = ownerTurnReceipt(
+      record.id,
+      record.createdAt,
+      record.messages,
+      Date.parse(record.updatedAt),
+    );
+    const rendered = renderConversation(record);
+    expect(Buffer.byteLength(rendered.body)).toBe(size);
+    upsertConversationDocument(
+      db,
+      buildDocumentInput(record),
+      conversationEvidenceProjection(rendered),
+      [],
+    );
+    const id = doc("Quartz telescope maintenance", 90, "workshop:one");
+    expect(plan().leads).toEqual(size <= 65_536 ? [{ mode: "revisit", ids: [id] }] : []);
+  },
+);
 test("an older event arriving after a miss is a private lead, never new chronological evidence", () => {
   request("recall");
   const id = doc("Quartz telescope maintenance", 90, "workshop:one");

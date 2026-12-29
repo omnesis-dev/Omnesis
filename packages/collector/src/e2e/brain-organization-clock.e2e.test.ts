@@ -41,7 +41,7 @@ it("organizes delayed arrivals together on a clock that starts before wall time"
       email({
         at: arrival - 11 * minute,
         externalId: "truss",
-        title: "Lantern gallery floor plan",
+        title: "Lantern gallery floor plan TL-9906",
         content: "The frame for the hanging lantern must clear the skylight by 12 cm.",
       }),
       email({
@@ -95,6 +95,45 @@ it("organizes delayed arrivals together on a clock that starts before wall time"
       .poll(outcome, { timeout: 30_000 })
       .toMatchObject({ outcome: "no_page", reasonCode: "insufficient_shared_context" });
     for (const key of ids) expect(await bench.obs.interpretationsForSource(key)).toHaveLength(1);
+
+    // One later measurement changes the meaning of an inconclusive original.
+    // An unrelated new arrival must not hide it or force an extra pass.
+    const next = [
+      email({
+        at: arrival + 9 * minute,
+        externalId: "ruler",
+        title: "Measurement complete",
+        content: "TL9906 now clears the skylight by 14 cm after moving the hook.",
+      }),
+      email({
+        at: arrival + 10 * minute,
+        externalId: "sails",
+        title: "Sailing lesson",
+        content: "The instructor will demonstrate how to adjust the jib.",
+      }),
+    ];
+    await bench.pushAll(next);
+    const [measurement, other] = await Promise.all(next.map((doc) => bench.docId(doc.externalId)));
+    await expect
+      .poll(() => queued.all(measurement!, other!), { timeout: 60_000 })
+      .toEqual([{ due: arrival + 18 * minute }, { due: arrival + 18 * minute }]);
+    await quiet();
+    await bench.clock.advance(8 * minute);
+    await expect
+      .poll(() => coverage.all(measurement!, other!, "interpretation").map(({ id }) => id), {
+        timeout: 60_000,
+      })
+      .toEqual([measurement, other].sort());
+    await quiet();
+    await bench.clock.advance(2 * minute);
+    const second = () => organized.all().filter(({ runId }) => runId !== id);
+    await expect
+      .poll(() => second().map(({ source }) => source), { timeout: 60_000 })
+      .toEqual([measurement, other, ids[0]].sort());
+    await quiet();
+    expect(new Set(second().map(({ runId }) => runId)).size).toBe(1);
+    for (const key of [...ids, measurement!, other!])
+      expect(await bench.obs.interpretationsForSource(key)).toHaveLength(1);
 
     // A later reader must never inherit the writer's model. Verify the
     // rendered configuration and the running gateway after a real restart.

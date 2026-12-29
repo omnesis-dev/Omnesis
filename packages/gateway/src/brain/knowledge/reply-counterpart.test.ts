@@ -147,6 +147,22 @@ it.each([
   expect(match()).toEqual([]);
 });
 
+it.each([65_535, 65_536, 65_537])(
+  "limits the participant check to 64 KiB including multibyte metadata (%i bytes)",
+  (size) => {
+    const read = db.prepare<[], { metadata: string }>(
+      "SELECT metadata FROM documents WHERE id='reply'",
+    );
+    const fields = { ...JSON.parse(read.get()!.metadata), note: "" };
+    const extra = size - Buffer.byteLength(JSON.stringify(fields));
+    fields.note = "é".repeat(Math.floor(extra / 2)) + "x".repeat(extra % 2);
+    const body = JSON.stringify(fields);
+    expect(Buffer.byteLength(body)).toBe(size);
+    db.prepare("UPDATE documents SET metadata=? WHERE id='reply'").run(body);
+    expect(match().map((hint) => hint.nodeId)).toEqual(size <= 65_536 ? ["request-west"] : []);
+  },
+);
+
 it("does not use a sender shared with a large copied audience", () => {
   const people = Array.from({ length: 50 }, (_, i) => ({
     role: "recipient",

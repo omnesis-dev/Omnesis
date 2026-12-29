@@ -610,6 +610,54 @@ describe("screening organization cohorts by current discovery worth", () => {
     },
   );
 
+  it.each([
+    "available",
+    "combined limit",
+    "anchor limit",
+    "low anchor",
+    "busy",
+    "low companion",
+  ] as const)("protects the new arrivals when a previous original might fit (%s)", async (mode) => {
+    evidence(["early", "related", "new", "peer", "other"]);
+    db.exec(`
+        UPDATE documents SET content='A note about '||id;
+        UPDATE documents SET title='Calibration SR-7281' WHERE id='related';
+        UPDATE documents SET title='Result SR7281' WHERE id='new';
+        INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+        VALUES('kb-early','cog-early','initial','routine','completed',1,1);`);
+    db.prepare(
+      `INSERT INTO knowledge_organization_cohorts(id,batch_id,input_fingerprint,policy_version,status,retry_at,created_at,updated_at,outcome_json)
+        VALUES('ko-early','kb-early','originals',?,'completed',?,?,?,'{"outcome":"no_page"}')`,
+    ).run(KNOWLEDGE_DISCOVERY_POLICY, now + DAY, now - DAY, now - DAY);
+    for (const id of ["early", "related"])
+      db.prepare("INSERT INTO knowledge_organization_members VALUES('ko-early',?,'v1')").run(id);
+    if (mode === "combined limit") region("new", settings.knowledge.maxVisitedPerSeed - 3);
+    if (mode === "anchor limit") region("new", settings.knowledge.maxVisitedPerSeed);
+    if (mode === "low anchor") worth.set("new", 0);
+    if (mode === "low companion") worth.set("related", 0);
+    if (mode === "busy") {
+      db.exec(`INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+          VALUES('kb-active','cog-active','busy','routine','running',1,1);
+          INSERT INTO knowledge_batch_regions VALUES('kb-active','source:related');`);
+    }
+    expect(await organization.plan()).toBe(1);
+    const expected =
+      mode === "available"
+        ? ["new", "other", "peer", "related"]
+        : mode === "low anchor" || mode === "anchor limit"
+          ? ["other", "peer"]
+          : ["new", "other", "peer"];
+    expect(cohorts()).toEqual([
+      { subject: null, members: ["early", "related"] },
+      { subject: null, members: expected },
+    ]);
+    expect(db.prepare("SELECT COUNT(*) n FROM knowledge_work").get()).toEqual({
+      n: expected.length,
+    });
+    if (mode === "low anchor")
+      expect(coverage()).toMatchObject({ new: "gated", related: "considered" });
+  });
+
   it("withdraws low-worth members and starts the cohort with the rest, judging each once", async () => {
     // Invented routine status notifications across streams, and two sources worth organizing.
     const routine = ["parcel-scan", "uptime-recovered", "card-purchase"];
