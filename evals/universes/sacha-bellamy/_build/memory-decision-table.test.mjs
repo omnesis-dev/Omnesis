@@ -88,3 +88,113 @@ it("reconstructs precise ranges and coalesces citations by original", () => {
   ).toEqual(rows.map((r) => r.body));
   expect(packet.validate(next).answer).toBe("Spruce");
 });
+
+function catalogue() {
+  const orig = reader(
+    "offer",
+    "Which lift will carry the maquette?",
+    [
+      "A platform at least 8.125 m long.",
+      "Only use the atrium.",
+      "Slate 8.125 m in the atrium. Coal 8.124 m in the atrium. Azure 9 m in the annex.",
+    ].map((content, i) => ({
+      id: String(i),
+      created: "2026-02-01",
+      updated: "2026-02-01",
+      title: "Lift",
+      content,
+    })),
+    "2026-02-03",
+  );
+  return { ...orig, id: packetId(orig) };
+}
+function inventory() {
+  return {
+    offer: 3,
+    names: ["Slate", "Coal", "Azure"],
+    decision: "complete",
+    requirements: [
+      {
+        condition: "Length in metres",
+        sources: [{ record: 1, start: 1, end: 1 }],
+        comparison: "at_least",
+        targets: ["8.125"],
+        observations: ["8.1250", "8.124", "9"],
+      },
+      {
+        condition: "Location",
+        sources: [{ record: 2, start: 1, end: 1 }],
+        comparison: "one_of",
+        targets: ["atrium"],
+        observations: ["atrium", "atrium", "annex"],
+      },
+    ],
+  };
+}
+it("separates attributes from pass/fail predictions and detects both necessary premises", () => {
+  const original = catalogue();
+  const packet = adapt(original, "attributes");
+  expect(packet.id).not.toBe(adapt(original, "table").id);
+  const rendered = JSON.parse(packet.input);
+  expect(
+    rendered.records.map((r) => r.sentences.map((s) => s.replace(/^\d+\. /, "")).join("")),
+  ).toEqual(JSON.parse(original.input).records.map((r) => r.body));
+  const out = packet.validate(inventory());
+  expect(out).toMatchObject({
+    answer: "Slate",
+    comparisons: { rows: 2, numeric: 1, necessary: 2, incomplete: 0 },
+  });
+  expect(out.citations.map((c) => c.record)).toEqual([3, 1, 2]);
+  for (const decision of ["no_authority", "conflicting", "missing_evidence"])
+    expect(packet.validate({ ...inventory(), decision })).toMatchObject({
+      answer: "UNKNOWN",
+      withheld: "Slate",
+      comparisons: { necessary: 0 },
+    });
+  for (const requirement of inventory().requirements)
+    expect(packet.validate({ ...inventory(), requirements: [requirement] }).answer).toBe("UNKNOWN");
+});
+it("does not silently round a difference or award a winner for missing attributes", () => {
+  const { validate } = adapt(catalogue(), "attributes");
+  for (const [comparison, observations, answer] of [
+    ["at_least", ["8.125", "8.124999999999999999", "?"], "Slate"],
+    ["above", ["8.125", "8.125000000000000001", "9"], "Coal"],
+    ["below", ["8.125", "-0.01", "9"], "Coal"],
+    ["at_most", ["8.125", "8.125000000000000001", "9"], "Slate"],
+    ["at_least", ["8.125", "?", "9"], "UNKNOWN"],
+    ["at_least", ["unknown", "8.124", "9"], "UNKNOWN"],
+    ["at_least", ["8.125", "8.125", "9"], "UNKNOWN"],
+    ["unresolved", ["8.125", "8.124", "9"], "UNKNOWN"],
+  ]) {
+    const next = inventory();
+    Object.assign(next.requirements[0], {
+      comparison,
+      observations,
+      ...(comparison === "unresolved" ? { targets: [] } : {}),
+    });
+    expect(validate(next).answer).toBe(answer);
+  }
+  const next = inventory();
+  Object.assign(next.requirements[1], { comparison: "except", targets: ["annex"] });
+  expect(validate(next).answer).toBe("Slate");
+  next.requirements[1].observations[2] = "?";
+  expect(validate(next).answer).toBe("UNKNOWN");
+});
+it("rejects ambiguous units, extra cells, ungrounded rules and incomplete rows", () => {
+  const packet = adapt(catalogue(), "attributes");
+  for (const change of [
+    { targets: [] },
+    { targets: ["unknown"] },
+    { targets: ["8", "9"] },
+    { observations: ["8.13", "8,125", "9"] },
+    { observations: ["8 m", "1", "2"] },
+    { observations: ["8", "1", "2", "3"] },
+    { observations: ["8", "2"] },
+    { sources: [{ record: 3, start: 1, end: 1 }] },
+    { matches: ["yes", "no", "no"] },
+  ]) {
+    const next = inventory();
+    Object.assign(next.requirements[0], change);
+    expect(() => packet.validate(next)).toThrow();
+  }
+});

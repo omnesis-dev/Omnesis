@@ -59,7 +59,9 @@ node --import tsx "$reader" "$form" "$group" "$NIGHTS" "$VECTORS" "$BASE" live d
 node --import tsx "$reader" "$form" "$group" "$NIGHTS" "$VECTORS" "$BASE" report dev "$out"
 ```
 
-For the table use `reader=evals/brain-life/decision-table.mts` and `form=table`. For a prespecified untouched split, change `dev` to `holdout` throughout and omit the development-only rank step. Freeze procedures before reading outcomes. Published examples cannot establish independence for future tuning.
+For the table use `reader=evals/brain-life/decision-table.mts` and `form=table`. With the same reader, `form=attributes` instead asks for an owner requirement and each alternative's observed value in a common unit. The host compares exact decimals and label sets. The report counts how many predicted conditions individually rule out an otherwise viable alternative. Correct arithmetic still requires the right rule, scope, units and sources. See [SCHEDBench](https://arxiv.org/abs/2608.00991) and [SymbolLKG](https://arxiv.org/abs/2608.26836). Use a separate output directory for every form.
+
+For a prespecified untouched split, change `dev` to `holdout` throughout and omit the development-only rank step. Freeze procedures before reading outcomes. Published examples cannot establish independence for future tuning.
 
 ## Development observations
 
