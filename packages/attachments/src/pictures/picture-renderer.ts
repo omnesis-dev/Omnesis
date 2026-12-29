@@ -18,13 +18,14 @@
  * Pictures waiting their turn are held whole, so they are bounded by size.
  * HEIC and AVIF hold the whole picture several times over while they decode,
  * so those go one at a time, and the tool that reads HEIC on Linux runs under
- * a limit on its memory and on what it may write.
+ * a limit on its memory and on what it may write. Windows has no such limit
+ * to give it, so there HEIC pictures get no copy.
  *
  * `sharp` is loaded on the first picture. Where its native library is missing
  * there are simply no copies, and the source goes on without them. It does
  * not read HEIC, which is what iPhones take, nor BMP: those are first turned
- * into a JPEG by `sips` on macOS, or HEIC by libheif's `heif-convert`
- * elsewhere, and have no copy where the tool is not installed.
+ * into a JPEG by `sips` on macOS, or HEIC by libheif's `heif-convert` on
+ * Linux, and have no copy where the tool is not installed.
  */
 
 import { execFile } from "node:child_process";
@@ -118,15 +119,24 @@ type PictureFormat = "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "heic" 
 /** What a shell exits with when the command it was given is not installed. */
 const SHELL_COMMAND_NOT_FOUND = 127;
 
+/** Why no tool converts pictures on Windows. */
+export const NO_LIMITED_TOOL_ON_WINDOWS =
+  "the tool that reads HEIC pictures cannot be held to a memory limit on Windows";
+
 /**
  * Off macOS the tool runs under a memory and a file-size limit: a file's
  * header can name a small picture and hold a huge one, which only the tool
  * finds out. The shell replaces itself with the tool, so the deadline kills
  * the tool. One allocation arena keeps the tool's threads from reserving
  * address space that is never used and would count against the limit.
+ * Windows has neither the shell nor the limits, so nothing is run there.
  */
 export const runPictureTool: PictureToolRunner = (command, args, timeoutMs) =>
   new Promise((resolve, reject) => {
+    if (process.platform === "win32") {
+      reject(new Error(`${command} was not run: ${NO_LIMITED_TOOL_ON_WINDOWS}`));
+      return;
+    }
     const limited = process.platform !== "darwin";
     const limits = `ulimit -v ${TOOL_MEMORY_KIB}; ulimit -f ${TOOL_OUTPUT_BLOCKS}; exec "$0" "$@"`;
     execFile(
@@ -155,6 +165,7 @@ export class PictureRenderer {
   private readonly platform: NodeJS.Platform;
   private readonly now: () => Date;
   private readonly missingTools = new Set<string>();
+  private windowsToldOnce = false;
   private readonly maxWaitingBytes: number;
   private active = 0;
   private waitingBytes = 0;
@@ -279,6 +290,12 @@ export class PictureRenderer {
   ): Promise<Uint8Array | "unavailable" | null> {
     const mac = this.platform === "darwin";
     if (!mac && format === "bmp") return "unavailable";
+    if (this.platform === "win32") {
+      if (!this.windowsToldOnce)
+        log.info(`HEIC pictures get no copy: ${NO_LIMITED_TOOL_ON_WINDOWS}`);
+      this.windowsToldOnce = true;
+      return "unavailable";
+    }
     const command = mac ? "sips" : process.env.OMNESIS_HEIF_CONVERT_BIN || "heif-convert";
     if (this.missingTools.has(command)) return "unavailable";
     if (declaredPixels(data, format) > MAX_OTHER_PIXELS) return null;
