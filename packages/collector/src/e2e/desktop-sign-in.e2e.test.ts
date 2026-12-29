@@ -118,7 +118,7 @@ beforeAll(async () => {
   harness = new SyntheticE2EHarness({
     gatewayMode: "experimental",
     universe: "e2e-minimal",
-    labFeatures: { signInAnywhere: true },
+    labFeatures: { signInAnywhere: true, imageUnderstanding: true },
   });
   await harness.start();
   computers = await startFixtureCollectors(harness.gatewayUrl, harness.apiKey, {

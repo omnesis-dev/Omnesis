@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { HttpError } from "../errors.js";
+import { withPreviews, type PreviewLookup } from "../../previews/attach.js";
 import {
   BROWSER_FIND_TIMEOUT_MS,
   type FindSearchInput,
@@ -22,12 +23,24 @@ export class BrowserFindStreamService {
     private readonly deps: {
       authority: Pick<BrowserFindService, "requireActive">;
       runner: BrowserFindSearchRunner;
+      /** Adds each result's document `preview` when it has one. */
+      previews?: PreviewLookup;
       heartbeatMs?: number;
       maxConcurrent?: number;
       timeoutMs?: number;
       maxBufferedBytes?: number;
     },
   ) {}
+
+  private withResultPreviews(event: FindStreamEvent): FindStreamEvent {
+    if (event.type !== "find.results") return event;
+    const results = withPreviews(
+      event.payload.results,
+      this.deps.previews,
+      (result) => result.documentId ?? null,
+    );
+    return { ...event, payload: { ...event.payload, results } };
+  }
 
   stream(auth: AuthContext, input: FindSearchInput, requestSignal: AbortSignal): Response {
     this.deps.authority.requireActive(auth);
@@ -89,7 +102,8 @@ export class BrowserFindStreamService {
             if (!closed && recheck()) enqueue(": hb\n\n");
           };
           const emit = (event: FindStreamEvent): void => {
-            if (!closed && recheck()) enqueue(`data: ${JSON.stringify(event)}\n\n`);
+            if (!closed && recheck())
+              enqueue(`data: ${JSON.stringify(this.withResultPreviews(event))}\n\n`);
           };
           if (requestSignal.aborted) terminate();
           else requestSignal.addEventListener("abort", terminate, { once: true });

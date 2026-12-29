@@ -37,13 +37,15 @@ export type * from "./provider.js";
 export * from "./cursor-validator.js";
 export * from "./source-state.js";
 export * from "./source-contract.js";
+export * from "./resync-contents.js";
 export * from "./connection-state.js";
 export * from "./account-descriptor.js";
 export * from "./execution-mode.js";
 export * from "./auth-session.js";
 export type * from "./broker-spec.js";
 export * from "./state-runtime.js";
-export type * from "./source-host.js";
+export * from "./source-host.js";
+export * from "./read-attachment.js";
 export * as config from "./config-schema.js";
 export {
   formatConfigIssues,

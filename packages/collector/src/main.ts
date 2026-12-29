@@ -982,6 +982,13 @@ export async function main() {
               : [],
           ),
       ),
+      resyncContents: Object.fromEntries(
+        manager
+          .getDescriptors()
+          .flatMap((d) =>
+            d.resyncContents?.length ? [[d.id, [...d.resyncContents]] as const] : [],
+          ),
+      ),
       replicaVersionPolicies: Object.fromEntries(
         manager
           .getDescriptors()
@@ -1103,7 +1110,7 @@ export async function main() {
     status: engine.getStatuses().find((s) => s.sourceId === payload.sourceId) ?? null,
   }));
 
-  engineCommands.register("sources.snapshot", async ({ sources }) => {
+  engineCommands.register("sources.snapshot", async ({ sources, lab }) => {
     // Gateway is authoritative for the source registry. Reconcile
     // local state to match: register new, unregister removed, toggle
     // enabled. Idempotent — safe to receive on every reconnect.
@@ -1112,6 +1119,7 @@ export async function main() {
     // gateway may have been updated, or this collector's descriptors re-read.
     engine.previews.resumeAll();
     try {
+      await manager.setImageUnderstanding(lab?.imageUnderstanding === true);
       await manager.applySourcesSnapshot(sources);
       await engine.refreshAllSourceMeta();
       // Providers are now registered. Push per-source URL canonicalizers so

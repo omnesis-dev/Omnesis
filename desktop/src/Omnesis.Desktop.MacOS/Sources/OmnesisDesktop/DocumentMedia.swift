@@ -26,12 +26,17 @@ struct DesktopPreview<Content: View, Fallback: View>: View {
     let preview: DocumentPreview?
     let context: DesktopAPIContext?
     let size: CGSize?
+    /// Shows the fallback instead of a loading shape until the image arrives.
+    var fallbackWhileLoading = false
     @ViewBuilder var content: (Image) -> Content
     @ViewBuilder var fallback: () -> Fallback
 
     var body: some View {
         if let preview, let context, context.isCurrent, Self.validPath(preview.url) {
-            Loaded(preview: preview, context: context, size: size, content: content, fallback: fallback)
+            Loaded(
+                preview: preview, context: context, size: size, fallbackWhileLoading: fallbackWhileLoading,
+                content: content, fallback: fallback
+            )
                 .id(preview).id(ObjectIdentifier(context))
         } else {
             fallback()
@@ -46,6 +51,7 @@ struct DesktopPreview<Content: View, Fallback: View>: View {
         let preview: DocumentPreview
         let context: DesktopAPIContext
         let size: CGSize?
+        let fallbackWhileLoading: Bool
         let content: (Image) -> Content
         let fallback: () -> Fallback
         @State private var image: NSImage?
@@ -55,7 +61,7 @@ struct DesktopPreview<Content: View, Fallback: View>: View {
             Group {
                 if let image {
                     content(Image(nsImage: image))
-                } else if failed {
+                } else if failed || fallbackWhileLoading {
                     fallback()
                 } else if let size {
                     DesktopTheme.elevated.frame(width: size.width, height: size.height).modifier(DesktopShimmer())

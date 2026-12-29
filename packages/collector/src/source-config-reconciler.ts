@@ -219,11 +219,12 @@ export class SourceConfigReconciler {
   /**
    * Rebuild registered, enabled sources from the settings they already have,
    * for an input a provider captured in `create()` that changed outside their
-   * snapshot record — the global `dataRetention.maxAge` behind their data
-   * cutoff. A paused source is marked to be rebuilt when it resumes.
+   * snapshot record: the global `dataRetention.maxAge` behind their data
+   * cutoff, or an experiment the owner switched. A paused source is marked to be
+   * rebuilt when it resumes.
    * Serialized with snapshot applications.
    */
-  async rebuild(keys: string[]): Promise<void> {
+  async rebuild(keys: string[], cause: string): Promise<void> {
     const next = this.applyChain
       .catch(() => undefined)
       .then(async () => {
@@ -239,7 +240,7 @@ export class SourceConfigReconciler {
         }
         if (Object.keys(replacements).length === 0) return;
         await this.replaceInstances(replacements);
-        log.info(`Rebuilt ${Object.keys(replacements).join(", ")} for a changed retention cutoff`);
+        log.info(`Rebuilt ${Object.keys(replacements).join(", ")} for ${cause}`);
       });
     this.applyChain = next.catch(() => undefined);
     return next;

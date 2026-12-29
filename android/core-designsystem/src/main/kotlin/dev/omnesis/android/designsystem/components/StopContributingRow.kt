@@ -58,12 +58,13 @@ fun StopContributingRow(
  * The confirmation behind [StopContributingRow]. Partitioned sources remove
  * only this device's stream when a sibling remains; shared/exclusive sources
  * retain their rows. A last member is paused rather than detached in either
- * case, so its data remains available.
+ * case, so its data remains available. [note] adds what else holds for one source.
  */
 @Composable
 fun StopContributingDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    note: String? = null,
 ) {
     val c = OmTheme.colors
     AlertDialog(
@@ -76,6 +77,7 @@ fun StopContributingDialog(
                     "this removes this phone's gateway data; sibling streams stay. Shared data stays. " +
                     "If this is the last member, the source is paused and data is kept. " +
                     "Ownership can pass to another member.\n\n" +
+                    (note?.let { "$it\n\n" } ?: "") +
                     "The gateway uses membership at execution time, including after reconnect. " +
                     "Offline requests stay queued. Re-enabling cannot undo deletion already started.\n\n" +
                     "Originals on the phone or provider, backups and exports are not deleted. " +

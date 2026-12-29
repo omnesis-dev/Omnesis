@@ -29,9 +29,10 @@ export const GMAIL_FILTER_REVISION = 2;
 /**
  * The source's version. Revision 2 writes what the filters compare; revision
  * 3 writes an attachment's text that is longer than one document carries as
- * further documents instead of cutting it.
+ * further documents instead of cutting it; revision 4 writes a document for a
+ * picture without text, saying what it is.
  */
-export const GMAIL_OUTPUT_REVISION = 3;
+export const GMAIL_OUTPUT_REVISION = 4;
 
 /**
  * The output revision from which a Google Calendar event names its organizer
@@ -60,9 +61,10 @@ export const GOOGLE_DRIVE_FOLDERS_REVISION = 2;
  * The source's version. Revision 2 writes the folder ids; revision 3 writes a
  * file's text that is longer than one document carries as further documents,
  * reads text files up to the attachment size limit, and no longer cuts a
- * file read through the attachment pipeline at one document's length.
+ * file read through the attachment pipeline at one document's length; revision
+ * 4 writes a document for a picture without text.
  */
-export const GOOGLE_DRIVE_OUTPUT_REVISION = 3;
+export const GOOGLE_DRIVE_OUTPUT_REVISION = 4;
 
 /**
  * Gmail's built-in labels. Gmail returns these labels with `name` equal to
@@ -89,12 +91,13 @@ const GMAIL_SYSTEM_LABELS = [
 
 export const gmailDocumentEventProfile: DocumentEventProfile = {
   // One document per message, one per unsent draft, plus one child document per attachment whose
-  // text was successfully extracted.
+  // text was successfully extracted and per picture that holds none.
   documentTypes: ["email", "attachment"],
   // `From` becomes the sender, `To` + `Cc` become recipients, and email
   // addresses or phone numbers found in the body become mentions. An
   // attachment document inherits the sender and recipients of its message and
-  // takes its mentions from its own extracted text.
+  // takes its mentions from its own extracted text; on a picture without text
+  // the recipients are mentions.
   personRoles: ["sender", "recipient", "mentioned"],
   metadataFields: [
     {

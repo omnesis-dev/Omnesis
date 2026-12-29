@@ -46,6 +46,11 @@ enum ShareAppBridge {
         }
     }
 
+    /// The share sheet has no status of its own to read.
+    static func record(imageUnderstanding: Bool) {
+        try? ShareAccess.current?.record(imageUnderstanding: imageUnderstanding)
+    }
+
     nonisolated static func backgroundRetry() async {
         guard let access = ShareAccess.current, let owner = try? access.read().shareOwner else { return }
         await drain(access: access, owner: owner, background: true)

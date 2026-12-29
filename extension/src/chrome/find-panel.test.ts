@@ -259,6 +259,57 @@ describe("Find panel", () => {
     expect(p.document.querySelector('label[for="find-query"]')).toBeNull();
     expect(p.input.getAttribute("aria-label")).toBe("Find in Omnesis");
   });
+  it("shows a result's picture in place of its icon and asks for it once", async () => {
+    const image = "data:image/jpeg;base64,aW52ZW50ZWQ=";
+    let answer: string | null = null;
+    const pictured = (id: string) => ({
+      id,
+      title: `Invented ${id}`,
+      url: `https://example.org/${id}`,
+      snippet: "",
+      source: "Example",
+    });
+    const p = panel(
+      {},
+      {
+        results: [{ ...pictured("photo"), preview: "/documents/photo/preview" }, pictured("plain")],
+      },
+    );
+    const answerThumbnails = p.send.getMockImplementation()!;
+    p.send.mockImplementation(async (message) =>
+      (message as { type: string }).type === "find-thumbnail"
+        ? ({ image: answer } as never)
+        : answerThumbnails(message),
+    );
+    const asked = () =>
+      p.send.mock.calls.filter(
+        ([message]) => (message as { type: string }).type === "find-thumbnail",
+      );
+    const picture = () => p.document.querySelector(".find-thumbnail") as HTMLImageElement | null;
+
+    await vi.waitFor(() => expect(asked()).toHaveLength(1));
+    expect(asked()[0]![0]).toMatchObject({ resultId: "photo" });
+    expect(picture()).toBeNull();
+    expect(p.document.querySelector(".find-icon span")?.textContent).toBe("E");
+
+    answer = image;
+    p.input.value = "invented again";
+    p.document
+      .getElementById("find-form")!
+      .dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
+    await vi.waitFor(() => expect(picture()).not.toBeNull());
+    expect(asked()).toHaveLength(2);
+    expect(picture()!.src).toBe(image);
+    expect(picture()!.hidden).toBe(true);
+    picture()!.dispatchEvent(new p.window.Event("load"));
+    expect(picture()!.hidden).toBe(false);
+
+    p.update({ openResults: [] });
+    await vi.waitFor(() => expect(p.document.querySelector(".find-open-badge")).toBeNull());
+    await vi.waitFor(() => expect(picture()?.hidden).toBe(false));
+    expect(asked()).toHaveLength(2);
+    expect(p.document.querySelectorAll(".find-thumbnail")).toHaveLength(1);
+  });
   it("opens stable result identity with arrow/Enter and supports modified Enter", async () => {
     const p = panel();
     await vi.waitFor(() => expect(p.document.querySelectorAll(".find-result")).toHaveLength(2));

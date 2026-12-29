@@ -35,7 +35,7 @@ import {
 } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
 import { getEnabledProviderIds, isSourceEnabled } from "./source-config-reconciler.js";
-import { buildProviderHost, buildSourceHost, sourceSavesPreviews } from "./source-host-builder.js";
+import { buildProviderHost, buildSourceHost, pictureLending } from "./source-host-builder.js";
 import type {
   CreateOptions,
   GatewayClient,
@@ -90,6 +90,8 @@ export interface SourceInstantiatorContext {
    * resolution.
    */
   configDir?: string;
+  /** Whether the gateway has the Image Understanding experiment on. */
+  imageUnderstanding?: boolean;
   /** Source-device context passed to every provider normalizer. */
   ingestionContext?: DocumentIngestionContext;
   /** Gateway-persisted modes keyed by full source ID. */
@@ -647,7 +649,7 @@ async function setupSourceDefinition(
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
         providerId: String(providerId),
         previewOutbox: ctx.engine?.previews,
-        declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
+        ...pictureLending(def, sourceConfig, ctx.imageUnderstanding === true),
       });
       const options: CreateOptions = {
         accountId,
@@ -741,6 +743,7 @@ async function setupSourceDefinition(
             documentTemporalProjections: def.documentTemporalProjections,
             multiDeviceMode: ctx.multiDeviceModes?.get(sourceId) ?? def.multiDevice?.mode,
             sourceVersion: resolveOutputRevision(def.contract),
+            narrowContents: def.contentPasses?.map((pass) => pass.content),
           },
         ],
       };
@@ -1001,7 +1004,7 @@ async function setupProviderDefinition(
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
                   providerId: String(providerId),
                   previewOutbox: ctx.engine?.previews,
-                  declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
+                  ...pictureLending(sourceDef, sourceConfig, ctx.imageUnderstanding === true),
                 }),
               },
               context,
@@ -1068,6 +1071,7 @@ async function setupProviderDefinition(
           sourceVersion: resolveOutputRevision(
             mergeContractDeclarations(def.contract, sourceDef.contract),
           ),
+          narrowContents: sourceDef.contentPasses?.map((pass) => pass.content),
         });
       }
 

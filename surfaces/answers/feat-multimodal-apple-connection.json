@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "linux-windows": "Only the source list gains the kinds of content a source can read again on their own, which the Linux and Windows apps read in their own source list. How an application opens and keeps its session with the library is untouched."
+  }
+}

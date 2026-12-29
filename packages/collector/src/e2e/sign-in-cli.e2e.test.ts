@@ -28,7 +28,7 @@ describe("a sign-in started with the omnesis command", () => {
   let running: ChildProcess[] = [];
 
   beforeAll(async () => {
-    harness = new MultiCollectorHarness({ extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1" } });
+    harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
     await signInAnywhere(true);
     collectors = await startFixtureCollectors(harness.gatewayUrl, harness.bootstrapToken);

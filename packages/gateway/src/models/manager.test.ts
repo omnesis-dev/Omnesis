@@ -149,6 +149,18 @@ describe("ModelManager", () => {
       expect(roles).not.toContain("entailment-verifier");
     });
 
+    it("names the picture capabilities only while Image Understanding is on", () => {
+      let on = false;
+      const mgr = new ModelManager({ modelsDir: dir, imageUnderstandingEnabled: () => on });
+      const text = () => JSON.stringify(mgr.getOverview(fakeInference));
+      const roles = () => mgr.getOverview(fakeInference).capabilities.map((c) => c.role);
+      expect(text()).not.toMatch(/image-embedder|image-captioner/);
+      on = true;
+      expect(roles()).toEqual(expect.arrayContaining(["image-embedder", "image-captioner"]));
+      on = false;
+      expect(text()).not.toMatch(/image-embedder|image-captioner/);
+    });
+
     it("describes only the decision uses available in the gateway mode", () => {
       const mgr = new ModelManager({ modelsDir: dir });
       const decision = () =>

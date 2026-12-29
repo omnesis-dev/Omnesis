@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { sourceTypeOf } from "./source-id.js";
+import { sourceAccountOf, sourceTypeOf } from "./source-id.js";
 import { formatDate, formatElapsed } from "./locale-format.js";
 
 export { formatDate, formatElapsed, formatNumber, formatTime } from "./locale-format.js";
@@ -327,6 +327,18 @@ export function sourceLabel(sourceId) {
   if (meta && typeof meta === "object" && meta.label) return meta.label;
   const base = sourceTypeOf(sourceId);
   return base.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** The account of a source that names one, or null. */
+export function sourceAccountLabel(sourceId) {
+  const account = sourceAccountOf(sourceId);
+  return account && account !== "local" ? account : null;
+}
+
+/** A source named on its own, where two accounts of one type could be meant. */
+export function sourceFullLabel(sourceId) {
+  const account = sourceAccountLabel(sourceId);
+  return account ? `${sourceLabel(sourceId)} (${account})` : sourceLabel(sourceId);
 }
 
 /** What a source calls one of its items ("message", "call"), or null when it does not say. */

@@ -14,12 +14,50 @@
  */
 
 import { z } from "zod";
+import { CAPTION_LABEL, type ToolResult } from "@omnesis/core";
 import { cappedLimit } from "./limit.js";
 
 import { UnsupportedSearchFilterError, type SearchPort } from "./types.js";
-import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
+
+/** Told to the model wherever it can search documents. */
+export const IMAGE_SEARCH_HINT =
+  "When the user has image search on, photos and picture attachments are also " +
+  'found by what they show: to look for one, describe the scene ("red bicycle"). ' +
+  "When the user asks for a picture (a photo, a screenshot, an image), set " +
+  "filters.imagesOnly, which returns nothing but pictures; leave it out of every other " +
+  "search, and search again without it when no picture answers. " +
+  `Text opening with "${CAPTION_LABEL}", in a hit's snippet or as \`imageDescription\` ` +
+  "on a hit or a linked document, is a model's description of the picture, which can be " +
+  "wrong; on a linked document it is only the start.";
+
+const QUERY_DESCRIPTION =
+  "Search query in the gateway's search syntax. Supports operators like " +
+  "from:NAME, to:NAME, source:TYPE, after:DATE, before:DATE, and plain " +
+  "free text. after:/before: filter by when a document was written, not by " +
+  "the date it is about. The pipeline handles tokenization, BM25, and vectors.";
+
+function searchFilterFields() {
+  return {
+    sourceIds: z.array(z.string()).optional(),
+    documentTypes: z.array(z.string()).optional(),
+    dateFrom: z
+      .string()
+      .describe(
+        "Keep documents written, sent or recorded on or after this date (YYYY-MM-DD). " +
+          "It is the document's own date, not the date it is about.",
+      )
+      .optional(),
+    dateTo: z
+      .string()
+      .describe(
+        "Keep documents written, sent or recorded on or before this date (YYYY-MM-DD). " +
+          "It is the document's own date, not the date it is about.",
+      )
+      .optional(),
+  };
+}
 
 /**
  * Build the `search_documents` argument schema. A fresh instance per call so
@@ -27,39 +65,47 @@ import type { ToolContext, ToolHandle } from "../backend.js";
  */
 export function buildSearchDocumentsArgsSchema() {
   return z.object({
-    query: z
-      .string()
-      .min(1)
-      .max(1024)
-      .describe(
-        "Search query in the gateway's search syntax. Supports operators like " +
-          "from:NAME, to:NAME, source:TYPE, after:DATE, before:DATE, and plain " +
-          "free text. after:/before: filter by when a document was written, not by " +
-          "the date it is about. The pipeline handles tokenization, BM25, and vectors.",
-      ),
+    query: z.string().min(1).max(1024).describe(QUERY_DESCRIPTION),
+    filters: z.object(searchFilterFields()).optional(),
+    limit: cappedLimit(50).optional(),
+  });
+}
+
+/** The same with `filters.imagesOnly`, for a caller with Image Understanding on. */
+function buildPictureSearchArgsSchema() {
+  const args = z.object({
+    query: z.string().max(1024).describe(QUERY_DESCRIPTION),
     filters: z
       .object({
-        sourceIds: z.array(z.string()).optional(),
-        documentTypes: z.array(z.string()).optional(),
-        dateFrom: z
-          .string()
+        ...searchFilterFields(),
+        imagesOnly: z
+          .boolean()
           .describe(
-            "Keep documents written, sent or recorded on or after this date (YYYY-MM-DD). " +
-              "It is the document's own date, not the date it is about.",
-          )
-          .optional(),
-        dateTo: z
-          .string()
-          .describe(
-            "Keep documents written, sent or recorded on or before this date (YYYY-MM-DD). " +
-              "It is the document's own date, not the date it is about.",
+            "Return only documents that are pictures: photos, screenshots and image files. " +
+              "They still match by their text, their description or what they show. With an " +
+              "empty query, lists the newest ones.",
           )
           .optional(),
       })
       .optional(),
     limit: cappedLimit(50).optional(),
   });
+  return args.refine(({ query, filters }) => query.length > 0 || filters?.imagesOnly === true, {
+    path: ["query"],
+    message: "query must not be empty, except with filters.imagesOnly",
+  });
 }
+
+/** The schema that applies now: a switch in Omnesis Lab can change it between calls. */
+export function searchArgsSchemas(
+  imageUnderstanding: (() => boolean) | undefined,
+): () => z.ZodType<PictureSearchArgs> {
+  const plain = buildSearchDocumentsArgsSchema();
+  const pictures = buildPictureSearchArgsSchema();
+  return () => (imageUnderstanding?.() ? pictures : plain);
+}
+
+type PictureSearchArgs = z.infer<ReturnType<typeof buildPictureSearchArgsSchema>>;
 
 /**
  * The argument schema. Exported for consumers that need the shape (type
@@ -71,32 +117,44 @@ export type SearchDocumentsArgs = z.infer<typeof searchDocumentsArgsSchema>;
 
 export interface SearchToolDeps {
   port: SearchPort;
+  /** Whether Image Understanding is on; absent means off. */
+  imageUnderstanding?: () => boolean;
   /** Default limit when the model omits one. */
   defaultLimit?: number;
 }
 
 export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
   const defaultLimit = deps.defaultLimit ?? 8;
-  const schema = buildSearchDocumentsArgsSchema();
+  const schema = searchArgsSchemas(deps.imageUnderstanding);
 
   return {
     name: "search_documents",
-    description:
-      "Search the user's indexed documents (email, chat, notes, calendar, files) " +
-      "by free-text query plus optional filters. Returns the most relevant " +
-      "documents with brief snippets — call fetch_document to read a full " +
-      "body. Prefer one specific search over many broad ones.",
-    schema,
+    get description() {
+      return (
+        "Search the user's indexed documents (email, chat, notes, calendar, files) " +
+        "by free-text query plus optional filters. Returns the most relevant " +
+        "documents with brief snippets — call fetch_document to read a full " +
+        "body. Prefer one specific search over many broad ones." +
+        (deps.imageUnderstanding?.() ? ` ${IMAGE_SEARCH_HINT}` : "")
+      );
+    },
+    get schema() {
+      return schema();
+    },
     summarize(args: unknown): string | undefined {
       if (!args || typeof args !== "object") return undefined;
       const a = args as Record<string, unknown>;
       if (typeof a.query !== "string") return undefined;
       const extras: string[] = [];
+      if ((a.filters as { imagesOnly?: unknown } | undefined)?.imagesOnly === true) {
+        extras.push("pictures only");
+      }
       if (typeof a.limit === "number") extras.push(`limit=${a.limit}`);
-      return extras.length > 0 ? `${a.query} (${extras.join(", ")})` : a.query;
+      if (extras.length === 0) return a.query;
+      return a.query ? `${a.query} (${extras.join(", ")})` : extras.join(", ");
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-      const parsed = schema.safeParse(rawArgs);
+      const parsed = schema().safeParse(rawArgs);
       if (!parsed.success) {
         return {
           kind: "error",
@@ -122,6 +180,7 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
           durationMs: r.durationMs,
           candidates: r.totalCandidates,
           ...(r.coverage ? { coverage: r.coverage } : {}),
+          ...(r.note ? { note: r.note } : {}),
           results: [...r.results],
         };
       } catch (err) {

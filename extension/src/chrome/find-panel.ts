@@ -7,6 +7,7 @@ import { createFindConversation } from "./find-conversation.js";
 import { parseFindQuery, type FindMode } from "./find-query.js";
 import { findQueryTerms } from "./find-results.js";
 import { FIND_STATE_KEY, type FindResult, type FindView } from "./find-service.js";
+import { FindThumbnails } from "./find-thumbnail.js";
 
 export interface FindPanelView extends FindView {
   openResults?: string[];
@@ -112,6 +113,14 @@ export function initFindPanel(
     void api.runtime
       .sendMessage({ type: "find-progress-flush", toolCallId, progressId })
       .then(() => refresh(true));
+  });
+  const thumbnails = new FindThumbnails(async (resultId) => {
+    const response = await api.runtime.sendMessage<{ image?: string | null }>({
+      type: "find-thumbnail",
+      resultId,
+      ...(run !== undefined ? { runId: run } : {}),
+    });
+    return response?.image ?? null;
   });
   function select(index: number, focus = false, scroll = true): void {
     selected = Math.max(0, Math.min(index, (view?.results.length ?? 1) - 1));
@@ -299,6 +308,7 @@ export function initFindPanel(
       });
       row.append(open);
       list.appendChild(row);
+      thumbnails.show(document, icon, result);
     }
     select(selected, false, false);
     if (focusedResult)
@@ -329,6 +339,7 @@ export function initFindPanel(
     if (forcedMode ?? parsed.mode) mode = forcedMode ?? parsed.mode;
     input.value = query;
     run = crypto.randomUUID();
+    thumbnails.forgetMissing();
     options.onSearch?.({ query, mode: mode ?? null, runId: run });
     searching = true;
     agentSearch.disabled = true;

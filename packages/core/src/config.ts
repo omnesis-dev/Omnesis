@@ -39,8 +39,9 @@ export interface SourceConfig {
   /** Maximum extracted text length in characters (default: 500KB) */
   attachmentMaxTextLength?: number;
   /**
-   * Whether a source that makes preview images (see the descriptor's
-   * `documentPreviews`) saves them. On unless set to `false`.
+   * Whether a source that makes preview images, or small copies of the pictures
+   * it finds (see the descriptor's `documentPreviews` and `pictureCopies`),
+   * saves them. On unless set to `false`.
    */
   documentPreviews?: boolean;
   /**

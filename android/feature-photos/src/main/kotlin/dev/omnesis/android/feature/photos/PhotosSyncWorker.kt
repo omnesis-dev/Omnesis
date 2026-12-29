@@ -8,6 +8,9 @@ import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -96,9 +99,12 @@ class PhotosSyncWorker(
                 terminalResult(isTriggeredDrain)
             }
             is PhotosSyncCoordinator.SyncResult.SourcePaused -> Result.retry()
-            is PhotosSyncCoordinator.SyncResult.Success,
-            is PhotosSyncCoordinator.SyncResult.Skipped,
-            -> Result.success()
+            is PhotosSyncCoordinator.SyncResult.Success -> {
+                // The next triggered drain waits for this one, so only the periodic run works through the backlog.
+                coordinator.sendCopies(backlog = !isTriggeredDrain)
+                Result.success()
+            }
+            is PhotosSyncCoordinator.SyncResult.Skipped -> Result.success()
         }
     }
 }
@@ -133,6 +139,8 @@ internal suspend fun protectPhotosWorkerResult(
  */
 object PhotosSyncScheduler {
     const val UNIQUE_WORK_NAME = "photos-sync"
+    const val UNIQUE_SOON_WORK_NAME = "photos-sync-soon"
+    const val UNIQUE_UNMETERED_WORK_NAME = "photos-sync-unmetered"
 
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<PhotosSyncWorker>(1, TimeUnit.HOURS)
@@ -143,7 +151,24 @@ object PhotosSyncScheduler {
             .enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
+    /** One extra run as soon as the phone is online. */
+    fun runSoon(context: Context) =
+        runOnce(context, UNIQUE_SOON_WORK_NAME, NetworkType.CONNECTED, ExistingWorkPolicy.REPLACE)
+
+    /** One extra run as soon as the phone is on an unmetered network. */
+    fun runOnUnmeteredNetwork(context: Context) =
+        // KEEP: the run that asks may be this very one, which replacing would cancel.
+        runOnce(context, UNIQUE_UNMETERED_WORK_NAME, NetworkType.UNMETERED, ExistingWorkPolicy.KEEP)
+
+    private fun runOnce(context: Context, name: String, network: NetworkType, policy: ExistingWorkPolicy) {
+        val constraints = Constraints.Builder().setRequiredNetworkType(network).setRequiresBatteryNotLow(true).build()
+        val request = OneTimeWorkRequestBuilder<PhotosSyncWorker>().setConstraints(constraints).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(name, policy, request)
+    }
+
     fun cancel(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_SOON_WORK_NAME)
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_UNMETERED_WORK_NAME)
     }
 }

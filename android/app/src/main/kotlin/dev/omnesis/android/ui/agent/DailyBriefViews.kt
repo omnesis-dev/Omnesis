@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.SourceIcon
@@ -81,6 +82,11 @@ import dev.omnesis.android.transport.dto.DailyBriefTaskDto
 import dev.omnesis.android.ui.capture.TaskCompletionCapture
 import dev.omnesis.android.ui.capture.TaskNoteKind
 import dev.omnesis.android.ui.common.classifyGatewayError
+import dev.omnesis.android.ui.document.CompactRowPicture
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -456,28 +462,31 @@ private fun LoadedFooter(
             )
         }
         if (open) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(c.bgSecondary)
-                    .border(1.dp, c.borderLight, shape)
-                    .padding(OmSpacing.md)
-                    .testTag("dailyBrief.items.$day"),
-                verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-            ) {
-                items.forEach { item ->
-                    ItemRow(
-                        item = item,
-                        catalog = catalog,
-                        onOpenDocument = onOpenDocument,
-                        onOpenTask = onOpenTask,
-                        onThumbsUp = { send(item, if (item.reaction?.kindOrNull == DailyBriefReactionKind.UP) null else DailyBriefReactionKind.UP) },
-                        onThumbsDown = { choosing = item },
-                    )
-                }
-                references.forEach { source ->
-                    SourceChip(source = source, catalog = catalog, onOpen = onOpenDocument)
+            val cited = items.flatMap { it.sources } + references
+            PicturesFor(cited.mapTo(mutableSetOf()) { it.id }) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(c.bgSecondary)
+                        .border(1.dp, c.borderLight, shape)
+                        .padding(OmSpacing.md)
+                        .testTag("dailyBrief.items.$day"),
+                    verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+                ) {
+                    items.forEach { item ->
+                        ItemRow(
+                            item = item,
+                            catalog = catalog,
+                            onOpenDocument = onOpenDocument,
+                            onOpenTask = onOpenTask,
+                            onThumbsUp = { send(item, if (item.reaction?.kindOrNull == DailyBriefReactionKind.UP) null else DailyBriefReactionKind.UP) },
+                            onThumbsDown = { choosing = item },
+                        )
+                    }
+                    references.forEach { source ->
+                        SourceChip(source = source, catalog = catalog, onOpen = onOpenDocument)
+                    }
                 }
             }
         }
@@ -737,8 +746,12 @@ private fun SourceChip(source: DailyBriefSourceDto, catalog: SourceCatalog, onOp
         clickLabel = "Open the document",
         tag = "dailyBrief.source.${source.id}",
         onClick = { onOpen(source.id) },
+        iconSlot = if (showsDocumentPictures) CompactRowPicture else 14.dp,
     ) {
-        SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
+        // The slot keeps its size, so chips never flow anew when a picture arrives.
+        DocumentRowPicture(rowPicture(source.id), CompactRowPicture) {
+            SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
+        }
     }
 }
 
@@ -770,6 +783,7 @@ private fun BriefChip(
     clickLabel: String,
     tag: String,
     onClick: () -> Unit,
+    iconSlot: Dp = 14.dp,
     icon: @Composable () -> Unit,
 ) {
     val c = OmTheme.colors
@@ -782,11 +796,11 @@ private fun BriefChip(
             .border(1.dp, c.border, shape)
             .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .padding(horizontal = 9.dp, vertical = 6.dp)
+            .padding(horizontal = 9.dp, vertical = if (showsDocumentPictures) 4.dp else 6.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) { icon() }
+        Box(Modifier.size(iconSlot), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(5.dp))
         Text(
             title,

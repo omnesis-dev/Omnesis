@@ -60,6 +60,15 @@ export const LAB_FEATURES = [
       '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M3 12h10m-3-3 3 3-3 3"/>',
     ),
   },
+  {
+    id: "imageUnderstanding",
+    name: "Image Understanding",
+    description:
+      "Find pictures by what they show, have a model describe them, and see them in search results, answers and citations. Enable this experiment, then choose the image models in Settings → Models.",
+    iconSvg: icon(
+      '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5-5 3.5 3.5L16 13l4.5 4.5"/>',
+    ),
+  },
 ] as const;
 
 export type LabFeatureId = (typeof LAB_FEATURES)[number]["id"];

@@ -12,6 +12,18 @@ export const sources = {
   "sources.resync.cancel": "キャンセル",
   "sources.resync.confirmDelete": "削除して再同期",
   "sources.resync.confirm": "再同期",
+  "sources.resync.picturesTitle": "画像のみ",
+  "sources.resync.picturesBody": "{label}の画像を読み直し、足りないものを追加します。",
+  "sources.resync.pdfsTitle": "PDFのみ",
+  "sources.resync.pdfsBody": "{label}のPDFを読み直し、足りないテキストを追加します。",
+  "sources.resync.mayMiss": "サービス側にもう残っていないファイルは取得できません。",
+  "sources.pass.running": "{seen}件を確認、{added}件を追加",
+  "sources.pass.wholePictures": "画像のためにすべてを読み直し中",
+  "sources.pass.wholePdfs": "PDFのためにすべてを読み直し中",
+  "sources.pass.pdfsKept": "取得済みのPDFは残ります。",
+  "sources.pass.pdfsUnread": { other: "{failed}件のPDFを取得できませんでした。" },
+  "sources.pass.stopAria": "{source}の「{content}」を停止",
+  "sources.pass.againAria": "{source}の「{content}」を再試行",
   "sources.notices.problem": {
     "other": "問題{count}件"
   },
@@ -177,6 +189,7 @@ export const sources = {
   "sources.resyncNote.alreadySyncing": {
     "other": "{names}はすでに同期中"
   },
+  "sources.resyncNote.afterSync": "進行中の同期が終わると{names}で始まります",
   "sources.resyncNote.paused": "{names}でソースが一時停止中。再開時に再同期します",
   "sources.resyncNote.headStarted": "再同期: {verdicts}",
   "sources.resyncNote.headSkipped": "再同期をスキップ: {verdicts}",

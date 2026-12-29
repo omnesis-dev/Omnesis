@@ -3,7 +3,7 @@
 
 import { createLogger, retry } from "@omnesis/core";
 import { readBoundedResponseBytes } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
+import { SyncError, isTransientSyncError } from "@omnesis/types";
 
 const log = createLogger("provider:outlook:graph");
 
@@ -54,6 +54,19 @@ export type GraphAccessToken = (opts?: { forceRefresh?: boolean }) => Promise<st
  */
 export function toConnectionAuthError(error: AuthError): SyncError {
   return new SyncError("auth", error.message, { scope: "connection", cause: error });
+}
+
+/**
+ * Whether a refused request says something about the one item it asked for,
+ * such as that it is gone, rather than about the account or the service.
+ */
+export function isAboutOneItem(error: unknown): boolean {
+  return !(
+    error instanceof AuthError ||
+    error instanceof DeltaExpiredError ||
+    isTransientSyncError(error) ||
+    (error instanceof Error && error.name === "AbortError")
+  );
 }
 
 /**

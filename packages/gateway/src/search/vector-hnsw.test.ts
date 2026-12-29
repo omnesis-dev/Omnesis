@@ -23,6 +23,7 @@ import {
   createIndexDatabase,
   EMBEDDING_DIM,
   enqueueDocumentIndexPurge,
+  LOW_SIGNAL_RELEVANCE,
   upsertChunks,
   type ChunkUpsertInput,
 } from "../indexer/db.js";
@@ -460,5 +461,45 @@ describe("hnswSearchCandidates — dateTo end-of-day boundary", () => {
       10,
     );
     expect(out.map((c) => c.documentId)).toEqual(["doc-in"]);
+  });
+});
+
+describe("hnswSearchCandidates — sparse documents", () => {
+  const others = Array.from({ length: 700 }, (_, i) => `email${i}`);
+  const graph = (observedK: number[] = []) =>
+    stubUsearch(
+      [...others, "unnamed", "kite"].map((id, i) => ({ key: rowidOf(id), distance: i / 1_000 })),
+      observedK,
+    );
+  beforeEach(() => {
+    upsertChunks(db, [
+      ...others.map((id) => chunk({ id, documentId: id, embedding: unit(0.1) })),
+      chunk({
+        id: "unnamed",
+        documentId: "unnamed",
+        embedding: unit(0.2),
+        relevanceScore: LOW_SIGNAL_RELEVANCE,
+      }),
+      chunk({ id: "kite", documentId: "kite", embedding: unit(0.3) }),
+    ]);
+  });
+  const found = (usearch: UsearchReadHandle, documentIds: string[], sparseDocuments: boolean) =>
+    hnswSearchCandidates(usearch, db, unit(0), {}, 5, { documentIds, sparseDocuments }).map(
+      (c) => c.documentId,
+    );
+
+  test("a few are ranked themselves, however many other chunks are nearer", () => {
+    const observedK: number[] = [];
+    expect(found(graph(observedK), ["unnamed", "kite"], false)).toEqual([]);
+    observedK.length = 0;
+    expect(found(graph(observedK), ["unnamed", "kite"], true)).toEqual(["kite"]);
+    expect(observedK).toEqual([]);
+  });
+
+  test("many are looked for further and further out, up to the whole graph", () => {
+    const observedK: number[] = [];
+    const many = ["unnamed", "kite", ...Array.from({ length: 10_000 }, (_, i) => `absent${i}`)];
+    expect(found(graph(observedK), many, true)).toEqual(["kite"]);
+    expect(observedK).toEqual([50, 200, 702]);
   });
 });

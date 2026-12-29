@@ -86,7 +86,7 @@ struct SourceFilterUncheckedView: View {
                 if let openedClient, !openedClient.isCurrent(store.access) {
                     GatewayErrorView(context: "inspect hidden items", error: GatewayClient.Error.unauthorized, onRetry: {})
                 } else {
-                    records
+                    records.documentPictures(for: items.map(\.id))
                 }
             }
         } footer: { EmptyView() }
@@ -106,11 +106,14 @@ struct SourceFilterUncheckedView: View {
             NavigationLink {
                 SourceFilterUncheckedDocument(item: item, client: openedClient)
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title.isEmpty ? String(localized: "Untitled item") : item.title).accessText(.rowTitle)
-                    Text(item.reasonLabel).accessText(.rowSecondary, color: AccessUI.secondary)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title.isEmpty ? String(localized: "Untitled item") : item.title).accessText(.rowTitle)
+                        Text(item.reasonLabel).accessText(.rowSecondary, color: AccessUI.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    TrailingDocumentPicture(documentId: item.id, side: 44)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
             }
             .buttonStyle(.plain)

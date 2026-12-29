@@ -30,7 +30,7 @@ beforeEach(() => {
   library = new CollectingLibrary();
   library.kinds = [kind("notes", "Notes")];
   library.sources = [source("notes")];
-  library.on("GET", "/documents/recent/notes:local", { documents: [] });
+  library.on("GET", "/sources/notes:local/recent", { documents: [] });
 });
 
 afterEach(async () => {
@@ -60,7 +60,7 @@ describe("the page of a source", () => {
         : {}),
     }));
     library.on("GET", "/documents/d1/preview", "picture");
-    library.on("GET", "/documents/recent/notes:local", { documents });
+    library.on("GET", "/sources/notes:local/recent", { documents });
     await open();
     expect(ui.get("source-recent-d0").props.title).toBe("Untitled");
     expect(ui.text()).not.toContain("# Trail");
@@ -69,6 +69,89 @@ describe("the page of a source", () => {
     expect(ui.find("source-recent-d5")).toBeUndefined();
     await ui.act("source-recent-more");
     expect(ui.find("source-recent-d5")).toBeDefined();
+  });
+
+  it("shows the picture of an item that has one", async () => {
+    library.imageUnderstanding = true;
+    const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: [
+        { id: "d0", title: "Harbour", preview },
+        { id: "d1", title: "Packing list" },
+      ],
+    });
+    library.on("GET", "/documents/d0/preview", null);
+    await open();
+    const pictures = ui.all().filter(({ kind }) => kind === "image");
+    expect(pictures.map(({ props }) => props)).toMatchObject([
+      { asset: expect.any(String), description: "Preview of Harbour" },
+    ]);
+  });
+
+  it("shows a picture in its own shape, and like the others in Image Understanding", async () => {
+    const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: [{ id: "d0", title: "Harbour", preview }],
+    });
+    library.on("GET", "/documents/d0/preview", null);
+    const picture = () => ui.all().find(({ kind }) => kind === "image")?.props;
+    await open();
+    expect(picture()).toMatchObject({ aspectRatio: 1.5, description: "" });
+    await library.switchImageUnderstanding(app, true);
+    await ui.settle();
+    expect(picture()).toMatchObject({ aspectRatio: 4 / 3, description: "Preview of Harbour" });
+    await library.switchImageUnderstanding(app, false);
+    await ui.settle();
+    expect(picture()).toMatchObject({ aspectRatio: 1.5, description: "" });
+  });
+
+  it("shows a reading of only its PDFs, and stops it", async () => {
+    const cancel = `${PATH}/content-passes/pdfs/cancel`;
+    const reading = (more: object) =>
+      Object.assign(library.sources[0]!, {
+        contentPasses: [
+          { content: "pictures", state: "offered" },
+          { content: "pdfs", state: "running", seen: 12, added: 1, ...more },
+        ],
+      });
+    reading({});
+    library.on("POST", cancel, () => {
+      reading({ state: "done" });
+    });
+    await open();
+    expect(ui.get("source-settings-reading-pdfs").props).toMatchObject({
+      kind: "working",
+      title: "Only PDFs",
+      message: "12 checked, 1 added",
+    });
+    expect(ui.find("source-settings-reading-pictures")).toBeUndefined();
+    await ui.act("source-settings-reading-pdfs-stop");
+    expect(library.to("POST", cancel)).toHaveLength(1);
+    expect(ui.find("source-settings-reading-pdfs")).toBeUndefined();
+  });
+
+  it("offers no Stop for a whole reading, and tries one that stopped early again", async () => {
+    Object.assign(library.sources[0]!, {
+      contentPasses: [
+        { content: "pictures", state: "running", whole: true },
+        { content: "pdfs", state: "failed", failed: 2, reason: "The folder is locked." },
+      ],
+    });
+    library.on("POST", `${PATH}/resync`, {});
+    await open();
+    expect(ui.get("source-settings-reading-pictures").props).toMatchObject({
+      title: "Reading everything again for pictures",
+      message: "0 checked, 0 added\nThis source is read in one go and can’t be stopped.",
+    });
+    expect(ui.find("source-settings-reading-pictures-stop")).toBeUndefined();
+    expect(ui.get("source-settings-reading-pdfs").props.message).toBe(
+      "It stopped before the end: The folder is locked.\nThe PDFs already fetched are kept.\n2 PDFs could not be fetched.",
+    );
+    await ui.act("source-settings-reading-pdfs-retry");
+    expect(library.to("POST", `${PATH}/resync`)[0]!.body).toEqual({
+      mode: "in-place",
+      content: "pdfs",
+    });
   });
 
   it("claims no state and no number until its computer reported", async () => {
@@ -119,7 +202,7 @@ describe("the page of a source", () => {
       },
     ];
     library.on("GET", "/status", { documents: { total: 412, bySource: { "notes:local": 412 } } });
-    library.on("GET", "/documents/recent/notes:local", {
+    library.on("GET", "/sources/notes:local/recent", {
       documents: ["Q4 budget review", "Marathon entry form", "Garden plan"].map((title, index) => ({
         id: `d${index}`,
         title,

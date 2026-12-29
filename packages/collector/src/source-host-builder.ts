@@ -10,9 +10,10 @@
  * and that decision is worth being able to read on its own.
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
+import { keepsPictureCopies } from "@omnesis/source-sdk";
 import { safePathSegment, ProviderId, SourceId } from "@omnesis/types";
 import type { DocumentIngestionContext } from "@omnesis/types";
 import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
@@ -69,8 +70,8 @@ export function buildProviderHost(input: HostInputs): ProviderHost {
 }
 
 /**
- * Whether a source saves preview images: it declares `documentPreviews` in its
- * descriptor and its settings have not switched them off
+ * Whether a source saves preview images: its descriptor declares that it makes
+ * them and its settings have not switched them off
  * (`sources.<id>.documentPreviews: false`). A source switched off gets no
  * `host.previews`, which is how it learns to make none; the previews it saved
  * before stay where they are.
@@ -80,6 +81,37 @@ export function sourceSavesPreviews(
   sourceConfig: { documentPreviews?: boolean } | undefined,
 ): boolean {
   return declaresPreviews === true && sourceConfig?.documentPreviews !== false;
+}
+
+/** What a source is lent for its pictures; see {@link buildSourceHost}. */
+export interface PictureLending {
+  /** Whether it saves previews now; see {@link sourceSavesPreviews}. */
+  declaresPreviews: boolean;
+  /**
+   * Whether it is lent `host.pictures`, whatever its settings say: one
+   * switched off keeps nothing new and only knows which pictures already have
+   * a document. `if-kept` lends it only to a source with such a record.
+   */
+  declaresPictures: boolean | "if-kept";
+}
+
+/**
+ * While Image Understanding is off, only a source that makes previews of its
+ * own saves any, and `host.pictures` is there only for one that kept pictures
+ * while it was on, so the documents it gave them stay.
+ */
+export function pictureLending(
+  declared: { documentPreviews?: boolean; pictureCopies?: boolean },
+  sourceConfig: { documentPreviews?: boolean } | undefined,
+  imageUnderstanding: boolean,
+): PictureLending {
+  return {
+    declaresPreviews: sourceSavesPreviews(
+      keepsPictureCopies(declared, imageUnderstanding),
+      sourceConfig,
+    ),
+    declaresPictures: keepsPictureCopies(declared, true) && (imageUnderstanding || "if-kept"),
+  };
 }
 
 /**
@@ -114,9 +146,9 @@ export function buildSourceHost(
     /** The id this source's documents carry as their `providerId`. */
     providerId?: string;
     /** Where previews wait for their pages; see `PreviewOutbox`. */
-    previewOutbox?: Pick<PreviewOutbox, "sinkFor">;
-    declaresPreviews?: boolean;
-  },
+    previewOutbox?: Pick<PreviewOutbox, "sinkFor"> &
+      Partial<Pick<PreviewOutbox, "picturesFor" | "renderPicture">>;
+  } & Partial<PictureLending>,
 ): SourceHost {
   const base = buildProviderHost(input);
   try {
@@ -129,6 +161,12 @@ export function buildSourceHost(
       `Could not pre-create ${base.stateDir}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+  const saving = input.declaresPreviews === true;
+  const providerId = input.providerId ?? `${input.providerBaseId}:${input.accountId}`;
+  const ledgerPath = pictureLedgerPath(base.stateDir, input.sourceType);
+  const lendsPictures =
+    input.declaresPictures === "if-kept" ? existsSync(ledgerPath) : input.declaresPictures;
+  const checkExistingExternalIds = knownDocumentCheck(input.gateway, providerId, input.sourceId);
   return {
     ...base,
     log: createLogger(`source:${input.sourceType}`),
@@ -152,21 +190,7 @@ export function buildSourceHost(
             return cursor ? structuredClone(cursor) : null;
           }
         : undefined,
-    checkExistingExternalIds:
-      input.gateway && typeof input.gateway.checkExistingExternalIds === "function"
-        ? async (externalIds) => {
-            if (externalIds.length > 500)
-              throw new RangeError("Known-ID checks accept at most 500 identifiers");
-            if (externalIds.length === 0) return [];
-            const requested = new Set(externalIds);
-            const existing = await input.gateway!.checkExistingExternalIds(
-              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
-              SourceId(input.sourceId),
-              [...requested],
-            );
-            return [...new Set(existing.filter((id) => requested.has(id)))];
-          }
-        : undefined,
+    checkExistingExternalIds,
     checkExistingDocumentVersions:
       input.gateway && typeof input.gateway.checkExistingDocumentVersions === "function"
         ? async (expectedContentHashes) => {
@@ -180,7 +204,7 @@ export function buildSourceHost(
               requested.set(externalId, contentHash);
             }
             const matching = await input.gateway!.checkExistingDocumentVersions!(
-              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
+              ProviderId(providerId),
               SourceId(input.sourceId),
               [...requested].map(([externalId, contentHash]) => ({ externalId, contentHash })),
             );
@@ -197,12 +221,49 @@ export function buildSourceHost(
     // keeps previews only for a type whose descriptor declares them: a sink
     // handed to anything else would only collect refusals.
     previews:
-      input.declaresPreviews && input.previewOutbox
+      saving && input.previewOutbox
         ? input.previewOutbox.sinkFor({
             sourceId: input.sourceId,
-            providerId: input.providerId ?? `${input.providerBaseId}:${input.accountId}`,
+            providerId,
           })
         : undefined,
+    renderPicture:
+      saving && input.declaresPictures === true ? input.previewOutbox?.renderPicture : undefined,
+    pictures: lendsPictures
+      ? input.previewOutbox?.picturesFor?.({
+          sourceId: input.sourceId,
+          providerId,
+          ledgerPath,
+          saving,
+          storedDocuments: checkExistingExternalIds,
+        })
+      : undefined,
+  };
+}
+
+/** Where a source remembers what it decided about its pictures. */
+export function pictureLedgerPath(stateDir: string, sourceType: string): string {
+  return join(stateDir, `pictures-${safePathSegment(sourceType)}.db`);
+}
+
+/** Which of a source's documents the gateway holds, bound to that source. */
+function knownDocumentCheck(
+  gateway: GatewayClient | undefined,
+  providerId: string,
+  sourceId: string,
+): SourceHost["checkExistingExternalIds"] {
+  if (!gateway || typeof gateway.checkExistingExternalIds !== "function") return undefined;
+  return async (externalIds) => {
+    if (externalIds.length > 500)
+      throw new RangeError("Known-ID checks accept at most 500 identifiers");
+    if (externalIds.length === 0) return [];
+    const requested = new Set(externalIds);
+    const existing = await gateway.checkExistingExternalIds(
+      ProviderId(providerId),
+      SourceId(sourceId),
+      [...requested],
+    );
+    return [...new Set(existing.filter((id) => requested.has(id)))];
   };
 }
 

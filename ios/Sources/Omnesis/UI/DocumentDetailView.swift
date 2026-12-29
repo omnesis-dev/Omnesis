@@ -92,12 +92,19 @@ struct DocumentDetailView: View {
                         .frame(minHeight: GatewayErrorView.minScrollHeight)
                     } else if let doc {
                         if let preview = doc.preview {
-                            DocumentPreviewBanner(preview: preview)
+                            DocumentPreviewBanner(
+                                preview: preview,
+                                title: doc.title,
+                                subject: DocumentPreviewSubject(documentType: doc.documentType)
+                            )
                         }
                         header(doc: doc)
                         quickFacts(doc: doc)
                         if !attachments.isEmpty {
                             DocumentAttachmentStrip(attachments: attachments).disabled(readOnly)
+                        }
+                        if let caption = doc.caption {
+                            FlatSection(PictureCopy.descriptionTitle) { ImageDescriptionNote(caption: caption) }
                         }
                         if let bodyLayout {
                             itemizedBody(doc: doc, layout: bodyLayout)

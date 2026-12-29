@@ -21,6 +21,7 @@
 export type { Brand } from "./brand.js";
 export * from "./ids.js";
 export * from "./device.js";
+export * from "./resync-content.js";
 
 // Compile-time guard: every branded type this package defines must stay a
 // distinct type. They share one `Brand<>` symbol (see brand.ts), so a literal
@@ -43,9 +44,12 @@ export type {
   DocumentIngestionContext,
   Document,
   DocumentMetadata,
+  DocumentContentState,
   SelfAuthoredTextSegment,
   NoteCaptureContext,
   DocumentInput,
+  DocumentCaption,
+  DeviceCaptionMark,
   ExtractedDate,
 } from "./document.js";
 
@@ -57,6 +61,8 @@ export {
   PERSON_IDENTIFIER_KINDS,
   personIdentifiers,
   personIdentifierIsReadable,
+  isDeviceCaptionPrefix,
+  CAPTION_LABEL,
 } from "./document.js";
 export * from "./document-items.js";
 export * from "./sync-error.js";

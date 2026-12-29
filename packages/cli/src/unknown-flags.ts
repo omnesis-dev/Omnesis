@@ -29,6 +29,7 @@
  */
 
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
+import { isHiddenOption } from "./hidden-options.js";
 import type { ArgsDef, CommandDef, SubCommandsDef } from "citty";
 
 /**
@@ -53,6 +54,8 @@ const MAX_SUGGESTION_DISTANCE = 2;
 interface AcceptedFlags {
   /** Every spelling the command answers to, long and short. */
   readonly names: ReadonlySet<string>;
+  /** The spellings of options no list shows. */
+  readonly hidden: ReadonlySet<string>;
   /** Long flags that take a value, so the token after one is not a flag. */
   readonly valueTaking: ReadonlySet<string>;
 }
@@ -79,17 +82,23 @@ export async function assertKnownFlags(root: CommandDef, rawArgs: string[]): Pro
       if (!token.includes("=") && accepted.valueTaking.has(name)) index += 1;
       continue;
     }
-    throw new CliError(refusal(name, accepted.names), EXIT_USER_ERROR);
+    throw new CliError(refusal(name, accepted), EXIT_USER_ERROR);
   }
 }
 
+/** The refusal of a hidden option whose feature is off: the one an option `command` lacks gets. */
+export async function unknownOption(command: CommandDef, name: string): Promise<CliError> {
+  return new CliError(refusal(name, await acceptedFlags(command)), EXIT_USER_ERROR);
+}
+
 /** The message a mistyped flag gets, and the only place it is worded. */
-function refusal(name: string, accepted: ReadonlySet<string>): string {
+function refusal(name: string, accepted: AcceptedFlags): string {
   // Negations are accepted but not advertised: `--no-verbose` beside
   // `--verbose` doubles the list without telling the reader anything the
   // positive form did not.
-  const longFlags = [...accepted]
+  const longFlags = [...accepted.names]
     .filter((flag) => flag.startsWith("--") && !flag.startsWith("--no-"))
+    .filter((flag) => !accepted.hidden.has(flag))
     .sort();
   const suggestion = nearest(name, longFlags);
   const lines = [`Unknown option: ${name}`];
@@ -115,6 +124,7 @@ function splitFlag(token: string): [string, string | undefined] {
  */
 async function acceptedFlags(command: CommandDef): Promise<AcceptedFlags> {
   const names = new Set(UNIVERSAL_FLAGS);
+  const hidden = new Set<string>();
   const valueTaking = new Set<string>();
 
   const collect = (args: ArgsDef | undefined) => {
@@ -123,6 +133,7 @@ async function acceptedFlags(command: CommandDef): Promise<AcceptedFlags> {
       if (type === "positional") continue;
       for (const spelling of new Set([key, camelCase(key), kebabCase(key)])) {
         names.add(`--${spelling}`);
+        if (isHiddenOption(def)) hidden.add(`--${spelling}`);
         if (type === "boolean" || type === undefined) names.add(`--no-${spelling}`);
         if (type === "string" || type === "enum") valueTaking.add(`--${spelling}`);
       }
@@ -140,7 +151,7 @@ async function acceptedFlags(command: CommandDef): Promise<AcceptedFlags> {
   for (const child of Object.values((await resolveSubCommands(command)) ?? {})) {
     collect(await resolveArgs(await resolveCommand(child)));
   }
-  return { names, valueTaking };
+  return { names, hidden, valueTaking };
 }
 
 /**

@@ -208,6 +208,7 @@ struct DailyBriefFooter: View {
                         }
                     }
                 }
+                .documentPictures(for: page.items.flatMap { $0.sources.map(\.id) } + page.references.map(\.id))
                 .padding(Theme.Spacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
@@ -291,7 +292,7 @@ private struct DailyBriefSourceChip: View {
         } label: {
             DailyBriefChip(title: title) {
                 if let store {
-                    SourceIconView(sourceId: source.sourceType, store: store, size: 13)
+                    DocumentIcon(documentId: source.id, sourceId: source.sourceType, store: store, size: 13, pictureSize: 22)
                 } else {
                     Image(systemName: "doc.text")
                 }

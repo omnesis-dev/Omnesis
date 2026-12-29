@@ -20,7 +20,7 @@ import type {
   ConnectionState,
   AccountDescriptor,
 } from "@omnesis/source-sdk";
-import type { ProviderId, SourceId, MultiDeviceMode } from "@omnesis/types";
+import type { ProviderId, ResyncContent, SourceId, MultiDeviceMode } from "@omnesis/types";
 import type { SourceStatus } from "./source-lifecycle.js";
 
 /**
@@ -122,6 +122,8 @@ export interface RegisteredSource {
    * documents as revision 0.
    */
   sourceVersion?: number;
+  /** The contents the source's own passes can read alone; see `SourceDefinition.contentPasses`. */
+  narrowContents?: readonly ResyncContent[];
   /** Source-declared navigation trees, published independently of access filtering. */
   containerFields?: readonly string[];
   icon?: SourceIcon;

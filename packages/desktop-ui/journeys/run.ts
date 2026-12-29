@@ -53,6 +53,7 @@ const target = z.object({
   start: z.object({
     fresh: command.optional(),
     library: command.optional(),
+    pictures: command.optional(),
     gallery: command.optional(),
     scenes: command.optional(),
     account: command.optional(),

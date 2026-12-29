@@ -472,6 +472,7 @@ export function createAgentService(
       brainEnabled: !restricted && labFeatureEnabled(db, "brain"),
       tasksEnabled: !restricted && labFeatureEnabled(db, "tasks"),
       watchesEnabled: !restricted && labFeatureEnabled(db, "watches"),
+      imageUnderstanding: labFeatureEnabled(db, "imageUnderstanding"),
       selfMemory,
       selfPersonId,
       knowledgeRootContext: rootContext + pageDirectory,

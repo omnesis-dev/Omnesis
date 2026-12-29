@@ -264,6 +264,39 @@ final class ModelManagementTests: XCTestCase {
         }
     }
 
+    func testDescribingPicturesOffersAnthropicAndNeverALocalModel() throws {
+        let role = CapabilityMeta.imageDescriptionsRole
+        let known = overview()
+        let overview = ModelsOverview(
+            assignmentDisplays: [:],
+            capabilities: [],
+            inference: known.inference,
+            catalog: known.catalog + [CatalogEntry(kind: "gguf", id: "chat.Q8", name: "local-chat", roles: ["agent"])],
+            installed: [ManifestEntry(id: "chat.Q8")]
+        )
+        XCTAssertTrue(ModelManagement.pickerOptions(capabilityRole: "agent", overview: overview).contains { $0.providerId == "local" })
+        let options = ModelManagement.pickerOptions(capabilityRole: role, overview: overview)
+        XCTAssertEqual(options.map(\.label), ["Claude Sonnet 5", "Claude Fable 5"])
+        XCTAssertEqual(options.map(\.apply), [
+            .assign(value: "anthropic/claude-sonnet-5"), .assign(value: "anthropic/claude-fable-5"),
+        ])
+        XCTAssertEqual(ModelManagement.localModelRows(capabilityRole: role, overview: overview, system: nil), [])
+        XCTAssertEqual(try ModelManagement.imageCopiesRecipient(XCTUnwrap(options.first), overview: overview), "Anthropic")
+
+        let recent = try XCTUnwrap(ModelManagement.recentPickerOption(
+            capabilityRole: role,
+            entry: RecentModelEntry(
+                assignment: "anthropic/claude-sonnet-5",
+                providerId: "anthropic",
+                providerLabel: "Claude API",
+                modelName: "Claude Sonnet 5",
+                apply: RecentModelApply(type: "assign", value: "anthropic/claude-sonnet-5")
+            )
+        ))
+        XCTAssertEqual(recent.apply, options.first?.apply)
+        XCTAssertEqual(ModelManagement.imageCopiesRecipient(recent, overview: overview), "Anthropic")
+    }
+
     func testAgentOptionsIncludeConfiguredCodexModels() {
         let opts = ModelManagement.pickerOptions(capabilityRole: "agent", overview: overviewWithCodex())
         let codex = opts.filter { $0.providerId == "codex" }

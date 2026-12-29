@@ -24,6 +24,7 @@ final class FakePhoneSetupHost: PhoneSetupHosting {
 
     var photosEnabled = false
     var photosAccess: PhotosAccessState = .notDetermined
+    var imageUnderstandingEnabled = false
     var photosResult: MobileSourceEnableResult = .enabled(.full)
     /// Holds `enablePhotos` until `releaseHeldEnable()`, like an iOS prompt left up.
     var holdsPhotosEnable = false

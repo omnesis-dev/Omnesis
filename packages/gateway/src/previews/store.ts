@@ -30,6 +30,8 @@
 
 import { createHash } from "node:crypto";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
+import { CaptionState, ensureCaptionStateSchema } from "../image-captions/state.js";
+import { ensureImageIndexSchema } from "../image-search/vector-store.js";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type Database from "better-sqlite3";
 
@@ -62,6 +64,8 @@ export interface StoredPreviewMeta {
   capturedAt: string;
   byteLength: number;
   etag: string;
+  /** Since when these very bytes are kept: storing them again does not move it. */
+  storedAt: string;
 }
 
 /** The `preview` field documents carry on the wire. */
@@ -83,6 +87,13 @@ export interface PutPreviewInput {
   bytes: Uint8Array;
 }
 
+/** How many previews a source has and the disk their images take. */
+export interface PreviewUsage {
+  sourceId: string;
+  images: number;
+  bytes: number;
+}
+
 interface MetaRow {
   document_id: string;
   source_id: string;
@@ -92,10 +103,16 @@ interface MetaRow {
   captured_at: string;
   byte_length: number;
   etag: string;
+  stored_at: string;
+}
+
+interface DeletedRow {
+  source_id: string;
+  byte_length: number;
 }
 
 const META_COLUMNS =
-  "document_id, source_id, content_type, width, height, captured_at, byte_length, etag";
+  "document_id, source_id, content_type, width, height, captured_at, byte_length, etag, stored_at";
 
 /** The wire reference for a stored preview. */
 export function previewRef(meta: StoredPreviewMeta): DocumentPreviewRef {
@@ -117,8 +134,29 @@ export class PreviewStoreVersionError extends Error {
   }
 }
 
+/** Told about each change to the kept pictures, after it is committed. */
+export interface PreviewStoreListener {
+  stored(meta: StoredPreviewMeta): void;
+  deleted(documentIds: readonly string[]): void;
+}
+
 export class DocumentPreviewStore {
+  private readonly listeners = new Set<PreviewStoreListener>();
+  /** {@link usageBySource}, read once and kept in step with every change. */
+  private usage: Map<string, { images: number; bytes: number }> | undefined;
+
   private constructor(private readonly db: EncryptedSqliteDatabase) {}
+
+  /** Tell `listener` about every change from now on, until the returned function is called. */
+  subscribe(listener: PreviewStoreListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Which pictures are described, kept in this store's file; see `image-captions/state.ts`. */
+  captionState(): CaptionState {
+    return new CaptionState(this.db);
+  }
 
   static open(path: string, key: Buffer | null): DocumentPreviewStore {
     const db = openEncryptedSqlite(path, { key });
@@ -127,6 +165,8 @@ export class DocumentPreviewStore {
       db.pragma("synchronous = NORMAL");
       db.pragma("busy_timeout = 5000");
       migrate(db, path);
+      ensureImageIndexSchema(db);
+      ensureCaptionStateSchema(db);
     } catch (error) {
       db.close();
       throw error;
@@ -137,6 +177,8 @@ export class DocumentPreviewStore {
   /** Store `input` as its document's preview, replacing any earlier one. */
   put(input: PutPreviewInput): StoredPreviewMeta {
     const etag = `"${createHash("sha256").update(input.bytes).digest("hex").slice(0, 32)}"`;
+    const replaced = this.describe(input.documentId);
+    const storedAt = replaced?.etag === etag ? replaced.storedAt : new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO document_previews
@@ -163,10 +205,10 @@ export class DocumentPreviewStore {
         input.capturedAt,
         input.bytes.byteLength,
         etag,
-        new Date().toISOString(),
+        storedAt,
         Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength),
       );
-    return {
+    const meta: StoredPreviewMeta = {
       documentId: input.documentId,
       sourceId: input.sourceId,
       contentType: input.contentType,
@@ -175,7 +217,12 @@ export class DocumentPreviewStore {
       capturedAt: input.capturedAt,
       byteLength: input.bytes.byteLength,
       etag,
+      storedAt,
     };
+    if (replaced) this.tally(replaced.sourceId, -1, -replaced.byteLength);
+    this.tally(meta.sourceId, 1, meta.byteLength);
+    for (const listener of this.listeners) listener.stored(meta);
+    return meta;
   }
 
   describe(documentId: string): StoredPreviewMeta | null {
@@ -228,18 +275,35 @@ export class DocumentPreviewStore {
         chunk.length === PREVIEW_DELETE_BATCH
           ? (this.fullBatchDelete ??= this.deleteStatement(PREVIEW_DELETE_BATCH))
           : this.deleteStatement(chunk.length);
-      removed += statement.run(...chunk).changes;
+      const deleted = statement.all(...chunk);
+      for (const row of deleted) this.tally(row.source_id, -1, -row.byte_length);
+      if (deleted.length > 0) {
+        for (const listener of this.listeners) listener.deleted(chunk);
+      }
+      removed += deleted.length;
       if (i + PREVIEW_DELETE_BATCH < unique.length) await yieldToEventLoop();
     }
     return removed;
   }
 
-  private fullBatchDelete: Database.Statement<string[]> | undefined;
+  private fullBatchDelete: Database.Statement<string[], DeletedRow> | undefined;
 
-  private deleteStatement(rows: number): Database.Statement<string[]> {
-    return this.db.prepare<string[]>(
-      `DELETE FROM document_previews WHERE document_id IN (${Array(rows).fill("?").join(",")})`,
+  private deleteStatement(rows: number): Database.Statement<string[], DeletedRow> {
+    return this.db.prepare<string[], DeletedRow>(
+      `DELETE FROM document_previews WHERE document_id IN (${Array(rows).fill("?").join(",")})
+       RETURNING source_id, byte_length`,
     );
+  }
+
+  /** A source's document ids with a preview, in id order after `afterId`. */
+  listSourceDocumentIds(sourceId: string, afterId: string, limit: number): string[] {
+    return this.db
+      .prepare<[string, string, number], { document_id: string }>(
+        `SELECT document_id FROM document_previews INDEXED BY document_previews_usage
+          WHERE source_id = ? AND document_id > ? ORDER BY document_id LIMIT ?`,
+      )
+      .all(sourceId, afterId, limit)
+      .map((row) => row.document_id);
   }
 
   /** Document ids with a preview, in id order after `afterId`, for the orphan sweep. */
@@ -251,6 +315,34 @@ export class DocumentPreviewStore {
       )
       .all(afterId, limit)
       .map((row) => row.document_id);
+  }
+
+  /**
+   * What each source's previews take, largest first. The first call reads an
+   * index over every preview; later ones cost nothing.
+   */
+  usageBySource(): PreviewUsage[] {
+    this.usage ??= new Map(
+      this.db
+        .prepare<[], PreviewUsage>(
+          `SELECT source_id AS sourceId, COUNT(*) AS images, SUM(byte_length) AS bytes
+             FROM document_previews INDEXED BY document_previews_usage
+            GROUP BY source_id`,
+        )
+        .all()
+        .map(({ sourceId, images, bytes }) => [sourceId, { images, bytes }]),
+    );
+    return [...this.usage]
+      .map(([sourceId, taken]) => ({ sourceId, ...taken }))
+      .sort((a, b) => b.bytes - a.bytes);
+  }
+
+  private tally(sourceId: string, images: number, bytes: number): void {
+    if (!this.usage) return;
+    const taken = this.usage.get(sourceId) ?? { images: 0, bytes: 0 };
+    const now = { images: taken.images + images, bytes: taken.bytes + bytes };
+    if (now.images > 0) this.usage.set(sourceId, now);
+    else this.usage.delete(sourceId);
   }
 
   count(): number {
@@ -299,6 +391,7 @@ function toMeta(row: MetaRow): StoredPreviewMeta {
     capturedAt: row.captured_at,
     byteLength: row.byte_length,
     etag: row.etag,
+    storedAt: row.stored_at,
   };
 }
 
