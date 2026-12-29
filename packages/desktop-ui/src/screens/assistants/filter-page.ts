@@ -6,6 +6,7 @@ import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { itemTitle } from "../library/item-title.js";
 import { FilterPicker } from "./filter-picker.js";
 import {
   entriesOf,
@@ -583,7 +584,7 @@ export class SourceFilterScreen extends Screen {
           this.#unchecked.items.map((item) =>
             ui.row({
               name: `source-filter-hidden-${item.id}`,
-              title: item.title || "Untitled",
+              title: itemTitle(item.title),
               subtitle: item.reason === "older" ? "Must be read again" : "Missing details",
               onActivate: () => openDocument(this.app, item.id, item),
             }),

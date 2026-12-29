@@ -50,6 +50,7 @@ import {
   replyTitle,
   type Segment,
 } from "./document-items.js";
+import { itemTitle } from "./item-title.js";
 import type { App } from "../../app/app.js";
 import type { Block, MenuItem, Span } from "../../protocol/shapes.js";
 
@@ -564,7 +565,7 @@ export class DocumentScreen extends Screen {
         return ui.tile(
           {
             name: `document-attachment-${file.id}`,
-            title: file.title || "Untitled attachment",
+            title: itemTitle(file.title, "Untitled attachment"),
             detail: detail.filter(Boolean).join(" · "),
             icon: { symbol: fileSymbol(file.mimeType) },
             onActivate: () =>

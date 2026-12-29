@@ -21,6 +21,7 @@ import {
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
 import { snippetSpans } from "./snippet.js";
 import { SourcePicker, sourceTypes } from "./source-picker.js";
+import { itemTitle } from "./item-title.js";
 import type { App } from "../../app/app.js";
 import type { Span } from "../../protocol/shapes.js";
 
@@ -530,7 +531,7 @@ export class SearchScreen extends Screen {
     ];
     return ui.row({
       name: `search-document-${result.documentId}`,
-      title: result.title || "Untitled",
+      title: itemTitle(result.title),
       subtitleSpans: subtitle,
       maxLines: scores ? 5 : 4,
       icon,

@@ -1,0 +1,9 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "Search results and lists of documents limit a title to one or two lines in every other app; the portal's results do since this change (.result-title in style.css).",
+    "ios": "Search results and lists of documents limit a title to one or two lines in every other app; the portal's results do since this change (.result-title in style.css).",
+    "android": "Search results and lists of documents limit a title to one or two lines in every other app; the portal's results do since this change (.result-title in style.css).",
+    "macos": "Search results and lists of documents limit a title to one or two lines in every other app; the portal's results do since this change (.result-title in style.css)."
+  }
+}

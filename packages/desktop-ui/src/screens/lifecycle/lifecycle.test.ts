@@ -1041,12 +1041,15 @@ describe("restoring a backup", () => {
     const { ui, lifecycle } = await open({ phase: "welcome" }, restoreScreen, backup().answers);
     expect(ui.get("restore-prepare").props.disabled).toBe(true);
     await ui.act("restore-home", "change", true);
-    lifecycle.answers.set(
-      "prepare",
-      () => (lifecycle.state = { phase: "waiting", mode: "home", encrypted: true }),
-    );
+    let ready = (): void => {};
+    lifecycle.answers.set("prepare", async () => {
+      await new Promise<void>((resolve) => (ready = resolve));
+      return (lifecycle.state = { phase: "waiting", mode: "home", encrypted: true });
+    });
     await ui.act("restore-prepare");
-    expect(ui.get("restore-file")).toBeDefined();
+    expect(ui.get("restore-progress").props.label).toContain("Preparing this computer");
+    ready();
+    await vi.waitFor(() => expect(ui.get("restore-file")).toBeDefined());
   });
 
   it("lists only the models that were chosen before the restore", async () => {

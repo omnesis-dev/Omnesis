@@ -109,6 +109,28 @@ describe("the list of sources", () => {
     });
   });
 
+  it("shows a source's own words for its progress, never a code", async () => {
+    library.sources = [source("mail"), source("notes"), source("photos")];
+    library.health = [
+      {
+        sourceId: "mail:local",
+        state: "syncing",
+        progress: { total: 10_000, processed: 900, phase: "bootstrap" },
+      },
+      { sourceId: "notes:local", state: "syncing", progress: { phase: "edit-sweep" } },
+      {
+        sourceId: "photos:local",
+        state: "syncing",
+        progress: { processed: 3, phase: "library", message: "Checking your library" },
+      },
+    ];
+    await open();
+    const shown = (id: string) => row(id).cells[0]!.detail?.split("\n").at(-1);
+    expect(shown("mail:local")).toBe("900 of 10,000");
+    expect(shown("notes:local")).toBe("Starting…");
+    expect(shown("photos:local")).toBe("Checking your library · 3 so far");
+  });
+
   it("opens with one state for all of them", async () => {
     library.sources = [source("notes"), source("mail")];
     const status = async (...states: (string | undefined)[]) => {

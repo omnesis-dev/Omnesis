@@ -6,6 +6,7 @@ import { canOpen } from "../../app/web-links.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { itemTitle } from "../library/item-title.js";
 import type { App } from "../../app/app.js";
 import type { Evidence, Quote } from "./evidence.js";
 
@@ -74,7 +75,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
           {
             key: `record-${item.key}`,
             name: `chat-document-${item.key}`,
-            title: record.title || table || "Record",
+            title: itemTitle(record.title, table || "Record"),
             subtitle: record.title ? table : undefined,
             icon: source?.icon ?? { symbol: "database" },
             ...when,
@@ -101,7 +102,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
         {
           key: `document-${item.key}`,
           name: `chat-document-${item.key}`,
-          title: ref.title?.trim() || "Untitled",
+          title: itemTitle(ref.title),
           icon: source?.icon ?? { symbol: "document" },
           ...when,
           onActivate: () => openDocument(app, ref.documentId, ref),

@@ -18,6 +18,7 @@ import {
   type DocumentFacts,
   type DocumentFile,
 } from "./document-facts.js";
+import { itemTitle } from "./item-title.js";
 import type { App } from "../../app/app.js";
 import type { Fact } from "../../protocol/shapes.js";
 import type {
@@ -432,7 +433,7 @@ function connectionRow(state: InspectorState, list: string, link: Connection): U
       : `${app.formats.number(link.similarity, { style: "percent" })} similar`;
   return ui.row({
     name: `document-connection-${list}-${link.key}`,
-    title: link.title || "Untitled",
+    title: itemTitle(link.title),
     subtitle: [source?.name, how].filter(Boolean).join(" · "),
     icon: source?.icon ?? { symbol: "document" },
     onActivate: () => openDocument(app, link.documentId!, link),
@@ -478,7 +479,7 @@ function timeline(state: InspectorState): Children {
       const current = opens === state.document.id;
       return ui.timelineItem({
         name: `document-timeline-${event.eventId}`,
-        title: event.doc?.title || event.record?.title || "Untitled",
+        title: itemTitle(event.doc?.title || event.record?.title),
         subtitle: [source?.name, current && "This document"].filter(Boolean).join(" · "),
         time:
           event.at && !Number.isNaN(Date.parse(event.at)) ? app.formats.time(event.at) : undefined,
