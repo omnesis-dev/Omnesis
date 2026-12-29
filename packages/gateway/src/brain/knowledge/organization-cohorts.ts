@@ -752,10 +752,15 @@ export function selectOrganizationCohort(
       ? null
       : { sourceVersions, inputFingerprint };
   };
+  // A single new input that found no specific partner still deserves
+  // one place when the regular review is due. Otherwise a full window
+  // of older repeats can permanently hide the final new record.
+  let unpaired: Member | undefined;
   for (const initialOnly of cadenceElapsed ? [true, false] : [true]) {
     let previous: Member | undefined;
-    const members: Member[] = [];
+    const members: Member[] = unpaired ? [unpaired] : [];
     for (const row of rows(true, limit * windows, initialOnly)) {
+      if (row.id === unpaired?.id) continue;
       members.push(row);
       if (members.length < limit) continue;
       const selected = choose(members);
@@ -791,6 +796,7 @@ export function selectOrganizationCohort(
       }
     }
     if (ordinary) return ordinary;
+    if (initialOnly && members.length === 1) unpaired = members[0];
     if (!initialOnly && members.length === 1) {
       for (const context of rows(false, windows + 1)) {
         if (context.id === members[0]!.id) continue;
@@ -940,6 +946,51 @@ export function getOrganizationCohort(
 export type OrganizationCompletionResult =
   { accepted: true } | { accepted: false; reason: "snapshot" | "target" | "grounding" | "budget" };
 
+/** An ordinary decision can keep waiting for missing context even when
+ * the same originals have been examined dozens of times. The active
+ * cohort's reservation records the maximum review interval. A prior
+ * deferral of the exact same revisions and reason earns a longer rest.
+ * An index release, a subject decision or any intervening outcome breaks
+ * the sequence. A new revision has a different fingerprint. */
+function nextDeferral(
+  db: Database.Database,
+  current: OrganizationCohort,
+  reconsidered: boolean,
+  reason: OrganizationReasonCode,
+  firstRetry: number,
+  now: number,
+  awaitingIndex: boolean,
+) {
+  // Subject reviews reserve their own interval. Index publication can
+  // still release one early pass independently of the ordinary retry.
+  if (current.subjectLoopId) return Math.max(firstRetry, current.retryAt);
+  if (awaitingIndex) return firstRetry;
+  // All three leading columns of knowledge_organization_retrieval_identity
+  // are fixed, so reverse insertion order needs just two adjacent entries.
+  // Never walk the history on the writer to count earlier attempts.
+  const [pending, last] = db
+    .prepare<
+      [string, string, number],
+      {
+        id: string;
+        maxDelay: number;
+        lastDelay: number;
+        reason: string | null;
+      }
+    >(
+      `SELECT id,retry_at-created_at maxDelay,retry_at-updated_at lastDelay,
+     CASE WHEN status='deferred' AND subject_loop_id IS NULL
+        AND retrieval_boundary IS NULL AND json_valid(outcome_json)
+       THEN json_extract(outcome_json,'$.reasonCode') END reason
+     FROM knowledge_organization_cohorts
+     WHERE input_fingerprint=? AND policy_version=? AND retrieval_reconsidered=?
+     ORDER BY rowid DESC LIMIT 2`,
+    )
+    .all(current.inputFingerprint, KNOWLEDGE_DISCOVERY_POLICY, Number(reconsidered));
+  if (pending?.id !== current.id || last?.reason !== reason) return firstRetry;
+  return Math.max(firstRetry, now + Math.min(pending.maxDelay, 2 * last.lastDelay));
+}
+
 export function completeOrganizationCohortResult(
   db: Database.Database,
   input: {
@@ -1020,7 +1071,8 @@ export function completeOrganizationCohortResult(
          AND v.retrieval_reconsidered=0`,
       )
       .get(input.id, KNOWLEDGE_DISCOVERY_POLICY)?.boundary;
-    const retrievalBoundary = publicationRetryConsumed(db, input.inputFingerprint)
+    const reconsidered = publicationRetryConsumed(db, input.inputFingerprint);
+    const retrievalBoundary = reconsidered
       ? null
       : ([memberBoundary, input.retrievalBoundary]
           .filter((value): value is string => !!value)
@@ -1036,7 +1088,17 @@ export function completeOrganizationCohortResult(
         targetIds: input.targetIds ?? [],
         targetVersions: input.targetVersions ?? {},
       }),
-      input.retryAt,
+      input.outcome === "deferred"
+        ? nextDeferral(
+            db,
+            cohort,
+            reconsidered,
+            input.reasonCode,
+            input.retryAt,
+            now,
+            !!retrievalBoundary,
+          )
+        : input.retryAt,
       now,
       retrievalBoundary,
       input.id,

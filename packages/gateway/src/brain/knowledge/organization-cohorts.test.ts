@@ -1034,6 +1034,29 @@ describe("subject cohorts for important outcomes without a page", () => {
     expect(selectSubject()!.subjectLoopId).toMatch(/^thread-/);
   });
 
+  it("preserves an important subject's review interval on deferral", () => {
+    outcome("first", 0.9, ["first-a", "first-b"]);
+    const group = admitSubject();
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: group.id,
+          batchId: group.batchId,
+          inputFingerprint: group.inputFingerprint,
+          outcome: "deferred",
+          reasonCode: "awaiting_more_evidence",
+          retryAt: NOW + DAY / 4,
+        },
+        NOW + 100,
+      ),
+    ).toBe(true);
+    db.prepare("UPDATE knowledge_batches SET status='completed' WHERE id=?").run(group.batchId);
+    expect(selectSubject(NOW + DAY)?.subjectLoopId).toBeUndefined();
+    expect(selectSubject(NOW + 30 * DAY - 1)?.subjectLoopId).toBeUndefined();
+    expect(selectSubject(NOW + 30 * DAY)?.subjectLoopId).toBe("first");
+  });
+
   it("paces subject cohorts and does not regroup a subject before its retry interval", () => {
     outcome("first", 0.9, ["first-a", "first-b"]);
     outcome("second", 0.8, ["second-a", "second-b"]);
@@ -1712,5 +1735,117 @@ describe("pairing one fresh original with recent inconclusive evidence", () => {
         (sql) => sql.includes("substr(d.content") || sql.includes("c.created_at BETWEEN"),
       ),
     ).toBe(false);
+  });
+});
+
+describe("inconclusive organization", () => {
+  function postpone(
+    now: number,
+    reasonCode: "awaiting_more_evidence" | "insufficient_evidence" = "awaiting_more_evidence",
+    retrievalBoundary?: string,
+  ) {
+    const row = admit(now, "wait-" + now);
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: row.id,
+          batchId: row.batchId,
+          inputFingerprint: row.inputFingerprint,
+          outcome: "deferred",
+          reasonCode,
+          retryAt: now + 100,
+          retrievalBoundary,
+        },
+        now,
+      ),
+    ).toBe(true);
+    db.prepare("UPDATE knowledge_batches SET status='completed' WHERE id=?").run(row.batchId);
+    return getOrganizationCohortForBatch(db, row.batchId)!.retryAt;
+  }
+  it("admits all 65 revisions under repeated deferral and bounds lookbacks on the writer", () => {
+    for (let i = 0; i < 65; i++) evidence("card-" + String(i).padStart(2, "0"));
+    // Eight initial groups and one leftover. With one routine opportunity
+    // per tick, the final original should be considered on the ninth tick.
+    for (let i = 1; i <= 9; i++) postpone(i * 100);
+    expect(
+      db.prepare("SELECT count(DISTINCT source_id) n FROM knowledge_organization_members").get(),
+    ).toEqual({ n: 65 });
+    const writes = recordStatements(db);
+    postpone(1000);
+    writes.stop();
+    const attempts = [...writes.statements].filter(([sql]) => sql.includes("retry_at-created_at"));
+    expect(attempts).toHaveLength(1);
+    const plan = attempts.flatMap(([sql, args]) => queryPlan(db, sql, args));
+    expect(plan).toContainEqual(
+      expect.stringContaining("knowledge_organization_retrieval_identity"),
+    );
+    expect(plan.filter((step) => /SCAN |TEMP B-TREE/.test(step))).toEqual([]);
+  });
+  it("offers an edited original before the identical group would return", () => {
+    evidence("a");
+    evidence("b");
+    postpone(100);
+    postpone(200);
+    db.prepare("UPDATE documents SET content_hash='v2' WHERE id='b'").run();
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "b",
+        inputRevision: "v2",
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      290,
+    );
+    expect(select(299)).toBeNull();
+    expect(select(300)?.sourceVersions).toEqual({ a: "v1", b: "v2" });
+    expect(postpone(300)).toBe(400);
+  });
+  it("paces the same unresolved decision up to the ordinary review interval", () => {
+    evidence("a");
+    evidence("b");
+    expect(postpone(100)).toBe(200);
+    expect(postpone(200)).toBe(400);
+    expect(select(399)).toBeNull();
+    expect(postpone(400)).toBe(800);
+    expect(postpone(800)).toBe(1300);
+    expect(postpone(1300)).toBe(1800);
+    expect(postpone(1800, "insufficient_evidence")).toBe(1900);
+  });
+  it("starts a new group despite the longer wait, without importing its history", () => {
+    evidence("a");
+    evidence("b");
+    postpone(100);
+    postpone(200);
+    postpone(400);
+    evidence("c");
+    evidence("d");
+    expect(select(410)?.sourceVersions).toEqual({ c: "v1", d: "v1" });
+    expect(postpone(410)).toBe(510);
+    expect(select(510)?.sourceVersions).toEqual({ c: "v1", d: "v1" });
+  });
+  it("gives a lone previously ungrouped revision a place ahead of eight due repeats", () => {
+    for (let i = 0; i < 9; i++) evidence("note-" + i);
+    const first = select()!;
+    expect(first.sourceVersions).not.toHaveProperty("note-8");
+    postpone(100);
+    expect(select(199)).toBeNull();
+    const group = select(200)!;
+    expect(group.sourceVersions).toHaveProperty("note-8", "v1");
+    expect(Object.keys(group.sourceVersions)).toHaveLength(8);
+    expect(postpone(200)).toBe(300);
+  });
+  it("does not delay the joint decision when missing search results are published", () => {
+    const gap = "2026-09-01T12:00:00.000Z";
+    evidence("a");
+    evidence("b");
+    postpone(100, "awaiting_more_evidence", gap);
+    expect(postpone(200, "awaiting_more_evidence", gap)).toBe(300);
+    expect(select(210)).toBeNull();
+    expect(reconsiderPublishedRetrieval(db, { publishedThrough: gap, limit: 8 }, 210)).toBe(1);
+    expect(select(210)?.publicationRetry).toBe(true);
+    expect(postpone(210)).toBe(310);
   });
 });

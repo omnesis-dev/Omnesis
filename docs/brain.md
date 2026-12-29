@@ -1972,7 +1972,10 @@ Repeat reviews and a lone new revision paired with prior context use
 by time alone, the reader looks in up to eight recent groups for inconclusive
 decisions. It compares at most 15 previous records with the newcomer using
 an exact identifier or an adjacent title phrase with an independent shared
-clue. Once routine review is due, a first group of two to seven new arrivals
+clue. If no such match qualifies, that one new revision keeps a place
+in the next available group of older revisions due for review. This prevents
+a full group of older records from repeatedly taking its place. Once
+routine review is due, a first group of two to seven new arrivals
 with spare room can add one earlier original from that same window. All new
 and earlier passages share a 16-record budget. Only one unambiguous pair with
 the same distinctive code qualifies. A copied body or a second match vetoes
@@ -2059,9 +2062,15 @@ After the source and page frontier is settled, the agent records a version-fence
 organization outcome: actual wiki targets, a no-page decision, or a
 missing-context deferral. The durable ledger stores bounded reason codes; richer
 reasoning stays in the normal agent transcript. Unchanged completed inputs wait for
-`maxReviewInterval`; deferred work waits for `routineDelay`, both with a
-one-minute floor. Fresh evidence can form a new cohort with previously reviewed
-context. Failed or stale cohorts do not advance the joint review ledger, and
+`maxReviewInterval`. The first deferral uses `routineDelay`. Repeating the same
+ordinary deferral for the same set of revisions doubles the previous wait up to
+the reserved maximum review interval, with a one-minute minimum and never less
+than the routine delay. The reader of the two latest decisions checks the same
+policy and search retry state. A different reason, an unfinished search or a
+subject-specific review breaks the sequence. A deferred subject keeps its
+reserved interval. Fresh evidence can form a new cohort with previously
+reviewed context before that wait expires. Failed or stale cohorts do not
+advance the joint review ledger, and
 private evidence is excluded and its retained cohort review metadata is purged.
 These passes revisit admitted evidence; they do not grant historical consent.
 

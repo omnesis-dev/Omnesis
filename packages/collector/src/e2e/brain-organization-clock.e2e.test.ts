@@ -153,3 +153,123 @@ it("organizes delayed arrivals together on a clock that starts before wall time"
     await bench.destroy();
   }
 }, 300_000);
+
+it("spaces identical deferrals across restarts and still pairs a new record before the next review", async () => {
+  const start = Date.parse("2027-02-11T11:00:00Z");
+  const bench = await BrainBench.start({
+    experimental: true,
+    universe: "e2e-minimal",
+    syncSources: false,
+    clock: "virtual",
+    initialClockMs: start,
+    brain: {
+      bootstrap: { enabled: false },
+      mergeAdjudication: { enabled: false },
+      derivationBarrier: "0s",
+      documentUpdateDebounce: "0s",
+      workerConcurrency: 1,
+      knowledge: { soonDelay: "5m", routineDelay: "8m" },
+    },
+    behaviors: {
+      dynamic: knowledgePuppet({
+        plan: preserveCurrentOwner,
+        organizationOutcome: () => ({ outcome: "deferred", reasonCode: "awaiting_more_evidence" }),
+      }),
+    },
+  });
+  try {
+    const group = () =>
+      bench.sql
+        .prepare<[], { id: string; retry: number; at: number }>(
+          `SELECT id,retry_at retry,updated_at at
+     FROM knowledge_organization_cohorts WHERE status='deferred' ORDER BY rowid`,
+        )
+        .all();
+    const until = async (n: number) => {
+      await expect.poll(() => group().length, { timeout: 60_000 }).toBe(n);
+      await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 60_000 });
+      return group()[n - 1]!;
+    };
+    async function interpret(docs: ReturnType<typeof email>[], at: number) {
+      await bench.pushAll(docs);
+      const ids = await Promise.all(docs.map((d) => bench.docId(d.externalId)));
+      await expect
+        .poll(
+          () =>
+            bench.sql
+              .prepare<[number], { n: number }>(
+                "SELECT COUNT(*) n FROM knowledge_work WHERE reason='change' AND subject_kind='source' AND status='pending' AND due_at=?",
+              )
+              .get(at + 8 * minute)?.n,
+          { timeout: 60_000 },
+        )
+        .toBe(ids.length);
+      await bench.clock.advance(8 * minute);
+      await expect
+        .poll(
+          () =>
+            bench.sql
+              .prepare<[string], { n: number }>(
+                `SELECT count(DISTINCT subject_id) n
+        FROM knowledge_discovery_coverage WHERE phase='organization' AND status='considered'
+        AND subject_id IN (SELECT value FROM json_each(?))`,
+              )
+              .get(JSON.stringify(ids))?.n,
+          { timeout: 60_000 },
+        )
+        .toBe(ids.length);
+      await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 60_000 });
+      await bench.clock.advance(2 * minute);
+      return ids;
+    }
+    const ids = await interpret(
+      [
+        email({
+          at: start - minute,
+          externalId: "ink",
+          title: "Trial card QK8613",
+          content: "Can the pigment survive direct daylight?",
+        }),
+        email({
+          at: start - minute,
+          externalId: "shade",
+          title: "Porch awning",
+          content: "The school has requested a new awning.",
+        }),
+      ],
+      start,
+    );
+    const first = await until(1);
+    expect(first.retry - first.at).toBe(8 * minute);
+    await bench.restartGateway();
+    await bench.clock.set(first.retry);
+    const next = await until(2);
+    expect(next.retry - next.at).toBe(16 * minute);
+    await bench.restartGateway();
+    expect(group()).toHaveLength(2);
+    const [latest] = await interpret(
+      [
+        email({
+          at: next.at,
+          externalId: "ink-review",
+          title: "Pigment test",
+          content: "The QK8613 card faded after five hours of sunlight.",
+        }),
+      ],
+      next.at,
+    );
+    const newGroup = await until(3);
+    expect(newGroup.at).toBeLessThan(next.retry);
+    expect(newGroup.retry - newGroup.at).toBe(8 * minute);
+    const members = bench.sql
+      .prepare<[string], { id: string }>(
+        "SELECT source_id id FROM knowledge_organization_members WHERE cohort_id=?",
+      )
+      .all(newGroup.id);
+    expect(members.map((r) => r.id).sort()).toEqual([ids[0], latest].sort());
+    for (const key of [...ids, latest!])
+      expect(await bench.obs.interpretationsForSource(key)).toHaveLength(1);
+  } finally {
+    await bench.destroy();
+  }
+}, 300_000);
