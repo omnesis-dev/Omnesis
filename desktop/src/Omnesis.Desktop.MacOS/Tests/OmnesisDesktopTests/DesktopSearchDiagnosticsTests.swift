@@ -51,6 +51,23 @@ final class DesktopSearchDiagnosticsTests: XCTestCase {
         )
     }
 
+    func testItSaysHowPicturesTookPart() throws {
+        let found = try response(#"""
+        {"results":[{"documentId":"photo-1","sourceId":"photos-1","documentType":"photo","title":"IMG_2041.HEIC",
+          "sourceCreatedAt":"2026-10-01T09:15:00Z","chunkText":"Boats at anchor.","score":0.03,
+          "scoreBreakdown":{"imageRank":3,"imageStrength":0.8123,"finalScore":0.03}}],
+         "stages":{"image":{"status":"ran","durationMs":6,"candidates":12},
+          "fusion":{"status":"ran","method":"rrf","rrfK":60,"imageWeight":1.25,"resultCount":12}}}
+        """#)
+        XCTAssertEqual(DesktopSearchDiagnostics(found).stages.map { "\($0.title): \($0.text)" }, [
+            "Image: 12 candidates · 6ms",
+            "Fusion: RRF(k=60, image=1.25) → 12 results",
+        ])
+        XCTAssertEqual(
+            DesktopSearchDiagnostics.scores(found.results[0].scoreBreakdown), "Image: #3 · Match strength: 0.81 · Final: 0.0300"
+        )
+    }
+
     func testALibraryThatReportsNoStagesStillSaysHowLongItTook() throws {
         let timed = try DesktopSearchDiagnostics(response(
             #"{"results":[],"timing":{"totalMs":12,"bm25Ms":4,"bm25Candidates":0}}"#

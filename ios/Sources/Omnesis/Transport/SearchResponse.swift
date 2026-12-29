@@ -9,6 +9,9 @@ import Foundation
 public struct SearchScoreBreakdown: Decodable, Hashable, Sendable {
     public let bm25Rank: Int?
     public let vectorRank: Int?
+    public var imageRank: Int?
+    /// How clearly the picture shows what was searched for.
+    public var imageStrength: Double?
     public let rrfScore: Double?
     public let rankBonus: Double?
     public let typeBoost: Double?
@@ -30,6 +33,9 @@ public struct SearchResponse: Decodable, Sendable {
     public let timing: SearchTiming?
     public let stages: SearchStages?
     public let debug: SearchDebugInfo?
+    /// How many pictures match, listed or not. Nil when image search did not
+    /// run, and from a gateway that does not count them.
+    public var imageMatches: Int?
 
     public struct SearchModels: Decodable, Sendable {
         public let embedding: String?
@@ -68,6 +74,7 @@ public struct SearchResponse: Decodable, Sendable {
         public let embedMs: Double?
         public let sqlMs: Double?
         public var temporalWeight: Double?
+        public var imageWeight: Double?
         public var eventDocuments: Int?
         public var ranking: String?
     }
@@ -75,6 +82,7 @@ public struct SearchResponse: Decodable, Sendable {
     public struct SearchStages: Decodable, Sendable {
         public let bm25: StageReport?
         public let vector: StageReport?
+        public var image: StageReport?
         public let fusion: StageReport?
         public let boost: StageReport?
         public let refCount: StageReport?

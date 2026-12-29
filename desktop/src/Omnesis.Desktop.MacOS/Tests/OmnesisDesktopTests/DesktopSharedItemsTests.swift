@@ -98,6 +98,42 @@ final class DesktopSharedItemsTests: XCTestCase {
         store.api = nil
     }
 
+    func testAnItemWhosePictureCannotBeReadIsStillShown() throws {
+        let read = try item(#""kind":"file","name":"a.png","documentId":"harbour","preview":{"url":7}"#)
+        XCTAssertNil(read.preview)
+        XCTAssertEqual(read.documentId, "harbour")
+    }
+
+    func testASharedPictureShowsItsSmallCopyOnlyWithImageUnderstanding() async throws {
+        let receipt = #"""
+        {"status":"ready","items":[
+         {"kind":"file","name":"IMG_2041.png","title":"Boats at anchor","status":"ready","size":90000,"mimeType":"image/png","documentId":"harbour",
+          "preview":{"url":"/documents/harbour/preview","contentType":"image/png","width":480,"height":320,"capturedAt":"2026-11-20T10:00:00Z"}},
+         {"kind":"file","name":"lease.pdf","title":"Studio Northstar lease","status":"ready","size":182000,"mimeType":"application/pdf","documentId":"lease"}]}
+        """#
+        let picture = DrawnPicture.harbour.png
+        for understands in [true, false] {
+            let fixture = try PortalFixture { request in
+                switch request.url?.path {
+                case "/notes/share/n1": .json(receipt)
+                case "/documents/harbour/preview": .picture(picture)
+                default: .status(404)
+                }
+            }
+            let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+            store.api = fixture.api
+            store.approvals.features.imageUnderstanding = understands
+            let page = DesktopSharedItems(noteID: "n1", context: store.apiContext).padding()
+            try await DrawnPage.draw(
+                page, store, "library-notes-shared-picture" + (understands ? "" : "-off"), width: 640, height: 200
+            ) { view in
+                let asked = fixture.requests.contains { $0.url?.path == "/documents/harbour/preview" }
+                return try DesktopAccessibilityDriver.contains("Boats at anchor", in: view) && asked == understands
+            }
+            store.api = nil
+        }
+    }
+
     func testItemsThatCannotBeReadCanBeAskedForAgain() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
