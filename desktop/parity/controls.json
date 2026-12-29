@@ -1,6 +1,7 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "notes-shared-retry": "notes-shared-retry-*",
     "older-pictures-action-*": "older-pictures-start-*",
     "available-update-dismiss": "available-update",
     "document-listed-people": "document-people",
