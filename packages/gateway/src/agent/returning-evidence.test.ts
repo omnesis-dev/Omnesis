@@ -485,6 +485,93 @@ function highlights() {
   return { ...f, documentId, line, candidate, view, show };
 }
 
+function bookings() {
+  const f = fixture();
+  const orientation = f.reads.ownerOrientation!;
+  orientation.dataVersion = ownerDataVersion(db);
+  orientation.read = async (request) =>
+    KNOWLEDGE_CONTEXT_READS.knowledgeOwnerOrientation(db, request, new PreemptBuffer().share());
+  function book(externalId: string, title: string, detail: string, hour = 20) {
+    const sourceId = SourceId("fixture:rehearsals");
+    const content = title + "\n" + detail;
+    upsertDocuments(
+      db,
+      [
+        {
+          providerId: ProviderId("fixture"),
+          sourceId,
+          externalId,
+          title,
+          content,
+          contentHash: "body:" + content,
+          sourceCreatedAt: then,
+          sourceUpdatedAt: then,
+          metadata: {
+            scheduledAt: `2026-06-26T${hour}:00:00Z`,
+            endsAt: `2026-06-26T${hour}:30:00Z`,
+          },
+        },
+      ],
+      {
+        documentTemporalProjection: {
+          sourceId,
+          specs: [
+            {
+              slot: "time",
+              start: "scheduledAt",
+              end: "endsAt",
+              kind: "appointment",
+              modality: "scheduled",
+            },
+          ],
+        },
+      },
+    );
+    return db
+      .prepare<[string], { id: string }>("SELECT id FROM documents WHERE external_id=?")
+      .get(externalId)!.id;
+  }
+  return { ...f, book };
+}
+
+it.each([
+  ["Orchid rehearsal", "brass soloists", "string players", "Which entrance for "],
+  ["Atelier de porcelaine", "groupe vert", "groupe orange", "Quelle entrée pour "],
+])(
+  "lets a current booking displace a repeat about a different group at %s",
+  async (name, oldGroup, newGroup, ask) => {
+    const f = bookings();
+    const prior = f.book("first", name + " " + oldGroup, "Enter at the east gate.");
+    const current = f.book("second", name + " " + newGroup, "Meet by the west arcade.", 21);
+    await f.learn([prior], { query: ask + name + " " + oldGroup });
+    const fetch = vi.spyOn(f.documents, "fetch");
+    const context = await f.prepare(ask + name + " " + newGroup);
+    expect(fetch.mock.calls.map(([id]) => id)).toEqual([current]);
+    const packet = context.sourcePassages!()!;
+    expect(packet.section).toContain("west arcade");
+    expect(packet.section).not.toContain("east gate");
+    expect(f.citations.snapshot(next)).toEqual([]);
+    packet.confirm();
+    expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([current]);
+    f.access.erasure++;
+    expect(context.sourcePassages?.()).toBeUndefined();
+    expect(f.citations.snapshot(next)).toEqual([]);
+  },
+);
+
+it("leaves competing current bookings as leads instead of guessing from a previous answer", async () => {
+  const f = bookings();
+  const prior = f.book("first", "Orchid rehearsal for brass soloists", "Meet at the east gate.");
+  const other = f.book("second", "Orchid rehearsal for string players", "Meet at the west arcade.");
+  await f.learn([prior], { query: "Which entrance for Orchid rehearsal for brass soloists?" });
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const context = await f.prepare("Which entrance for Orchid rehearsal for string players?");
+  expect(context.systemPromptSection).toContain(prior);
+  expect(context.systemPromptSection).toContain(other);
+  expect(context.sourcePassages?.()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it.each([true, false])(
   "opens an earlier linked original only if its current companion fits (%s)",
   async (fits) => {

@@ -1409,7 +1409,12 @@ requests in the same turn must also reproduce the original text exactly.
 If that fails, the agent continues without the optional context.
 
 Opening uses the same transport, permission and quote checks as repeat
-questions below. A matching repeat group takes precedence. Neither path
+questions below. A matching repeat group normally takes precedence. If
+the question replaces a term from the earlier evidence, a single remembered
+original can yield to a current highlight that matches both the shared
+subject and the new term. With several competing highlights, the agent
+sees links and can open them deliberately. Only one selection is read.
+Neither path
 grants a read of a neighbor, an attachment or a linked wiki page.
 When the host offers original text in a turn, its cited documents need a
 fresh read before reuse. The history stores that obligation alongside the

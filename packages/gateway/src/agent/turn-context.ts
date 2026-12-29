@@ -396,16 +396,16 @@ export function prepareTurnContext(
           ? returning.prepare
             ? read(() => returning.prepare!(turn, signal))
             : overviewRead?.then((view) =>
-                !stop.aborted && view?.excerpts && returning.excerpts
+                !stop.aborted && returning.excerpts
                   ? read(() =>
                       returning.excerpts!(
                         turn,
                         signal,
-                        view.excerpts!,
+                        view?.excerpts,
                         // A passage can be staged before a refresh removes
                         // its authority, or confirmed after expiry. Recheck
                         // on commit and on every later use of the receipt.
-                        (scope) => view.selected((clock ?? Date.now)(), scope),
+                        (scope) => view?.selected((clock ?? Date.now)(), scope) ?? false,
                       ),
                     )
                   : undefined,

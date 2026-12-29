@@ -234,6 +234,25 @@ export class ReturningEvidence {
     const scope = stamp([]);
     if (!scope) return;
     const route = select(this.routes, scope, terms, refs, start);
+    // A question can replace a group or place while keeping most of
+    // the wording. Only in this case let the current highlights compete
+    // with a single remembered original. Exact repeats and groups keep
+    // their parallel read. No speculative read of both alternatives.
+    const compare =
+      route?.rows.length === 1 &&
+      [...route.anchors].some((t) => !terms.has(t)) &&
+      [...terms].some((t) => !route.terms.has(t));
+    const challenges = (view: HighlightContext) =>
+      route &&
+      view.candidates.some(({ documentId, line, companionId }) => {
+        if (companionId || documentId === route.rows[0]!.documentId) return false;
+        const matches = routingTerms(normalizeLabels(line[2] ?? ""))
+          .map(cueKey)
+          .filter((t) => terms.has(t));
+        return (
+          matches.some((t) => route.anchors.has(t)) && matches.some((t) => !route.terms.has(t))
+        );
+      });
     const generation = this.generation;
     const current = (rows: OriginalRead[], mode?: "inherited") => {
       try {
@@ -254,31 +273,37 @@ export class ReturningEvidence {
     const anchors = new Set<string>();
     const cited = new Map<string, OriginalRead>();
     let invalid = false;
+    const reopen = route
+      ? (turn: Turn, signal: AbortSignal) =>
+          openOriginals(turn, signal, documents, citations, current, route.rows)
+      : undefined;
     return {
-      prepare: route
-        ? (turn: Turn, signal: AbortSignal) =>
-            openOriginals(turn, signal, documents, citations, current, route.rows)
-        : undefined,
-      excerpts: !route
-        ? (
-            turn: Turn,
-            signal: AbortSignal,
-            view: HighlightContext,
-            selected: (mode?: "inherited") => boolean,
-          ) => {
-            // A dated assertion must qualify again on each later turn.
-            if (view.validUntil !== undefined) invalid = true;
-            return openOriginals(
-              turn,
-              signal,
-              documents,
-              citations,
-              (rows, mode) => current(rows, mode) && selected(mode),
-              view.candidates,
-              view,
-            );
-          }
-        : undefined,
+      prepare: compare ? undefined : reopen,
+      excerpts:
+        !route || compare
+          ? (
+              turn: Turn,
+              signal: AbortSignal,
+              view: HighlightContext | undefined,
+              selected: (mode?: "inherited") => boolean,
+            ) => {
+              if (!view || (route && !challenges(view))) return reopen?.(turn, signal);
+              // The replacement must be one unambiguous current original.
+              // Leave competing links for an explicit read.
+              if (route && view.candidates.length !== 1) return;
+              // A dated assertion must qualify again on each later turn.
+              if (view.validUntil !== undefined) invalid = true;
+              return openOriginals(
+                turn,
+                signal,
+                documents,
+                citations,
+                (rows, mode) => current(rows, mode) && selected(mode),
+                view.candidates,
+                view,
+              );
+            }
+          : undefined,
       observe: (event: AgentEvent) => {
         if (invalid) return;
         try {
