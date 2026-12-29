@@ -191,6 +191,17 @@ This adapts [CheckList](https://aclanthology.org/2020.acl-main.442/) to changes 
 
 On the four-stage development replay, adding 32 inactive checklist records (64 stored dates) left 16 of 44 requested appearances in the opening prompt. Neither today's appointment nor an appointment later in the week could get past the sample limit. A [partial date index](https://www.sqlite.org/partialindex.html) restricted to active, scheduled or asserted slots other than episodes restored all 44. Every one of the 16 paired prompts matched its quiet counterpart at each of five history sizes. The longest brief used 811 UTF-16 units. There were zero incorrect or withdrawn entries in either run. Active, unrelated appointments can still compete for the limited space.
 
+### Can invitations displace a live appointment?
+
+Run the same command with `--invitations`, then with `--schedule`. Each version adds 0, 24, 32, 60 or 64 invitations. In the first version half are declined and half cancelled. Their stored date slots are still active. The reader checks the original and can replace each such slot with another from the same range, up to the original global limit of 120. The second version uses the calendar provider pattern. DuckDB holds the organizer's schedule. Only each matching SQLite document records that the owner declined. Both stores are isolated, use fictional data and feed the ordinary agent context reader.
+
+| With 64 invitations     | Live appointments selected, out of 14 | Requested appearances, out of 44 | Prompts unchanged, out of 16 |
+| ----------------------- | ------------------------------------: | -------------------------------: | ---------------------------: |
+| Document dates          |                                0 → 14 |                          16 → 44 |                       0 → 16 |
+| Schedule plus documents |                                8 → 14 |                          32 → 44 |                       4 → 16 |
+
+The two-store reader had spent its later queries on part of the first page again. It now continues from the last time and ID if it has already covered the next time range. It keeps named alternatives together when they fit, then favors [different uncovered aspects](https://www.dcs.gla.ac.uk/~craigm/publications/santos2015ftir.pdf) such as local days and start times. The same 24 keys and 12 KiB limit applies. Every candidate still needs a current, matching original. Both versions kept the eight requested schedule changes, with zero incorrect or withdrawn entries after the change. At all five sizes every updated prompt matched the quiet prompt for that stage. These are development checks of what reached the model. An appointment beyond the sampled ranges can still be absent.
+
 ## Does the date select the right booking?
 
 Run `node --import tsx evals/brain-life/awareness/occurrences.mts`. Three series each contain five appointments with identical titles and one missing day. Each date gets one question each in English, French and German, and one by ISO date. The examples cover London and New York weeks with clock changes, and a morning in Tokyo that belongs to the previous UTC date. Each question receives an independent view. The test also reverses insertion order.

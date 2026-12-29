@@ -64,6 +64,7 @@ const prospectiveKinds = temporalVocabularyCheck(
 const LABEL_LIMIT = 180;
 const NEARBY_SAMPLE = 24;
 const DAILY_SAMPLE = 8;
+const MAX_SLOT_READS = 2 * NEARBY_SAMPLE + 9 * DAILY_SAMPLE;
 
 function originalGuard(window: OrientationWindow) {
   const allowed = brainSourceInclusionSql(window.excludedSources, "d.source_id");
@@ -76,26 +77,35 @@ function originalGuard(window: OrientationWindow) {
   };
 }
 
-// Seek active date slots, then limit the index walk before checking
-// original metadata, visibility or freshness. Declined invitations and
-// unavailable originals can cost leads but cannot force an unbounded walk.
-function sample(db: Database.Database, window: OrientationWindow, order: "ASC" | "DESC") {
+// Keep the ordered index cursors open only for this synchronous snapshot.
+// Advancing one step charges one slot even when the original is unavailable.
+// A rowid can exceed the safe integer range in JavaScript.
+function slots(db: Database.Database, order: "ASC" | "DESC", from: number, to: number) {
+  return db
+    .prepare<[number, number, number], { rid: string }>(
+      `
+    SELECT CAST(rowid AS TEXT) AS rid
+    FROM document_temporal_projections INDEXED BY knowledge_brief_slots
+    WHERE ${activeSlot} AND start_ms >= ? AND start_ms < ?
+    ORDER BY start_ms ${order}, end_exclusive_ms ${order}, rowid ${order} LIMIT ?
+ `,
+    )
+    .iterate(from, to, MAX_SLOT_READS);
+}
+
+// Batch a single range at a time. Every returned row has passed the
+// original checks. An unreturned ID still counts against the budget.
+function projections(db: Database.Database, window: OrientationWindow) {
   const allowed = originalGuard(window);
   const rows = db.prepare<(string | number)[], Projection>(`
-    WITH sample AS MATERIALIZED (
-      SELECT rowid AS rid
-      FROM document_temporal_projections INDEXED BY knowledge_brief_slots
-      WHERE ${activeSlot} AND start_ms >= ? AND start_ms < ?
-      ORDER BY start_ms ${order}, end_exclusive_ms ${order}, rowid ${order} LIMIT ?
-    )
     SELECT d.id, d.source_id source, json_extract(d.metadata,'$.documentType') documentType,
       json_extract(d.metadata,'$.extra.status') eventStatus,
       json_extract(d.metadata,'$.extra.selfResponseStatus') selfResponseStatus,
       d.source_created_at created,d.source_updated_at updated,p.kind, p.modality, p.label, p.precision,
       p.start_ms startMs, p.end_exclusive_ms endExclusiveMs,
       p.start_canonical startCanonical, p.end_canonical endCanonical
-    FROM sample s
-    CROSS JOIN document_temporal_projections p ON p.rowid=s.rid
+    FROM json_each(?) s
+    CROSS JOIN document_temporal_projections p ON p.rowid=s.value
     CROSS JOIN documents d ON d.id=p.document_id
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
     WHERE p.end_exclusive_ms>=? AND p.status='active' AND p.modality IN ('scheduled','asserted')
@@ -106,10 +116,18 @@ function sample(db: Database.Database, window: OrientationWindow, order: "ASC" |
       AND ${allowed.sql}
   `);
   const low = window.weekStart - MAX_TIME_ZONE_SHIFT_MS;
-  return (from: number, to: number, limit: number) =>
-    rows.iterate(from, to, limit, low, ...allowed.params);
+  return (ids: string[]) => rows.iterate(JSON.stringify(ids), low, ...allowed.params);
 }
 
+function inactiveInvitation(row: Projection) {
+  return (
+    row.documentType === "event" &&
+    display[row.kind]?.booking &&
+    (row.selfResponseStatus === "declined" || row.eventStatus === "cancelled")
+  );
+}
+
+// Both callers skip declined and cancelled events before rendering.
 function candidate(row: Projection, window: OrientationWindow): OrientationCandidate | undefined {
   if (!isClaimIdentifier(row.id) || isCognitionAuthoredDocument(row.source, row.documentType))
     return;
@@ -138,7 +156,6 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
   // still-active time slot alone does not establish the owner's RSVP.
   let status: string = row.modality;
   if (row.documentType === "event" && style.booking) {
-    if (row.selfResponseStatus === "declined" || row.eventStatus === "cancelled") return;
     if (row.eventStatus === "tentative" || row.selfResponseStatus === "tentative")
       status = "tentative";
     else if (row.selfResponseStatus === "needsAction") status = "invitation";
@@ -258,6 +275,84 @@ function readEventTwin(db: Database.Database, window: OrientationWindow) {
   };
 }
 
+function calendarRanges(window: OrientationWindow) {
+  const ranges: { from: number; to: number; limit: number; order: "ASC" | "DESC" }[] = [];
+  const collect = (order: "ASC" | "DESC", from: number, to: number, limit = DAILY_SAMPLE) =>
+    ranges.push({ order, from, to, limit });
+  const before = "DESC",
+    after = "ASC";
+  // Keep both sides of now, each other civil day, both padding bands
+  // for day-only UTC keys and the tail of longer spans independent.
+  // In all, at most 2 × 24 + 9 × 8 index entries. A crowded Tuesday
+  // cannot hide Thursday's only booking or spend today's budget.
+  const { weekStart, weekEnd, todayStart, tomorrowStart, timeZone } = window;
+  const low = weekStart - MAX_TIME_ZONE_SHIFT_MS;
+  collect(before, Number.MIN_SAFE_INTEGER, low);
+  collect(before, low, weekStart);
+  const first = localDay(weekStart, timeZone);
+  for (let i = 0; i < 7; i++) {
+    const { fromMs, toExclusiveMs } = resolveTemporalRange({
+      from: shiftDay(first, i),
+      timeZone,
+    });
+    if (fromMs === todayStart) {
+      collect(before, todayStart, window.now, NEARBY_SAMPLE);
+      collect(after, window.now, tomorrowStart, NEARBY_SAMPLE);
+    } else collect(fromMs < todayStart ? before : after, fromMs, toExclusiveMs);
+  }
+  collect(after, weekEnd, weekEnd + MAX_TIME_ZONE_SHIFT_MS);
+  const distance = ({ from, to }: (typeof ranges)[number]) =>
+    Math.max(0, from - window.now, window.now - to);
+  return ranges.sort((a, b) => distance(a) - distance(b) || b.from - a.from);
+}
+
+// Start every range with a protected share of the 120 index reads.
+// A current, visible decline can request one replacement. Line those
+// requests up behind every other range, nearest first within a round.
+// Neither stale nor unavailable originals can earn extra reads.
+function readSlots(db: Database.Database, window: OrientationWindow, check: () => void) {
+  const result: OrientationCandidate[] = [];
+  const originals = projections(db, window);
+  type Cursor = ReturnType<typeof slots>;
+  const cursors: Cursor[] = [];
+  const pending: { cursor: Cursor; count: number }[] = [];
+  let remaining = MAX_SLOT_READS;
+  try {
+    for (const { from, to, order, limit } of calendarRanges(window)) {
+      check();
+      const cursor = slots(db, order, from, to);
+      cursors.push(cursor);
+      pending.push({ cursor, count: limit });
+    }
+    while (pending.length && remaining > 0) {
+      check();
+      const { cursor, count } = pending.shift()!;
+      const ids: string[] = [];
+      while (ids.length < count && remaining > 0) {
+        const next = cursor.next();
+        if (next.done) break;
+        ids.push(next.value.rid);
+        remaining--;
+      }
+      if (!ids.length) continue;
+      let missed = 0;
+      for (const row of originals(ids)) {
+        check();
+        if (inactiveInvitation(row)) {
+          missed++;
+          continue;
+        }
+        const item = candidate(row, window);
+        if (item) result.push(item);
+      }
+      if (ids.length === count && missed) pending.push({ cursor, count: missed });
+    }
+  } finally {
+    for (const cursor of cursors) cursor.return?.();
+  }
+  return result;
+}
+
 /** Calendar leads for one owner turn. Only source-owned, document-backed
  * slots carry a live original and an asserted or scheduled date. Inferred
  * annotations can survive on a single intact quote without a verified date. */
@@ -268,42 +363,7 @@ export function calendarCandidates(
 ): OrientationCandidate[] {
   check();
   const read = () => {
-    const before = sample(db, window, "DESC");
-    const after = sample(db, window, "ASC");
-    const result: OrientationCandidate[] = [];
-    function collect(
-      range: ReturnType<typeof sample>,
-      from: number,
-      to: number,
-      limit = DAILY_SAMPLE,
-    ) {
-      check();
-      for (const row of range(from, to, limit)) {
-        check();
-        const item = candidate(row, window);
-        if (item) result.push(item);
-      }
-    }
-    // Keep both sides of now, each other civil day, both padding bands
-    // for day-only UTC keys and the tail of longer spans independent.
-    // In all, at most 2 × 24 + 9 × 8 index entries. A crowded Tuesday
-    // cannot hide Thursday's only booking or spend today's budget.
-    const { weekStart, weekEnd, todayStart, tomorrowStart, timeZone } = window;
-    const low = weekStart - MAX_TIME_ZONE_SHIFT_MS;
-    collect(before, Number.MIN_SAFE_INTEGER, low);
-    collect(before, low, weekStart);
-    const first = localDay(weekStart, timeZone);
-    for (let i = 0; i < 7; i++) {
-      const { fromMs, toExclusiveMs } = resolveTemporalRange({
-        from: shiftDay(first, i),
-        timeZone,
-      });
-      if (fromMs === todayStart) {
-        collect(before, todayStart, window.now, NEARBY_SAMPLE);
-        collect(after, window.now, tomorrowStart, NEARBY_SAMPLE);
-      } else collect(fromMs < todayStart ? before : after, fromMs, toExclusiveMs);
-    }
-    collect(after, weekEnd, weekEnd + MAX_TIME_ZONE_SHIFT_MS);
+    const result = readSlots(db, window, check);
     if (window.schedule?.length) {
       check();
       const twin = readEventTwin(db, window);

@@ -61,6 +61,7 @@ export function writeSource(
     | { form: "page"; source: string; id: string; title: string; label: string; date: string },
   now: number,
   previous?: Source,
+  projection: "document" | "calendar" = "document",
 ): Source {
   const at = new Date(now).toISOString();
   const created =
@@ -88,7 +89,20 @@ export function writeSource(
     sourceUpdatedAt: at,
     metadata:
       row.form === "event"
-        ? { documentType: "event", scheduledAt: row.date, ...(row.end ? { endsAt: row.end } : {}) }
+        ? projection === "calendar"
+          ? {
+              documentType: "event",
+              extra: {
+                start: row.date,
+                end: row.end,
+                status: "cancelled" in row ? "cancelled" : "confirmed",
+              },
+            }
+          : {
+              documentType: "event",
+              scheduledAt: row.date,
+              ...(row.end ? { endsAt: row.end } : {}),
+            }
         : { documentType: "note" },
   };
   upsertWithCursor(db, {
@@ -98,7 +112,7 @@ export function writeSource(
     hasMore: false,
     cursor: { complete: true },
     documentTemporalProjections:
-      row.form === "event"
+      row.form === "event" && projection === "document"
         ? [
             {
               slot: "booking",
@@ -120,6 +134,7 @@ export function writeSource(
     throw Error("Source replay mismatch");
   if (
     row.form === "event" &&
+    projection === "document" &&
     !db.prepare("SELECT 1 FROM document_temporal_projections WHERE document_id=?").get(saved.id)
   )
     throw Error("Missing event projection");

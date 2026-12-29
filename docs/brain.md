@@ -1384,12 +1384,22 @@ ingestion. For dates attached to documents, an index of active planned or
 asserted dates excludes completed and cancelled entries, observations,
 inferences and historical episodes before sampling. It stores the start,
 end and row reference for eligible slots. A one-time migration builds
-the index. The worker samples up to 24 slots on each side of now today
-and eight per other local day or boundary range. It checks the matching
-original, its permissions and its invitation status after sampling.
-Declined invitations, unavailable records or competing active plans can
-still crowd out a wanted date. A separate
-analytics lookup gets up to 50 ms of the shared 200 ms context budget.
+the index. The worker reserves 24 slots on each side of now today
+and eight for each other local day or boundary range. It checks the matching
+original, its permissions and its invitation status after sampling. A visible
+decline or cancellation can request one replacement from the same cursor
+after all ranges have had a turn. A missing, excluded or outdated record
+cannot. Each sampled slot counts against the same 120-entry limit.
+
+For calendars stored separately, the gateway spends up to 50 ms of the
+shared 200 ms budget reading at most three pages of 24 entries. It seeks
+to today and then to now, continuing from the last start, end and ID
+if the prior page already reached that range. A named appointment and
+its same-time alternatives travel together when they fit. The reader
+also makes room for events in progress, different days and start times.
+At most 24 matching keys and 12 KiB reach the document reader. It
+checks each calendar binding, title, dates and the owner's response
+against the live original. A busy schedule can still hide an appointment.
 Task entries require Tasks. An optional hint can check up to 4,096
 ancestry rows at a time. If the task batch exceeds this limit, the worker
 splits it to keep smaller independent tasks visible. It omits a task still

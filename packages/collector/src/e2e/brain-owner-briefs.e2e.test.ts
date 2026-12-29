@@ -4,6 +4,7 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, it, expect } from "vitest";
 import { BrainBench, waitFor } from "./brain-bench/index.js";
+import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 
 // Capture what arrives at the ordinary interactive model before a tool is
 // called. None of the prompts mention a task, a date or a maintained page.
@@ -14,6 +15,81 @@ const draft = "Bring the cedar stencil";
 const revised = "Bring the copper stencil";
 const later = "Collect the silver ribbon";
 let bench: BrainBench;
+const pickup = "Collect the copper plates";
+const handover = "Return the print rollers";
+const declined = "Declined workshop";
+async function deliverDiary() {
+  const sourceId = "synthetic:printshop@example.com";
+  const schema: AnalyticsTableSchema = {
+    tableName: "printshop_calendar",
+    displayName: "Printshop bookings",
+    description: "Sessions and collection times at the printshop",
+    columns: [
+      { name: "id", type: "VARCHAR", description: "Booking id" },
+      { name: "title", type: "VARCHAR", description: "Name" },
+      { name: "starts", type: "TIMESTAMPTZ", description: "Start" },
+      { name: "ends", type: "TIMESTAMPTZ", description: "End" },
+    ],
+    primaryKey: ["id"],
+    semanticTimeColumn: "starts",
+    record: { titleColumns: ["title"], keyColumns: ["starts", "ends"] },
+    boundDocument: { externalIdColumns: ["id"] },
+    temporalProjection: {
+      slot: "booking",
+      start: "$semanticTime",
+      end: "ends",
+      label: "title",
+      kind: "appointment",
+      modality: "scheduled",
+      status: "active",
+    },
+  };
+  const event = (id: string, title: string, slot: string) => ({
+    id,
+    title,
+    starts: slot,
+    ends: new Date(Date.parse(slot) + 1800000).toISOString(),
+  });
+  const wanted = event("plates", pickup, monday + "T11:30:00Z");
+  const records = [
+    ...Array.from({ length: 29 }, (_, i) =>
+      event("class-" + i, declined + " " + i, monday + "T09:00:00Z"),
+    ),
+    wanted,
+    event("rollers", handover, "2026-11-04T15:00:00Z"),
+  ];
+  const doc = (item: typeof wanted, reply: string) => ({
+    sourceId,
+    externalId: item.id,
+    title: item.title,
+    documentType: "event",
+    content: item.title + " / " + reply,
+    sourceCreatedAt: "2024-10-14T09:00:00Z",
+    sourceUpdatedAt: "2024-10-18T10:00:00Z",
+    metadata: {
+      extra: { status: "confirmed", start: item.starts, end: item.ends, selfResponseStatus: reply },
+    },
+  });
+  await bench.harness.pushDocuments(
+    records.map((item) => doc(item, item.title.startsWith(declined) ? "declined" : "accepted")),
+  );
+  const { wipeEpoch } = await bench.harness.gatewayJson<{ wipeEpoch: number }>(
+    "/sync-state/" + encodeURIComponent(sourceId),
+  );
+  await bench.harness.gatewayJson("/analytics/ingest", {
+    method: "POST",
+    body: JSON.stringify({
+      tableName: schema.tableName,
+      schema,
+      records,
+      sourceId,
+      writeEpoch: wipeEpoch,
+    }),
+  });
+  // Only the matching source document changes. No new calendar row.
+  return () => bench.harness.pushDocuments([doc(wanted, "declined")]);
+}
+
 let sessionId: string;
 beforeAll(async () => {
   bench = await BrainBench.start({
@@ -56,7 +132,8 @@ async function ask(tag: string) {
   expect(request.emitted.kind).toBe("final");
   const { systemPrompt, history } = request.context;
   const previous = JSON.stringify(history.filter((m) => m.role !== "system"));
-  for (const marker of [draft, revised, later]) expect(previous).not.toContain(marker);
+  for (const marker of [draft, revised, later, pickup, handover, declined])
+    expect(previous).not.toContain(marker);
   return systemPrompt;
 }
 
@@ -115,6 +192,20 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   await update(next, { action: "complete" });
   expect(await ask("fourth")).not.toContain(later);
 
+  // The calendar reader receives at most 24 bindings. The first page
+  // holds only declined invitations for the same instant. A booking on
+  // each horizon must reach the model before any tool calls.
+  const decline = await deliverDiary();
+  const agenda = await ask("calendar");
+  expect(agenda).toContain(pickup);
+  expect(agenda).toContain(handover);
+  expect(agenda).not.toContain(declined);
+  await decline();
+  const changed = await ask("revised diary");
+  expect(changed).not.toContain(pickup);
+  expect(changed).toContain(handover);
+  expect(changed).not.toContain(declined);
+
   await create(draft, monday);
   expect(await ask("fifth")).toContain(draft);
   await bench.harness.gatewayJson("/admin/lab/brain", {
@@ -123,8 +214,9 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   });
   const after = await ask("sixth");
   expect(after).not.toContain(draft);
+  expect(after).not.toContain(handover);
   expect(after).not.toContain("## Brain highlights");
   expect(bench.conversationCalls.filter((c) => c.context.message.includes(greeting))).toHaveLength(
-    9,
+    11,
   );
 }, 180_000);

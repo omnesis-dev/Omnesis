@@ -6,7 +6,10 @@ import { intervalOverlapsWindow } from "@omnesis/core";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { raceAbort } from "../decision-call.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
-import { localDay, orientationWindow } from "./orientation-clock.js";
+import { bookingKey, compact } from "./orientation-booking.js";
+import { isRoutingReference } from "./routing-terms.js";
+import { common, namesBooking, words } from "./orientation-openings.js";
+import { bookingDay, localDay, orientationWindow } from "./orientation-clock.js";
 import type { AnalyticsDb } from "../../analytics-db.js";
 import type { AnalyticsTemporalProjectionRow } from "../../analytics/temporal-projection-store.js";
 import type { OrientationScheduleEntry, OwnerOrientationRequest } from "./orientation-types.js";
@@ -51,12 +54,98 @@ export function localProjectionBounds(
   }
 }
 
+interface Scheduled {
+  item: OrientationScheduleEntry;
+  at: number;
+  until: number;
+  text: string;
+}
+
+// No titles leave this step. Rank a mentioned title with its alternatives
+// together. Then cover distinct days, sides of now and start times before
+// spending the transfer budget on still more simultaneous invitations.
+// Only the worker with the live document can check the owner's RSVP.
+function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof orientationWindow>) {
+  const query = words(w.query.slice(0, 1024));
+  const references = new Set([...query].filter(isRoutingReference));
+  const days = new Set<string>();
+  const instants = new Set<number>();
+  const named = new Map<
+    string,
+    { identifiers: number; specificDay: boolean; items: OrientationScheduleEntry[] }
+  >();
+  const requested = query.size >= 2 ? bookingDay(w) : undefined;
+  const bands: OrientationScheduleEntry[][] = [[], [], []];
+  const closest = [...unique.values()]
+    .filter((row): row is Scheduled => !!row)
+    .sort((a, b) => Math.abs(a.at - w.now) - Math.abs(b.at - w.now));
+  for (const row of closest) {
+    const { at, until, item, text } = row;
+    const terms = query.size ? words(text) : undefined;
+    const identifiers = terms ? common(references, terms) : 0;
+    if (terms && (identifiers || namesBooking(query, terms))) {
+      const key = bookingKey(row);
+      const group = named.get(key) ?? {
+        identifiers,
+        specificDay:
+          !!requested && requested.matches(text) && localDay(at, w.timeZone) === requested.day,
+        items: [],
+      };
+      group.items.push(item);
+      named.set(key, group);
+      continue;
+    }
+    const day =
+      at <= w.now && until > w.now
+        ? "ongoing"
+        : at >= w.todayStart && at < w.tomorrowStart
+          ? at < w.now
+            ? "earlier"
+            : "later"
+          : localDay(at, w.timeZone);
+    const band = !days.has(day) ? 0 : !instants.has(at) ? 1 : 2;
+    bands[band]!.push(item);
+    days.add(day);
+    instants.add(at);
+  }
+  const schedule: OrientationScheduleEntry[] = [];
+  let bytes = 2;
+  const groups = [...named.values()]
+    .sort((a, b) => b.identifiers - a.identifiers || Number(b.specificDay) - Number(a.specificDay))
+    .map((group) => group.items);
+  for (const item of bands.flat()) groups.push([item]);
+  for (const group of groups) {
+    if (schedule.length + group.length > MAX_SCHEDULE_ENTRIES) continue;
+    const size = Buffer.byteLength(JSON.stringify(group)) - 1;
+    if (bytes + size > MAX_SCHEDULE_BYTES) continue;
+    schedule.push(...group);
+    bytes += size;
+    if (schedule.length === MAX_SCHEDULE_ENTRIES) break;
+  }
+  return schedule;
+}
+
+function after(start: number, previous: AnalyticsTemporalProjectionRow[]) {
+  const last = previous.at(-1);
+  // Continue in the store's full (start,end,id) order if a page already
+  // crossed the next boundary. Keep ties after the last seen id.
+  if (last && last.startMs >= start) {
+    return {
+      startMs: last.startMs,
+      endExclusiveMs: last.endExclusiveMs,
+      originRank: 0,
+      id: last.id,
+    };
+  }
+  return { startMs: start, endExclusiveMs: start, originRank: -1, id: "" };
+}
+
 function entry(
   row: AnalyticsTemporalProjectionRow,
   request: OwnerOrientationRequest,
   fromMs: number,
   toExclusiveMs: number,
-): OrientationScheduleEntry | undefined {
+): Scheduled | undefined {
   if (
     !row.documentExternalId ||
     !row.sourceId ||
@@ -81,13 +170,23 @@ function entry(
   )
     return;
   const bounds = localProjectionBounds(row, request.timeZone);
-  if (!bounds || !intervalOverlapsWindow(bounds, { fromMs, toExclusiveMs })) return;
+  if (
+    !bounds ||
+    !Number.isFinite(new Date(bounds.startMs).getTime()) ||
+    !intervalOverlapsWindow(bounds, { fromMs, toExclusiveMs })
+  )
+    return;
   return {
-    sourceId: row.sourceId,
-    externalId: row.documentExternalId,
-    fingerprint: eventFingerprint(row.label, row.startCanonical, row.endCanonical),
-    projectedAt,
-    sourceUpdatedAt,
+    at: bounds.startMs,
+    until: bounds.endExclusiveMs,
+    text: compact(row.label),
+    item: {
+      sourceId: row.sourceId,
+      externalId: row.documentExternalId,
+      fingerprint: eventFingerprint(row.label, row.startCanonical, row.endCanonical),
+      projectedAt,
+      sourceUpdatedAt,
+    },
   };
 }
 
@@ -102,7 +201,12 @@ export async function readAnalyticsSchedule(
   if (!analyticsDb || signal.aborted || draining.has(analyticsDb)) return [];
   const w = orientationWindow(request);
   const stop = AbortSignal.any([signal, AbortSignal.timeout(ANALYTICS_MS)]);
-  const read = async (fromMs: number, toMs: number, start?: number) => {
+  const read = async (
+    fromMs: number,
+    toMs: number,
+    start?: number,
+    previous: AnalyticsTemporalProjectionRow[] = [],
+  ) => {
     if (stop.aborted || draining.has(analyticsDb)) return [];
     let pending: Promise<AnalyticsTemporalProjectionRow[]> | undefined;
     try {
@@ -113,9 +217,7 @@ export async function readAnalyticsSchedule(
         modalities: ["scheduled"],
         kinds: ["appointment", "event"],
         limit: MAX_SCHEDULE_ENTRIES,
-        ...(start === undefined
-          ? {}
-          : { after: { startMs: start, endExclusiveMs: start, originRank: -1, id: "" } }),
+        ...(start === undefined ? {} : { after: after(start, previous) }),
       });
       const rows = await raceAbort(pending, stop);
       return rows.slice(0, MAX_SCHEDULE_ENTRIES);
@@ -139,43 +241,32 @@ export async function readAnalyticsSchedule(
           w.todayStart,
           w.weekEnd,
           Math.min(w.todayStart, Date.parse(localDay(w.todayStart, w.timeZone))),
+          week,
         );
   const upcoming =
-    remaining.length < MAX_SCHEDULE_ENTRIES ? [] : await read(w.now, w.weekEnd, w.now);
+    remaining.length < MAX_SCHEDULE_ENTRIES ? [] : await read(w.now, w.weekEnd, w.now, remaining);
   if (signal.aborted) return [];
-  const unique = new Map<string, OrientationScheduleEntry | null>();
-  // Interleave the slices before cutting to the transfer budget. Even if
-  // the first fills every slot, keep the next few upcoming commitments.
-  for (let i = 0; i < MAX_SCHEDULE_ENTRIES; i++) {
-    for (const [rows, from] of [
-      [remaining, w.todayStart],
-      [upcoming, w.now],
-      [week, w.weekStart],
-    ] as const) {
-      const row = rows[i];
-      if (!row) continue;
-      const item = entry(row, request, from, w.weekEnd);
-      if (!item) continue;
+  const unique = new Map<string, Scheduled | null>();
+  for (const [rows, from] of [
+    [week, w.weekStart],
+    [remaining, w.todayStart],
+    [upcoming, w.now],
+  ] as const) {
+    for (const row of rows) {
+      const scheduled = entry(row, request, from, w.weekEnd);
+      if (!scheduled) continue;
+      const { item } = scheduled;
       const key = JSON.stringify([item.sourceId, item.externalId]);
       const prior = unique.get(key);
       // Conflicting versions across the reads are unsafe to merge.
-      if (prior === undefined) unique.set(key, item);
+      if (prior === undefined) unique.set(key, scheduled);
       else if (
         prior &&
-        (prior.fingerprint !== item.fingerprint || prior.sourceUpdatedAt !== item.sourceUpdatedAt)
+        (prior.item.fingerprint !== item.fingerprint ||
+          prior.item.sourceUpdatedAt !== item.sourceUpdatedAt)
       )
         unique.set(key, null);
     }
   }
-  const schedule: OrientationScheduleEntry[] = [];
-  let bytes = 2;
-  for (const item of unique.values()) {
-    if (!item) continue;
-    const size = Buffer.byteLength(JSON.stringify(item)) + 1;
-    if (bytes + size > MAX_SCHEDULE_BYTES) continue;
-    schedule.push(item);
-    bytes += size;
-    if (schedule.length === MAX_SCHEDULE_ENTRIES) break;
-  }
-  return schedule;
+  return transfer(unique, w);
 }

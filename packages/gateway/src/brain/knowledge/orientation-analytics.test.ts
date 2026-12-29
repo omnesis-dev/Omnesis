@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { MAX_SCHEDULE_ENTRIES, readAnalyticsSchedule } from "./orientation-analytics.js";
+import { renderOrientationBriefs } from "./orientation-briefs.js";
 import { calendarCandidates } from "./orientation-calendar.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
@@ -223,6 +224,248 @@ it("seeks through Sunday when the first page omits tomorrow entirely", async () 
   expect(rows.some((r) => r.externalId === "following-week")).toBe(false);
 });
 
+// A full query page can continue well past today or the current instant.
+// Rewind to neither boundary in that case, even halfway through a tie.
+it("continues through repeated starts and keeps a distinct meeting in the transfer", async () => {
+  const start = "2026-03-08T15:15:00Z";
+  const invites = Array.from({ length: 60 }, (_, i) => {
+    const key = "invite-" + String(i).padStart(2, "0");
+    return projection({ id: key, documentExternalId: key, ...canonicalizeInterval({ start }) });
+  });
+  const last = projection({
+    id: "last",
+    documentExternalId: "later",
+    ...canonicalizeInterval({ start: "2026-03-08T16:00:00Z" }),
+  });
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(invites.slice(0, 24))
+    .mockResolvedValueOnce(invites.slice(24, 48))
+    .mockResolvedValueOnce([...invites.slice(48), last]);
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    request,
+    new AbortController().signal,
+  );
+  expect(rows).toHaveLength(MAX_SCHEDULE_ENTRIES);
+  expect(rows.some((row) => row.externalId === "later")).toBe(true);
+  expect(queryTemporalProjections).toHaveBeenCalledTimes(3);
+  for (const [i, tail] of [invites[23]!, invites[47]!].entries()) {
+    expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+      i + 2,
+      expect.objectContaining({
+        after: {
+          startMs: tail.startMs,
+          endExclusiveMs: tail.endExclusiveMs,
+          originRank: 0,
+          id: tail.id,
+        },
+        limit: MAX_SCHEDULE_ENTRIES,
+      }),
+    );
+  }
+});
+
+it("keeps both sides of now and another day even with distinct crowded start times", async () => {
+  const page = (hour: number) =>
+    Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) => {
+      const key = hour + "-" + i;
+      return projection({
+        id: key,
+        documentExternalId: key,
+        ...canonicalizeInterval({ start: `2026-03-04T${hour}:${String(i).padStart(2, "0")}:00Z` }),
+      });
+    });
+  const next = projection({
+    documentExternalId: "handover",
+    ...canonicalizeInterval({ start: "2026-03-05T11:00:00Z" }),
+  });
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(page(12))
+    .mockResolvedValueOnce(page(15))
+    .mockResolvedValueOnce([...page(16).slice(0, -1), next]);
+  const now = Date.parse("2026-03-04T14:00:00Z");
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, now },
+    new AbortController().signal,
+  );
+  expect(rows.map((row) => row.externalId)).toEqual(
+    expect.arrayContaining(["12-23", "15-0", "handover"]),
+  );
+  expect(JSON.stringify(rows)).not.toMatch(/starts|2026-03-|startMs|rank/u);
+});
+
+it("drops a changed booking seen on a later page before choosing representatives", async () => {
+  const group = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+    projection({ id: "row-" + i, documentExternalId: "meeting-" + i }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(group)
+    .mockResolvedValueOnce([
+      projection({
+        id: "new",
+        documentExternalId: "meeting-0",
+        ...canonicalizeInterval({ start: "2026-03-08T16:00:00Z" }),
+      }),
+    ]);
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    request,
+    new AbortController().signal,
+  );
+  expect(rows).toHaveLength(MAX_SCHEDULE_ENTRIES - 1);
+  expect(rows.some((row) => row.externalId === "meeting-0")).toBe(false);
+});
+
+async function busyAgenda(query: string, copies = 2) {
+  const now = Date.parse("2026-03-04T14:00:00Z");
+  const events = Array.from({ length: 3 * MAX_SCHEDULE_ENTRIES }, (_, i) => {
+    const named = i >= 42 && i < 42 + copies;
+    const id = (named ? "class-" : "table-") + i;
+    return projection({
+      id,
+      documentExternalId: id,
+      label: named ? "Screen printing clinic" : "Equipment table " + i,
+      ...canonicalizeInterval({
+        start: new Date(now + ((named ? 42 : i) - 21) * 60000).toISOString(),
+      }),
+    });
+  });
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(events.slice(0, 24))
+    .mockResolvedValueOnce(events.slice(24, 48))
+    .mockResolvedValueOnce(events.slice(48));
+  const keys = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, now, query },
+    new AbortController().signal,
+  );
+  return keys.map((k) => k.externalId);
+}
+it("retains the nearest upcoming time when the first page already contains it", async () => {
+  expect(await busyAgenda("What is coming up?")).toContain("table-21");
+});
+it("reserves a named booking with both possible originals before cutting a busy schedule", async () => {
+  const keys = await busyAgenda("Which room is the screen printing clinic in?");
+  expect(keys).toHaveLength(MAX_SCHEDULE_ENTRIES);
+  expect(keys).toEqual(expect.arrayContaining(["class-42", "class-43", "table-21"]));
+});
+it("does not make a single named copy look unique when the group exceeds the whole transfer", async () => {
+  const keys = await busyAgenda("Which room is the screen printing clinic in?", 25);
+  expect(keys.some((key) => key.startsWith("class-"))).toBe(false);
+  expect(keys).toContain("table-21");
+});
+
+// The first page ends on the first member of a same-time pair. A
+// transfer split there would make the surviving copy look unambiguous.
+async function edgeAgenda(query: string, subject: string, pair: [string, string]) {
+  const rows = Array.from({ length: MAX_SCHEDULE_ENTRIES - 1 }, (_, i) =>
+    projection({
+      id: "lead-" + i,
+      documentExternalId: "lead-" + i,
+      label: subject,
+      ...canonicalizeInterval({ start: new Date(request.now + (i + 1) * 60000).toISOString() }),
+    }),
+  );
+  const twins = pair.map((label, i) =>
+    projection({
+      id: "twin-" + i,
+      documentExternalId: "twin-" + i,
+      label,
+      ...canonicalizeInterval({ start: "2026-03-08T15:00:00Z" }),
+    }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce([...rows, twins[0]!])
+    .mockResolvedValueOnce(twins.slice(1));
+  const keys = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, query },
+    new AbortController().signal,
+  );
+  return keys.map((key) => key.externalId);
+}
+
+it.each(["Which room for ZX-1208?", "Where is the enamel workshop ZX-1208?"])(
+  "keeps both originals of an explicitly referenced booking at the page boundary (%s)",
+  async (query) => {
+    const label = "Enamel workshop ZX-1208";
+    const keys = await edgeAgenda(query, "Enamel workshop", [label, label]);
+    expect(keys).toHaveLength(MAX_SCHEDULE_ENTRIES);
+    expect(keys).toEqual(expect.arrayContaining(["twin-0", "twin-1"]));
+  },
+);
+
+it("never splits a named pair the brief displays with the same spacing", async () => {
+  const keys = await edgeAgenda("Where is the enamel workshop?", "Enamel workshop", [
+    "Enamel workshop",
+    "Enamel    workshop",
+  ]);
+  expect(keys).toHaveLength(MAX_SCHEDULE_ENTRIES - 1);
+  expect(keys.some((key) => key.startsWith("twin-"))).toBe(false);
+});
+
+it("keeps a meeting under way while the doorway fills with shorter appointments", async () => {
+  const now = Date.parse("2026-03-04T14:00:00Z");
+  const long = projection({
+    id: "long",
+    documentExternalId: "open-studio",
+    ...canonicalizeInterval({ start: "2026-03-04T09:00:00Z", end: "2026-03-04T17:00:00Z" }),
+  });
+  const agenda = Array.from({ length: 42 }, (_, i) =>
+    projection({
+      id: "lesson-" + i,
+      documentExternalId: "lesson-" + i,
+      ...canonicalizeInterval({ start: new Date(now - (42 - i) * 60000).toISOString() }),
+    }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce([long, ...agenda.slice(0, 23)])
+    .mockResolvedValueOnce(agenda.slice(23));
+  const keys = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, now },
+    new AbortController().signal,
+  );
+  expect(keys.map((row) => row.externalId)).toContain("open-studio");
+});
+it.each(["Badge repairs", "Badge    repairs"])(
+  "reaches a named date among several days of appointments with the same title (%s)",
+  async (label) => {
+    const now = Date.parse("2026-03-04T14:00:00Z");
+    const meetings = Array.from({ length: 36 }, (_, i) =>
+      projection({
+        id: "repair-" + i,
+        documentExternalId: "repair-" + i,
+        label: "Badge repairs",
+        ...canonicalizeInterval({ start: new Date(now + i * 600000).toISOString() }),
+      }),
+    );
+    const friday = projection({
+      id: "friday",
+      documentExternalId: "friday",
+      label,
+      ...canonicalizeInterval({ start: "2026-03-06T13:00:00Z" }),
+    });
+    const queryTemporalProjections = vi
+      .fn<AnalyticsDb["queryTemporalProjections"]>()
+      .mockResolvedValueOnce(meetings.slice(0, 24))
+      .mockResolvedValueOnce([...meetings.slice(24), friday]);
+    const keys = await readAnalyticsSchedule(
+      { queryTemporalProjections },
+      { ...request, now, query: "What time is Badge repairs on Friday?" },
+      new AbortController().signal,
+    );
+    expect(keys.map((row) => row.externalId)).toContain("friday");
+  },
+);
+
 let db: Database.Database;
 beforeEach(() => {
   db = createFreshTestMemoryDatabase();
@@ -291,6 +534,28 @@ function read(rows: OrientationScheduleEntry[], excludedSources: string[] = []) 
     () => {},
   );
 }
+
+it("checks the original spacing before treating two matching headings as alternatives", async () => {
+  const other = "fixture:sibling";
+  const label = "Badge repairs ZX-1208";
+  const spaced = "Badge    repairs ZX-1208";
+  const originalId = put({}, { name: label });
+  const secondId = put({}, { account: other, name: label });
+  const rows = await schedule([
+    projection({ label }),
+    projection({ id: "tp_two", sourceId: other, label: spaced }),
+  ]);
+  expect(read(rows).map((row) => row.refs)).toEqual([["source:" + originalId]]);
+  put({}, { account: other, name: spaced });
+  const brief = renderOrientationBriefs(
+    read(rows),
+    orientationWindow({ ...request, query: "ZX-1208?", proposeExcerpts: true }),
+  );
+  expect(brief.ambiguousBooking).toBe(true);
+  expect(brief.proposals.map((item) => item.alternativeId).sort()).toEqual(
+    [originalId, secondId].sort(),
+  );
+});
 
 it("resolves a single account-scoped live document and rechecks its bounds, label and lifecycle on each read", async () => {
   const rows = await schedule([projection()]);

@@ -219,14 +219,14 @@ it("bounds work before filtering dense rows and keeps the next appointment even 
   const plans = [...recording.statements].map(([sql, params]) =>
     queryPlan(db, sql, params).join(" "),
   );
-  expect(plans.length).toBeGreaterThan(0);
-  for (const plan of plans) {
+  expect(plans.filter((plan) => plan.includes("knowledge_brief_slots"))).toHaveLength(2);
+  for (const plan of plans.filter((plan) => plan.includes("knowledge_brief_slots"))) {
     expect(plan).toMatch(
       /SEARCH document_temporal_projections USING (?:COVERING )?INDEX knowledge_brief_slots \(start_ms>\? AND start_ms<\?\)/u,
     );
-    expect(plan).toContain("SEARCH p USING INTEGER PRIMARY KEY");
-    expect(plan).not.toContain("TEMP B-TREE");
   }
+  expect(plans.join(" ")).toContain("SEARCH p USING INTEGER PRIMARY KEY");
+  expect(plans.join(" ")).not.toContain("TEMP B-TREE");
   expect(
     ledgerScans(db, recording.statements, [
       "document_temporal_projections",
@@ -240,15 +240,111 @@ it("bounds work before filtering dense rows and keeps the next appointment even 
   expect(read().map((item) => item.text)).toEqual(["Before crowd", "Next"]);
 });
 
+function rsvpCrowd(
+  stamp: string,
+  n: number,
+  state: "no" | "cancelled" | "accepted" = "no",
+  source = "fixture:board",
+) {
+  for (let i = 0; i < n; i++)
+    put(
+      "Guest " + stamp + "-" + i,
+      {
+        documentType: "event",
+        scheduledAt: stamp,
+        extra:
+          state === "cancelled"
+            ? { status: "cancelled" }
+            : { selfResponseStatus: state === "no" ? "declined" : state },
+      },
+      { source },
+    );
+}
+
+it.each(["no", "cancelled"] as const)(
+  "borrows unused space for a saturated invitation window (%s) without losing the other side of now",
+  (status) => {
+    rsvpCrowd("2026-03-08T12:00:00Z", 32, status);
+    put("Kiln shift", { scheduledAt: "2026-03-08T15:30:00Z" });
+    put("Open studio", { scheduledAt: "2026-03-08T07:30:00Z" });
+    put("Wheel repair", { scheduledAt: "2026-03-04T07:30:00Z" });
+    expect(read().map((row) => row.text)).toEqual(["Wheel repair", "Open studio", "Kiln shift"]);
+  },
+);
+
+it("recovers from previous and later crowded days, including equal starts at the edge of a sample", () => {
+  rsvpCrowd("2026-03-03T11:45:00Z", 8);
+  rsvpCrowd("2026-03-06T10:30:00Z", 8, "cancelled");
+  put("Paper samples", { scheduledAt: "2026-03-03T08:30:00Z" });
+  put("Cloth samples", { scheduledAt: "2026-03-06T15:30:00Z" });
+  const w = week("UTC", "2026-03-04");
+  expect(read(w).map((row) => row.text)).toEqual(["Paper samples", "Cloth samples"]);
+  put("Cloth samples", {
+    documentType: "event",
+    scheduledAt: "2026-03-06T15:30:00Z",
+    extra: { selfResponseStatus: "declined" },
+  });
+  expect(read(w).map((row) => row.text)).toEqual(["Paper samples"]);
+});
+
+it("never spends excluded or live appointments as missed invitations", () => {
+  rsvpCrowd("2026-03-08T12:00:00Z", 24, "no", "excluded:board");
+  put("Beyond", { scheduledAt: "2026-03-08T17:00:00Z" });
+  expect(read({ ...week(), excludedSources: ["excluded"] })).toEqual([]);
+  rsvpCrowd("2026-03-08T11:00:00Z", 24, "accepted");
+  const full = read();
+  expect(full).toHaveLength(24);
+  expect(full.some((row) => row.text === "Beyond")).toBe(false);
+});
+
+it("can only refill the places that declined invitations spent", () => {
+  rsvpCrowd("2026-03-08T10:30:00Z", 23, "accepted");
+  rsvpCrowd("2026-03-08T11:00:00Z", 1);
+  put("Near", { scheduledAt: "2026-03-08T12:00:00Z" });
+  put("Far", { scheduledAt: "2026-03-08T13:00:00Z" });
+  const rows = read();
+  expect(rows).toHaveLength(24);
+  expect(rows.at(-1)?.text).toBe("Near");
+});
+
+it("resumes at the exact next slot while sharing spare capacity between crowded ranges", () => {
+  rsvpCrowd("2026-03-08T12:00:00Z", 96);
+  rsvpCrowd("2026-03-06T12:00:00Z", 12, "cancelled");
+  put("Last class", { scheduledAt: "2026-03-06T09:00:00Z" });
+  put("Proof copies", { scheduledAt: "2026-03-08T12:00:00Z" });
+  // The last copy has an adjacent rowid beyond the exact Number range.
+  db.exec("UPDATE document_temporal_projections SET rowid=rowid+(1 << 53)");
+  expect(read().map((row) => row.text)).toEqual(["Last class", "Proof copies"]);
+});
+
+it.each([119, 120])("reaches the edge of the global sample after %i declines", (count) => {
+  rsvpCrowd("2026-03-08T11:00:00Z", count);
+  put("Follow-up", { scheduledAt: "2026-03-08T12:00:00Z" });
+  expect(read().map((row) => row.text)).toEqual(count === 119 ? ["Follow-up"] : []);
+});
+
+it("cannot grow its index work when every day and padding window is full", () => {
+  for (let day = 1; day <= 9; day++) {
+    rsvpCrowd("2026-03-0" + day + "T10:30:00Z", day === 8 ? 24 : 8);
+  }
+  rsvpCrowd("2026-03-08T02:30:00Z", 24);
+  rsvpCrowd("2026-02-27T10:00:00Z", 8);
+  put("Past the limit", { scheduledAt: "2026-03-08T16:00:00Z" });
+  expect(read()).toEqual([]);
+});
+
 it("unwinds the snapshot on cancellation without returning a partial result", () => {
   put("Sketching class", { scheduledAt: "2026-03-04" });
+  rsvpCrowd("2026-03-08T10:30:00Z", 30);
   let checks = 0;
   expect(() =>
     calendarCandidates(db, week(), () => {
-      if (++checks === 4) throw new Error("cancelled");
+      if (++checks === 23) throw new Error("cancelled");
     }),
   ).toThrow("cancelled");
   expect(db.inTransaction).toBe(false);
+  // An unclosed SQLite iterator would keep the connection busy.
+  db.exec("DELETE FROM document_temporal_projections WHERE label LIKE 'Guest %'");
   expect(read()).toHaveLength(1);
 });
 

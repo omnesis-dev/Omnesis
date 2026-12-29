@@ -16,8 +16,11 @@ import { createOpenLoop } from "@omnesis/gateway/src/brain/storage/open-loops.js
 import { upsertDocuments } from "@omnesis/gateway/src/data/repositories/DocumentRepository.js";
 import { directReadPort } from "@omnesis/gateway/src/scheduler/read-port.js";
 import { createFreshTestMemoryDatabase } from "@omnesis/gateway/src/testing/fresh-database.js";
+import { readAnalyticsSchedule } from "@omnesis/gateway/src/brain/knowledge/orientation-analytics.js";
 import { parse } from "../standing/score.mjs";
+import { openSchedule } from "./checklist-calendar.mjs";
 import { writeSource, type Source } from "./replay.mjs";
+import type { AnalyticsDb } from "@omnesis/gateway/src/analytics-db.js";
 
 // A museum lending day. Each list item has two dates, neither live.
 // The four groups flank now and fall on two other days of the same week.
@@ -127,7 +130,7 @@ const prompts = [
   ["When are the label order and volunteer form due?", "order", "form"],
 ] as const;
 const settings = { rootMaxChars: 2000, excludedSources: [] };
-async function capture(db: Database.Database, now: number, query: string) {
+async function capture(db: Database.Database, now: number, query: string, analytics?: AnalyticsDb) {
   const context = directReadPort(KNOWLEDGE_CONTEXT_READS, db);
   let visible: string | undefined;
   const prepare = prepareTurnContext(
@@ -137,6 +140,7 @@ async function capture(db: Database.Database, now: number, query: string) {
       ownerOrientation: {
         settings: () => settings,
         dataVersion: () => Number(db.prepare("PRAGMA data_version").pluck().get()),
+        schedule: (request, signal) => readAnalyticsSchedule(analytics, request, signal),
         read: async (request, signal) => {
           const value = await readOwnerOrientation(context, request, signal);
           visible = typeof value === "string" ? value : value.text;
@@ -238,7 +242,82 @@ export function scoreChecklist(
   return { visible, hits };
 }
 
-export async function checklists() {
+const diary = "example-diary:museum";
+
+// Each list entry also has two optional sessions on the calendar. The
+// first invitation was declined, the second cancelled by its organizer.
+// Both can retain active projection slots on a metadata-only update.
+// In the two-store version the organizer keeps both sessions and the
+// owner declines both. Only the matching document carries this RSVP.
+function invitations(db: Database.Database, depth: number, analytics: boolean) {
+  const calendar = SourceId(analytics ? diary : "example-diary:workshops");
+  const docs = lists.flatMap(([from, to, items], group) =>
+    items.slice(0, depth).flatMap((topic, i) =>
+      [from, to].map((time, j) => {
+        const title = (j ? "Demonstration: " : "Hands-on session: ") + topic;
+        const content =
+          j && !analytics
+            ? "The demonstration room is unavailable. This session has been cancelled."
+            : "Please bring an apron. I declined this session while I cover the lending desk.";
+        return {
+          title,
+          content,
+          providerId: ProviderId("example-diary"),
+          sourceId: calendar,
+          externalId: "session-" + group + "-" + i + "-" + j,
+          contentHash: createHash("sha256")
+            .update(title + content)
+            .digest("hex"),
+          sourceCreatedAt: instant("10T12:00"),
+          sourceUpdatedAt: instant("13T07:15"),
+          metadata: {
+            documentType: "event",
+            scheduledAt: instant(time),
+            extra: analytics
+              ? {
+                  start: instant(time),
+                  end: new Date(Date.parse(instant(time)) + 900000).toISOString(),
+                  status: "confirmed",
+                  selfResponseStatus: "declined",
+                }
+              : j
+                ? { status: "cancelled" }
+                : { selfResponseStatus: "declined" },
+          },
+        };
+      }),
+    ),
+  );
+  if (!docs.length) return 0;
+  if (analytics) {
+    upsertDocuments(db, docs);
+    return docs.length;
+  }
+  upsertDocuments(db, docs, {
+    documentTemporalProjection: {
+      sourceId: calendar,
+      specs: [
+        {
+          slot: "lesson",
+          start: "scheduledAt",
+          kind: "appointment",
+          modality: "scheduled",
+          status: "active",
+        },
+      ],
+    },
+  });
+  const actual = db
+    .prepare<[string], { n: number }>(
+      "SELECT COUNT(*) n FROM document_temporal_projections WHERE source_id=? AND status='active'",
+    )
+    .get(calendar);
+  if (actual?.n !== docs.length) throw Error("Missing active sessions");
+  return docs.length;
+}
+
+export async function checklists(mode: "closed" | "invitations" | "schedule" = "closed") {
+  const calendar = mode === "schedule";
   const db = createFreshTestMemoryDatabase();
   const eligible = new Map<string, Entry>();
   const events = new Map<string, Source>();
@@ -256,7 +335,7 @@ export async function checklists() {
       db,
       {
         form: "event",
-        source: "example-diary:museum",
+        source: diary,
         id: key,
         label: text,
         date: instant(day + "T" + from),
@@ -265,6 +344,7 @@ export async function checklists() {
       },
       now,
       events.get(key),
+      calendar ? "calendar" : "document",
     );
     events.set(key, saved);
     if (cancel) eligible.delete(key);
@@ -329,11 +409,24 @@ export async function checklists() {
       const controls: Reference[] = [];
       for (const total of histories) {
         const clone = new Database(db.serialize());
+        let schedule: Awaited<ReturnType<typeof openSchedule>> | undefined;
         try {
-          total.documents = history(clone, total.depth);
+          total.documents =
+            mode === "closed"
+              ? history(clone, total.depth)
+              : invitations(clone, total.depth, calendar);
+          if (calendar) schedule = await openSchedule(clone, diary, events.size + total.documents);
+          const request = { ...settings, now, query: "", timeZone: "UTC", tasks: true };
           const candidates = calendarCandidates(
             clone,
-            orientationWindow({ ...settings, now, query: "", timeZone: "UTC", tasks: true }),
+            orientationWindow({
+              ...request,
+              schedule: await readAnalyticsSchedule(
+                schedule?.db,
+                request,
+                new AbortController().signal,
+              ),
+            }),
             () => {},
           );
           for (const key of events.keys()) {
@@ -344,7 +437,7 @@ export async function checklists() {
               total.candidateSlots++;
           }
           for (const [i, [query, ...wanted]] of prompts.entries()) {
-            const visible = await capture(clone, now, query);
+            const visible = await capture(clone, now, query, schedule?.db);
             const read = scoreChecklist(visible, eligible, wanted, events, total, controls[i]);
             for (const key of ["cart", "globe"] as const) {
               if (cancel && visible.includes("source:" + events.get(key)!.id))
@@ -358,6 +451,7 @@ export async function checklists() {
           }
         } finally {
           clone.close();
+          await schedule?.close();
         }
       }
     }
@@ -366,4 +460,17 @@ export async function checklists() {
     db.close();
   }
 }
-if (import.meta.main) process.stdout.write(JSON.stringify(await checklists(), null, 2) + "\n");
+if (import.meta.main)
+  process.stdout.write(
+    JSON.stringify(
+      await checklists(
+        process.argv.includes("--invitations")
+          ? "invitations"
+          : process.argv.includes("--schedule")
+            ? "schedule"
+            : "closed",
+      ),
+      null,
+      2,
+    ) + "\n",
+  );
