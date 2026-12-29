@@ -1,7 +1,0 @@
-{
-  "journeys": ["settings"],
-  "notNeeded": {
-    "portal": "Stopping Omnesis on a computer, and leaving its library for another, are choices of the desktop applications only.",
-    "phones": "Stopping Omnesis on a computer, and leaving its library for another, are choices of the desktop applications only."
-  }
-}

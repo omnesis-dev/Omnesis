@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "portal": "Only what this computer says about its own collecting changed. A browser and a phone don't collect for the library that way.",
-    "ios": "Only what this computer says about its own collecting changed. A browser and a phone don't collect for the library that way.",
-    "android": "Only what this computer says about its own collecting changed. A browser and a phone don't collect for the library that way."
-  }
-}
