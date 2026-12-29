@@ -9,6 +9,14 @@ import Network
 /// runs: stopping it refuses connections and severs the open ones, muting
 /// leaves connections open with nothing behind them, like a dead route, and
 /// holding delays the gateway's replies, like a slow network or a busy gateway.
+///
+/// The forwarder connects to the gateway by address, never by name. The test
+/// gateways listen on IPv4 loopback only, so a connection to `localhost` has to
+/// resolve the name, try `::1`, be refused, and then reach `127.0.0.1` in a
+/// second step; when that second step does not happen, the connection waits
+/// for a network change that never comes. And when the gateway cannot be
+/// reached, the client's connection is closed at once, the way a refused
+/// connection looks, instead of being left open with nothing behind it.
 final class LoopbackForwarder: @unchecked Sendable {
     private final class Link: @unchecked Sendable {
         let inbound: NWConnection
@@ -62,15 +70,30 @@ final class LoopbackForwarder: @unchecked Sendable {
         }
     }
 
-    private let target: NWEndpoint
+    /// Where every upstream connection goes: an address, so no connection
+    /// depends on name resolution.
+    let target: NWEndpoint
     private let queue = DispatchQueue(label: "dev.omnesis.tests.forwarder")
     private let lock = NSLock()
     private var listener: NWListener?
     private var links: [Link] = []
     private var accepted = 0
 
+    /// `targetHost` is an IP address or `localhost`, which stands for IPv4
+    /// loopback: the address the test gateways listen on.
     init(targetHost: String, targetPort: UInt16) {
-        target = .hostPort(host: NWEndpoint.Host(targetHost), port: NWEndpoint.Port(rawValue: targetPort)!)
+        target = .hostPort(host: Self.address(of: targetHost), port: NWEndpoint.Port(rawValue: targetPort)!)
+    }
+
+    private static func address(of host: String) -> NWEndpoint.Host {
+        if let ipv4 = IPv4Address(host) {
+            return .ipv4(ipv4)
+        }
+        if let ipv6 = IPv6Address(host) {
+            return .ipv6(ipv6)
+        }
+        precondition(host == "localhost", "LoopbackForwarder forwards to a loopback address, not to \(host)")
+        return .ipv4(.loopback)
     }
 
     var acceptedConnections: Int {
@@ -170,6 +193,16 @@ final class LoopbackForwarder: @unchecked Sendable {
         lock.withLock {
             accepted += 1
             links.append(link)
+        }
+        let target = target
+        outbound.stateUpdateHandler = { state in
+            switch state {
+            case .waiting(let error), .failed(let error):
+                NSLog("[forwarder] upstream %@ unavailable (%@); closing the client's connection", "\(target)", "\(error)")
+                link.close()
+            default:
+                break
+            }
         }
         inbound.start(queue: queue)
         outbound.start(queue: queue)

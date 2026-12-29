@@ -4,7 +4,12 @@
 import { PassThrough } from "node:stream";
 import { Socket } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
-import { HTTP_IDLE_CONNECTIONS, HTTP_IDLE_MS, HttpUpstreamPool } from "./http-upstream-pool.js";
+import {
+  HTTP_IDLE_CONNECTIONS,
+  HTTP_IDLE_MS,
+  HTTP_ROUTE_REDIALS,
+  HttpUpstreamPool,
+} from "./http-upstream-pool.js";
 import type { ClientRequest } from "node:http";
 
 const pools: HttpUpstreamPool[] = [];
@@ -67,30 +72,75 @@ test("route changes discard idle sockets and prevent an old busy lease returning
   fresh.discard();
 });
 
-test.each(["invalidate", "close", "abort"] as const)(
+function heldDials() {
+  const finishes: Array<(value: { stream: PassThrough; path: "local" }) => void> = [];
+  const connect = vi.fn(
+    (_signal: AbortSignal) =>
+      new Promise<{ stream: PassThrough; path: "local" }>((resolve) => {
+        finishes.push(resolve);
+      }),
+  );
+  const pool = new HttpUpstreamPool(connect);
+  pools.push(pool);
+  /** Completes the dial in progress with a new stream. */
+  const finish = async (): Promise<PassThrough> => {
+    await vi.waitFor(() => expect(finishes.length).toBeGreaterThan(0));
+    const stream = new PassThrough();
+    finishes.shift()!({ stream, path: "local" });
+    return stream;
+  };
+  return { pool, connect, finish, dials: () => connect.mock.calls.length };
+}
+
+test.each(["close", "abort"] as const)(
   "%s wins over a connection that completes after cancellation",
   async (action) => {
-    const stream = new PassThrough();
-    let finish!: (value: { stream: PassThrough; path: "local" }) => void;
-    const connect = vi.fn(
-      (_signal: AbortSignal) =>
-        new Promise<{ stream: PassThrough; path: "local" }>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const pool = new HttpUpstreamPool(connect);
-    pools.push(pool);
+    const f = heldDials();
     const caller = new AbortController();
-    const acquiring = pool.acquire(caller.signal);
+    const acquiring = f.pool.acquire(caller.signal);
     const rejected = expect(acquiring).rejects.toThrow("route changed");
     if (action === "abort") caller.abort();
-    else pool[action]();
-    finish({ stream, path: "local" });
+    else f.pool.close();
+    const stream = await f.finish();
     await rejected;
     expect(stream.destroyed).toBe(true);
-    expect(connect.mock.calls[0]![0].aborted).toBe(action === "abort");
+    expect(f.connect.mock.calls[0]![0].aborted).toBe(action === "abort");
+    expect(f.dials()).toBe(1);
   },
 );
+
+test("a route change while dialing drops that connection and dials again, instead of failing the request", async () => {
+  const f = heldDials();
+  const acquiring = f.pool.acquire(new AbortController().signal);
+  await vi.waitFor(() => expect(f.dials()).toBe(1));
+  f.pool.invalidate();
+  const stale = await f.finish();
+  await vi.waitFor(() => expect(f.dials()).toBe(2));
+  const fresh = await f.finish();
+  const lease = await acquiring;
+  expect(stale.destroyed).toBe(true);
+  expect(lease.stream).toBe(fresh);
+  expect(fresh.destroyed).toBe(false);
+  // Dialled on the current route, it may return to the pool.
+  lease.release();
+  expect(await f.pool.acquire(new AbortController().signal)).toBe(lease);
+  lease.discard();
+});
+
+test("a route that changes during every dial fails the request after a bounded number of dials", async () => {
+  const f = heldDials();
+  const acquiring = f.pool.acquire(new AbortController().signal);
+  const rejected = expect(acquiring).rejects.toThrow("route changed");
+  const streams: PassThrough[] = [];
+  for (let dial = 1; dial <= HTTP_ROUTE_REDIALS; dial++) {
+    await vi.waitFor(() => expect(f.dials()).toBe(dial));
+    f.pool.invalidate();
+    streams.push(await f.finish());
+  }
+  await rejected;
+  expect(f.dials()).toBe(HTTP_ROUTE_REDIALS);
+  expect(streams.every((stream) => stream.destroyed)).toBe(true);
+});
 
 test("only cancellation during dialing aborts a connect; a former borrower cannot kill its successor", async () => {
   const f = fixture();
