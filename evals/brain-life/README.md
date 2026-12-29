@@ -658,3 +658,25 @@ npx tsx evals/brain-life/dialogue-dated.mts grade live "$scratch/dated-live" nex
 npx tsx evals/brain-life/dialogue-dated.mts report "$scratch/dated-live"
 npx tsx evals/brain-life/dialogue-dated.mts paired "$scratch/dated-live" "$scratch/dated-next"
 ```
+
+## What reaches the interactive agent before it answers?
+
+These five checks run locally with fictional originals and no model. Each uses real gateway code at the boundary under test. See each study's README for what is scripted, the unit counted in each score and the limits of its claims.
+
+| Start with the public split       | Question                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [Standing context](standing/)     | If a correction arrives, which facts in the overview, Today and This week are still safe while a page awaits review? |
+| [Page suggestions](route-growth/) | As a library grows, can the agent see every necessary page without being steered to a different subject?             |
+| [Changing a detail](selectors/)   | When should the agent reopen a previous original, open a different one or leave both closed?                         |
+| [Passages](passages/)             | Can the agent cite the precise text it received? What if the original changes between selection and delivery?        |
+| [Reassessment](interrupt/)        | Can an ordinary document trigger review of the right claim when a scripted importance check scores it low?           |
+
+```sh
+NODE_ENV=test node --import tsx evals/brain-life/standing/trial.mts demo
+NODE_ENV=test node --import tsx evals/brain-life/route-growth/trial.mts demo
+NODE_ENV=test node --import tsx evals/brain-life/selectors/trial.mts demo
+NODE_ENV=test node --import tsx evals/brain-life/passages.mts dev
+NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/interrupt.mts demo
+```
+
+The extended splits have already informed design decisions. Treat them as regression cases. Reserve fresh histories before claiming independent improvement. Freeze the comparison in trusted, clean checkouts and match the fixture digests. A high success count can conceal a loss of coverage. Report misses, wrong suggestions, changes in permission, cost and distinct histories separately. None of these counts grade the model's answer.

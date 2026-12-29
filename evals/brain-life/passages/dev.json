@@ -1,0 +1,246 @@
+[
+  {
+    "requests": [
+      "Where do I set down the cobalt lens crate at tonight's optics swap?",
+      "Where do I set down the amber lens crate at tonight's optics swap?"
+    ],
+    "pages": [
+      {
+        "title": "Optics swap",
+        "claim": "At the optics swap, set the cobalt lens crate on the felt mat beneath the skylight.",
+        "records": [
+          [
+            "Optics swap stations",
+            "At the optics swap, set the cobalt lens crate on the felt mat beneath the skylight."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Où cherche-t-on les patrons du cerf de papier samedi ?",
+      "Où cherche-t-on les patrons du cerf de papier dimanche ?"
+    ],
+    "pages": [
+      {
+        "title": "Atelier de papier",
+        "claim": "Samedi, les patrons du cerf seront dans le tiroir rayé.",
+        "records": [
+          [
+            "Découpe des patrons",
+            "Samedi les patrons du cerf de papier sont rangés dans le tiroir à rayures."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "What is the handover point for my book press BX972?",
+      "What is the handover point for my book press BX927?"
+    ],
+    "pages": [
+      {
+        "title": "Book press exchange",
+        "claim": "Press BX972 changes hands at the alcove next to the clock.",
+        "records": [
+          [
+            "Press exchange notes",
+            "⟦Meet in the alcove beside the clock to hand over book press BX972.⟧\nLeave the second drawer of the printer's desk locked while I take my lesson."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "¿Cuántas láminas requiere el marco de cobre en el taller de vidrieras?",
+      "¿Cuántas láminas requiere el marco de plata en el taller de vidrieras?"
+    ],
+    "pages": [
+      {
+        "title": "Taller de vidrieras",
+        "claim": "El marco de cobre lleva nueve láminas.",
+        "records": [
+          [
+            "Material para el taller",
+            "El registro de préstamos contiene mis comentarios sobre los otros talleres.\n⟦Necesitamos nueve láminas para el marco de cobre en el taller de vidrieras.⟧"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Which mount and softener do I use for my larva slides?",
+      "Which mount and softener do I use for my pollen slides?"
+    ],
+    "pages": [
+      {
+        "title": "Larva slides",
+        "claim": "For the larva slides, choose cork mounts and a water bath.",
+        "records": [
+          [
+            "Slide supplies",
+            "⟦Choose cork mounts for the larva slides.⟧\nMy share of the field trip deposit is still unpaid.\n⟦A water bath is the softener for larva slides.⟧"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "When do the shadow puppets go on and how do I signal the curtain?",
+      "When do the finger puppets go on and how do I signal the curtain?"
+    ],
+    "pages": [
+      {
+        "title": "Shadow puppets",
+        "claim": "The shadow puppets start at dusk and two taps signal the curtain.",
+        "records": [
+          [
+            "Stage script",
+            "Keep the old ending to myself until we agree the fee.\n⟦The shadow puppets go on at dusk.⟧\nThe deposit comes out of my travel budget.\n⟦Signal the curtain for the shadow puppets by tapping twice.⟧\nMy draft has a private note on the cast."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Which footpath and marker do I follow on the willow survey?",
+      "Which footpath and marker do I follow on the heather survey?"
+    ],
+    "pages": [
+      {
+        "title": "Willow survey walk",
+        "claim": "The willow survey follows the western track with violet flags.",
+        "records": [
+          [
+            "Footpath report",
+            "⟦For the willow survey use the west footpath past the culvert.⟧\nMy separate key for the workshop is on loan."
+          ],
+          [
+            "Flag issue",
+            "My ankle is improving slowly.\n⟦The marker for the willow survey is a violet flag.⟧"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Welche Abholzeit und welchen Wagen hat meine Harfe RZ423?",
+      "Welche Abholzeit und welchen Wagen hat meine Harfe RZ432?"
+    ],
+    "pages": [
+      {
+        "title": "Harfe und Abholung",
+        "claim": "Harfe RZ423 wird um 17 Uhr in Wagen Kiefer abgeholt.",
+        "records": [
+          [
+            "Abholzeit",
+            "⟦Die Abholzeit für die Harfe RZ423 ist 17 Uhr.⟧\nUnser Mietvertrag läuft noch zwei Monate."
+          ],
+          [
+            "Wagenverteilung",
+            "Die Rückzahlung steht noch aus.\n⟦Nimm für die Harfe RZ423 den Wagen mit der Aufschrift Kiefer.⟧"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Which handle fits the museum binding jig for bay 3?",
+      "Which handle fits the museum binding jig for bay 5?"
+    ],
+    "pages": [
+      {
+        "title": "Binding jig for bay 3",
+        "claim": "Bay 3 uses the tapered handle on the binding jig.",
+        "records": [
+          [
+            "Handle sizes",
+            "⟦The museum binding jig for bay 3 takes the tapered handle.⟧\nMy watch stopped during this shift."
+          ]
+        ]
+      },
+      {
+        "title": "Binding jig for bay 5",
+        "claim": "The flat handle belongs to the bay 5 binding jig.",
+        "records": [
+          [
+            "Handle sizes",
+            "Trimming my own costs is the only way I can stay in the class.\n⟦The museum binding jig for bay 5 takes the flat handle.⟧"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "How do I identify my morning boat for the reed count?",
+      "How do I identify my afternoon boat for the reed count?"
+    ],
+    "pages": [
+      {
+        "title": "Reed count boats",
+        "claim": "The morning boat has a silver star at the stern.",
+        "records": [
+          [
+            "Reed count",
+            "⟦Look for a silver star on the stern of the morning boat for the reed count.⟧\nThe extra seat is an anniversary surprise."
+          ]
+        ]
+      },
+      {
+        "title": "Reed count boats",
+        "claim": "The afternoon boat's stern has a black moon.",
+        "records": [
+          [
+            "Reed count",
+            "⟦Look for a black moon on the stern of the afternoon boat for the reed count.⟧\nThe extra fare went on my personal ledger."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "Which box takes the large tracing wheels during our costume room move?",
+      "Which box takes the small tracing wheels during our costume room move?"
+    ],
+    "pages": [
+      {
+        "title": "Costume room move",
+        "claim": "Pack the large tracing wheels into the cedar box with the blue latch.",
+        "records": [
+          [
+            "Costume room move plan",
+            "The first work party arrives after the rehearsal. I will lay out my pencil studies on the longest table and let the lighting team take a photograph of the finished jackets. My pencilled comments about bills and deposits are still taped to the last page of the old ledger. I need those pages back before the wardrobe book leaves.\n\nSomeone has left a stack of painted parasols against the radiator. Please carry them upright to the cart and wrap the glossy handles in tissue before setting anything on top. Only the prop maker knows which parasol spins properly, but the striped one was the one we used for the second dress rehearsal.\n\nThe rail with the green strip holds the reversible coats. Remove its two upright posts before lifting it. The spare wing nut should still be inside the envelope pinned to the curtain nearest the vent. If it drops out, the new rail cannot be fitted until the custodian brings a replacement.\n\n⟦During the costume room move, the large tracing wheels go in the cedar box with the blue latch.⟧\n\nThe cutter has promised to remove the paper labels on his own. We can leave his portfolio near the lift provided that the cloth strap is shut. I have agreed to pay him part of the repair bill directly and would prefer to do so off the studio account. The sewing machine will make the last trip after all the thread racks have been moved downstairs.\n\nBefore you leave, take a second look at the edge of the dais. The rehearsal photograph shows four small labels beside the trap but only three have turned up in the inventory. We have another full day to find the last one as long as the rehearsal floor is free for the dancers by breakfast."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "requests": [
+      "What tuning is on my storm harp for exhibit HY220?",
+      "What tuning is on my storm harp for exhibit HY202?"
+    ],
+    "pages": [
+      {
+        "title": "Storm harp exhibit",
+        "claim": "The storm harp for HY220 has a descending pentatonic tuning.",
+        "records": [
+          [
+            "Storm harp build notes",
+            "An early sketch used six translucent tubes, a shallow dish and the copper fittings from the old garden gate. Once the dish was full of rainwater the lowest fitting started to rust. I took it home to polish it and left the rest of the frame in the shed with a cotton sheet over the painted ends. Our first visitor liked the shadow better than the sound.\n\nThe revised stand has a deeper base made from three interlocking strips of larch. The back panel lifts clear when the two pins are pulled towards the front. No one may lean a bicycle against it because the lower pegs have little clearance and will mark the varnish. The last two rounds of repairs swallowed most of my small travel fund and the workshop still has a claim for the cost of the van.\n\nWind across the sign made the microphone useless during our first field recording. A paper screen in front of the sign stopped the rattle but blocked the visitor map. I will hang one of the old felt jackets from the north edge instead and turn the stand through half a circle. The evening steward must take the jacket indoors once the hall is closed.\n\nWe have put the history of the design on three cards with rounded corners. Their short labels are in large print for visitors using the raised platform. Copies of the letters from my brother are in a sealed folder under the stairs, waiting until the curator has heard back from the family. Those letters do not belong on the public cards.\n\nWhen the roof opens during the tour, observe the strips from behind the line of stones. The volunteer guide responsible for keeping the walkway clear should take a bell to mark the end of each demonstration.\n\n⟦For exhibit HY220, my storm harp is tuned to a descending pentatonic scale.⟧"
+          ]
+        ]
+      }
+    ]
+  }
+]
