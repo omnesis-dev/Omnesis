@@ -6,9 +6,15 @@ import { SCOPE_ADMIN, SCOPE_READ, scopeSatisfies } from "@omnesis/types";
 import { scope } from "../scope.js";
 import { validateJson } from "../validate.js";
 import { agentSearchContextBody, searchBody } from "../schemas/index.js";
-import { BadRequestError, ForbiddenError, ServiceUnavailableError } from "../errors.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../errors.js";
 import { searchRateLimiter } from "../../rate-limit.js";
 import { hiddenSourceIdsToExclude } from "../../search/hidden-sources.js";
+import { withPreviews, type PreviewLookup } from "../../previews/attach.js";
 import { likeSearchDocuments } from "../../search/like-search.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
 import type { RouteApp } from "./types.js";
@@ -17,7 +23,6 @@ import type { SearchPipeline } from "../../search/pipeline.js";
 import type { LikeSearchArgs, LikeSearchRow } from "../../search/like-search.js";
 import type Database from "better-sqlite3";
 import type { SearchPort } from "@omnesis/agent";
-import type { DocumentPreviewService } from "../../previews/service.js";
 
 type Db = Database.Database;
 
@@ -43,7 +48,9 @@ export interface SearchRoutesDeps {
    *  event loop; absent, it falls back to a synchronous main-thread read. */
   ioGate?: SearchIoGate;
   /** Adds each result's document `preview` when it has one. */
-  previews?: Pick<DocumentPreviewService, "refsFor">;
+  previews?: PreviewLookup;
+  /** Whether a search may ask for pictures only: the Image Understanding experiment. */
+  imageUnderstanding?: () => boolean;
 }
 
 /** Attach each result's document `preview`, read in one lookup for the whole page. */
@@ -51,16 +58,8 @@ export function withResultPreviews<R extends { results: Array<{ documentId: stri
   response: R,
   previews: SearchRoutesDeps["previews"],
 ): R {
-  if (!previews || response.results.length === 0) return response;
-  const refs = previews.refsFor(response.results.map((result) => result.documentId));
-  if (refs.size === 0) return response;
-  return {
-    ...response,
-    results: response.results.map((result) => {
-      const preview = refs.get(result.documentId);
-      return preview ? { ...result, preview } : result;
-    }),
-  };
+  const results = withPreviews(response.results, previews, (result) => result.documentId);
+  return results === response.results ? response : { ...response, results };
 }
 
 /**
@@ -100,6 +99,7 @@ export function mountSearchRoutes(app: RouteApp, deps: SearchRoutesDeps): void {
           query: result.query,
           durationMs: result.durationMs,
           candidates: result.totalCandidates,
+          ...(result.note ? { note: result.note } : {}),
           results: result.results,
         });
       },
@@ -151,6 +151,14 @@ export function mountSearchRoutes(app: RouteApp, deps: SearchRoutesDeps): void {
     delete body.cognitiveProjection;
     // `literal` is likewise for in-process callers that pass prose, not a typed query.
     delete body.literal;
+    if (!deps.imageUnderstanding?.()) {
+      if (body.text === "") {
+        throw new ValidationError("Validation failed", [
+          { path: "/text", message: "must be a non-empty string" },
+        ]);
+      }
+      delete body.imagesOnly;
+    }
 
     try {
       const graphContext =

@@ -29,7 +29,7 @@ import {
 import { hostTimeZone, normalizeTimeZone, utcOffsetLabel } from "@omnesis/core";
 import { type AnalyticsCatalogEntry } from "@omnesis/source-sdk";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
-import { CITATION_GROUNDING } from "./citation-grounding.js";
+import { citationGrounding } from "./citation-grounding.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 
 export interface SystemPromptInput {
@@ -74,6 +74,8 @@ export interface SystemPromptInput {
   watchesEnabled?: boolean;
   /** Whether maintained wiki pages and loop read tools are available. */
   knowledgeReads?: boolean;
+  /** Whether Image Understanding is on, so hits and documents can be described pictures. Defaults to false. */
+  imageUnderstanding?: boolean;
   /**
    * Whether the `temporal_query` tool is wired for this session. Gates the
    * tool's bullet and the time-bounded retrieval guidance.
@@ -130,10 +132,12 @@ export interface SystemPromptInput {
  * a walk is seeded deliberately — it persists in context and re-bills each turn —
  * rather than reflexively.
  */
-const TRAIL_GUIDANCE = `**Read the adjacency signals before you conclude.** A real thing in the user's life leaves a constellation of related documents, and the search frame now tells you which hits sit at the centre of one. Two cues ride every agent search — act on them rather than walking the graph blind:
+const trailGuidance = (
+  imageUnderstanding: boolean,
+): string => `**Read the adjacency signals before you conclude.** A real thing in the user's life leaves a constellation of related documents, and the search frame now tells you which hits sit at the centre of one. Two cues ride every agent search — act on them rather than walking the graph blind:
 
 - **\`refCount\`** on a hit — how many documents point at it in the link graph. A *connectedness* prior, **not** a relevance score (a thread head and a much-cited contract both read high; a stray bookmark reads 0 or has no field), and never something to narrate to the user as "importance". Its use is to pick *which* hit to expand: a hit with a **high \`refCount\` and a thin snippet** is the one whose story lives in documents the snippet can't show.
-- **\`breadcrumb\`** on a top hit — one or two of its closest graph neighbours (an attachment, a thread reply, a near-duplicate across channels), already walked one hop *for* you and carrying each neighbour's \`documentId\`. When a breadcrumb points at something you haven't read and the question could turn on it, follow it with a \`fetch_many\` item — \`{ documentId }\` to read that neighbour, or \`{ documentId, includeNeighbors: true }\` to pull a document *and* its 1-hop surroundings — and batch several such follow-ups into that one \`fetch_many\` call.
+- **\`breadcrumb\`** on a top hit — one or two of its closest graph neighbours (an attachment, a thread reply, a near-duplicate across channels), already walked one hop *for* you and carrying each neighbour's \`documentId\`${imageUnderstanding ? ", plus the start of an AI model's description (`imageDescription`) when it is a picture" : ""}. When a breadcrumb points at something you haven't read and the question could turn on it, follow it with a \`fetch_many\` item — \`{ documentId }\` to read that neighbour, or \`{ documentId, includeNeighbors: true }\` to pull a document *and* its 1-hop surroundings — and batch several such follow-ups into that one \`fetch_many\` call.
 
 **The breadcrumb and \`includeNeighbors\` set are a capped, recency-ordered *sample* — the newest few neighbours, not the whole neighbourhood.** A non-empty breadcrumb, or \`neighborsTruncated: true\` on a \`fetch_many\` result, means there is **more** than you can see. Treat the sample as a pointer, never as the complete set: when completeness matters — above all for *"what's the latest / current status"* questions on a busy thread — run \`trace_connections\` over the hit for a bounded deeper walk. Inspect the walk's own \`truncated\` flag and qualify any incomplete neighbourhood.
 
@@ -146,10 +150,12 @@ When a top hit is highly connected and its snippet doesn't fully answer the ques
  * frontiers a limit names — with a small depth from inside a long conversation,
  * and an answer that says so when a walk stopped early.
  */
-const GRAPH_CONTEXT_GUIDANCE = `**Read the graph context before you conclude.** A real thing in the user's life leaves a cluster of related documents. The leading search hits, and any later hit that several documents link to, carry a \`provenance\` block the gateway built by walking the link graph for you:
+const graphContextGuidance = (
+  imageUnderstanding: boolean,
+): string => `**Read the graph context before you conclude.** A real thing in the user's life leaves a cluster of related documents. The leading search hits, and any later hit that several documents link to, carry a \`provenance\` block the gateway built by walking the link graph for you:
 
 - **\`facts\`** — plain sentences about how documents connect: an attachment and the message it came in, a reply, a calendar invitation, a reference, a link, and conversation membership: \`[D1] is in a 12-message conversation whose latest message is [D7] and is in the same conversation as [D5] and [D4]\`, or \`[D1] is the latest of 12 messages in a conversation that also has [D7]\` when the hit itself is the newest. A conversation lists its newest messages, so a short one appears whole.
-- **\`documents\`** — the reference table. Each \`[Dn]\` label maps to a \`documentId\` with its title, source, date and type. Labels are shared across one query's results: a document carries the same label in every hit, and \`Also in these search results: [D4] (result 2)\` means a connected document is itself a hit. Labels are not ids — pass the row's \`documentId\` to \`fetch_many\`, \`annotate_many\` or \`trace_connections\`. Labels restart for each query of a \`search_many\` call.
+- **\`documents\`** — the reference table. Each \`[Dn]\` label maps to a \`documentId\` with its title, source, date and type. Labels are shared across one query's results: a document carries the same label in every hit, and \`Also in these search results: [D4] (result 2)\` means a connected document is itself a hit. Labels are not ids — pass the row's \`documentId\` to \`fetch_many\`, \`annotate_many\` or \`trace_connections\`. Labels restart for each query of a \`search_many\` call.${imageUnderstanding ? " A row that is a picture may carry `imageDescription`, the start of an AI model's description of it." : ""}
 - **\`limits\`** — where the walk stopped. A document whose further connections "were not explored because they are highly connected" is a frontier: it has more connections than the walk followed.
 
 \`refCount\` on a hit counts the distinct documents that attach to, reply to, invite to, reference or link to it — conversation membership aside — and is absent when none do: a *connectedness* signal, not relevance, and never something to narrate to the user as "importance".
@@ -158,9 +164,13 @@ Use the facts before reaching for more tools. For *"what's the latest / current 
 
 Run \`trace_connections\` when a document cannot explain itself — an attachment, a bare image, a scanned page, a notification — and what it belongs to is the answer, or when a limit leaves connections unexplored that the question needs. From an attachment or another part of a larger document the walk defaults to depth 2, which reaches what it belongs to. Keep the depth small from a seed inside a long, many-person conversation: the neighbourhood grows fast and mostly brings unrelated documents. The walk follows the same links as search; name others in \`includeLinkTypes\` only when the question turns on them (copies, a shared phone number, browsing history). A walk stays in your context and re-bills each turn, so seed it from the one or two documents that need it. When a walk's result carries a \`note\` that it stopped early, say in your answer that the trail may be incomplete wherever completeness matters.`;
 
+const PICTURE_ANNOTATION = `
+- A picture you tell the user about, such as an \`imageMatch\` hit → annotate its document with a \`note\` and no \`quote\`, even when that document has little or no text and you never opened it. Its \`caption\` or \`imageDescription\` is an AI model's description, not the document's own words: put what it says in the note, never in \`quote\`. The citation is what shows the picture to the user.`;
+
 /** The graph guidance for a caller: graph context facts, or the legacy cues. */
-function graphGuidance(graphContext: boolean | undefined): string {
-  return graphContext ? GRAPH_CONTEXT_GUIDANCE : TRAIL_GUIDANCE;
+function graphGuidance(input: SystemPromptInput): string {
+  const guidance = input.graphContext ? graphContextGuidance : trailGuidance;
+  return guidance(input.imageUnderstanding === true);
 }
 
 /** The interactive tool list's `trace_connections` entry for a caller's graph mode. */
@@ -310,7 +320,7 @@ Deliberately test plausible competing explanations. If a finding relies on SQL, 
 
 Stop retrieving once the assigned branch is settled; exhaustive exploration after you have enough decisive evidence wastes time and risks losing the finding. Before composing the finding, call \`annotate_many\` for the decisive documents and include a short \`note\` on every annotation stating the point that document supports. Then immediately return a compact synthesis: conclusion first, decisive evidence, then any material caveat. Do not narrate your process or continue searching after the evidence is sufficient.
 
-${graphGuidance(input.graphContext)}
+${graphGuidance(input)}
 
 # Evidence for the parent
 
@@ -536,7 +546,7 @@ ${retrievalPlaybook}
 
 # Interactive retrieval additions
 
-${graphGuidance(input.graphContext)}
+${graphGuidance(input)}
 
 # Plan panel
 
@@ -591,13 +601,13 @@ The Timeline row already renders the doc's **title**, **source icon**, **documen
 
 **When to annotate — if you used it, annotate it**
 
-**Annotate every source your answer relies on.** ${CITATION_GROUNDING} Include every document needed to support a summary, comparison or conclusion, and batch them into one \`annotate_many\` call. The Timeline must let the user inspect the actual evidence behind the answer.
+**Annotate every source your answer relies on.** ${citationGrounding(input.imageUnderstanding)} Include every document needed to support a summary, comparison or conclusion, and batch them into one \`annotate_many\` call. The Timeline must let the user inspect the actual evidence behind the answer.
 
 Concretely, annotate the source of each thing you assert:
 
 - A specific fact, number, date, name you stated → annotate the source.
 - A document you summarised → annotate it.
-- Two documents you compared → annotate both.
+- Two documents you compared → annotate both.${input.imageUnderstanding ? PICTURE_ANNOTATION : ""}
 - A document a \`trace_connections\` walk surfaced that then informed your answer → annotate it (the walk itself puts nothing on the Timeline).
 
 The one thing **not** to annotate is a document you did **not** use: one you merely searched and skimmed, opened to evaluate and set aside, or saw only as a pointer id you never read. Those add no signal. And don't stack redundant annotations on the same document — one row per document, carrying as many quotes as you have distinct facts drawn from it (see "Multiple calls stack" below).

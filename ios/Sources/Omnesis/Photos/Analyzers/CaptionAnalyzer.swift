@@ -86,6 +86,11 @@ public enum CaptionModelError: Error, Sendable {
 public struct CaptionAnalyzer: PhotoAnalyzer {
     public let identifier = "caption"
 
+    /// What starts the caption's line in a photo's text. The app announces it
+    /// to the gateway, which tells the phone's description apart by it, in
+    /// photos already synced too.
+    public static let linePrefix = "LLM caption: "
+
     private let model: any CaptionLanguageModel
 
     static let log = AppLog.make(category: "photos.caption")
@@ -127,7 +132,7 @@ public struct CaptionAnalyzer: PhotoAnalyzer {
             // from text literally read off the photo. Mirrors the "Place: "
             // convention `PhotosDocumentBuilder.composeContent` already uses
             // for the reverse-geocoded place name, another non-OCR signal.
-            return PhotoAnalysisFragment(textLines: ["LLM caption: \(caption)"])
+            return PhotoAnalysisFragment(textLines: [linePrefix + caption])
         } catch {
             // Category token only — never the labels, prompt, or model
             // output — so caption loss is diagnosable from Console.app

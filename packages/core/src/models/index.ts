@@ -46,11 +46,15 @@ export type {
 export type {
   EmbedCapability,
   CompleteCapability,
+  CompletionImage,
+  CompletionOptions,
   TranscribeCapability,
   TranscriptionResult,
   TranscriptSegment,
   OcrCapability,
   OcrResult,
+  EmbeddableImage,
+  ImageEmbedCapability,
   EntailCapability,
   EntailVerdict,
   CapabilityRole,
@@ -62,6 +66,8 @@ export {
   CODEX_SUPPORTED_ROLES,
   CLAUDE_CODE_SUPPORTED_ROLES,
   CAPABILITY_METADATA,
+  ImageUnreadableError,
+  isImageRole,
 } from "./capabilities.js";
 
 export type {
@@ -223,6 +229,7 @@ export {
   getPreset,
   getPresetByUrl,
   providerPresetView,
+  providersOfferedFor,
   splitPresetViews,
   backendTranscriptionProtocol,
 } from "./provider-presets.js";

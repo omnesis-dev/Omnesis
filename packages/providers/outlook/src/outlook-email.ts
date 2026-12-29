@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, resolveAttachmentConfig } from "@omnesis/core";
-import { syncPage } from "@omnesis/source-sdk";
+import { canReadContent, syncPage } from "@omnesis/source-sdk";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { outlookIconUrl } from "./icons.js";
 import {
   GraphClient,
   DeltaExpiredError,
   AuthError,
+  isAboutOneItem,
   toConnectionAuthError,
   type GraphAccessToken,
 } from "./graph-client.js";
@@ -21,23 +22,37 @@ import {
   type GraphFolderListResponse,
   type GraphMailFolder,
   type GraphMessage,
+  type OutlookContentCursor,
   type OutlookEmailCursor,
   type OutlookEmailSourceOptions,
 } from "./outlook-types.js";
-import { normalizeMessage as normalizeOutlookMessage } from "./outlook-normalizer.js";
+import {
+  normalizeMessage as normalizeOutlookMessage,
+  readAttachmentsOfContent,
+} from "./outlook-normalizer.js";
 import { bodyBackfillSync as runBodyBackfillSync } from "./outlook-body-backfill.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncProgress, SyncResult } from "@omnesis/source-sdk";
+import type {
+  ContentPassPage,
+  SyncCursor,
+  SyncProgress,
+  SyncResult,
+  SourcePictures,
+} from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
   DocumentInput,
   FilterListItem,
+  ResyncContent,
 } from "@omnesis/types";
 
 export type { OutlookEmailCursor, OutlookEmailSourceOptions } from "./outlook-types.js";
 
 const log = createLogger("source:outlook-email");
+
+/** Messages with attachments one page of a resync limited to some content looks at. */
+const PASS_MESSAGES_PER_PAGE = 20;
 
 // NOTE: Graph deltaLinks bake the original `$select` into the `$deltatoken`
 // session state and ignore any `$select` modification on subsequent follow-ups.
@@ -69,6 +84,7 @@ export class OutlookEmailSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
 
   constructor(
     getAccessToken: GraphAccessToken,
@@ -82,6 +98,7 @@ export class OutlookEmailSource {
     this.providerId = ProviderId(providerId);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
@@ -111,6 +128,75 @@ export class OutlookEmailSource {
       if (error instanceof AuthError) throw toConnectionAuthError(error);
       throw error;
     }
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs, folder by folder and
+   * newest first. Graph lists the messages that carry attachments, and only
+   * those of the kind asked for are downloaded. The mail itself, the delta
+   * links and the source's own cursor are left alone.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    const { extractAttachment } = this;
+    const deps = {
+      providerId: this.providerId,
+      sourceId: this.id,
+      attachmentConfig: this.attachmentConfig,
+      pictures: this.pictures,
+      graph: this.graph,
+    };
+    if (!extractAttachment || !canReadContent(content, { ...deps, extractAttachment })) return page;
+    try {
+      const state = (cursor ?? {}) as Partial<OutlookContentCursor>;
+      const folderIds = state.folderIds ?? (await this.fetchAllFolders()).map((f) => f.id);
+      const [folderId, ...rest] = folderIds;
+      if (folderId === undefined) return page;
+      let listed: GraphDeltaResponse = { value: [] };
+      try {
+        listed = await this.graph.get<GraphDeltaResponse>(
+          state.pageLink ?? this.withAttachmentsUrl(folderId),
+        );
+      } catch (error) {
+        // The folder was deleted since the pass listed it.
+        if (!isAboutOneItem(error) || (await this.folderExists(folderId))) throw error;
+      }
+      for (const { id } of listed.value) {
+        signal.throwIfAborted();
+        try {
+          const read = await readAttachmentsOfContent(id, content, { ...deps, extractAttachment });
+          page.documents.push(...read.documents);
+          page.seen += read.seen;
+          page.failed = (page.failed ?? 0) + read.failed;
+        } catch (error) {
+          if (!isAboutOneItem(error)) throw error;
+          // Mostly a message deleted or moved since it was listed.
+          page.seen++;
+          page.failed = (page.failed ?? 0) + 1;
+        }
+      }
+      const pageLink = listed["@odata.nextLink"];
+      if (!pageLink && rest.length === 0) return page;
+      const next: OutlookContentCursor = pageLink ? { folderIds, pageLink } : { folderIds: rest };
+      return { ...page, cursor: { ...next }, hasMore: true };
+    } catch (error) {
+      if (error instanceof AuthError) throw toConnectionAuthError(error);
+      throw error;
+    }
+  }
+
+  /** The messages of a folder that carry attachments, newest first, by id alone. */
+  private withAttachmentsUrl(folderId: string): string {
+    // Graph wants the property it sorts by named first in the filter.
+    const since = (this.dataCutoff ?? new Date(0)).toISOString();
+    return `/me/mailFolders/${folderId}/messages?$select=id&$top=${PASS_MESSAGES_PER_PAGE}&$filter=receivedDateTime ge ${since} and hasAttachments eq true&$orderby=receivedDateTime desc`;
+  }
+
+  private async folderExists(folderId: string): Promise<boolean> {
+    return (await this.fetchAllFolders()).some((folder) => folder.id === folderId);
   }
 
   // ── Bootstrap ────────────────────────────────────────────────────
@@ -551,6 +637,7 @@ export class OutlookEmailSource {
       sourceId: this.id,
       attachmentConfig: this.attachmentConfig,
       extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
       graph: this.graph,
     });
   }

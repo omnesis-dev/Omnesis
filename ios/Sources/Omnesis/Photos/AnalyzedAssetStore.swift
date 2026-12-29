@@ -103,6 +103,12 @@ public actor AnalyzedAssetStore {
         await loaded()[localIdentifier]?.lastPushedEpoch == epoch
     }
 
+    /// Every asset pushed in `epoch`: the photos whose documents belong on
+    /// the gateway.
+    public func pushedIdentifiers(inEpoch epoch: Int) async -> Set<String> {
+        await Set(loaded().lazy.filter { $0.value.lastPushedEpoch == epoch }.map(\.key))
+    }
+
     /// A missing gateway cursor means this device's stream needs replay.
     /// Retain analysis quality while invalidating only delivery acknowledgments.
     public func resetDeliveryAcknowledgments() async throws {

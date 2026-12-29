@@ -291,14 +291,14 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
         await signInOnThisMachine(owner, await page());
       },
       async approve(code) {
-        const { requestId } = await waitFor(
+        const { requestId, companion } = await waitFor(
           async () =>
             (await kept().pendingRequests()).find(
               (request) => request.status === "pending" && request.verificationCode === code,
             ),
           `a request that shows ${code}`,
         );
-        await kept().decide(requestId, true);
+        await kept().decide(requestId, true, undefined, companion !== undefined);
       },
       async holds(word) {
         const { results } = await kept().json<{ results: unknown[] }>(

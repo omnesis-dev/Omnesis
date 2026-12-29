@@ -61,6 +61,12 @@ export interface BuiltinToolsOptions {
    */
   experimental?: boolean;
   /**
+   * Whether Image Understanding is on, asked each time the tools are read: it
+   * adds picture search and what a picture's description is to their
+   * descriptions. Defaults to off.
+   */
+  imageUnderstanding?: () => boolean;
+  /**
    * The layers `temporal_query` reads when a call names none; every layer
    * when omitted.
    */
@@ -82,6 +88,7 @@ export interface BuiltinToolsOptions {
  */
 export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   const tools: ToolHandle[] = [];
+  const { imageUnderstanding } = opts;
   // Retrieval + citation are exposed to the model as BATCH tools only
   // (`search_many` / `fetch_many` / `annotate_many`). A batch of one covers the
   // singular case, so the model always emits one tool call for N operations —
@@ -91,6 +98,7 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   tools.push(
     createSearchManyTool({
       port: opts.ports.search,
+      imageUnderstanding,
       defaultLimit: opts.defaultSearchLimit,
     }),
   );
@@ -98,6 +106,7 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   tools.push(
     createFetchManyTool({
       port: opts.ports.document,
+      imageUnderstanding,
       citationReads,
       ...(opts.documentReadChars === undefined
         ? {}
@@ -106,7 +115,9 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   );
   // `annotate_many` shares the document port with `fetch_many` — each child
   // loads the doc body to obtain the canonical ref for the citation card.
-  tools.push(createAnnotateManyTool({ port: opts.ports.document, citationReads }));
+  tools.push(
+    createAnnotateManyTool({ port: opts.ports.document, imageUnderstanding, citationReads }),
+  );
   tools.push(createPlanTool({ store: opts.planStore ?? new PlanStore() }));
   if (opts.ports.sourceBrowse) tools.push(createBrowseSourceTool(opts.ports.sourceBrowse));
   if (opts.ports.trail) {

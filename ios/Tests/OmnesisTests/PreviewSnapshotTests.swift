@@ -366,6 +366,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         let revoked = await loaded(PreviewMocks.pairingRequestRevoked)
         snapshot(GatewayPairingApprovalView(client: nil, model: revoked), name: "pairing-requests-removed-before")
+        let collecting = await loaded(PreviewMocks.pairingRequestCollectingComputer)
+        snapshot(GatewayPairingApprovalView(client: nil, model: collecting), name: "pairing-requests-collecting-computer")
         let stepUp = await loaded(PreviewMocks.pairingRequestsNeedingStepUp)
         if let request = stepUp.requests.first {
             await stepUp.confirmAndApprove(request, client: PreviewMocks.pairingRequestsNeedingStepUp)
@@ -1899,7 +1901,7 @@ final class PreviewSnapshotTests: XCTestCase {
     /// to a window sized for another display. `ignoresHostSafeArea` lays the
     /// view out across the whole window instead, so a render sized for a
     /// display other than the one the simulator is showing keeps its width.
-    private func renderInWindow(
+    func renderInWindow(
         _ view: some View,
         name: String,
         scheme: ColorScheme = .dark,
@@ -2803,14 +2805,18 @@ final class PreviewSnapshotTests: XCTestCase {
         PreviewMocks.primeDocumentPreviewImages()
         let view = ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview)
-                DocumentPreviewBanner(preview: DocumentPreview(
-                    url: "/documents/not-primed/preview",
-                    contentType: "image/webp",
-                    width: 1600,
-                    height: 1000,
-                    capturedAt: PreviewMocks.webPagePreview.capturedAt
-                ))
+                DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview, title: "Workshops", subject: .page)
+                DocumentPreviewBanner(
+                    preview: DocumentPreview(
+                        url: "/documents/not-primed/preview",
+                        contentType: "image/webp",
+                        width: 1600,
+                        height: 1000,
+                        capturedAt: PreviewMocks.webPagePreview.capturedAt
+                    ),
+                    title: "Workshops",
+                    subject: .page
+                )
             }
             .padding(Theme.Spacing.lg)
         }
@@ -2821,7 +2827,7 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testDocumentPreviewFullScreen() {
         PreviewMocks.primeDocumentPreviewImages()
-        let view = DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview)
+        let view = DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview, title: "Workshops")
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
             .environment(AppStore.preview())
         snapshot(view, name: "30r-document-preview-full-screen")
@@ -4146,7 +4152,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 modes: SourceResyncMode.allCases,
                 brainNote: brainNote,
                 initialMode: initial,
-                onConfirm: { _, _ in }
+                onConfirm: { _ in }
             )
         }
         let size = CGSize(width: 393, height: 480)
@@ -4193,6 +4199,7 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testShareDocuments() {
+        PreviewMocks.primeDocumentPreviewImages()
         let note = PreviewMocks.sharedNote
         let detail = NavigationStack {
             NoteHistoryDetail(note: note, receipt: PreviewMocks.shareReceipt, model: NotesHistoryModel(client: nil))

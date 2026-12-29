@@ -46,6 +46,15 @@ enum SourceResyncOffer: Equatable {
     }
 }
 
+/// What the Resync sheet was confirmed with.
+struct SourceResyncRequest: Equatable {
+    var mode: SourceResyncMode
+    /// The one device resynced, when it is not the whole source.
+    var deviceId: String?
+    /// The one kind of content fetched again, always in place.
+    var content: ResyncContent?
+}
+
 /// One gateway request of a resync.
 enum SourceResyncStep: Equatable {
     /// `POST /admin/sources/:id/resync` with the mode.
@@ -90,21 +99,30 @@ struct SourceResyncOption: Equatable, Identifiable {
 }
 
 enum SourceResyncCopy {
-    static let footnote = "In place never deletes, so it does not clear duplicate or stray records. "
-        + "From scratch is the tool for that."
+    static var footnote: String {
+        String(localized: """
+        In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.
+        """)
+    }
 
     /// The confirmation on a gateway that predates resync modes, where a
     /// resync always deletes first.
-    static let wipeOnlyTitle = "Resync this source?"
-    static let wipeOnlyMessage = "All ingested documents for this source will be deleted and re-fetched from scratch. "
-        + "Large sources can take a while."
+    static var wipeOnlyTitle: String {
+        String(localized: "Resync this source?")
+    }
+
+    static var wipeOnlyMessage: String {
+        String(localized: """
+        All ingested documents for this source will be deleted and re-fetched from scratch. Large sources can take a while.
+        """)
+    }
 
     static func title(sourceName: String) -> String {
-        "Resync \(sourceName)"
+        String(localized: "Resync \(sourceName)")
     }
 
     static func confirm(_ mode: SourceResyncMode) -> String {
-        mode == .fromScratch ? "Delete and resync" : "Resync"
+        mode == .fromScratch ? String(localized: "Delete and resync") : String(localized: "Resync")
     }
 
     /// The sheet's entry for `mode`. `brainNote` says whether the gateway
@@ -122,21 +140,25 @@ enum SourceResyncCopy {
         case .inPlace:
             SourceResyncOption(
                 mode: mode,
-                title: "In place",
+                title: String(localized: "In place"),
                 body: device.map { SourceAdminCopy.memberInPlace(device: $0, label: sourceName) }
-                    ?? "Reads \(sourceName) again and updates what is already here. Your records keep their place, "
-                    + "anything you deleted stays deleted, and search keeps working meanwhile.",
+                    ?? String(localized: """
+                    Reads \(sourceName) again and updates what is already here. Your records keep their place, \
+                    anything you deleted stays deleted, and search keeps working meanwhile.
+                    """),
                 note: nil
             )
         case .fromScratch:
             SourceResyncOption(
                 mode: mode,
-                title: "From scratch",
+                title: String(localized: "From scratch"),
                 body: device.map { SourceAdminCopy.memberFromScratch(device: $0, label: sourceName) }
-                    ?? "Deletes everything indexed from \(sourceName), then imports it again. Search for this source "
-                    + "is empty until it finishes, and items you had deleted one by one come back.",
+                    ?? String(localized: """
+                    Deletes everything indexed from \(sourceName), then imports it again. Search for this source \
+                    is empty until it finishes, and items you had deleted one by one come back.
+                    """),
                 note: brainNote
-                    ? "What the Brain built from \(sourceName) will point at records that no longer exist."
+                    ? String(localized: "What the Brain built from \(sourceName) will point at records that no longer exist.")
                     : nil
             )
         }

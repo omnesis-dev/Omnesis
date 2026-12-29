@@ -73,16 +73,19 @@ jobs:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
           OMNESIS_DEV_MODE: "1"
         run: scripts/dev-instance.sh start
+      - name: Start another with nothing but invented pictures
+        run: scripts/picture-gateway.sh start "$RUNNER_TEMP/pictures"
       - name: Play the journeys
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
+          OMNESIS_PICTURES: ${{ runner.temp }}/pictures
           # An application that crashes leaves what is needed to find out why beside the pictures.
           DOTNET_DbgEnableMiniDump: "1"
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/journeys/crash.%p
         run: |
           eval "$(scripts/dev-instance.sh info | grep '^export')"
           scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys" \
-            --starts fresh --starts gallery --starts library
+            --starts fresh --starts gallery --starts library --starts pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

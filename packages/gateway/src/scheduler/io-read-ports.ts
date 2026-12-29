@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ACCESS_SUMMARY_READS } from "../access/summary-reads.js";
+import { PICTURE_DOCUMENT_READS } from "../data/picture-documents.js";
 import { DOCUMENT_VERSION_READS } from "../data/document-version-reads.js";
 import { RESTORER_SNAPSHOT_READS } from "../absence/restorer-snapshot.js";
 import { SOURCE_FILTER_READS } from "../access/source-filter-editor.js";
@@ -26,6 +27,7 @@ export const IO_READS = mergeReadPorts(
   ACCESS_SUMMARY_READS,
   SOURCE_BROWSE_READS,
   DOCUMENT_VERSION_READS,
+  PICTURE_DOCUMENT_READS,
   RESTORER_SNAPSHOT_READS,
   STORAGE_READS,
   STATUS_CACHE_READS,

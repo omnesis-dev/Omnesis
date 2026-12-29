@@ -12,12 +12,12 @@
  */
 import { z } from "zod";
 import { normalizeTimeZone } from "@omnesis/core";
-import { nonEmptyString } from "./common.js";
 
 // POST /search
 export const searchBody = z
   .object({
-    text: nonEmptyString,
+    // Empty only with `imagesOnly`, which then lists the newest pictures.
+    text: z.string(),
     verbose: z.boolean().optional(),
     // When true, hits whose source declares a `boundDocument` carry
     // their co-described DuckDB analytics row in `boundRow`.
@@ -38,8 +38,19 @@ export const searchBody = z
       })
       .strict()
       .optional(),
+    // Per-request image-lane override, e.g. to compare results with and without it.
+    image: z
+      .object({ weight: z.number().min(0).max(10).optional() })
+      .strict()
+      .optional(),
+    // Only documents that are pictures, found by their words, description or looks.
+    imagesOnly: z.boolean().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(({ text, imagesOnly }) => text.length > 0 || imagesOnly === true, {
+    path: ["text"],
+    message: "must be a non-empty string",
+  });
 export type SearchBody = z.infer<typeof searchBody>;
 
 /** Operator debugging surface; no caller-controlled authorization or graph knobs. */

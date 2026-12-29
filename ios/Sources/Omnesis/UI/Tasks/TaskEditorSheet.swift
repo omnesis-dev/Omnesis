@@ -118,6 +118,7 @@ struct TaskEditorSheet: View {
                                     .accessibilityIdentifier("tasks.editor.document")
                                 }
                             }
+                            .documentPictures(for: task.documents.map(\.id))
                         }
                     }
                     if model != nil {
@@ -202,12 +203,12 @@ struct TaskEditorSheet: View {
         linkRow {
             Group {
                 if let store {
-                    SourceIconView(sourceId: document.sourceId, store: store, size: 22)
+                    DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 22, pictureSize: 36)
                 } else {
-                    Color.clear
+                    Color.clear.frame(width: 22)
                 }
             }
-            .frame(width: 22, height: 22)
+            .frame(height: 22)
             Text(document.title.isEmpty ? "Untitled document" : document.title)
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.leading)

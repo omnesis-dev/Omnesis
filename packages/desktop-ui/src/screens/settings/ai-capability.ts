@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { plainName, providerName } from "../../library/model-names.js";
+import { LibraryRefusal } from "../../library/api.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
@@ -11,9 +12,11 @@ import {
   currentChoice,
   defaultsToAgent,
   followsAgent,
+  isOnHost,
   listChoices,
   recentChoices,
   selectService,
+  serviceOf,
   servicesFor,
   setupLine,
   unresolvedReason,
@@ -23,19 +26,34 @@ import {
   type ModelChoice,
   type ModelService,
 } from "./ai-choices.js";
-import { AiServicesScreen, openService } from "./ai-services.js";
+import { AiServicesScreen, openService, ServerScreen } from "./ai-services.js";
+import { askToDescribe, CAPTION_ROLE } from "./ai-descriptions.js";
+import { CHARGES, IMAGE_ROLE } from "./ai-images.js";
 import { privateExplanation, privateMark, serviceIcon } from "./ai-marks.js";
 import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
 import type { Icon } from "../../protocol/shapes.js";
-import type { Capability, ModelControl, ModelsOverview } from "./ai-schema.js";
+import type {
+  AssignmentDisplay,
+  Capability,
+  ModelControl,
+  ModelsOverview,
+  Preset,
+} from "./ai-schema.js";
 
 const FILTER_FROM = 8;
 
 /** Services offered before the owner asks for all of them. */
 const OFFERED = 3;
+
+/** Who runs the services that are named after a product. */
+const companies: Readonly<Record<string, string>> = {
+  anthropic: "Anthropic",
+  "claude-code": "Anthropic",
+  codex: "OpenAI",
+};
 
 /** Choosing the model for one kind of work: the service first, then one of its models. */
 export class CapabilityScreen extends Screen {
@@ -79,15 +97,26 @@ export class CapabilityScreen extends Screen {
     const follows = followsAgent(capability, overview);
     const chosen = follows ? undefined : current;
     const selected = selectService(services, this.#service, this.#role, overview);
+    const describes = (this.#ai.descriptions.state?.state ?? "off") !== "off";
     return ui.page(
       { title: words.title, subtitle: words.detail, icon: { symbol: words.symbol } },
       this.#work.card(),
       this.#current(capability, overview, current),
+      this.#role === IMAGE_ROLE &&
+        this.#ai.images.render(
+          overview.capabilities.some(({ role }) => role === CAPTION_ROLE),
+          describes,
+        ),
+      this.#role === CAPTION_ROLE && [
+        this.#ai.descriptions.render(),
+        // Until a model describes pictures, fetching older ones is offered with image search.
+        describes && this.#ai.images.older(true),
+      ],
       this.#recent(overview, services, current),
       this.#picker(services, selected, chosen),
       nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
       this.#fallback(capability, overview),
-      this.#more(overview),
+      capability.providers ? this.#offers(capability.providers, overview) : this.#more(overview),
     );
   }
 
@@ -118,7 +147,11 @@ export class CapabilityScreen extends Screen {
             subtitle:
               this.#role === "agent"
                 ? "Search keeps working; Omnesis won’t write answers."
-                : "This work is skipped.",
+                : this.#role === IMAGE_ROLE
+                  ? "Pictures are found by their text only. The small copies stay until you delete them."
+                  : this.#role === CAPTION_ROLE
+                    ? "If you turn this off, new pictures get no description. Descriptions already written stay."
+                    : "This work is skipped.",
             icon: { symbol: "off" },
             selected: false,
             onActivate: () => this.#useNone(),
@@ -149,7 +182,8 @@ export class CapabilityScreen extends Screen {
     if (!display?.configured) return this.#setup(overview, follows);
     const native = usesBuiltIn(this.#role, overview);
     const checkable = current && canCheck(this.#role, current.service, overview);
-    const provider = native ? BUILT_IN : providerName(display.providerLabel);
+    const server = native ? undefined : this.#server(overview, display);
+    const provider = native ? BUILT_IN : server?.name || providerName(display.providerLabel);
     const using = [plainName(display.modelName), provider].filter(Boolean).join(" · ");
     const starting = !display.available && this.#ai.starting(this.#role);
     const controls = this.#controls(overview);
@@ -168,6 +202,7 @@ export class CapabilityScreen extends Screen {
           message:
             [
               follows && `${USES_AGENT}.`,
+              server?.where,
               this.#answered && display.available && "It answered the check.",
               !display.available &&
                 !starting &&
@@ -192,6 +227,25 @@ export class CapabilityScreen extends Screen {
       ),
       controls.length > 0 && ui.group({ key: "controls" }, controls),
     ];
+  }
+
+  /** A server the owner added, by the name they gave it, and where it runs. */
+  #server(
+    overview: ModelsOverview,
+    display: AssignmentDisplay,
+  ): { name: string; where: string | undefined } | undefined {
+    const assignment = overview.inference.assignments[this.#role];
+    if (
+      !this.#app.library.imageUnderstanding ||
+      assignment?.kind !== "http" ||
+      display.providerId !== "http"
+    ) {
+      return undefined;
+    }
+    const name = assignment.backendKey ?? "";
+    const url = overview.inference.backends[name]?.url;
+    const host = isOnHost(url) ? "your library’s computer" : URL.parse(url ?? "")?.hostname;
+    return { name, where: host && `It runs on ${host}.` };
   }
 
   #setup(overview: ModelsOverview, follows: boolean): UiNode {
@@ -562,6 +616,40 @@ export class CapabilityScreen extends Screen {
     );
   }
 
+  /** The services for work that only certain ones can do, and a server of the owner's own. */
+  #offers(providers: readonly Preset[], overview: ModelsOverview): UiNode {
+    const connected = (service: AiService): void => this.#connected(service);
+    const server = (start?: { name: string; address: string }): void =>
+      this.#app.nav.push(new ServerScreen(this.#app, this.#ai, connected, start));
+    const offers = providers.flatMap((preset) => {
+      const service = serviceOf(`preset-${preset.id}`, overview);
+      return service && !service.connected ? [{ preset, service }] : [];
+    });
+    return ui.group(
+      { name: `model-services-${this.#role}`, title: "Add a service" },
+      offers.map(({ preset, service }) => {
+        const own = preset.kind === "local";
+        return ui.row({
+          name: `model-service-${this.#role}-${service.id}`,
+          title: own ? `Your own server (${service.name})` : service.name,
+          subtitle: service.detail,
+          icon: own ? { symbol: "server" } : serviceIcon(this.#ai, service),
+          onActivate: () =>
+            own
+              ? server({ name: preset.id, address: preset.defaultUrl ?? "" })
+              : openService(this.#app, this.#ai, service, connected),
+        });
+      }),
+      ui.row({
+        name: `model-connect-${this.#role}`,
+        title: "Other server",
+        subtitle: "Any server that embeds both pictures and words.",
+        icon: { symbol: "add" },
+        onActivate: () => server(),
+      }),
+    );
+  }
+
   /** Comes back from connecting a service with its models showing. */
   #connected(service: AiService): void {
     const { overview } = this.#ai;
@@ -584,6 +672,7 @@ export class CapabilityScreen extends Screen {
 
   async #choose(choice: ModelChoice, service: ModelService): Promise<void> {
     if (this.#work.busy) return;
+    if (this.#role === CAPTION_ROLE) return this.#describeWith(choice, service);
     if (!(await this.#agrees(choice, service))) return;
     const allow = this.#ai.needsPermission(choice);
     if (choice.download !== undefined) {
@@ -609,11 +698,52 @@ export class CapabilityScreen extends Screen {
     );
   }
 
+  /** The library tries the model on a test picture itself, and refuses one that can't read it. */
+  async #describeWith(choice: ModelChoice, service: ModelService): Promise<void> {
+    const answer = await askToDescribe(this.#app, {
+      model: choice.name,
+      recipient: choice.onHost ? undefined : this.#recipient(service),
+      state: this.#ai.descriptions.state,
+    });
+    if (!answer || this.disposed) return;
+    this.#answered = false;
+    let refusal: LibraryRefusal | undefined;
+    const settings = "describeExisting" in answer ? { imageCaptions: answer } : {};
+    await this.#work.run(choice.id, "Omnesis couldn’t change this model. Try again.", async () => {
+      try {
+        await this.#ai.use(this.#role, choice, settings);
+      } catch (error) {
+        if (!(error instanceof LibraryRefusal) || ![400, 422].includes(error.status)) throw error;
+        refusal = error;
+      }
+    });
+    if (refusal) {
+      this.#work.fail(`${choice.name} can’t describe pictures. Choose another model.`, refusal);
+    }
+  }
+
+  /** Who is sent the small copies when a service outside the library's computer reads them. */
+  #recipient(service: ModelService): string {
+    const company = companies[service.key];
+    if (company) return company;
+    const address = this.#ai.overview?.inference.backends[service.key]?.url;
+    return URL.parse(address ?? "")?.hostname || service.name;
+  }
+
   /** The owner learns who receives what before any model outside the library's computer is used. */
   async #agrees(choice: ModelChoice, service: ModelService): Promise<boolean> {
     const { nav } = this.#app;
     const again =
       "Omnesis prepares everything in your library again for this model. Search keeps working while it does.";
+    if (!choice.onHost && this.#role === IMAGE_ROLE) {
+      const recipient = this.#recipient(service);
+      return nav.confirm({
+        name: `model-role-confirm-${this.#role}`,
+        title: `Send small copies of your pictures to ${recipient}?`,
+        message: `${recipient} will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent. ${CHARGES} Other models you chose outside your library’s computer may also receive information.`,
+        action: "Send Copies and Use",
+      });
+    }
     if (!choice.onHost) {
       return nav.confirm({
         name: `model-role-confirm-${this.#role}`,

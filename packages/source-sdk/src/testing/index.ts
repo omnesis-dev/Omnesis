@@ -45,9 +45,11 @@ export {
   fakeSourceHost,
   fakeAnalytics,
   fakePreviewSink,
+  fakePictures,
   recordingLogger,
   type FakeAnalytics,
   type FakePreviewSink,
+  type FakePictures,
   type RecordedPreviewOffer,
   type FakeHostOptions,
   type RecordingLogger,
@@ -69,3 +71,5 @@ export {
 } from "./file-permissions.js";
 
 export { probeLoopbackCallbackPort, withLoopbackCallbackPort } from "./loopback-port.js";
+
+export { oddMails, type OddFile, type OddMail } from "./odd-mail.js";

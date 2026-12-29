@@ -20,7 +20,7 @@
 
 import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   getModelsOverview,
   saveModelBehavior,
@@ -61,13 +61,14 @@ import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
+import { localizeCapabilities } from "../lib/capability-text.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
-import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole } from "../lib/backend-options.js";
+import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, isImageRole, offersImageModels, httpModelSource } from "../lib/backend-options.js";
 import {
   ModelConfigModal,
   AddBackendModal,
@@ -82,6 +83,17 @@ import {
 import { ModelBehaviorEditor, modelBehaviorSummary } from "./model-behavior.js";
 import { ModelHealthWarnings, WarningTriangle } from "../components/model-health.js";
 import { noteAgentSettingPatch } from "../lib/note-agent.js";
+import { ImageSearchSection, remoteImageConfirmation } from "./image-search.js";
+import { ImageCaptionsSection, captionAssignment } from "./image-captions.js";
+import {
+  CAPTION_ROLE,
+  IMAGE_ROLE,
+  imageCaptionsProgressText,
+  imageCopiesRecipient,
+  imageSearchProgressText,
+  useImageCaptions,
+  useImageSearch,
+} from "../lib/image-search.js";
 import { DecisionCheckLine } from "./decision-models.js";
 import { assignedDecisionBackend, decisionWhere } from "../lib/decision-models.js";
 import {
@@ -97,7 +109,14 @@ import {
 
 /** Assignment kinds whose reasoning/behavior controls the portal can edit. */
 const BEHAVIOR_KINDS = ["http", "codex", "claude-code"];
-const NO_BEHAVIOR_ROLES = ["embedder", "transcriber", "ocr", "speech-to-speech"];
+const NO_BEHAVIOR_ROLES = [
+  "embedder",
+  "image-embedder",
+  "image-captioner",
+  "transcriber",
+  "ocr",
+  "speech-to-speech",
+];
 
 function hasBehaviorControls(role, assignment) {
   return BEHAVIOR_KINDS.includes(assignment?.kind) && !NO_BEHAVIOR_ROLES.includes(role);
@@ -119,6 +138,15 @@ export function localSetupText(setup, activeDownloads = []) {
   });
 }
 
+/**
+ * Which model does `role`, and where. The same model on another machine is
+ * another recipient, so the status of the pictures is read again for it.
+ */
+function assignmentKey(overview, role) {
+  const assignment = overview?.inference?.assignments?.[role];
+  return assignment ? `${assignment.backendKey}/${assignment.model}` : null;
+}
+
 // Older gateways only support Agent inheritance for the Watch compiler.
 function defaultsToAgent(cap) {
   return cap?.fallbackRole === "agent" || cap?.role === "watch-compiler";
@@ -130,7 +158,7 @@ function modelSourceLabel(cap, settings, assignment) {
   return t("settings.models.cap.agentUnavailable");
 }
 
-function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary, warning, setupText, onOpen }) {
+function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary, warning, setupText, progress, providerName, onOpen }) {
   // "on" → green tick; "warn" → configured but unavailable (needs attention);
   // "off" → not configured.
   const state = capabilityCardState(assignment);
@@ -161,7 +189,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
                 : html`<${ProviderIcon} providerId=${display.providerId} />`}
               ${display.modelName}
               ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
-              <span class="cap-card-provider">${display.providerLabel}</span>
+              <span class="cap-card-provider">${providerName ?? display.providerLabel}</span>
             </span>`
           : warn
           ? html`<span class="cap-card-state warn">${t("settings.models.needsAttention")}</span>`
@@ -169,6 +197,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
           ? html`<span class="cap-card-state cap-card-setup">${setupText}</span>`
           : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
         ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
+        ${enabled && progress ? html`<span class="cap-card-behavior">${progress}</span>` : null}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
@@ -176,7 +205,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
 }
 
 /** `children` sits at the start of the row that ends with the way to the backends. */
-export function CapabilityGrid({ overview, onConfigureBackends, children }) {
+export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = null, onConfigureBackends, children }) {
   const capabilities = overview.capabilities ?? [];
   const assignments = overview.inference.assignments;
   const displays = overview.assignmentDisplays ?? {};
@@ -194,6 +223,10 @@ export function CapabilityGrid({ overview, onConfigureBackends, children }) {
     behaviorSummary=${hasBehaviorControls(cap.role, assignments[cap.role])
       ? modelBehaviorSummary(settings[cap.role], controls[settings[cap.role]?.assignment]) : null}
     setupText=${localSetupText(overview.localSetup?.[cap.role], overview.activeDownloads)}
+    progress=${cap.role === IMAGE_ROLE
+      ? imageSearchProgressText(imageSearch)
+      : cap.role === CAPTION_ROLE ? imageCaptionsProgressText(imageCaptions) : null}
+    providerName=${offersImageModels(overview) && assignments[cap.role]?.kind === "http" ? httpModelSource(overview, assignments[cap.role], displays[cap.role]).name : null}
     onOpen=${() => open(cap.role)}
   />`;
 
@@ -638,7 +671,7 @@ function DecisionActiveStatus({ assignment, checks, onVerify }) {
   `;
 }
 
-export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker, onUseNative, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
+export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, decisionChecks, onOpenPicker, onUseNative, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
   const cap = capabilityFor(overview, role);
   const assignment = overview.inference.assignments[role];
   const display = overview.assignmentDisplays?.[role];
@@ -657,6 +690,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
     : null;
   // With nothing assigned, a model the Mac already has is one click away.
   const suggested = configured ? null : nativeRuntimesFor(overview, role).find((runtime) => runtime.available);
+  const httpSource = offersImageModels(overview) && assignment?.kind === "http" ? httpModelSource(overview, assignment, display) : null;
   const decisionLocation = assignment?.kind === "decision" ? decisionWhere(overview.inference.backends?.[assignment.backendKey]?.decision) : null;
 
   return html`
@@ -682,7 +716,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
                     ${display.modelName}
                     ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
                   </div>
-                  <div class="cap-detail-active-provider">${[display.providerLabel, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  <div class="cap-detail-active-provider">${[httpSource?.name ?? display.providerLabel, httpSource?.where ?? decisionLocation].filter(Boolean).join(" · ")}</div>
                   ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
                 </div>
               </div>
@@ -705,10 +739,22 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
         ${canClear ? html`<button class="btn-secondary" onClick=${onDisable}>${defaultsToAgent(cap) ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
+        ${canClear && role === CAPTION_ROLE ? html`<p class="cap-detail-desc">${t("settings.models.caption.disableBody")}</p>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
 
+      ${role === IMAGE_ROLE && imageSearch
+        ? html`<${ImageSearchSection}
+            imageSearch=${imageSearch}
+            assignmentReason=${assignment?.reason}
+            keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
+            describes=${isConfigured(overview.inference.assignments[CAPTION_ROLE])}
+          />`
+        : null}
+      ${role === CAPTION_ROLE && imageCaptions
+        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} assignmentReason=${assignment?.reason} />`
+        : null}
       ${role === "embedder"
         ? html`<div class="cap-detail-hint">${t("settings.models.cap.embedderHint")}</div>`
         : null}
@@ -911,7 +957,9 @@ export function resolveModelsSection(section, validRoles) {
 }
 
 export function ModelsView({ section, onModelsRefresh }) {
-  const [overview, setOverview] = useState(null);
+  const [served, setOverview] = useState(null);
+  const locale = getLocale();
+  const overview = useMemo(() => localizeCapabilities(served), [served, locale]);
   const [sys, setSys] = useState(null);
   const [error, setError] = useState(null);
   const [flash, setFlash] = useState(null);
@@ -938,6 +986,16 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   const validRoles = (overview?.capabilities ?? []).map((c) => c.role);
   const { view, role } = resolveModelsSection(section ?? null, validRoles);
+  const titleOf = (targetRole) => capabilityFor(overview, targetRole)?.title ?? targetRole;
+  const imageSearch = useImageSearch(
+    validRoles.includes(IMAGE_ROLE) && (view === "grid" || role === IMAGE_ROLE || role === CAPTION_ROLE),
+    assignmentKey(overview, IMAGE_ROLE),
+  );
+  const imageCaptions = useImageCaptions(
+    validRoles.includes(CAPTION_ROLE) && (view === "grid" || role === CAPTION_ROLE),
+    // A picture that arrives gets a description next.
+    `${assignmentKey(overview, CAPTION_ROLE)} ${imageSearch.status?.images}`,
+  );
   const visibleCodexRuntimeUpdate =
     codexRuntimeUpdate?.operation?.id === dismissedCodexOperation
       ? { ...codexRuntimeUpdate, operation: null }
@@ -1349,6 +1407,10 @@ export function ModelsView({ section, onModelsRefresh }) {
     });
   };
 
+  /** Ask in the shared dialog; resolves to whether the owner agreed. */
+  const confirmed = (question) =>
+    new Promise((resolve) => setConfirmState({ ...question, cancelLabel: t("settings.models.keyForm.cancel"), onConfirm: () => resolve(true), onCancel: () => resolve(false) }));
+
   const finishCloudConsent = (approved) => {
     const pending = cloudConsentRef.current;
     cloudConsentRef.current = null;
@@ -1358,7 +1420,23 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   const saveAssignment = async (targetRole, backendKey, model) => {
     const consent = remoteAssignmentConsent(overview, backendKey, model, targetRole);
-    if (consent && !await requestCloudConsent(consent)) return null;
+    if (targetRole === IMAGE_ROLE) {
+      // One question names what leaves: the small copies, and the permission when it is missing.
+      const recipient = imageCopiesRecipient(overview, backendKey);
+      if (recipient && !await confirmed(remoteImageConfirmation({ recipient, allowsRemote: !consent }))) return null;
+    } else if (targetRole === CAPTION_ROLE) {
+      const { question, configPatch } = captionAssignment({
+        status: imageCaptions.status,
+        model,
+        recipient: imageCopiesRecipient(overview, backendKey),
+        allowsRemote: !consent,
+      });
+      if (!await confirmed(question)) return null;
+      // The gateway shows the model a test picture before it answers.
+      setFlash({ kind: "success", message: t("settings.models.caption.checking", { model }) });
+      const patch = inferenceAssignmentPatch(targetRole, `${backendKey}/${model}`, !!consent);
+      return patchAdminConfig({ inference: { ...patch.inference, ...configPatch() } });
+    } else if (consent && !await requestCloudConsent(consent)) return null;
     return patchAdminConfig(inferenceAssignmentPatch(targetRole, `${backendKey}/${model}`, !!consent));
   };
 
@@ -1412,6 +1490,8 @@ export function ModelsView({ section, onModelsRefresh }) {
           flashOk(`Switching ${role} to ${model} — hard cutover; keyword-only search until ready.`);
         } else if (role === "embedder") {
           flashOk(`Switching ${role} to ${model} — search stays live, switches automatically when ready.`);
+        } else if (isImageRole(role)) {
+          flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: model }));
         } else {
           flashOk(`Switched ${role} to ${model} on "${backendKey}".`);
         }
@@ -1482,7 +1562,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     try {
       const res = await assignCapability(role, runtime.id);
       if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? t("settings.models.updateConfigError"));
-      else flashOk(t("settings.models.nowUses", { capability: capabilityFor(overview, role)?.title ?? role, name: runtime.name }));
+      else flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: runtime.name }));
       await refresh();
     } catch (e) {
       flashErr(e?.message ?? String(e));
@@ -1500,7 +1580,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignCodexModel = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "codex", model);
       if (!res) return false;
@@ -1518,7 +1598,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignClaudeCodeModel = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "claude-code", model);
       if (!res) return false;
@@ -1560,7 +1640,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignTypeSafe = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "typesafe", model);
       if (!res) return;
@@ -1637,15 +1717,18 @@ export function ModelsView({ section, onModelsRefresh }) {
   const onDisable = () => {
     const cap = capabilityFor(overview, role);
     const reset = defaultsToAgent(cap);
+    const pictures = { [IMAGE_ROLE]: "settings.models.image", [CAPTION_ROLE]: "settings.models.caption" }[role];
     setConfirmState({
-      title: reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
-      body: reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",
+      title: pictures ? t(`${pictures}.disableTitle`) : reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
+      body: pictures ? t(`${pictures}.disableBody`) : reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",
       confirmLabel: t(reset ? "settings.models.cap.useAgentModel" : "settings.models.cap.disable"),
+      cancelLabel: pictures ? t("settings.models.keyForm.cancel") : undefined,
       destructive: !reset,
       onConfirm: async () => {
         try {
           const res = await assignCapability(role, null);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
+          else if (pictures) flashOk(t(`${pictures}.disabled`));
           else flashOk(reset ? t("settings.models.cap.resetSuccess") : `Disabled ${role}.`);
           await refresh();
         } catch (e) {
@@ -1711,6 +1794,8 @@ export function ModelsView({ section, onModelsRefresh }) {
       ${view === "grid"
         ? html`<${CapabilityGrid}
             overview=${overview}
+            imageSearch=${imageSearch.status}
+            imageCaptions=${imageCaptions.status}
             onConfigureBackends=${() => navigate("/portal/settings/models/backends")}
           >
             <div class="models-cloud-control">
@@ -1756,6 +1841,8 @@ export function ModelsView({ section, onModelsRefresh }) {
         ? html`<${CapabilityDetail}
             role=${role}
             overview=${overview}
+            imageSearch=${imageSearch}
+            imageCaptions=${imageCaptions}
             onOpenPicker=${() => setShowPicker(true)}
             onUseNative=${pickNative}
             onAddBackend=${() => setShowAddBackend(true)}
@@ -1808,7 +1895,7 @@ export function ModelsView({ section, onModelsRefresh }) {
       ${showPicker && role
         ? html`<${ModelConfigModal}
             role=${role}
-            capTitle=${capabilityFor(overview, role)?.title ?? role}
+            capTitle=${titleOf(role)}
             overview=${overview}
             sys=${sys}
             codexLoginFlow=${codexLoginFlow}
@@ -1879,7 +1966,11 @@ export function ModelsView({ section, onModelsRefresh }) {
         destructive=${!!confirmState?.destructive}
         secondaryLabel=${confirmState?.secondaryLabel ?? null}
         secondaryDestructive=${!!confirmState?.secondaryDestructive}
-        onCancel=${() => setConfirmState(null)}
+        cancelLabel=${confirmState?.cancelLabel}
+        onCancel=${() => {
+          confirmState?.onCancel?.();
+          setConfirmState(null);
+        }}
         onConfirm=${async () => {
           const fn = confirmState?.onConfirm;
           setConfirmState(null);

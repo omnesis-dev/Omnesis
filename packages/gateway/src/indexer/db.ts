@@ -23,6 +23,7 @@ import {
   deleteFilterCopySource,
 } from "./filter-copy.js";
 import { withScanPageCache } from "./scan-page-cache.js";
+import type { IndexableDocument } from "./types.js";
 
 const log = createLogger("indexer:db");
 
@@ -32,6 +33,20 @@ const log = createLogger("indexer:db");
  * would need a full reindex.
  */
 export const EMBEDDING_DIM = 768;
+
+/**
+ * Stored as the relevance of a document its source marked low-signal, unless
+ * the source scored it. Below the 0–1 range sources use, so search can tell
+ * it from a score.
+ */
+export const LOW_SIGNAL_RELEVANCE = -1;
+
+export function indexedRelevance(metadata: {
+  relevanceScore?: number;
+  lowSignal?: boolean;
+}): number | undefined {
+  return metadata.relevanceScore ?? (metadata.lowSignal ? LOW_SIGNAL_RELEVANCE : undefined);
+}
 
 export interface IndexedDocumentRow {
   document_id: string;
@@ -179,6 +194,10 @@ export function createIndexDatabase(path: string, opts: OpenIndexDbOptions = {})
       UNIQUE(document_id, chunk_index)
     )
   `);
+  // 1 for a chunk that holds a picture's description rather than the document's
+  // own text. The chunk is stored without a label, which would make its words
+  // match every description; whoever shows the text adds it.
+  ensureColumn(db, "chunks", "is_caption", "is_caption INTEGER NOT NULL DEFAULT 0");
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_chunks_source ON chunks(source_id)");
@@ -342,8 +361,8 @@ export function createIndexDatabase(path: string, opts: OpenIndexDbOptions = {})
     "event_indexed_at",
     "event_indexed_at TEXT NOT NULL DEFAULT ''",
   );
-  // The item cuts a document was chunked at (see `itemCutsKey`), '' for a
-  // document chunked by its type's ordinary rules.
+  // What besides its body a document was chunked from (see `chunkingKey`), ''
+  // for a document chunked by its type's ordinary rules alone.
   ensureColumn(db, "indexed_documents", "item_cuts", "item_cuts TEXT NOT NULL DEFAULT ''");
   db.exec("UPDATE indexed_documents SET event_indexed_at = indexed_at WHERE event_indexed_at = ''");
   db.exec(
@@ -1444,18 +1463,23 @@ export interface IndexedDocumentState {
    * callers must conservatively re-embed.
    */
   embeddingPreamble: string | null;
-  /** The item cuts the stored chunks were made at; see {@link itemCutsKey}. */
+  /** What besides the body the stored chunks were made from; see {@link chunkingKey}. */
   itemCuts: string;
 }
 
 /**
- * A short, stable key for where a document's items start, '' for none. The
- * index records it beside each document, so a layout that moves the cuts of
- * an unchanged body is recognisable without comparing the offsets themselves.
+ * A short, stable key for what besides its stored body a document's chunks are
+ * made from: where its items start and the description of its picture. '' when
+ * it has neither. The index records it beside each document, so chunks that no
+ * longer match an unchanged body are recognisable without reading them.
  */
-export function itemCutsKey(itemStarts: readonly number[] | undefined): string {
-  if (!itemStarts || itemStarts.length === 0) return "";
-  return createHash("sha256").update(itemStarts.join(",")).digest("hex").slice(0, 32);
+export function chunkingKey(doc: Pick<IndexableDocument, "itemStarts" | "caption">): string {
+  const { itemStarts, caption } = doc;
+  const cuts = itemStarts?.join(",") ?? "";
+  if (cuts === "" && !caption) return "";
+  const hash = createHash("sha256").update(cuts);
+  if (caption) hash.update(`\n${caption.text}`);
+  return hash.digest("hex").slice(0, 32);
 }
 
 export function getIndexedDocumentStates(
@@ -1631,6 +1655,8 @@ export interface ChunkUpsertInput {
   author?: string;
   tags?: string[];
   relevanceScore?: number;
+  /** See {@link Chunk.isCaption}. */
+  isCaption?: true;
 }
 
 function embeddingBlob(v: Float32Array): Buffer {
@@ -1733,8 +1759,8 @@ export function upsertChunks(
   options?: IndexWriteOptions,
 ): void {
   const upsertChunk = db.prepare(`
-    INSERT INTO chunks (id, document_id, chunk_index, content, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score, embedding)
-    VALUES ($id, $document_id, $chunk_index, $content, $source_id, $document_type, $title, $source_url, $source_created_at, $author, $tags, $relevance_score, $embedding)
+    INSERT INTO chunks (id, document_id, chunk_index, content, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score, embedding, is_caption)
+    VALUES ($id, $document_id, $chunk_index, $content, $source_id, $document_type, $title, $source_url, $source_created_at, $author, $tags, $relevance_score, $embedding, $is_caption)
     ON CONFLICT(document_id, chunk_index) DO UPDATE SET
       id = excluded.id,
       content = excluded.content,
@@ -1746,7 +1772,8 @@ export function upsertChunks(
       author = excluded.author,
       tags = excluded.tags,
       relevance_score = excluded.relevance_score,
-      embedding = excluded.embedding
+      embedding = excluded.embedding,
+      is_caption = excluded.is_caption
   `);
   const getRowId = options?.usearch
     ? db.prepare<[string, number], { rowid: number }>(
@@ -1770,6 +1797,7 @@ export function upsertChunks(
         tags: c.tags ? JSON.stringify(c.tags) : null,
         relevance_score: c.relevanceScore ?? null,
         embedding: c.embedding === null ? null : embeddingBlob(c.embedding),
+        is_caption: c.isCaption ? 1 : 0,
       });
 
       if (options?.usearch && getRowId && c.embedding) {

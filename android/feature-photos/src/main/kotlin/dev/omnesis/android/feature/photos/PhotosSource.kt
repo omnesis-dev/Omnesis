@@ -120,6 +120,16 @@ class PhotosSource(
         ids
     }
 
+    /** Every photo this phone may read right now, newest first, without opening any of them. */
+    suspend fun newestFirst(): List<PhotoAssetRef> = withContext(Dispatchers.IO) {
+        query(
+            selection = null,
+            selectionArgs = emptyArray(),
+            sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC",
+            limit = null,
+        )
+    }
+
     private suspend fun syncNewArrivals(
         cursor: PhotosCursor,
         pageLimit: Int,
@@ -343,10 +353,10 @@ class PhotosSource(
     }
 
     private fun query(
-        selection: String,
+        selection: String?,
         selectionArgs: Array<String>,
         sortOrder: String,
-        limit: Int,
+        limit: Int?,
     ): List<PhotoAssetRef> {
         val refs = mutableListOf<PhotoAssetRef>()
         // The real on-device MediaProvider validates the legacy `sortOrder`
@@ -359,7 +369,7 @@ class PhotosSource(
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
             putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, sortOrder)
-            putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+            limit?.let { putInt(ContentResolver.QUERY_ARG_LIMIT, it) }
         }
         resolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,

@@ -119,6 +119,13 @@ class SourceCatalog @Inject constructor() {
             ?: type
     }
 
+    /** The account a source id names, or null for a source that has none. */
+    fun account(sourceId: String): String? = sourceId.substringAfter(':', "").takeIf { it.isNotBlank() && it != "local" }
+
+    /** A source named on its own, where two accounts of one type could be meant: "Gmail (owner@example.com)". */
+    fun fullLabel(sourceId: String): String =
+        account(sourceId)?.let { "${familyLabel(sourceId)} ($it)" } ?: familyLabel(sourceId)
+
     fun isExperimental(sourceId: String): Boolean = descriptorsByType[typeOf(sourceId)]?.experimental == true
 
     /** The provider the source's type belongs to, null when its descriptor is not loaded. */

@@ -76,4 +76,6 @@ data class ShareResult(
     val enrich: LinkDepth? = null,
     val size: Long? = null,
     val refreshState: String? = null,
+    /** The small copy the gateway keeps of a shared picture. */
+    @Serializable(with = DocumentPreviewSerializer::class) val preview: DocumentPreview? = null,
 )

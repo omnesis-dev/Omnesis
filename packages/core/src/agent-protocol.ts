@@ -81,6 +81,8 @@ export const breadcrumbSchema = z.object({
   edge: z.string().min(1),
   /** Native-app deep link for the neighbour, when the source published one. */
   appUrl: z.string().optional(),
+  /** The start of what an AI model wrote of the neighbour's picture, labelled as such. */
+  imageDescription: z.string().optional(),
 });
 export type Breadcrumb = z.infer<typeof breadcrumbSchema>;
 
@@ -142,6 +144,8 @@ export const searchProvenanceSchema = z.object({
             date: z.string().max(40).optional(),
             /** The document's type (`email`, `attachment`, `event`, …), so a trail reads without fetching. */
             type: z.string().max(64).optional(),
+            /** The start of what an AI model wrote of the document's picture, labelled as such. */
+            imageDescription: z.string().max(240).optional(),
           }),
         )
         .max(64),
@@ -327,6 +331,16 @@ export const docRefSchema = z.object({
    * the public /search route). Absent ⇒ treat as 0.
    */
   refCount: z.number().int().nonnegative().optional(),
+  /** Set on a search hit whose picture itself matched the query, whatever its text says. */
+  imageMatch: z.literal(true).optional(),
+  /**
+   * What an AI model wrote of the document's picture, opening with the label
+   * that says so (`CAPTION_LABEL`), for the agent to know what a picture shows
+   * without reading it. The whole description on a search hit whose `snippet`
+   * does not already show it; its start on a linked document. Never on the
+   * public /search route.
+   */
+  imageDescription: z.string().optional(),
   /**
    * Up to a few 1-hop graph neighbours, auto-attached to the top search hits
    * so the most valuable adjacent document arrives whether or not the agent
@@ -427,6 +441,8 @@ export const trailEventDocSchema = z.object({
   appUrl: z.string().optional(),
   documentType: z.string().optional(),
   mimeType: z.string().optional(),
+  /** The start of what an AI model wrote of the document's picture, labelled as such. */
+  imageDescription: z.string().optional(),
 });
 export type TrailEventDoc = z.infer<typeof trailEventDocSchema>;
 
@@ -592,6 +608,8 @@ const searchResultsResult = z.object({
   durationMs: z.number().nonnegative(),
   candidates: z.number().nonnegative().optional(),
   coverage: retrievalCoverageSchema.optional(),
+  /** What the model needs to know to read these results, when anything. */
+  note: z.string().optional(),
   results: z.array(docRefSchema),
 });
 
@@ -607,6 +625,8 @@ export const docBodySchema = z
     sourceId: z.string().min(1).optional(),
     title: z.string().optional(),
     content: z.string().optional(),
+    /** What an AI model says the picture shows, when the document is one. */
+    caption: z.object({ text: z.string(), model: z.string(), createdAt: z.string() }).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     sourceCreatedAt: z.string().optional(),
     sourceUpdatedAt: z.string().optional(),

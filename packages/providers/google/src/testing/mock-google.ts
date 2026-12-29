@@ -123,6 +123,7 @@ export function createGmailSource(
     dataCutoff?: string;
     attachmentConfig?: import("@omnesis/core").AttachmentExtractionConfig;
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
+    pictures?: import("@omnesis/source-sdk").SourcePictures;
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
     indexDrafts?: boolean;
@@ -139,6 +140,7 @@ export function createGmailSource(
     isTranscriptionVocabularyEnabled: opts?.isTranscriptionVocabularyEnabled,
     attachmentConfig: opts?.attachmentConfig,
     extractAttachment: opts?.extractAttachment,
+    pictures: opts?.pictures,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
     indexDrafts: opts?.indexDrafts,
     now: opts?.now,
@@ -351,6 +353,7 @@ export function createDriveSource(
     dataCutoff?: string;
     attachmentConfig?: import("@omnesis/core").AttachmentExtractionConfig;
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
+    pictures?: import("@omnesis/source-sdk").SourcePictures;
     pageDocumentBytes?: number;
   },
 ): GoogleDriveSource {
@@ -358,6 +361,7 @@ export function createDriveSource(
   const source = new GoogleDriveSource({} as any, accountId, opts?.dataCutoff, {
     attachmentConfig: opts?.attachmentConfig,
     extractAttachment: opts?.extractAttachment,
+    pictures: opts?.pictures,
     pageDocumentBytes: opts?.pageDocumentBytes,
   });
   Object.defineProperty(source, "drive", {

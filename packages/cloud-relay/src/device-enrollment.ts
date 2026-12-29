@@ -283,6 +283,33 @@ export function enrollmentSignatureTranscript(input: {
 }
 
 /**
+ * What a computer signs to bring its collector in with its own request: the collector's name and
+ * device key, under the same request, gateway key and challenge. Both keys sign it, so neither can
+ * be paired with a device that did not agree to it.
+ */
+export function companionEnrollmentTranscript(input: {
+  requestId: string;
+  gatewaySpkiFingerprint: string;
+  challenge: string;
+  devicePublicKey: string;
+  companionName: string;
+  companionPublicKey: string;
+}): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "omnesis-companion-enrollment-v1",
+      input.requestId,
+      input.gatewaySpkiFingerprint,
+      input.challenge,
+      deviceKeyThumbprint(input.devicePublicKey),
+      "collector",
+      hex(input.companionName),
+      deviceKeyThumbprint(input.companionPublicKey),
+    ]),
+  );
+}
+
+/**
  * What the device that asked to join signs when it approves its own held request with the owner's
  * passkey: only the browser holding the request's device key can approve that request this way, so
  * a link to approve someone else's request is useless in it.

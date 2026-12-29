@@ -190,6 +190,15 @@ final class SourceAdminOptionsTests: XCTestCase {
             said(.init(mode: "from-scratch", scope: "stream", deviceIds: ["travel"])),
             "Resync sent to travel-laptop; its contribution was removed first"
         )
+        // One kind of content read on its own waits for the sync in progress.
+        XCTAssertEqual(
+            said(.init(mode: "in-place", skipped: ["travel"], content: "pictures", narrow: true)),
+            "Resync queued; it starts on travel-laptop once the sync in progress ends; nothing was deleted"
+        )
+        XCTAssertEqual(
+            said(.init(mode: "in-place", skipped: ["travel"], content: "pdfs", narrow: false)),
+            "Resync skipped; travel-laptop was already syncing; nothing was deleted"
+        )
     }
 
     func testCaptureDomain() {

@@ -41,6 +41,8 @@ const deviceRequest = z.looseObject({
   rememberByDefault: z.boolean().nullish(),
   otherGoogleAccount: z.boolean().nullish(),
   revokedDevice: z.boolean().nullish(),
+  /** The collector on the same computer, which the one approval lets in as well. */
+  companion: z.looseObject({ kind: z.string(), name: z.string() }).nullish(),
 });
 const joinRequest = z.looseObject({
   id: z.string(),
@@ -108,7 +110,9 @@ const topicOf: { readonly [K in WaitingKind]: Topic } = {
 
 const libraryStatus = z.looseObject({
   tailscaleEmbed: z.boolean().nullish(),
-  lab: z.looseObject({ watches: z.boolean().nullish() }).nullish(),
+  lab: z
+    .looseObject({ watches: z.boolean().nullish(), imageUnderstanding: z.boolean().nullish() })
+    .nullish(),
   capabilities: z.record(z.string(), z.unknown()).nullish(),
 });
 
@@ -116,10 +120,16 @@ const libraryStatus = z.looseObject({
 export interface LibraryFeatures {
   readonly tailscale: boolean;
   readonly watches: boolean;
+  readonly imageUnderstanding: boolean;
   has(capability: string): boolean;
 }
 
-const noFeatures: LibraryFeatures = { tailscale: false, watches: false, has: () => false };
+const noFeatures: LibraryFeatures = {
+  tailscale: false,
+  watches: false,
+  imageUnderstanding: false,
+  has: () => false,
+};
 
 const POLL_WAITING_MS = 5_000;
 const POLL_IDLE_MS = 30_000;
@@ -267,6 +277,8 @@ export class Approvals extends Model {
         requestId: shown.requestId,
         approve,
         ...(approve && trustSignIn !== undefined ? { trustSignIn } : {}),
+        // The page said that its collector joins as well.
+        ...(approve && shown.companion ? { companion: true } : {}),
       },
     };
     await this.#decide("devices", `device:${shown.requestId}`, () =>
@@ -482,6 +494,7 @@ export class Approvals extends Model {
       this.#features = {
         tailscale: status.tailscaleEmbed === true,
         watches: status.lab?.watches === true,
+        imageUnderstanding: status.lab?.imageUnderstanding === true,
         has: (capability) => Object.hasOwn(capabilities, capability),
       };
     } catch (error) {
@@ -523,7 +536,8 @@ const sameDevice = (now: DeviceRequest, shown: DeviceRequest): boolean =>
       "canTrustSignIn",
       "revokedDevice",
     ] as const
-  ).every((field) => (now[field] ?? undefined) === (shown[field] ?? undefined));
+  ).every((field) => (now[field] ?? undefined) === (shown[field] ?? undefined)) &&
+  now.companion?.name === shown.companion?.name;
 
 /** A request under the key it waits by. */
 export function item<K extends WaitingKind>(

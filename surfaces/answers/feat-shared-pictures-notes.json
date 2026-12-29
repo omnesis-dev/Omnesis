@@ -1,0 +1,7 @@
+{
+  "journeys": ["notes"],
+  "owed": {
+    "macos": "Show the small copy of a shared picture on its row, once desktop note history lists the shared items of a note. The portal (shared-items.js) and both phones show it in place of the file icon.",
+    "linux-windows": "Show the small copy of a shared picture on its row, once desktop note history lists the shared items of a note. The portal (shared-items.js) and both phones show it in place of the file icon."
+  }
+}

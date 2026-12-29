@@ -397,6 +397,7 @@ export function mapChat(
         occurredAt: message.at,
         ...(sourceUrl ? { sourceUrl } : {}),
         description: `${noun} sent by ${sender} on ${message.at.slice(0, 10)} at ${message.at.slice(11, 16)}`,
+        keepRoles: true,
       });
     }),
   );

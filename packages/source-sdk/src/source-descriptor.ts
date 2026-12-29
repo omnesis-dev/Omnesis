@@ -9,7 +9,13 @@ import {
 import { SETTING_CHANGES, type SettingChange, type SettingSpec } from "./config-schema.js";
 import { isDrivenByHost, type ExecutionMode } from "./execution-mode.js";
 import type { SourcePermissionDeclaration, SourcePermissionRequirement } from "./permissions.js";
-import type { AccountId, SourceType, ProviderType, DeviceKind } from "@omnesis/types";
+import type {
+  AccountId,
+  DeviceKind,
+  ProviderType,
+  ResyncContentSupport,
+  SourceType,
+} from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
 import type {
@@ -601,8 +607,14 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
   /** See `SourceDefinition.documentPreviews`. */
   documentPreviews?: boolean;
 
+  /** See `SourceDefinition.pictureCopies`. */
+  pictureCopies?: boolean;
+
   /** See `SourceDefinition.readsAttachments`. */
   readsAttachments?: boolean;
+
+  /** What a resync of the source can be limited to; see `resyncContentsOf`. */
+  resyncContents?: readonly ResyncContentSupport[];
 
   /** See `SourceDefinition.maxAgeApplies`. */
   maxAgeApplies?: boolean;
@@ -792,12 +804,20 @@ export interface SerializedDescriptor {
    */
   documentPreviews?: boolean;
   /**
+   * Present and true only for a source that keeps small copies of the pictures
+   * it finds, which counts while Image Understanding is on. See
+   * `SourceDefinition.pictureCopies`.
+   */
+  pictureCopies?: boolean;
+  /**
    * Whether the source reads attachments, so the attachment settings apply to
    * it. A collector that speaks the settings contract always sends it; one
    * that predates it does not, and the attachment settings are then offered
    * as they always were. See `SourceDefinition.readsAttachments`.
    */
   readsAttachments?: boolean;
+  /** What a resync of the source can be limited to; absent when nothing. */
+  resyncContents?: readonly ResyncContentSupport[];
   /** Present and false only for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
   maxAgeApplies?: boolean;
   /** See `SourceDescriptor.defaultSyncInterval`. */
@@ -900,7 +920,9 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     widgetOrigins: d.widgetOrigins,
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
+    ...(d.pictureCopies === true ? { pictureCopies: true } : {}),
     readsAttachments: d.readsAttachments === true,
+    ...(d.resyncContents?.length ? { resyncContents: d.resyncContents } : {}),
     ...(d.maxAgeApplies === false ? { maxAgeApplies: false } : {}),
     ...(d.defaultSyncInterval ? { defaultSyncInterval: d.defaultSyncInterval } : {}),
     singleInstance: d.singleInstance ?? false,

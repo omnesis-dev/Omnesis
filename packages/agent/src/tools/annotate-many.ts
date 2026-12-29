@@ -12,25 +12,26 @@
 import { z } from "zod";
 
 import { runBatch, BATCH_MAX_ITEMS, type BatchChild } from "./batch.js";
-import { annotateArgsSchema, createAnnotateTool, type AnnotateToolDeps } from "./annotate.js";
+import { annotateSchema, createAnnotateTool, type AnnotateToolDeps } from "./annotate.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 
 export function createAnnotateManyTool(deps: AnnotateToolDeps): ToolHandle {
   const singular = createAnnotateTool(deps);
-  const schema = z.object({
-    annotations: z
-      .array(annotateArgsSchema)
-      .min(1)
-      .max(BATCH_MAX_ITEMS)
-      .describe(
-        "One or more documents to cite at once. Batch every citation for this " +
-          "answer into a single call rather than annotating one at a time. Each " +
-          "entry takes the same fields as a single annotate (documentId, " +
-          "optional quote/quoteAuthor/note).",
-      ),
-  });
+  const schema = () =>
+    z.object({
+      annotations: z
+        .array(annotateSchema(deps.imageUnderstanding))
+        .min(1)
+        .max(BATCH_MAX_ITEMS)
+        .describe(
+          "One or more documents to cite at once. Batch every citation for this " +
+            "answer into a single call rather than annotating one at a time. Each " +
+            "entry takes the same fields as a single annotate (documentId, " +
+            "optional quote/quoteAuthor/note).",
+        ),
+    });
   return {
     name: "annotate_many",
     description:
@@ -42,14 +43,16 @@ export function createAnnotateManyTool(deps: AnnotateToolDeps): ToolHandle {
       (deps.port.requiresCitationRead
         ? " Cite only current documents explicitly fetched this turn. Batch unread IDs with fetch_many first; a fetched wiki can be cited directly without opening every source. Partial body reads require an exact quote from the observed span. A citation records observation, not semantic verification."
         : ""),
-    schema,
+    get schema() {
+      return schema();
+    },
     summarize(args: unknown): string | undefined {
       const a = (args as { annotations?: unknown[] } | null)?.annotations;
       if (!Array.isArray(a) || a.length === 0) return undefined;
       return a.length === 1 ? singular.summarize?.(a[0]) : `${a.length} citations`;
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-      const parsed = schema.safeParse(rawArgs);
+      const parsed = schema().safeParse(rawArgs);
       if (!parsed.success) {
         return {
           kind: "error",
