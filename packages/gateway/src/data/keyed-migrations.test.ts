@@ -176,6 +176,8 @@ describe("the keyed migration list", () => {
       db.exec(`
         DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-source-support';
         DROP INDEX knowledge_source_support;
+        DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-brief-pages';
+        DROP INDEX knowledge_brief_pages;
         DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-answer-source-seeks';
         DROP INDEX knowledge_answer_routes;
         CREATE INDEX knowledge_answer_routes
@@ -187,6 +189,7 @@ describe("the keyed migration list", () => {
       expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
       expect(appliedKeys(db)).toContain("2026-12-28-knowledge-answer-source-seeks");
       expect(appliedKeys(db)).toContain("2026-12-28-knowledge-source-support");
+      expect(appliedKeys(db)).toContain("2026-12-29-knowledge-brief-pages");
     } finally {
       db.close();
     }

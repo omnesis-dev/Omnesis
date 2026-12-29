@@ -1335,7 +1335,14 @@ runs out, the current body takes precedence over a timing calculation
 or an older link. A removed link confers no citation receipt.
 
 The reader considers up to 16 pages, including term matches and pages
-reached through the newest 40 original document timestamps per horizon.
+reached through the newest 40 document timestamps per horizon. A timestamp
+can belong to a wiki projection or an unrelated document. Within these
+bounded lookups, historical and withdrawn pages do not consume a term-match
+or supporting-page slot. A cue pending refresh cannot suggest a page, but
+direct evidence can still lead to it.
+The edit-time lookup uses a separate index of eligible page IDs and edit
+times. Even a large import of historical pages cannot push an active page
+out of this lookup. Sixteen newer eligible pages still can.
 The two date searches alternate so a crowded day need not hide the week.
 Candidate links and matched titles carry no answer authority. The worker
 checks page visibility before spending its verification budget. A summary

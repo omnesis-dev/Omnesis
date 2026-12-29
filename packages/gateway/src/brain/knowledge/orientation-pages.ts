@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { rankPageCues } from "./page-directory.js";
+import { availableWiki } from "./orientation-index.js";
 import type { OrientationWindow } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
@@ -33,8 +34,9 @@ function supportingClaims(db: Database.Database, w: OrientationWindow, check: ()
     SELECT node_id id,claim_id claim FROM knowledge_dependencies INDEXED BY knowledge_source_support
     WHERE target_kind='source' AND relation='supports' AND target_id=? ORDER BY rowid DESC LIMIT 4`);
   const wiki = db.prepare<[string]>(
-    "SELECT 1 FROM knowledge_nodes WHERE id=? AND kind='wiki' AND validity='current'",
+    `SELECT 1 FROM knowledge_nodes WHERE id=? AND validity='current' AND ${availableWiki}`,
   );
+  const skipped = new Set<string>();
   function window(from: number, to: number) {
     if (from >= to) return [];
     check();
@@ -44,7 +46,11 @@ function supportingClaims(db: Database.Database, w: OrientationWindow, check: ()
       for (const { id, claim } of uses.all(row.id)) {
         let selected = found.get(id);
         if (!selected) {
-          if (found.size >= PAGE_LIMIT || !wiki.get(id)) continue;
+          if (found.size >= PAGE_LIMIT || skipped.has(id)) continue;
+          if (!wiki.get(id)) {
+            skipped.add(id);
+            continue;
+          }
           selected = new Set();
           found.set(id, selected);
         }
@@ -69,35 +75,28 @@ function supportingClaims(db: Database.Database, w: OrientationWindow, check: ()
 /** All routes are internal candidates. A cue pending refresh has no
  * authority even as a lead. Never raise the page or proof budget. */
 export function orientationPages(db: Database.Database, w: OrientationWindow, check: () => void) {
+  // A batch of archive edits can displace both the original timestamps
+  // and the ordinary recency window. Seek within eligible pages only.
   const recent = db
     .prepare<[], { id: string }>(
-      `SELECT id FROM knowledge_nodes INDEXED BY knowledge_wiki_recency
-    WHERE kind='wiki' ORDER BY updated_at DESC,id LIMIT ${PAGE_LIMIT}`,
+      `SELECT id FROM knowledge_nodes INDEXED BY knowledge_brief_pages
+    WHERE ${availableWiki} ORDER BY updated_at DESC,id LIMIT ${PAGE_LIMIT}`,
     )
     .all()
     .map(({ id }) => id);
   if (!recent.length) return [];
   const queries = w.query ? rankPageCues(db, w.query.slice(0, 1024), [], check) : [];
   const current = db.prepare<[string]>(`
-    SELECT 1 FROM knowledge_nodes n WHERE id=? AND kind='wiki' AND validity='current'
-    AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)
-    AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1`);
+    SELECT 1 FROM knowledge_nodes n WHERE id=? AND validity='current' AND ${availableWiki}
+    AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)`);
   const cued = queries.filter((id) => current.get(id)).slice(0, 4);
   const supporting = supportingClaims(db, w, check);
   // Keep ordinary recency order on a small library. Reserve space on a
   // busy one for evidence that has not caused a recent page edit.
   const additional = [...supporting.keys()].filter((id) => !recent.includes(id)).slice(0, 8);
-  // Check only the bounded shortlist. A page kept for history remains
-  // deliberately retrievable without announcing its claims as current.
-  const historical = db.prepare<[string]>(
-    "SELECT 1 FROM knowledge_nodes WHERE id=? AND json_extract(metadata_json,'$.activity')='historical'",
-  );
-  return [...new Set([...cued, ...additional, ...recent])]
-    .filter((id) => !historical.get(id))
-    .slice(0, PAGE_LIMIT)
-    .map((id) => ({
-      id,
-      hints: supporting.get(id) ?? new Set<string>(),
-      cued: cued.includes(id),
-    }));
+  return [...new Set([...cued, ...additional, ...recent])].slice(0, PAGE_LIMIT).map((id) => ({
+    id,
+    hints: supporting.get(id) ?? new Set<string>(),
+    cued: cued.includes(id),
+  }));
 }

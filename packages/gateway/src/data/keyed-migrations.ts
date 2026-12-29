@@ -23,7 +23,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { createOrientationDeadlineIndex } from "../brain/knowledge/orientation-index.js";
+import {
+  createOrientationDeadlineIndex,
+  createOrientationPageIndex,
+} from "../brain/knowledge/orientation-index.js";
 import {
   createKnowledgeSourceSupportIndex,
   migrateKnowledgeAnswerRoutes,
@@ -548,6 +551,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
           END`);
       }
     },
+  },
+  {
+    key: "2026-12-29-knowledge-brief-pages",
+    description: "Seek recent wiki pages eligible for owner highlights across archive edits",
+    invalidatesSourceCursors: false,
+    up: createOrientationPageIndex,
   },
 ];
 

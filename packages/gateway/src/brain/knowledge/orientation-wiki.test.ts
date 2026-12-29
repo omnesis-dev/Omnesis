@@ -24,7 +24,7 @@ import {
   prepareKnowledgeEvidenceRevision,
 } from "./storage-source-fence.js";
 import { registerKnowledgeEvidence } from "./storage-evidence.js";
-import { ledgerScans, recordStatements } from "./test-utils.js";
+import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import type Database from "better-sqlite3";
 import type { KnowledgeClaimState } from "./types.js";
 
@@ -286,6 +286,62 @@ function buryPage() {
   original("old", "2026-05-08T09:00:00Z", statement);
   for (let n = 0; n < 18; n++) page("earlier_" + n, ["source:old"]);
 }
+
+function archivePages(count: number) {
+  const mark = db.prepare(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','historical') WHERE id=?",
+  );
+  for (let n = 0; n < count; n++) {
+    const id = "archive_" + n;
+    original(id, "2026-07-08T14:20:17Z");
+    page(id, ["source:" + id]);
+    mark.run(id);
+  }
+}
+
+it("does not spend the week's evidence slots on historical pages", () => {
+  original("bulletin", earlier);
+  page("west_notice", ["source:bulletin"]);
+  archivePages(16);
+  buryPage();
+  expect(read().map((item) => item.refs)).toEqual([["wiki:west_notice", "source:bulletin"]]);
+  expect(read(["fixture:bulletin"])).toEqual([]);
+});
+
+it("finds a current note when an archive import fills both the edit and timestamp windows", () => {
+  original("bulletin", recent);
+  page("west_notice", ["source:bulletin"]);
+  // These mirrors were created today, later than the original notice.
+  archivePages(42);
+  const recording = recordStatements(db);
+  try {
+    expect(read().map((item) => item.refs)).toEqual([["wiki:west_notice", "source:bulletin"]]);
+  } finally {
+    recording.stop();
+  }
+  const lookup = [...recording.statements].find(([sql]) => sql.includes("knowledge_brief_pages"));
+  expect(lookup?.[0]).toMatch(/LIMIT 16\b/);
+  const plan = queryPlan(db, ...lookup!);
+  expect(plan).toContainEqual(expect.stringContaining("INDEX knowledge_brief_pages"));
+  expect(plan.join(" ")).not.toContain("TEMP B-TREE");
+  db.prepare(
+    "UPDATE knowledge_nodes SET fields_json=json_set(fields_json,'$.withdrawn',1) WHERE id='west_notice'",
+  ).run();
+  expect(read()).toEqual([]);
+});
+
+it("reserves the four cue slots for eligible pages when the dated windows miss", () => {
+  original("bulletin", earlier);
+  page("west_notice", ["source:bulletin"]);
+  archivePages(4);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  buryPage();
+  for (let i = 0; i < 40; i++) original("noise" + i, "2026-07-08T15:45:00Z");
+  expect(read()).toEqual([]);
+  const query = "Did the studio move to the west wing?";
+  const rows = db.transaction(() => wikiCandidates(db, { ...window, query }, () => {}))();
+  expect(rows.map((item) => item.refs)).toEqual([["wiki:west_notice", "source:bulletin"]]);
+});
 
 it("can follow a fresh supporting record beyond both the page and claim windows without scanning", () => {
   original("bulletin", recent);
