@@ -138,12 +138,7 @@
     "activity": {
       "title": "Activity: what assistants asked and received",
       "files": {
-        "portal": [
-          "views/privacy.js",
-          "views/audit/",
-          "views/shared/privacy-vocabulary.js",
-          "components/timeline.js"
-        ],
+        "portal": ["views/privacy.js", "views/audit/", "views/shared/privacy-vocabulary.js"],
         "ios": [
           "Omnesis/UI/AuditTimeline*.swift",
           "Omnesis/UI/Direct*.swift",

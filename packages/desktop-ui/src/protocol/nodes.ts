@@ -680,13 +680,15 @@ export const nodes = {
     doc: "Words taken from an item, with who wrote them.",
     props: {
       text: required(string),
+      spans: optional(list(span), "Replaces text."),
       author: optional(string),
       authorColor: optional(string, "Tells the authors of one timeline apart, as #RRGGBB."),
       own: optional(boolean, "The owner wrote it."),
       spoken: optional(boolean, "Said in a conversation: drawn as a chat bubble."),
       note: optional(string, "Why it was quoted."),
+      noteSpans: optional(list(span), "Replaces note."),
     },
-    events: {},
+    events: { link: string },
     slots: [],
   }),
   diff: node({

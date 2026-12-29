@@ -28,6 +28,7 @@ import {
 } from "../lib/graph-timeline.js";
 import { sourceIcon, sourceAccentColor, isOpenableExternalUrl } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
+import { LinkedText } from "./linked-text.js";
 import { formatDate as formatLocaleDate, formatTime as formatLocaleTime } from "../lib/locale-format.js";
 
 // Doc types that warrant a file-type icon (mirrors the rule in
@@ -464,7 +465,7 @@ function RecordKeyFields({ keyFields }) {
         (f, i) => html`
           <div class="graph-debug-event-record-field" key=${i}>
             <dt>${f.label}</dt>
-            <dd>${f.value === null ? "—" : String(f.value)}</dd>
+            <dd>${f.value === null ? "—" : html`<${LinkedText} text=${f.value} />`}</dd>
           </div>
         `,
       )}
@@ -482,7 +483,7 @@ function DocAnnotationBlock({ annotations, isConversation, authorColorMap }) {
   if (!note && (!quotes || quotes.length === 0)) return null;
   return html`
     <div class="graph-debug-event-annotation graph-debug-event-annotation-doc">
-      ${note ? html`<div class="graph-debug-event-annotation-note"><${AstroidIcon} />${note}</div>` : null}
+      ${note ? html`<div class="graph-debug-event-annotation-note"><${AstroidIcon} /><${LinkedText} text=${note} /></div>` : null}
       ${quotes && quotes.length > 0
         ? quotes.map(
             (q, i) =>
@@ -494,19 +495,19 @@ function DocAnnotationBlock({ annotations, isConversation, authorColorMap }) {
                           ${q.quoteAuthor
                             ? html`<div class="graph-debug-chat-bubble-author" style=${`color: ${authorColorMap?.get(q.quoteAuthor) ?? QUOTE_AUTHOR_COLORS[0]}`}>${q.quoteAuthor}</div>`
                             : null}
-                          ${q.quote}
+                          <${LinkedText} text=${q.quote} />
                         </div>
                       </div>
                       ${q.note
-                        ? html`<div class="graph-debug-event-annotation-quote-note"><${AstroidIcon} />${q.note}</div>`
+                        ? html`<div class="graph-debug-event-annotation-quote-note"><${AstroidIcon} /><${LinkedText} text=${q.note} /></div>`
                         : null}
                     </div>
                   `
                 : html`
                     <div class="graph-debug-event-annotation-quote" key=${i}>
-                      <blockquote>${q.quote}${q.quoteAuthor ? html`<br/>\u2014 ${q.quoteAuthor}` : ''}</blockquote>
+                      <blockquote><${LinkedText} text=${q.quote} />${q.quoteAuthor ? html`<br/>\u2014 ${q.quoteAuthor}` : ''}</blockquote>
                       ${q.note
-                        ? html`<div class="graph-debug-event-annotation-quote-note"><${AstroidIcon} />${q.note}</div>`
+                        ? html`<div class="graph-debug-event-annotation-quote-note"><${AstroidIcon} /><${LinkedText} text=${q.note} /></div>`
                         : null}
                     </div>
                   `,
