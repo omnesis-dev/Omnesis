@@ -711,28 +711,28 @@ internal sealed class QuotationView : GtkView<QuotationProps>
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 3);
     private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
     private readonly Gtk.Label author = Gtk.Label.New(null);
-    private readonly Gtk.Label text = Gtk.Label.New(null);
-    private readonly Gtk.Label note = Gtk.Label.New(null);
+    private readonly SpanLabel text;
+    private readonly SpanLabel note;
     private string? colorClass;
 
-    public QuotationView(Kit kit)
+    public QuotationView(QuotationEvents events, Kit kit)
     {
         this.kit = kit;
+        text = new SpanLabel(kit.Appearance, events.Link);
+        note = new SpanLabel(kit.Appearance, events.Link);
+        kit.Appearance.Changed += Refresh;
+        AtEnd(() => kit.Appearance.Changed -= Refresh);
         author.AddCssClass("caption-heading");
-        note.AddCssClass("caption");
-        note.AddCssClass("dim-label");
-        text.SetSelectable(true);
-        foreach (Gtk.Label label in new[] { author, text, note })
-        {
-            label.SetXalign(0);
-            label.SetWrap(true);
-            label.SetWrapMode(Pango.WrapMode.WordChar);
-        }
-
+        author.SetXalign(0);
+        author.SetWrap(true);
+        author.SetWrapMode(Pango.WrapMode.WordChar);
+        note.Label.AddCssClass("caption");
+        note.Label.AddCssClass("dim-label");
+        text.Label.SetSelectable(true);
         words.Append(author);
-        words.Append(text);
+        words.Append(text.Label);
         box.Append(words);
-        box.Append(note);
+        box.Append(note.Label);
     }
 
     public override Gtk.Widget Widget => box;
@@ -745,15 +745,25 @@ internal sealed class QuotationView : GtkView<QuotationProps>
         words.SetClass("omn-quote", !spoken);
         words.SetClass("own", own);
         words.SetHalign(!spoken ? Gtk.Align.Fill : own ? Gtk.Align.End : Gtk.Align.Start);
-        note.SetXalign(spoken && own ? 1 : 0);
+        note.Label.SetXalign(spoken && own ? 1 : 0);
         author.SetVisible(props.Author is not null && !(spoken && own));
         author.SetText(props.Author ?? "");
-        text.SetText(props.Text);
-        note.SetVisible(props.Note is not null);
-        note.SetText(props.Note ?? "");
+        text.Show(props.Spans ?? [new Span { Text = props.Text }]);
+        note.Label.SetVisible(props.Note is not null);
+        note.Show(props.NoteSpans ?? [new Span { Text = props.Note ?? "" }]);
         if (colorClass is not null) words.RemoveCssClass(colorClass);
         colorClass = props.AuthorColor is { } color ? kit.Appearance.ClassFor("border-color", color) : null;
         if (colorClass is not null) words.AddCssClass(colorClass);
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. Automation.Geometry.Links(Widget)];
+#endif
+
+    private void Refresh()
+    {
+        text.Refresh();
+        note.Refresh();
     }
 }
 

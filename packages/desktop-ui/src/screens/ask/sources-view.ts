@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { linkedSpans } from "../../app/text-links.js";
 import { canOpen } from "../../app/web-links.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
@@ -34,15 +35,19 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
     authors.set(author, next);
     return next;
   };
+  const onLink = (url: string): void => app.run(app.call("openUrl", { url }));
   const quotation = (quote: Quote, index: number, spoken: boolean): UiNode =>
     ui.quotation({
       key: `quote-${index}`,
       text: quote.text,
+      spans: linkedSpans(quote.text),
       author: quote.author,
       authorColor: colour(quote.author),
       own: quote.own,
       spoken,
       note: quote.note,
+      noteSpans: quote.note === undefined ? undefined : linkedSpans(quote.note),
+      onLink,
     });
   return ui.timeline(
     { name: "chat-sources", label: "Sources" },
@@ -81,8 +86,9 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
               style: "caption",
               spans: [
                 { text: `${field.label}: `, tone: "secondary" },
-                { text: fieldValue(field.value) },
+                ...linkedSpans(fieldValue(field.value)),
               ],
+              onLink,
             }),
           ),
         );
@@ -111,7 +117,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
               onActivate: () => app.run(app.call("openUrl", { url: original })),
             }),
         },
-        note && ui.text({ key: "note", text: note, tone: "secondary" }),
+        note && ui.text({ key: "note", spans: linkedSpans(note), tone: "secondary", onLink }),
         quotes.map((quote, index) => quotation(quote, index, spoken)),
       );
     }),

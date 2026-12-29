@@ -136,12 +136,34 @@ describe("the tray", () => {
     library.on("PATCH", "/admin/sources/notes", ({ body }: { body: unknown }) => {
       Object.assign(rows[0]!, body);
     });
-    await open({ hasTray: true });
+    const notes: string[] = [];
+    await open({ hasTray: true }, { onNote: (line) => void notes.push(line) });
     await ui.act("tray", "choose", "pause");
     expect(rows.map(({ enabled }) => enabled)).toEqual([false, true]);
     expect(item("pause")?.title).toMatch(/^Resume/);
     await ui.act("tray", "choose", "pause");
     expect(rows[0]!.enabled).toBe(true);
+    expect(notes).toEqual([
+      "tray: chose pause",
+      "tray: pause toggle pauses",
+      "pause: 1 of 1 sources paused",
+      "tray: chose pause",
+      "tray: pause toggle resumes",
+      "resume: 1 of 1 sources resumed",
+    ]);
+  });
+
+  it("notes a pause chosen before a library is open, without acting", async () => {
+    const notes: string[] = [];
+    ({ app, ui } = await openTestApp(
+      { phase: "welcome" },
+      { hasTray: true },
+      { onNote: (line) => void notes.push(line) },
+    ));
+    // The menu offers no pause here; the choice stands for one made from a menu shown earlier.
+    await ui.act("tray", "choose", "pause");
+    expect(notes).toEqual(["tray: chose pause", "tray: pause toggle ignored, no library"]);
+    expect(library.to("PATCH", "/admin/sources/notes")).toHaveLength(0);
   });
 
   it("offers only what works while no library is open", async () => {

@@ -29,6 +29,8 @@ export interface UiRuntimeOptions {
   readonly channel: Channel;
   readonly render: () => UiNode;
   readonly onError: (error: unknown) => void;
+  /** A line about what the application did, free of the owner's content, for diagnosing it. */
+  readonly onNote?: ((line: string) => void) | undefined;
   /** Called to coalesce the changes of one burst into one patch. */
   readonly schedule?: (work: () => void) => void;
 }
@@ -148,7 +150,9 @@ export class UiRuntime {
       switch (message.type) {
         case "event":
           this.#seen = Math.max(this.#seen, message.seq);
-          this.#tree.dispatch(message.node, message.name, message.value);
+          // A node the interface no longer shows, or one without the handler, drops the event.
+          if (!this.#tree.dispatch(message.node, message.name, message.value))
+            this.#options.onNote?.(`event ${message.name} reached no handler`);
           // The handler may have refused an edit, which only a comparison puts back.
           this.invalidate();
           return;

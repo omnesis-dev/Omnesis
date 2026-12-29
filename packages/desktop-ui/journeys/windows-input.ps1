@@ -245,7 +245,13 @@ function Select-Entry([string]$title) {
         [Desk]::Button('left', $true)
         Start-Sleep -Milliseconds 40
         [Desk]::Button('left', $false)
-        return
+        # A chosen entry closes the menu; one that stays open did not take the click.
+        $closed = $false
+        for ($wait = 0; $wait -lt 20 -and -not $closed; $wait++) {
+          Start-Sleep -Milliseconds 50
+          $closed = $null -eq [Desk]::EntryPlace($menu, $entry.at)
+        }
+        return ConvertTo-Json -Compress -InputObject @{ tries = $turn + 1; closed = $closed }
       }
     }
     Send-Combination @(0x1B)
@@ -332,7 +338,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $answer = "ok $json"
       }
       'tray-choose' {
-        Select-Entry $action.title
+        $answer = "ok $(Select-Entry $action.title)"
       }
       default { throw "Unknown action '$($action.do)'." }
     }

@@ -32,12 +32,19 @@ export function ownSources(
 export class CollectionPause extends Model {
   readonly #preferences: Preferences;
   readonly #record: (error: unknown) => void;
+  readonly #note: (line: string) => void;
   #working = false;
 
-  constructor(preferences: Preferences, record: (error: unknown) => void) {
+  /** `note` hears what each pause and resume did, as counts of sources only. */
+  constructor(
+    preferences: Preferences,
+    record: (error: unknown) => void,
+    note: (line: string) => void = () => {},
+  ) {
     super();
     this.#preferences = preferences;
     this.#record = record;
+    this.#note = note;
   }
 
   get working(): boolean {
@@ -51,7 +58,10 @@ export class CollectionPause extends Model {
 
   /** Returns how many sources the library refused to pause. */
   async pause(installation: string, library: Library): Promise<number> {
-    if (this.#working) return 0;
+    if (this.#working) {
+      this.#note("pause: ignored, a change is under way");
+      return 0;
+    }
     const sources = library.sources ?? [];
     const before = this.#stillPaused(installation, sources);
     const targets = ownSources(sources, library.api.connection.collectorDeviceId)
@@ -59,7 +69,8 @@ export class CollectionPause extends Model {
       .map(({ id }) => id);
     // Recorded first, so that quitting halfway still lets the owner resume them.
     this.#remember(installation, [...before, ...targets]);
-    const { refused } = await this.#change(library, targets, false);
+    const { changed, refused } = await this.#change(library, targets, false);
+    this.#note(`pause: ${changed.size} of ${targets.length} sources paused`);
     this.#remember(installation, [...before, ...targets.filter((id) => !refused.has(id))]);
     await library.refresh();
     return refused.size;
@@ -67,9 +78,13 @@ export class CollectionPause extends Model {
 
   /** Returns how many sources the library refused to turn on again. */
   async resume(installation: string, library: Library): Promise<number> {
-    if (this.#working) return 0;
+    if (this.#working) {
+      this.#note("resume: ignored, a change is under way");
+      return 0;
+    }
     const targets = this.#stillPaused(installation, library.sources ?? []);
     const { changed, refused } = await this.#change(library, targets, true);
+    this.#note(`resume: ${changed.size} of ${targets.length} sources resumed`);
     this.#remember(
       installation,
       targets.filter((id) => !changed.has(id)),
