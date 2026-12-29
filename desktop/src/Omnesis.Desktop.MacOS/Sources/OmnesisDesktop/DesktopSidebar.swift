@@ -68,6 +68,7 @@ struct DesktopSidebar: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var query = ""
     @State private var deleting: ConversationSummary?
+    @State private var hoveredConversation: String?
 
     private var chat: DesktopChat {
         store.askChat(for: store.apiContext)
@@ -246,6 +247,16 @@ struct DesktopSidebar: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
             if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
+            else if hoveredConversation == conversation.sessionId || chat.selectedConversationId == conversation.sessionId {
+                Menu { conversationActions(conversation) } label: { DesktopMoreIcon() }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Actions for \(Self.title(conversation))")
+                    .accessibilityIdentifier("sidebar-conversation-actions-" + conversation.sessionId)
+            }
+        }
+        .onHover { inside in
+            if inside { hoveredConversation = conversation.sessionId }
+            else if hoveredConversation == conversation.sessionId { hoveredConversation = nil }
         }
         .help(Self.title(conversation))
         .padding(.horizontal, 8)
@@ -255,14 +266,17 @@ struct DesktopSidebar: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
         .listRowSeparator(.hidden)
         .accessibilityIdentifier("sidebar-conversation-" + conversation.sessionId)
-        .contextMenu {
-            Button(conversation.pinned ? "Unpin" : "Pin", systemImage: conversation.pinned ? "pin.slash" : "pin") {
-                Task { await engine.togglePin(id: conversation.sessionId, pinned: !conversation.pinned) }
-            }.disabled(working)
-            // The morning brief's conversation cannot be deleted, so it offers no Delete.
-            if conversation.isDeletable {
-                Button("Delete…", systemImage: "trash", role: .destructive) { deleting = conversation }.disabled(working)
-            }
+        .contextMenu { conversationActions(conversation) }
+    }
+
+    @ViewBuilder private func conversationActions(_ conversation: ConversationSummary) -> some View {
+        let working = engine.conversationActionsInFlight.contains(conversation.sessionId)
+        Button(conversation.pinned ? "Unpin" : "Pin", systemImage: conversation.pinned ? "pin.slash" : "pin") {
+            Task { await engine.togglePin(id: conversation.sessionId, pinned: !conversation.pinned) }
+        }.disabled(working)
+        // The morning brief's conversation cannot be deleted, so it offers no Delete.
+        if conversation.isDeletable {
+            Button("Delete…", systemImage: "trash", role: .destructive) { deleting = conversation }.disabled(working)
         }
     }
 

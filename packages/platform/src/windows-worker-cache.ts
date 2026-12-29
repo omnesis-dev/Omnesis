@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { getEnvironmentData, setEnvironmentData } from "node:worker_threads";
 import {
@@ -27,6 +28,9 @@ const seedKey = `@omnesis/platform/native-worker-cache/v1:${sourceHash}`;
 let verifiedExecutable: string | undefined;
 let verifiedParentBirth: string | undefined;
 let ownerPrepared = false;
+// How long this process's toolchain rehearsal took, reported with an
+// initialization timeout so a failure says whether the cold load ran first.
+let rehearsalMs: number | undefined;
 let initializationFailed = false;
 let initializationFailure: unknown;
 // Product dotenv and target environments never redirect the host helper cache.
@@ -124,19 +128,56 @@ function invocationFor(
 }
 
 /**
- * Load Windows PowerShell before a caller starts its native startup clock.
- *
- * The first Windows PowerShell launch in a session can spend tens of seconds
- * loading the engine before it runs a statement, on a freshly booted machine
- * or a newly provisioned VM. That launch is this process's owner-birth query,
- * so it runs here, once, under its own thirty-second allowance, before any
- * caller budget or the worker's initialization allowance starts. A success is
- * cached for the owner check; a failure leaves the owner check to query again
- * with the engine loaded and report the refusal. Already verified, inherited
- * or failed workers launch nothing, and neither does a packaged worker, which
- * needs no PowerShell.
+ * The files a first native bootstrap reads, loaded by doing the same kinds of
+ * work it does with nothing to keep: the utility module, a C# compilation with
+ * the bootstrap's references, and the serializer, compiler and hash types it
+ * uses. It reads no input, writes no output and builds nothing that is kept.
  */
-export function prepareWindowsNativeWorker(): void {
+const REHEARSAL_PROGRAM = String.raw`
+$ErrorActionPreference='Stop'
+$WarningPreference='SilentlyContinue'
+$ProgressPreference='SilentlyContinue'
+Import-Module -Name ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop
+Add-Type -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll','Microsoft.CSharp.dll') -TypeDefinition @'
+namespace OmnesisRehearsal {
+  public static class Toolchain {
+    public static int Load() {
+      using(Microsoft.CSharp.CSharpCodeProvider compiler=new Microsoft.CSharp.CSharpCodeProvider())
+      using(System.Security.Cryptography.SHA256 hash=System.Security.Cryptography.SHA256.Create())
+        return new System.Web.Script.Serialization.JavaScriptSerializer().MaxJsonLength+compiler.FileExtension.Length+hash.HashSize;
+    }
+  }
+}
+'@
+[void][OmnesisRehearsal.Toolchain]::Load()
+[void]('{}' | ConvertFrom-Json)
+`;
+
+/**
+ * Load what native initialization reads before a caller starts its startup
+ * clock.
+ *
+ * Initialization is synchronous and capped, and on a machine whose disk cache
+ * has never held them it is mostly reading files: Windows PowerShell's engine,
+ * the .NET Framework C# compiler and the assemblies it references, tens of
+ * megabytes fetched as many small reads, one after another. On a freshly
+ * provisioned VM those reads are what take the time, and when the disk is
+ * slow they can take longer than the whole allowance. So this runs them first,
+ * once per process, outside any caller budget and outside the initialization
+ * allowance, each under its own thirty-second limit:
+ *
+ * - this process's owner-birth query, which is its first Windows PowerShell
+ *   launch. A success is cached for the owner check; a failure leaves the
+ *   owner check to query again and report the refusal.
+ * - when this machine has not yet built the current worker generation, a
+ *   rehearsal run by the bootstrap runner, which does the bootstrap's
+ *   PowerShell, job-helper and compiler work with nothing to keep. Its outcome
+ *   is ignored: it only warms the disk cache, and the bootstrap decides alone.
+ *
+ * Already verified, inherited or failed workers launch nothing, and neither
+ * does a packaged worker, which needs no PowerShell.
+ */
+export function prepareWindowsNativeWorker(rehearse?: WindowsBootstrapRunner): void {
   if (ownerPrepared || initializationFailed || verifiedExecutable !== undefined) return;
   ownerPrepared = true;
   if (packagedWindowsWorker() !== undefined) return;
@@ -148,6 +189,30 @@ export function prepareWindowsNativeWorker(): void {
   }
   if (inheritedExecutable(root) !== undefined) return;
   windowsWorkerOwnerStart(30_000);
+  // An existing generation only skips work: the bootstrap still verifies it.
+  if (rehearse === undefined || existsSync(win32.join(root, sourceHash))) return;
+  const started = performance.now();
+  try {
+    rehearse(
+      {
+        invocation: {
+          command: windowsPowerShellExecutable(),
+          args: [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            Buffer.from(REHEARSAL_PROGRAM, "utf16le").toString("base64"),
+          ],
+        },
+        input: new Uint8Array(0),
+      },
+      30_000,
+    );
+  } catch {
+    // The rehearsal grants nothing; initialization reports its own failures.
+  }
+  rehearsalMs = performance.now() - started;
 }
 
 function filetimeBirth(ticks: string | null): string | null {
@@ -186,7 +251,8 @@ export function windowsWorkerInvocation(
       const budgetMs = Math.min(opts.timeoutMs ?? 30_000, 30_000);
       // Phase durations name which step consumed the allowance when it runs
       // out; they carry no command, path or output.
-      const phases: { owner?: number; bootstrap?: number } = {};
+      const phases: { rehearsal?: number; owner?: number; bootstrap?: number } =
+        rehearsalMs === undefined ? {} : { rehearsal: rehearsalMs };
       const timing = () =>
         Object.entries(phases)
           .filter(([, ms]) => Number.isFinite(ms))

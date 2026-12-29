@@ -150,7 +150,7 @@ struct DesktopModelCapabilityPage: View {
             .omnesisTheme()
         }
         .confirmationDialog(
-            pendingTitle,
+            pending.map { Self.confirmationTitle($0, role: role, recipient: recipient($0)) } ?? "",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
             titleVisibility: store.imageUnderstanding ? .visible : .automatic,
             presenting: pending
@@ -159,15 +159,10 @@ struct DesktopModelCapabilityPage: View {
                 pending = nil
                 model.context?.run { _ in await apply(choice) }
             }
-            .accessibilityIdentifier("model-role-confirm-" + role)
+            .accessibilityIdentifier(choice.onHost ? "model-reindex" : "model-role-confirm-" + role)
         } message: { choice in
-            Text("\(recipient(choice)) \(received) Other models you chose outside your library’s computer may also receive information.")
+            Text(Self.confirmation(choice, role: role, recipient: recipient(choice)))
         }
-    }
-
-    private var pendingTitle: String {
-        let provider = pending.map(recipient) ?? "this service"
-        return role == DesktopImageSearch.role ? PictureCopy.sendCopiesQuestion(provider) : "Send information to \(provider)?"
     }
 
     /// Who receives it: for the copies of pictures, the computer they go to.
@@ -187,15 +182,28 @@ struct DesktopModelCapabilityPage: View {
         return DesktopModelSelection.isOnHost(url) ? "On your library’s computer" : host(backend)
     }
 
-    /// What a service outside the library's computer is given for this work.
-    private var received: String {
-        switch role {
-        case "embedder": "receives your documents as Omnesis indexes them."
+    /// What the person learns before a model is used: who receives what, and that a new search model
+    /// prepares the whole library again.
+    static func needsConfirmation(_ choice: DesktopModelChoice, role: String) -> Bool {
+        !choice.onHost || role == "embedder"
+    }
+
+    static func confirmationTitle(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
+        if choice.onHost { return "Use \(choice.model.isEmpty ? choice.title : choice.model)?" }
+        return role == DesktopImageSearch.role ? PictureCopy.sendCopiesQuestion(recipient) : "Send information to \(recipient)?"
+    }
+
+    static func confirmation(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
+        let again = "Omnesis prepares everything in your library again for this model. Search keeps working while it does."
+        if choice.onHost { return again }
+        let received = switch role {
+        case "embedder": "receives your documents as Omnesis prepares them for search. \(again)"
         case DesktopImageSearch.role:
             "will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, "
                 + "and web page screenshots, and the words you search for. Originals are not sent. " + PictureCopy.paidPerPicture
         default: "receives what Omnesis needs for this work."
         }
+        return "\(recipient) \(received) Other models you chose outside your library’s computer may also receive information."
     }
 
     private var nativeRuntimes: [NativeRuntimeStatus] {
@@ -424,7 +432,9 @@ struct DesktopModelCapabilityPage: View {
     private func choose(_ choice: DesktopModelChoice) {
         if role == DesktopImageDescriptions.role, !choice.onHost || (model.imageDescriptions?.images ?? 0) > 0 {
             describer = choice
-        } else if choice.onHost { model.context?.run { _ in await apply(choice) } } else { pending = choice }
+        } else if Self.needsConfirmation(choice, role: role) { pending = choice } else {
+            model.context?.run { _ in await apply(choice) }
+        }
     }
 
     private func apply(_ choice: DesktopModelChoice?, describeExisting: Bool? = nil) async {

@@ -5,6 +5,72 @@ import DesktopCore
 import ServiceManagement
 import SwiftUI
 
+/// The person stopped Omnesis from opening: nothing runs until they try again.
+struct DesktopCancelledStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(
+                kind: .off,
+                title: "Omnesis isn’t open on this Mac",
+                message: "Nothing was changed. Open it again when you’re ready."
+            ).accessibilityIdentifier("startup-cancelled")
+            Button("Try Again") { store.start() }
+                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                .disabled(store.busy)
+                .accessibilityIdentifier("startup-cancelled-retry")
+        }
+    }
+}
+
+/// The way to a backup, the recovery key or the removal while no library is open.
+struct DesktopSetupSettingsLink: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        Button("Settings…") { store.openSettings() }
+            .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+            .font(DesktopDesignTokens.Typography.secondary)
+            .accessibilityIdentifier("setup-settings")
+    }
+}
+
+/// Stops the setup step that is running, so the person can choose again. Absent while nothing runs.
+struct DesktopSetupCancelLink: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.busy, !store.launchingRuntime {
+            Button("Cancel") { store.cancelSetup() }
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                .font(DesktopDesignTokens.Typography.secondary)
+                .accessibilityIdentifier("setup-cancel")
+        }
+    }
+}
+
+/// Why the library on this Mac does not start, and what its owner can do about it.
+struct DesktopStartProblemStep: View {
+    let problem: DesktopStartProblem
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(kind: .failed, title: problem.title, message: problem.message)
+                .accessibilityIdentifier("library-start-failure")
+            if problem.restores {
+                Button("Restore from a Backup") { store.presentRestore = true }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("library-start-restore")
+            }
+            // Settings › Updates looks for a new version only while the library is open.
+            if problem == .newer { DesktopGetOmnesisButton(large: true) }
+            DesktopSetupSettingsLink()
+        }
+    }
+}
+
 /// Search is downloading: a bar with real sizes, and after a while the reassurance that the window
 /// can close.
 struct DesktopPreparingStep: View {
@@ -30,6 +96,7 @@ struct DesktopPreparingStep: View {
                 Text("You can close this window. Omnesis keeps going.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
+            DesktopSetupCancelLink()
         }
         .task {
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -76,11 +143,12 @@ struct DesktopWaitingStep: View {
                     title: "Omnesis is stopped on this Mac",
                     message: store.state.mode == "joined"
                         ? "Nothing is collected on this Mac until you start Omnesis again. Your library and its information are not affected."
-                        : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile."
+                        : "Your phone, the browser extension and your assistants can’t reach your library until you start it or open Omnesis again. Nothing collects meanwhile."
                 ).accessibilityIdentifier("waiting-stopped-summary")
                 Button("Start Omnesis") { store.command("connect") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("waiting-stopped-start")
+                DesktopSetupSettingsLink()
             }
         } else if let role = store.state.pendingSignIn {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -88,10 +156,22 @@ struct DesktopWaitingStep: View {
                     ? "You’ve approved access to your library. Sign in once more to collect from this Mac."
                     : "Sign in to finish connecting this Mac to your library.")
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
-                    .accessibilityIdentifier("resume-library-sign-in")
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .accessibilityIdentifier("resume-library-sign-in")
+                    if role == "collector" {
+                        // Access to the library is approved already, so it can open without collecting.
+                        Button("Just Use Omnesis Here") { store.command("setCollecting", params: ["collect": .bool(false)]) }
+                            .buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                            .accessibilityIdentifier("resume-library-use-only")
+                    }
+                }
+                DesktopLeaveLibraryLink()
+                DesktopSetupSettingsLink()
             }
+        } else if let problem = store.state.startProblem {
+            DesktopStartProblemStep(problem: problem)
         } else if store.state.waitingForLocalLibrary {
             DesktopLocalLibraryWait(delay: helpDelay) {
                 DesktopStatusCard(
@@ -114,6 +194,9 @@ struct DesktopWaitingStep: View {
                 if store.state.canChangeUnpreparedChoice {
                     Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
+                } else {
+                    DesktopLeaveLibraryLink()
+                    DesktopSetupSettingsLink()
                 }
             }
             // Keeps looking while this screen is shown; there is nothing to press.
@@ -145,6 +228,7 @@ struct DesktopLocalLibraryWait<Initial: View>: View {
                 Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("waiting-local-login-items")
+                DesktopSetupSettingsLink()
             } else {
                 initial()
             }
@@ -168,6 +252,47 @@ struct DesktopPairingRepairStep: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                 .disabled(store.busy)
                 .accessibilityIdentifier("pairing-repair-sign-in")
+            DesktopLeaveLibraryLink()
+            DesktopSetupSettingsLink()
+        }
+    }
+}
+
+/// The Keychain no longer has this Mac's key. For a library kept here the saved recovery key brings it
+/// back; a Mac that uses a library elsewhere connects to it again.
+struct DesktopMissingKeyStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        let home = store.state.libraryKeyMissing
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if let failure = store.failure, failure != store.state.message {
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false))
+                    .accessibilityIdentifier("runtime-error")
+                    .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
+            }
+            if home {
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Did you save a recovery key?",
+                    message: "Its file and code open your library again. Without them nothing can open it, and you can reset this Mac in Settings to start over."
+                ).accessibilityIdentifier("key-missing")
+            }
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+                if home {
+                    Button("Use Your Recovery Key…") { store.presentRecovery = true }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .disabled(store.busy)
+                        .accessibilityIdentifier("key-missing-recover")
+                } else {
+                    DesktopSwitchLibraryLink(role: .joined, title: "Connect Again…", primary: true)
+                }
+                Button("Try Again") { store.checkAgain() }
+                    .buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("onboarding-error-retry")
+            }
+            DesktopSetupSettingsLink()
         }
     }
 }
@@ -175,6 +300,7 @@ struct DesktopPairingRepairStep: View {
 /// The runtime stopped at a step: one plain sentence and the one action that continues.
 struct DesktopOnboardingErrorStep: View {
     @Environment(DesktopStore.self) private var store
+    @State private var leaving = false
 
     var body: some View {
         let needsSearch = store.state.searchModel?.state == "needs-download"
@@ -183,21 +309,47 @@ struct DesktopOnboardingErrorStep: View {
             DesktopStatusCard(
                 kind: needsSearch ? .attention : .failed,
                 title: needsSearch ? "Search isn’t installed yet" : explanation,
-                message: needsSearch ? "Omnesis downloads it to this Mac." : nil
+                message: needsSearch ? "Omnesis downloads it to this Mac." : refusal == nil ? store.state.folder : nil
             ).accessibilityIdentifier("onboarding-error-explanation")
             if needsSearch {
                 Button("Install Search") { store.command("prepare", params: ["mode": .string("home")]) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
             } else {
-                Button("Try Again") { store.command("status") }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                Button("Try Again") { store.checkAgain() }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
+            }
+            if store.state.libraryMissing == true {
+                Button("Set Up Without It…") { leaving = true }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("missing-library-leave")
+                    .confirmationDialog("Set up Omnesis without this library?", isPresented: $leaving, titleVisibility: .visible) {
+                        Button("Set Up Again", role: .destructive) { store.leaveMissingLibrary() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text(Self.leavingMessage(store.state.folder)) }
+                DesktopSetupSettingsLink()
+            } else if store.state.mode != nil {
+                DesktopLeaveLibraryLink()
+                DesktopSetupSettingsLink()
             }
         }
         .onAppear { if let message = store.state.message { DesktopFailureNotice.record(message) } }
     }
 
+    static func leavingMessage(_ folder: String?) -> String {
+        "Do this only if the disk is lost or broken. You can then create a library, restore a backup or use a library on another computer. Omnesis won’t open the library on that disk on this Mac again. Nothing on the disk is changed."
+            + (folder.map { "\n\n\($0)" } ?? "")
+    }
+
+    /// Why the library could not be left behind.
+    private var refusal: String? {
+        store.state.libraryMissing == true ? store.failure : nil
+    }
+
     private var explanation: String {
+        if let refusal { return DesktopFailureNotice.message(for: refusal, libraryOpen: false) }
         guard let message = store.state.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty
         else { return "Omnesis couldn’t finish this step." }
         return DesktopFailureNotice.isPlain(message) ? message : "Omnesis couldn’t finish this step."
@@ -214,7 +366,10 @@ struct DesktopOnboardingFailureStep: View {
         let failure = store.failure ?? ""
         Group {
             if inline {
-                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false)) { retry.buttonStyle(DesktopButtonStyle()) }
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false)) {
+                    // A refused step is tried again from the page below, which kept what was entered.
+                    if !store.stepWasRefused { retry.buttonStyle(DesktopButtonStyle()) }
+                }
                     .accessibilityIdentifier("runtime-error")
             } else {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {

@@ -4,6 +4,15 @@
 import DesktopCore
 import SwiftUI
 
+extension DesktopRestoreReview {
+    /// The kinds of work that had a model of their own; the others had nothing to turn back on.
+    var chosenModels: [(role: String, model: String)] {
+        modelAssignments.keys.sorted().compactMap { role in
+            modelAssignments[role].flatMap { $0 }.map { (role, $0) }
+        }
+    }
+}
+
 /// The model and history choices a backup carried, shown for reference; restoring turns none back on.
 struct DesktopRestoreReviewView: View {
     @Environment(DesktopStore.self) private var store
@@ -14,15 +23,16 @@ struct DesktopRestoreReviewView: View {
             footnote: "Restoring doesn’t turn these back on. Choose models and how long information is kept in Settings."
         ) {
             DesktopRowGroup {
-                ForEach(Array(review.modelAssignments.keys.sorted().enumerated()), id: \.element) { index, role in
+                let chosen = review.chosenModels
+                ForEach(Array(chosen.enumerated()), id: \.element.role) { index, choice in
                     if index > 0 { DesktopRowSeparator() }
                     DesktopSettingsRow(
-                        title: role.replacingOccurrences(of: "-", with: " ").capitalized,
-                        detail: review.modelAssignments[role].flatMap { $0 } ?? "No model selected explicitly",
+                        title: choice.role.replacingOccurrences(of: "-", with: " ").capitalized,
+                        detail: choice.model,
                         symbol: "sparkles"
                     )
                 }
-                if review.modelAssignments.isEmpty {
+                if chosen.isEmpty {
                     DesktopSettingsRow(title: "No model choices were saved", symbol: "sparkles")
                 }
                 DesktopRowSeparator()

@@ -4,6 +4,7 @@
 /** Private process protocol: fixed classifications, never exception text or database metadata. */
 export const restoreFailureCodes = [
   "unknown",
+  "library-damaged",
   "input-schema",
   "worker-load-or-exit",
   "process-exit",
@@ -40,6 +41,7 @@ export function restoreFailureCode(value: unknown): RestoreFailureCode | undefin
 }
 
 const messages = new Map<string, RestoreFailureCode>([
+  ["The library being replaced is damaged", "library-damaged"],
   ["The backup database encryption key is missing", "missing-key"],
   ["Encrypted database page authentication failed", "page-authentication"],
   ["Encrypted database page stream is truncated", "truncated-pages"],

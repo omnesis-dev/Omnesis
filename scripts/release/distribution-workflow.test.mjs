@@ -31,7 +31,12 @@ test("the same read-only builder checks pull requests and exact release commits"
   );
   expect(workflow.on.pull_request_target).toBeUndefined();
   expect(workflow.permissions).toEqual({ contents: "read" });
-  expect(raw).not.toMatch(/secrets\.|--publish|continue-on-error/u);
+  expect(raw).not.toMatch(/secrets\.|--publish/u);
+  // Only the bounded checkout attempt may fail without failing the build:
+  // the step after it checks out again (#2368).
+  expect(steps.filter((step) => "continue-on-error" in step).map((step) => step.id)).toEqual([
+    "checkout",
+  ]);
   expect(runtime.env.TARGET_SHA).toBe("${{ inputs.target_sha || github.sha }}");
   expect(steps[0].with).toEqual({ ref: "${{ env.TARGET_SHA }}", "persist-credentials": false });
   expect(steps[stepFor("git rev-parse HEAD")].run).toContain('"$TARGET_SHA"');

@@ -193,6 +193,26 @@ describe("saving a copy", () => {
     expect(ui.find("backup-copy-saved")).toBeUndefined();
   });
 
+  it.each([
+    ["ENOSPC", "The copy wasn’t saved. There isn’t enough free space there."],
+    ["EACCES", "The copy wasn’t saved. Omnesis isn’t allowed to write to that place."],
+    ["ENOENT", "The copy wasn’t saved. That place isn’t there any more."],
+    ["ECONNRESET", "The copy wasn’t saved. Try again."],
+  ])("says why a copy failed with %s", async (code, title) => {
+    withBackups();
+    downloads(
+      () =>
+        new Readable({
+          read() {
+            this.destroy(Object.assign(new Error("fictional"), { code }));
+          },
+        }),
+    );
+    const { ui } = await save();
+    await expect.poll(() => ui.find("settings-problem")).toBeDefined();
+    expect(ui.get("settings-problem").props.title).toContain(title);
+  });
+
   it("stops when the owner cancels, without calling it a failure", async () => {
     withBackups();
     downloads(({ signal }) => {

@@ -106,8 +106,11 @@ struct DesktopRootView: View {
                 NavigationStack {
                     // Before the library opens, the setup screen shows its own state and failures.
                     DesktopOnboardingView()
+                        // A page opened over setup names the window; this names it again afterwards.
+                        .navigationTitle("Omnesis")
                         .modifier(DesktopRootPages())
                         .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
+                        .desktopPage(isPresented: $store.presentRestore) { DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(of: store)) }
                 }
             }
         }
@@ -119,6 +122,7 @@ struct DesktopRootView: View {
             store.presentSettings = false
             store.destination = .settings
         } }
+        .onChange(of: store.state.canOpenLibrary) { if store.state.canOpenLibrary { store.presentRestore = false } }
         .omnesisTheme().omnesisWindowChrome()
     }
 
@@ -237,9 +241,9 @@ struct DesktopRootView: View {
             DesktopStatusStrip(
                 kind: .failed,
                 text: DesktopFailureNotice.message(for: failure, libraryOpen: true),
-                actionTitle: "OK",
+                actionTitle: store.canReopenRuntime ? "Try Again" : "OK",
                 identifier: "runtime-error"
-            ) { store.failure = nil }
+            ) { store.dismissFailure() }
                 .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
         }
     }
@@ -279,7 +283,7 @@ private struct DesktopRootPages: ViewModifier {
             .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
             .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
             // Setup shows its questions on the page; only an open library asks on a page of its own.
-            .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
+            .desktopPage(item: store.state.canOpenLibrary ? $store.questionOnPage : .constant(nil)) { interaction in
                 RuntimeInteractionView(interaction: interaction).environment(store)
             }
     }

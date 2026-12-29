@@ -17,6 +17,7 @@ struct DesktopOnboardingView: View {
     @State private var joining = false
     /// A fresh install leads with creating an account; signing in is one click away.
     @State private var accountIntent = DesktopAccountIntent.create
+    @State private var accountDraft = DesktopAccountDraft()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,7 +34,7 @@ struct DesktopOnboardingView: View {
                     .frame(maxWidth: Self.width, alignment: .leading)
                     .padding(DesktopDesignTokens.Layout.wideMargin)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
-                }.disabled(store.startupCancelled)
+                }
             }
             if store.launchingRuntime {
                 Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
@@ -71,7 +72,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+    private enum Step { case cancelled, account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, keyMissing, error }
 
     /// A pending backup restore is finished from Backups; every other pending change from Updates.
     private var restoring: Bool {
@@ -79,6 +80,7 @@ struct DesktopOnboardingView: View {
     }
 
     private var current: Step {
+        if store.startupCancelled, !store.launchingRuntime { return .cancelled }
         if store.accountProgress != nil { return .account }
         if store.interaction != nil { return .question }
         if store.setupProgress != nil { return .settingUp }
@@ -92,7 +94,7 @@ struct DesktopOnboardingView: View {
             return .pairingRepair
         }
         // On the first screens the welcome stays readable and the failure sits above it.
-        if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
+        if store.failure != nil, !store.stepWasRefused, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
         if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
         switch store.state.phase {
         case .welcome: return choosingHome ? .home : .welcome
@@ -101,12 +103,13 @@ struct DesktopOnboardingView: View {
         case .preparing: return .preparing
         case .waiting: return .waiting
         case .ready: return .verifying
-        case .error: return .error
+        case .error: return store.state.missingKeyTitle == nil ? .error : .keyMissing
         }
     }
 
     private var title: String {
         switch current {
+        case .cancelled: return "Start-up was cancelled"
         case .account:
             guard let progress = store.accountProgress else { return "" }
             if progress.finished { return "You’re connected" }
@@ -117,7 +120,7 @@ struct DesktopOnboardingView: View {
             return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery:
-            if restoring { return "Omnesis is finishing a restore" }
+            if restoring { return "Your restore isn’t finished" }
             if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
@@ -132,8 +135,10 @@ struct DesktopOnboardingView: View {
             if store.state.pendingSignIn != nil { return "Finish connecting this Mac" }
             if store.state.canStartFresh(after: store.removalOutcome) { return "Ready to set up Omnesis" }
             if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
+            if store.state.startProblem != nil { return "Your library can’t start" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
+        case .keyMissing: return store.state.missingKeyTitle ?? ""
         case .error:
             return store.state.searchModel?.state == "needs-download" ? "Finish setting up search" : "Something needs your attention"
         }
@@ -158,9 +163,12 @@ struct DesktopOnboardingView: View {
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
-        case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
+        case .recovery: restoring ? "Your library is safe. Review the restore to open it again."
             : store.checkingHeldUpdate || store.applyingReplacement ? nil
             : store.update?.heldDetail ?? "Review the update to keep collecting."
+        case .keyMissing: store.state.libraryKeyMissing
+            ? "Your library is still on this Mac, but only its key opens it, and your Mac’s Keychain no longer has it."
+            : "The key to its saved connection is no longer in your Mac’s Keychain. Your library is safe on the computer that keeps it."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
         }
@@ -168,9 +176,12 @@ struct DesktopOnboardingView: View {
 
     @ViewBuilder private var step: some View {
         switch current {
+        case .cancelled: DesktopCancelledStep()
         case .account: if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
-        case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
+        case .settingUp:
+            if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
+            DesktopSetupCancelLink()
         case .recovery:
             if restoring {
                 Button("Review Restore") { store.openSettings("backups") }
@@ -210,10 +221,13 @@ struct DesktopOnboardingView: View {
                 // A status refresh must not change the choice while the person signs in.
                 if collect == nil { collect = store.state.collectOnJoinByDefault }
             }
-        case .signIn: DesktopSignInStep(intent: $accountIntent)
+        case .signIn:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopSignInStep(intent: $accountIntent, draft: $accountDraft)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
         case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
+        case .keyMissing: DesktopMissingKeyStep()
         case .error: DesktopOnboardingErrorStep()
         }
     }

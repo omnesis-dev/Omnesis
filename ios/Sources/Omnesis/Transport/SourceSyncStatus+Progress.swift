@@ -30,15 +30,13 @@ extension SourceSyncStatus.Progress {
         return processed > 0 ? processed.formatted() : nil
     }
 
-    /// The phase in words for a person, or nil. `bootstrap` and
-    /// `incremental` are the source SDK's names for the kind of cycle, sent
-    /// by desktop sources in the same field; they describe no step.
+    /// The phase in words for a person, or nil. A phone's sources write a
+    /// sentence, which starts with a capital; desktop sources send a code in
+    /// the same field ("bootstrap", "edit-sweep").
     public var displayPhase: String? {
-        guard let phase, !phase.isEmpty, !Self.cycleKinds.contains(phase) else { return nil }
+        guard let phase, phase.first?.isUppercase == true else { return nil }
         return phase
     }
-
-    private static let cycleKinds: Set<String> = ["bootstrap", "incremental"]
 
     /// The one line to show: a source's own `message` as it is; otherwise
     /// the phase and its count ("Checking your library · 2,340 of 5,787"),

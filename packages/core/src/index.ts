@@ -1687,3 +1687,9 @@ export {
   type ManagedInstallationRead,
   type ManagedRefusal,
 } from "./managed-installation.js";
+export {
+  startFailure,
+  startFailureExitCode,
+  startFailureFromExitCode,
+  type StartFailure,
+} from "./start-failure.js";

@@ -157,6 +157,30 @@ describe("whether this computer is ready", () => {
     expect(app.readiness).toMatchObject({ state: "ready", opensAtLogin: false });
   });
 
+  it("says when the system will not start the library, and opens the page that turns it on", async () => {
+    await open(collectingState, { openAtLogin: false, backgroundAtLogin: false });
+    expect(needs()).toEqual(["startup"]);
+    expect(app.readiness.title).toBe("Your library doesn’t start by itself");
+    await ui.act("setup-startup");
+    expect(ui.calls).toContainEqual({ method: "openSystemSettings", params: { page: "startup" } });
+    ui.results.set("readComputer", { openAtLogin: false, backgroundAtLogin: true });
+    await app.readiness.refreshComputer();
+    expect(needs()).toEqual([]);
+  });
+
+  it("asks nothing about the start where the application starts the library too", async () => {
+    await open(collectingState, { openAtLogin: true, backgroundAtLogin: false });
+    expect(needs()).toEqual([]);
+  });
+
+  it("says that collection does not start, and nothing where none is expected", async () => {
+    const off = { openAtLogin: false, backgroundAtLogin: false };
+    await open(joinedState, off);
+    expect(app.readiness.title).toBe("Collection doesn’t start by itself");
+    await open({ ...joinedState, collecting: false }, off);
+    expect(needs()).toEqual([]);
+  });
+
   it("asks to keep a desktop computer awake, as advice the owner may refuse", async () => {
     await open(collectingState, { sleeps: true });
     expect(ui.get("setup-hero").props.title).toBe("Keep this computer awake");
@@ -221,6 +245,17 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.state).toBe("checking");
     await pass(ui, 33_000);
     expect(app.readiness.title).toBe("Check remote access");
+  });
+
+  it("leads back from a removal on another device, even before the first source", async () => {
+    library.sources = [];
+    library.devices = [computer(HERE, "Desk", { online: false, revokedAt: 5 })];
+    await open(joinedState);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+    app.show("setup");
+    await ui.settle();
+    await ui.act("setup-reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
   });
 
   it("gives a collector a minute to come back before it needs its owner", async () => {

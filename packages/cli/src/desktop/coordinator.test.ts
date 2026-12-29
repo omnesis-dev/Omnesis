@@ -5,12 +5,16 @@ import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { basename, join } from "node:path";
 import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
-import { GatewayRequestRefused } from "@omnesis/cloud-relay";
+import {
+  DeviceSignInEnded,
+  GatewayRequestRefused,
+  GatewayTlsIdentityRefused,
+} from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
-import { DesktopInteractionBroker } from "./protocol.js";
+import { DesktopInteractionBroker, ProtocolFailure } from "./protocol.js";
 import { desktopProfile } from "./environment.js";
 import { DesktopSignupClosed } from "./account-connect.js";
 import type { DesktopRetirement } from "./retirement.js";
@@ -132,6 +136,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
     })),
     protected: vi.fn(async () => true),
     keyringLocked: vi.fn(async () => false),
+    keyMissing: vi.fn(async () => false),
     unlockKeyring: vi.fn(async () => {}),
     restartCollector: vi.fn(async () => ({
       kind: "desktopCollectorRestart" as const,
@@ -195,6 +200,9 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       return { encrypted: true };
     }),
     daemonListening: vi.fn(async () => true),
+    libraryStartFailure: vi.fn<NonNullable<Dependencies["libraryStartFailure"]>>(
+      async () => undefined,
+    ),
     stopDaemon: vi.fn(async () => true),
     startDaemon: vi.fn(async () => {
       calls.push("daemon");
@@ -424,6 +432,19 @@ test("an unavailable or unprotected home never claims readiness", async () => {
   const state = await f.run("status");
   expect(state.phase).toBe("waiting");
   expect(JSON.stringify(state)).not.toContain("fictional-private-error");
+});
+
+test("a library whose key is gone says that, and asks nobody to unlock anything", async () => {
+  const f = fixture("home");
+  f.deps.protected.mockResolvedValue(false);
+  f.deps.keyMissing.mockResolvedValue(true);
+  expect(await f.run("status")).toMatchObject({
+    phase: "error",
+    mode: "home",
+    keyMissing: true,
+    message: "Your library's key is no longer in your Mac's Keychain.",
+  });
+  expect(f.deps.request).not.toHaveBeenCalled();
 });
 
 test("a library behind a locked keyring says so until unlock opens it", async () => {
@@ -968,6 +989,7 @@ test("a home library the owner stopped stays stopped until they start it", async
     mode: "home",
     collecting: true,
     stopped: true,
+    installationId: f.profile.instance,
     message: "Omnesis is stopped on this Mac.",
   });
   f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
@@ -977,6 +999,35 @@ test("a home library the owner stopped stays stopped until they start it", async
   expect(await f.run("status")).toMatchObject({ stopped: true });
   expect(f.deps.request).not.toHaveBeenCalled();
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
+test("a library that cannot start says why, until it does", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  const answers = f.deps.request.getMockImplementation()!;
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.libraryStartFailure.mockResolvedValue("damaged");
+  expect(await f.run("status")).toMatchObject({
+    phase: "waiting",
+    mode: "home",
+    startFailure: "damaged",
+    message: expect.stringContaining("damaged"),
+  });
+  f.deps.request.mockImplementation(answers);
+  const ready = await f.run("status");
+  expect(ready).toMatchObject({ phase: "ready" });
+  expect(ready).not.toHaveProperty("startFailure");
+});
+
+test("a service that could not save anything is not started, and is once it can", async () => {
+  const f = fixture("home");
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.libraryStartFailure.mockResolvedValue("forbidden");
+  expect(await f.run("status")).toMatchObject({ startFailure: "forbidden" });
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.deps.libraryStartFailure.mockResolvedValue(undefined);
+  expect(await f.run("status")).toMatchObject({ phase: "waiting" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
 test("Start brings a stopped home library back", async () => {
@@ -1076,15 +1127,21 @@ test("confirmed removal closes only the session proxy before backend retirement 
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
 
-test("status honors retirement before reading absent data and never auto-resumes a kept library", async () => {
-  const f = fixture();
+test("status honors retirement, says whose library it was, and never auto-resumes a kept one", async () => {
+  const f = fixture("joined");
   f.setRetirement(retired(f.profile));
   expect(await f.run("status")).toMatchObject({
     phase: "waiting",
+    mode: "joined",
+    installationId: f.profile.instance,
     retired: true,
     retirement: { mode: "keep-data", phase: "complete" },
   });
-  expect(f.deps.readInstall).not.toHaveBeenCalled();
+  // What an erase left may not be readable any more.
+  f.deps.readInstall.mockRejectedValue(new Error("fictional unreadable record"));
+  const unreadable = await f.run("status");
+  expect(unreadable).toMatchObject({ phase: "waiting", retired: true });
+  expect(unreadable).not.toHaveProperty("mode");
   expect(f.deps.resumeRetirement).not.toHaveBeenCalled();
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
@@ -1285,6 +1342,26 @@ test.each(["unprotected", "unavailable"] as const)(
     expect(f.transport.close).toHaveBeenCalled();
   },
 );
+
+test("a library that does not answer is out of reach, not unencrypted, and opens again by itself", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  f.deps.remoteProtection.mockResolvedValue("silent");
+  const silent = await f.run("status");
+  expect(silent).toMatchObject({
+    phase: "waiting",
+    mode: "joined",
+    message: expect.stringContaining("reconnects by itself"),
+  });
+  expect(silent).not.toHaveProperty("encrypted");
+  expect(silent).not.toHaveProperty("connection");
+  expect(f.transport.close).toHaveBeenCalled();
+  expect(f.deps.stopDaemon).not.toHaveBeenCalled();
+  f.deps.remoteProtection.mockResolvedValue("encrypted");
+  expect(await f.run("status")).toMatchObject({ phase: "ready", encrypted: true });
+});
 
 test("joined collection begins only after authenticated remote protection evidence", async () => {
   const f = fixture("joined");
@@ -1609,6 +1686,18 @@ test("unknown failures give neutral status guidance without inventing a Keychain
   await f.coordinator.close(false);
 });
 
+test("a step that failed for want of space says so", async () => {
+  const f = fixture("joined");
+  f.deps.readInstall.mockRejectedValueOnce(
+    Object.assign(new Error("fictional-private-diagnostic"), { code: "ENOSPC" }),
+  );
+  expect(await f.run("status")).toEqual({
+    phase: "error",
+    message: "There is not enough free space on this computer. Free up some space, then try again.",
+  });
+  await f.coordinator.close(false);
+});
+
 test("an unrelated oversized error graph is not described as retained connection cleanup", async () => {
   const f = fixture("joined");
   f.deps.readInstall.mockRejectedValueOnce(
@@ -1730,6 +1819,22 @@ test("collector resume is constrained to the independently approved interactive 
   });
   expect(options.expectedGateway).not.toHaveProperty("token");
   expect(options.expectedGateway).not.toHaveProperty("gatewayCertificate");
+});
+
+test("a network that answers in the library's place is named, and another library stays reachable", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.startTransport.mockRejectedValueOnce(
+    new Error("Fixed refusal", { cause: new GatewayTlsIdentityRefused("fictional pin") }),
+  );
+  expect(await f.run("status")).toMatchObject({
+    phase: "error",
+    mode: "joined",
+    message: expect.stringContaining("sign-in page"),
+  });
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.coordinator.close(false);
 });
 
 test("verified rejected joined grants offer explicit repair without automatic enrollment", async () => {
@@ -1903,4 +2008,74 @@ describe("choosing a library before preparing this Mac", () => {
     expect(f.deps.prepareInstall).not.toHaveBeenCalled();
     expect(f.deps.enroll).not.toHaveBeenCalled();
   });
+});
+
+test("declining a question of the sign-in is no failure", async () => {
+  const f = fixture();
+  f.deps.enroll.mockRejectedValue(new ProtocolFailure("CANCELLED", "The operation was cancelled."));
+  f.deps.discover.mockResolvedValue({
+    kind: "homes",
+    homes: [
+      { gatewayId: "00000000-0000-4000-8000-000000000003", publicOrigin: origin, online: true },
+    ],
+  });
+  await expect(f.run("connect", { intent: "existing" })).rejects.toMatchObject({
+    code: "CANCELLED",
+  });
+});
+
+test.each([
+  ["expired", "took too long"],
+  ["denied", "declined on another device"],
+  ["clock", "date and time"],
+] as const)("a sign-in that ended (%s) is not blamed on the internet", async (reason, words) => {
+  const f = fixture();
+  f.deps.discover.mockRejectedValue(new DeviceSignInEnded(reason, "fictional"));
+  expect(await f.run("connect", { intent: "existing" })).toMatchObject({
+    phase: "error",
+    message: expect.stringContaining(words),
+  });
+});
+
+test("a refused change of collecting says why when the owner can do something about it", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  f.deps.enroll.mockRejectedValue(new DeviceSignInEnded("denied", "fictional"));
+  await expect(f.run("setCollecting", { collect: true })).rejects.toMatchObject({
+    code: "EXPLAINED",
+    message: expect.stringContaining("declined"),
+  });
+});
+
+test("a library that does not answer is named, not left at an unfinished step", async () => {
+  const away = Object.assign(new Error("Destination connection aborted"), { code: "ABORT_ERR" });
+  const joined = fixture("joined");
+  joined.deps.enroll.mockRejectedValue(away);
+  expect(await joined.run("connect", { intent: "existing" })).toMatchObject({
+    phase: "error",
+    message: expect.stringContaining("could not reach your library"),
+  });
+  const useOnly = fixture("joined", { collect: false });
+  useOnly.save("cli");
+  useOnly.deps.enroll.mockRejectedValue(away);
+  await expect(useOnly.run("setCollecting", { collect: true })).rejects.toMatchObject({
+    code: "EXPLAINED",
+    message: expect.stringContaining("could not reach your library"),
+  });
+});
+
+test("collecting starts again once the library elsewhere is encrypted, not before", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.remoteProtection.mockResolvedValue("unprotected");
+  expect(await f.run("status")).toMatchObject({ phase: "error", encrypted: false });
+  f.deps.daemonListening.mockResolvedValue(false);
+  await f.run("status");
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.deps.remoteProtection.mockResolvedValue("encrypted");
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.run("status");
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });

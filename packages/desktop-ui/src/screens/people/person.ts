@@ -16,6 +16,7 @@ import { annotationDetail } from "../library/document-inspector.js";
 import { failureCard } from "../library/failure-card.js";
 import { openDocument, openPerson } from "../links.js";
 import { OwnerChooserScreen } from "../owner-question.js";
+import { itemTitle } from "../library/item-title.js";
 import { avatar } from "./avatar.js";
 import { MergePicker } from "./merge-picker.js";
 import {
@@ -699,7 +700,7 @@ export class PersonScreen extends Screen {
     }
     return ui.row({
       name: `person-document-${document.id}`,
-      title: document.title,
+      title: itemTitle(document.title),
       subtitleSpans: spans,
       maxLines: 2,
       icon: source?.icon ?? { symbol: "document" },

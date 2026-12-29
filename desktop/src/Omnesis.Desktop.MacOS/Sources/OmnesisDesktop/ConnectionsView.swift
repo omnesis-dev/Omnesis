@@ -329,6 +329,8 @@ struct DesktopConnectAssistantView: View {
                     authorization: authorization,
                     context: context
                 )
+            } else if waiting != nil {
+                if authorization.failure == nil, connections.failure == nil { DesktopLoadingRows(count: 3) }
             } else if connections.waitingForAddress {
                 DesktopStatusCard(
                     kind: .working,
@@ -336,12 +338,8 @@ struct DesktopConnectAssistantView: View {
                     message: "Setup continues here automatically."
                 )
             } else if let mcp = connections.mcpURL {
-                if waiting == nil {
-                    addStep(mcp)
-                    if !kind.pairs { confirmStep(mcp) }
-                } else if authorization.busy || authorization.failure == nil {
-                    DesktopLoadingRows(count: 3)
-                }
+                addStep(mcp)
+                if !kind.pairs { confirmStep }
             } else if connections.failure == nil {
                 DesktopLoadingRows(count: 3)
             }
@@ -354,16 +352,27 @@ struct DesktopConnectAssistantView: View {
         .task(id: AddressRequest(contextID: context?.id, retry: retry)) {
             await pairing.follow(context)
             guard let context else { return }
+            if let waiting {
+                await connections.loadOverview(context: context)
+                guard context.isCurrent, !Task.isCancelled, let overview = connections.overview else { return }
+                authorization.requestLookup(id: waiting.id, context: context, overview: overview)
+                return
+            }
             await connections.loadReadyAddress(context: context)
-            guard context.isCurrent, !Task.isCancelled, let mcp = connections.mcpURL else { return }
-            if let waiting, let overview = connections.overview {
-                authorization.requestLookup(id: waiting.id, context: context, overview: overview, expectedResource: mcp)
-            } else if kind.pairs, waiting == nil, pairing.code == nil {
+            guard context.isCurrent, !Task.isCancelled, connections.mcpURL != nil else { return }
+            if kind.pairs, pairing.code == nil {
                 await pairing.create(kind: "agent", repairDeviceId: nil, context: context)
             }
         }
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
+        }
+        .task(id: pairing.code?.expiresAt) {
+            // A code that runs out while the page is open is replaced, as on the pages that connect a device.
+            guard let expiresAt = pairing.code?.expiresAt else { return }
+            let remaining = Double(expiresAt) / 1000 - Date().timeIntervalSince1970
+            do { try await Task.sleep(for: .seconds(max(1, remaining))) } catch { return }
+            context?.run { scope in await pairing.create(kind: "agent", repairDeviceId: nil, context: scope, renewal: true) }
         }
         .onDisappear { Task { await pairing.close() } }
     }
@@ -380,7 +389,8 @@ struct DesktopConnectAssistantView: View {
                 DesktopAssistantSteps(
                     steps: steps,
                     address: mcp,
-                    commands: kind.commands(mcp: mcp, gateway: connections.gatewayOrigin, code: pairing.code?.pairingCode)
+                    commands: kind.commands(mcp: mcp, gateway: connections.gatewayOrigin, code: pairing.code?.pairingCode),
+                    codeEnds: pairing.code.map { Date(timeIntervalSince1970: Double($0.expiresAt) / 1000) }
                 )
             }
         }
@@ -422,7 +432,7 @@ struct DesktopConnectAssistantView: View {
         }
     }
 
-    private func confirmStep(_ mcp: URL) -> some View {
+    private var confirmStep: some View {
         DesktopSection(title: "2. Confirm it’s you") {
             Text("When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.")
                 .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
@@ -433,17 +443,17 @@ struct DesktopConnectAssistantView: View {
                 TextField("ABCD-1234", text: $authorization.code).textFieldStyle(.roundedBorder).frame(maxWidth: 200)
                     .font(.system(.body, design: .monospaced))
                     .accessibilityIdentifier("assistant-comparison-code")
-                    .onSubmit { find(mcp) }
-                Button("Continue") { find(mcp) }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .onSubmit { find() }
+                Button("Continue") { find() }.buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(authorization.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || authorization.busy)
                     .accessibilityIdentifier("assistant-find-request")
             }
         }
     }
 
-    private func find(_ mcp: URL) {
+    private func find() {
         if let context, let overview = connections.overview {
-            authorization.requestLookup(context: context, overview: overview, expectedResource: mcp)
+            authorization.requestLookup(context: context, overview: overview)
         }
     }
 }
@@ -454,6 +464,8 @@ struct DesktopAssistantSteps: View {
     let steps: [String]
     let address: URL
     var commands: [DesktopAssistantCommand] = []
+    /// When the code in the commands stops working.
+    var codeEnds: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
@@ -478,6 +490,11 @@ struct DesktopAssistantSteps: View {
                             .accessibilityIdentifier("assistant-copy-" + command.id)
                     }
                 }
+            }
+            if let codeEnds {
+                Text("Keep this page open: the code works until \(codeEnds.formatted(date: .omitted, time: .shortened)), or until you leave it.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)

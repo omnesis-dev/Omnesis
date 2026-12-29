@@ -1641,8 +1641,14 @@ operation starts its clock, the first one in a process establishes the owner's
 creation time under its own 30-second allowance, because that query is the
 process's first Windows PowerShell launch and can spend tens of seconds loading
 the engine on a freshly booted machine; a failure there leaves the owner check
-to query again inside the shared deadline. General process probes used by
-ownership locks retain their independent ten-second cap.
+to query again inside the shared deadline. When the machine has not yet built
+the current worker generation, that first operation also rehearses the
+bootstrap through the same runner under another 30-second allowance: the
+PowerShell, job-helper and C# compiler work, with nothing kept. A first
+bootstrap is mostly reading those files, and on a freshly provisioned VM those
+reads alone can outlast the deadline; the rehearsal moves them in front of it.
+Its outcome is ignored, and a timeout reports how long it took. General process
+probes used by ownership locks retain their independent ten-second cap.
 
 Use `ownedProcessCleanupReceipt` from `@omnesis/platform/owned-process-cleanup`
 (re-exported by `@omnesis/core`) to recognize an explicit cleanup marker through

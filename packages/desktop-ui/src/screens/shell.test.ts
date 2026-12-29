@@ -4,9 +4,9 @@
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTestApp, type TestApplication } from "../testing/harness.js";
-import { readyState } from "../testing/library-stub.js";
+import { readyState, refusal } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
 import { auditScreen } from "./assistants/index.js";
@@ -92,6 +92,24 @@ describe("the tray", () => {
     expect(library.to("POST", "/admin/sync-now").map(({ body }) => body)).toEqual([
       { sourceIds: ["notes", "mail"] },
     ]);
+  });
+
+  it("says when the library refused what was chosen, until it works", async () => {
+    await open({ hasTray: true });
+    library.on("POST", "/admin/sync-now", () => {
+      throw refusal(503);
+    });
+    await ui.act("tray", "choose", "sync");
+    expect(item("status")?.title).toBe("Your sources couldn’t sync");
+    library.on("POST", "/admin/sync-now", {});
+    await ui.act("tray", "choose", "sync");
+    expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
+    library.on("PATCH", "/admin/sources/mail", () => {
+      throw refusal(409);
+    });
+    library.on("PATCH", "/admin/sources/notes", {});
+    await ui.act("tray", "choose", "pause");
+    expect(item("status")?.title).toBe("Some sources couldn’t be paused");
   });
 
   it("names the source that needs the owner and leads to it", async () => {
@@ -301,6 +319,31 @@ describe("a connection that ends and comes back", () => {
       lifecycle.state = { phase: "waiting", mode: "joined" };
       await pass(ui, 6_000);
       expect(app.session.state).toMatchObject({ phase: "waiting", collecting: false });
+    });
+
+    it("gives a computer that slept through an outage the same time to find its library", async () => {
+      const { library: before, lifecycle } = await begin();
+      lifecycle.state = late;
+      await pass(ui, 10_000);
+      // The network goes first when a lid closes.
+      vi.setSystemTime(Date.now() + 8 * 3_600_000);
+      await pass(ui, 25_000);
+      expect(app.library).toBe(before);
+      await pass(ui, 30_000);
+      expect(app.session.library).toBeUndefined();
+    });
+
+    it("keeps the pages while a network answers in the place of a library elsewhere", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = { ...readyState, installationId: "home-1", mode: "joined" };
+      await pass(ui, 6_000);
+      const open = app.library;
+      const message = "Something on this network answered in place of Omnesis.";
+      lifecycle.state = { phase: "error", mode: "joined", installationId: "home-1", message };
+      await pass(ui, 40_000);
+      expect(app.library).toBe(open);
+      await pass(ui, 25_000);
+      expect(app.session.library).toBeUndefined();
     });
 
     it("closes the library once the outage lasts", async () => {

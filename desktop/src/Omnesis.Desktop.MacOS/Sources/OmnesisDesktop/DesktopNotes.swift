@@ -49,6 +49,28 @@ final class DesktopNotesModel {
         saveFailure = nil
     }
 
+    /// What was written here and is not known to be saved.
+    struct Unsent {
+        fileprivate let draft: String
+        fileprivate let pending: Submission?
+        fileprivate let editing: String?
+        fileprivate let editText: String
+    }
+
+    var unsent: Unsent? {
+        guard !trimmedDraft.isEmpty || pending != nil || editing != nil else { return nil }
+        return Unsent(draft: draft, pending: pending, editing: editing, editText: editText)
+    }
+
+    /// Goes on with what was being written on an earlier connection to the same library. A note whose
+    /// reply was lost keeps its identity, so saving it again cannot store it twice.
+    func resume(_ unsent: Unsent) {
+        draft = unsent.draft
+        pending = unsent.pending
+        editing = unsent.editing
+        editText = unsent.editText
+    }
+
     func retire() {
         revision += 1
         draft = ""
@@ -452,7 +474,7 @@ struct DesktopNotesView: View {
                 }
             }.padding(DesktopDesignTokens.Space.medium)
         } else {
-            DesktopNoteRow(note: note, deleting: model.changing[note.id] == .deleting, canEdit: model.editing == nil) {
+            DesktopNoteRow(note: note, context: context, deleting: model.changing[note.id] == .deleting, canEdit: model.editing == nil) {
                 model.editText = note.text
                 model.editing = note.id
             } delete: { deleting = note }
@@ -470,6 +492,7 @@ struct DesktopNotesView: View {
 
 struct DesktopNoteRow: View {
     let note: NoteEntry
+    var context: DesktopAPIContext?
     var deleting = false
     let canEdit: Bool
     let edit: () -> Void
@@ -495,8 +518,11 @@ struct DesktopNoteRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(note.text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
-                    .lineLimit(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                if let text = note.annotation {
+                    Text(text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
+                        .lineLimit(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                if note.cameFromShareSheet { DesktopSharedItems(noteID: note.id, context: context) }
                 if let receipt = note.agent?.receipt, !receipt.text.isEmpty {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "sparkles").foregroundStyle(DesktopTheme.accent).font(.system(size: 11)).padding(.top, 2)

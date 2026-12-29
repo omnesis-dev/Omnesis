@@ -10,6 +10,9 @@ namespace Omnesis.Desktop.WinUI.Host;
 internal static class Registration
 {
     private const string Name = "Omnesis";
+
+    // What keeps the library running registers itself under this and the name of its installation.
+    private const string BackgroundPrefix = "Omnesis desktop-";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     // Here Windows keeps what the owner chose on its page for apps at sign-in. Only the owner changes it.
@@ -56,10 +59,25 @@ internal static class Registration
     public static bool OpensAtLogin()
     {
         using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
-        if (run?.GetValue(Name) is null) return false;
+        return run?.GetValue(Name) is not null && Approved(Name);
+    }
+
+    /// <summary>
+    /// Whether Windows will start what runs in the background, which has an entry of its own. Nothing
+    /// is known while there is no such entry.
+    /// </summary>
+    public static bool? BackgroundStartsAtLogin()
+    {
+        using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
+        string[] entries = [.. (run?.GetValueNames() ?? []).Where(name => name.StartsWith(BackgroundPrefix, StringComparison.Ordinal))];
+        return entries.Length == 0 ? null : entries.All(Approved);
+    }
+
+    /// <summary>Whether the owner left an entry on. An odd first byte means that they turned it off.</summary>
+    private static bool Approved(string entry)
+    {
         using RegistryKey? approval = Registry.CurrentUser.OpenSubKey(ApprovalKey);
-        // An odd first byte means that the owner turned it off.
-        return approval?.GetValue(Name) is not byte[] { Length: > 0 } state || (state[0] & 1) == 0;
+        return approval?.GetValue(entry) is not byte[] { Length: > 0 } state || (state[0] & 1) == 0;
     }
 
     /// <summary>Asks Windows to start the application. An application the owner turned off there stays off.</summary>

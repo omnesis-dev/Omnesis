@@ -4,6 +4,23 @@
 import AppKit
 import os
 
+/// One answer to one quit; whatever comes after it is ignored.
+@MainActor
+private final class QuitAnswer {
+    private(set) var given = false
+    private let reply: @MainActor (Bool) -> Void
+
+    init(reply: @escaping @MainActor (Bool) -> Void) {
+        self.reply = reply
+    }
+
+    func give(_ terminate: Bool) {
+        guard !given else { return }
+        given = true
+        reply(terminate)
+    }
+}
+
 @MainActor
 final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
     private(set) var store: DesktopStore?
@@ -13,6 +30,10 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
     var collectionPause: DesktopCollectionPause?
     private var launched = false
     private var waitingForCleanup = false
+    /// A quit was refused once, with its reason on screen; asking again closes the app.
+    private var refusedQuit = false
+    /// How long closing the background connection may hold a quit.
+    var terminationAllowance: Duration = .seconds(15)
     var cleanUpInstaller: @MainActor (DesktopStore) async throws -> Void = { try await $0.cleanUpUpdateInstaller() }
     var prepareForTermination: @MainActor (DesktopStore) async throws -> Void = { try await $0.shutdownRuntime() }
 
@@ -71,7 +92,16 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return .terminateNow }
         guard !waitingForCleanup else { return .terminateLater }
         waitingForCleanup = true
+        // AppKit takes one answer: the first of the cleanup and the time limit.
+        let answer = QuitAnswer { [self] in replyToTermination(sender, $0) }
+        let limit = Task {
+            do { try await Task.sleep(for: terminationAllowance) } catch { return }
+            Logger(subsystem: "dev.omnesis.desktop", category: "lifecycle")
+                .error("The background connection did not close in time; quitting without it")
+            answer.give(true)
+        }
         Task {
+            defer { limit.cancel() }
             // The durable mount intent lets the installer retry a busy or uncertain detach.
             // It must never prevent a normal Quit. Runtime shutdown still has to succeed.
             do { try await cleanUpInstaller(store) }
@@ -81,11 +111,13 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
             }
             do {
                 try await prepareForTermination(store)
-                replyToTermination(sender, true)
+                answer.give(true)
             } catch {
+                guard !refusedQuit, !answer.given else { return answer.give(true) }
+                refusedQuit = true
                 store.failure = error.localizedDescription
                 waitingForCleanup = false
-                replyToTermination(sender, false)
+                answer.give(false)
             }
         }
         return .terminateLater

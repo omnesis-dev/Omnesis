@@ -393,7 +393,9 @@ private struct DesktopAskContent: View {
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    Button("Start a new conversation") { startConversation() }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Start a New Conversation") { startConversation(asking: chat.input) }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("chat-start-new")
                 }
             } else if chat.waitingToSend, chat.needsModel || chat.modelCheckFailure != nil {
                 Label("Omnesis will send your question as soon as an AI model can answer it.", systemImage: "clock")
@@ -411,8 +413,10 @@ private struct DesktopAskContent: View {
         .padding(.bottom, DesktopDesignTokens.Space.medium)
     }
 
-    private func startConversation() {
-        DesktopActionRouter.shared.enqueue(question: nil)
+    /// Starts again, with the words not sent yet when the conversation they were written in cannot go on.
+    private func startConversation(asking question: String? = nil) {
+        if question != nil { chat.input = "" }
+        DesktopActionRouter.shared.enqueue(question: question)
     }
 }
 

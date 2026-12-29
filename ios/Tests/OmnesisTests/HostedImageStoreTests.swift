@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-#if canImport(SwiftUI) && canImport(UIKit)
+#if canImport(SwiftUI)
+import CoreGraphics
+import ImageIO
 @testable import Omnesis
-import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 @MainActor
@@ -28,8 +30,21 @@ final class HostedImageStoreTests: XCTestCase {
     private let url = URL(string: "https://icons.example.com/a.png")!
 
     private func png() throws -> Data {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
-        return try XCTUnwrap(renderer.image { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }.pngData())
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 2,
+            height: 2,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        let data = NSMutableData()
+        let file = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        try CGImageDestinationAddImage(file, XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(file))
+        return data as Data
     }
 
     func test_viewsThatAskTogetherShareOneRequestAndLaterOnesUseTheStoredImage() async throws {

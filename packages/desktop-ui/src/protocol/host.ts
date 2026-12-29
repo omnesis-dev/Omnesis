@@ -40,10 +40,18 @@ export const computerState = shape("ComputerState", {
     boolean,
     "Whether the application starts when the owner signs in. Absent when the system does not say.",
   ),
+  backgroundAtLogin: optional(
+    boolean,
+    "Whether the system lets what runs in the background start when the owner signs in. Absent when it does not say or always does.",
+  ),
   portable: optional(boolean, "Runs from a battery, so closing it is expected."),
   sleeps: optional(
     boolean,
     "Goes to sleep by itself while plugged in. Absent when the system does not say.",
+  ),
+  notifications: optional(
+    boolean,
+    "Whether the system shows this application's notifications. Absent when it does not say.",
   ),
 });
 export type ComputerState = ShapeOf<(typeof computerState)["fields"]>;
@@ -121,13 +129,13 @@ export const hostCalls = {
     result: null,
   }),
   readComputer: call({
-    doc: "Read the power and sign-in settings that decide whether Omnesis keeps running.",
+    doc: "Read the settings of the system that decide whether Omnesis keeps running and can reach its owner.",
     params: {},
     result: computerState,
   }),
   openSystemSettings: call({
-    doc: "Open the system's own settings at the page for power and sleep, or for apps at sign-in.",
-    params: { page: required(oneOf("SystemSettingsPage", "power", "startup")) },
+    doc: "Open the system's own settings at the page for power and sleep, for apps at sign-in, or for notifications.",
+    params: { page: required(oneOf("SystemSettingsPage", "power", "startup", "notifications")) },
     result: null,
   }),
   startRecording: call({ doc: "Record from the microphone.", params: {}, result: null }),
@@ -190,6 +198,10 @@ export const hello = shape("Hello", {
   appVersion: required(string),
   locale: required(string, "A BCP 47 tag."),
   timeZone: required(string, "An IANA name."),
+  clock24: optional(
+    boolean,
+    "Whether the system's clock counts to 24. The locale decides if absent.",
+  ),
   hidden: optional(boolean, "Started in the background, without a window."),
   hasTray: optional(boolean, "The desktop shows tray icons."),
 });

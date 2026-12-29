@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { failureText } from "../../app/failures.js";
+import { writeProblem } from "../../app/files.js";
 import { LifecycleError } from "../../app/lifecycle.js";
 import { LibraryRefusal } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
@@ -25,9 +26,6 @@ export function libraryComputer(app: App): string {
   return app.session.state?.homeName ?? "your library’s computer";
 }
 
-/** What the system answers when a file cannot be written. */
-const UNWRITABLE = new Set<unknown>(["ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS"]);
-
 /** Why something failed, in words for the owner. */
 function explain(error: unknown): string {
   if (error instanceof LibraryRefusal) {
@@ -36,9 +34,8 @@ function explain(error: unknown): string {
   if (error instanceof LifecycleError || error instanceof HostCallError) {
     return failureText(error, "Omnesis couldn’t finish this step.");
   }
-  if (UNWRITABLE.has((error as { code?: unknown } | null)?.code)) {
-    return "Omnesis couldn’t write to that place.";
-  }
+  const unwritten = writeProblem(error);
+  if (unwritten) return unwritten;
   return failureText(error, "Omnesis couldn’t reach your library.");
 }
 
@@ -72,7 +69,7 @@ export class Work extends Model {
   /** Runs a change once at a time. Resolves to whether it succeeded. */
   async run(
     key: string,
-    failure: string,
+    failure: string | ((error: unknown) => string),
     work: () => Promise<unknown>,
     options: WorkOptions = {},
   ): Promise<boolean> {
@@ -85,7 +82,9 @@ export class Work extends Model {
       return !this.disposed;
     } catch (error) {
       const stopped = error instanceof Error && error.name === "AbortError";
-      if (!stopped && !this.disposed) this.fail(failure, error, options);
+      if (!stopped && !this.disposed) {
+        this.fail(typeof failure === "string" ? failure : failure(error), error, options);
+      }
       return false;
     } finally {
       this.#running.delete(key);
@@ -94,7 +93,8 @@ export class Work extends Model {
   }
 
   fail(title: string, error?: unknown, options: WorkOptions = {}): void {
-    const details = error === undefined || options.secret ? undefined : explain(error);
+    const reason = error === undefined || options.secret ? undefined : explain(error);
+    const details = reason !== undefined && title.includes(reason) ? undefined : reason;
     this.#problem = { title, details };
     this.#expanded = false;
     this.changed();

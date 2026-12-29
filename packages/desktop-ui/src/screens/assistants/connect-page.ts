@@ -158,13 +158,9 @@ export class ConnectScreen extends Screen {
     const unknown = "No connection request matches this code. Check the code and try again.";
     try {
       const { request } = await findByCode(app, code);
-      const accepted = this.#address.access?.resources.some(
-        ({ resource }) => resource === request.resource,
-      );
-      const open = request.status === "pending" && request.expiresAt > Date.now();
-      if (!open || accepted === false) {
+      if (request.status !== "pending" || request.expiresAt <= Date.now()) {
         throw new OwnerMessage(
-          "This request has expired or was meant for another address. Start connecting again in your assistant.",
+          "This request has expired. Start connecting again in your assistant.",
         );
       }
       const { approvals } = app.library;
@@ -372,7 +368,7 @@ export class ConnectScreen extends Screen {
         this.#guide(
           guideFor(this.kind, { mcp, library, code: current.pairingCode }),
           mcp,
-          `The code works until ${this.app.formats.time(current.expiresAt)}.`,
+          `Keep this page open: the code works until ${this.app.formats.time(current.expiresAt)}, or until you leave it.`,
         ),
       ),
     ];

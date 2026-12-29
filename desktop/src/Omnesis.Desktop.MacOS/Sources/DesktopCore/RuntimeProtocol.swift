@@ -41,6 +41,22 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
         )
     }
 
+    /// Whether this is the library of `previous` after it gave the application a credential of its own.
+    /// A new library first opens with the credential it was made with, which names no device, and
+    /// replaces it soon after setup.
+    public func replacesFirstCredential(of previous: DesktopConnection) -> Bool {
+        guard previous.deviceId == nil, deviceId?.isEmpty != true, collectorDeviceId?.isEmpty != true,
+              token != previous.token else { return false }
+        return self == DesktopConnection(
+            url: previous.url,
+            token: token,
+            deviceId: deviceId,
+            collectorDeviceId: previous.collectorDeviceId ?? collectorDeviceId,
+            certificatePEM: previous.certificatePEM,
+            capture: previous.capture
+        )
+    }
+
     public struct CaptureRoute: Codable, Equatable, Sendable {
         public let url: URL
         public let fingerprint: String
@@ -83,6 +99,14 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let collecting: Bool?
     /// Display-only evidence that this joined Mac needs an explicit account sign-in.
     public let pairingRepairRequired: Bool?
+    /// Why a library kept on this Mac does not start, when the runtime knows. See `startProblem`.
+    public let startFailure: String?
+    /// The folder the message is about.
+    public let folder: String?
+    /// The library was put in a folder that is not there now, as when its disk is unplugged.
+    public let libraryMissing: Bool?
+    /// The Keychain answers and no longer holds the key that opens what Omnesis keeps on this Mac.
+    public let keyMissing: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -121,7 +145,11 @@ public struct DesktopState: Codable, Equatable, Sendable {
         stopped: Bool? = nil,
         pending: String? = nil,
         collecting: Bool? = nil,
-        pairingRepairRequired: Bool? = nil
+        pairingRepairRequired: Bool? = nil,
+        startFailure: String? = nil,
+        folder: String? = nil,
+        libraryMissing: Bool? = nil,
+        keyMissing: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -144,6 +172,10 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.pending = pending
         self.collecting = collecting
         self.pairingRepairRequired = pairingRepairRequired
+        self.startFailure = startFailure
+        self.folder = folder
+        self.libraryMissing = libraryMissing
+        self.keyMissing = keyMissing
     }
 
     /// A separate setup may already be collecting from this Mac. The person can still opt in.
@@ -160,6 +192,20 @@ public struct DesktopState: Codable, Equatable, Sendable {
         mode == "joined" && collecting == false
     }
 
+    /// A library out of reach comes without word on whether this Mac collects for it, so the last word stands.
+    public func keepingCollecting(from previous: DesktopState) -> DesktopState {
+        guard collecting == nil, let known = previous.collecting, mode == "joined", previous.mode == mode, retired != true,
+              installationId == nil || installationId == previous.installationId else { return self }
+        return DesktopState(
+            phase: phase, mode: mode, message: message, connection: connection, homeName: homeName,
+            separateLibrary: separateLibrary, commandLineSetup: commandLineSetup, pendingSignIn: pendingSignIn,
+            encrypted: encrypted, signup: signup, searchModel: searchModel, retired: retired, retirement: retirement,
+            installationId: installationId, storageAdmission: storageAdmission, remoteRoute: remoteRoute, nearby: nearby,
+            stopped: stopped, pending: pending, collecting: known, pairingRepairRequired: pairingRepairRequired,
+            startFailure: startFailure, folder: folder, libraryMissing: libraryMissing, keyMissing: keyMissing
+        )
+    }
+
     /// Opening a library requires verified protection for this Mac and its library home.
     public var canOpenLibrary: Bool {
         retired != true && phase == .ready && connection != nil && encrypted == true && ["home", "joined"].contains(mode ?? "")
@@ -174,8 +220,9 @@ public struct DesktopState: Codable, Equatable, Sendable {
         case .chooseHome: "Choose where your library lives"
         case .preparing: "Preparing your private library"
         case .ready: canOpenLibrary ? "Connected" : "Checking your library’s protection"
-        case .waiting: waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
-        case .error: searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention"
+        case .waiting: startProblem != nil ? "Your library can’t start"
+            : waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
+        case .error: missingKeyTitle ?? (searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention")
         }
     }
 }

@@ -170,4 +170,13 @@ final class DesktopSourceFilterEditorRenderTests: XCTestCase {
             } catch GatewayClient.Error.invalidResponse {}
         }
     }
+
+    func testALongTitleOfAHiddenItemTakesTwoLines() {
+        func height(_ title: String) -> CGFloat {
+            NSHostingView(rootView: DesktopFilterHiddenItemRow(title: title, reason: "Missing details").frame(width: 400)).fittingSize.height
+        }
+        let two = height("First line\nSecond line")
+        XCTAssertGreaterThan(two, height("Example workshop notes"))
+        XCTAssertEqual(height(String(repeating: "A subject that never ends ", count: 40)), two, accuracy: 1)
+    }
 }

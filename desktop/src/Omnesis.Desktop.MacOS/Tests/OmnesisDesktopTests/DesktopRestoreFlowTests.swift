@@ -19,11 +19,13 @@ final class DesktopRestoreFlowTests: XCTestCase {
         try await runtime.bridge.start()
         let store = runtime.store
         store.state = DesktopState(phase: .waiting, mode: "home")
-        let refusals: [(String, String, String?)] = [
-            ("restorePreview", "RESTORE_PREVIEW_REFUSED", nil),
-            ("restoreImport", "RESTORE_SELECTION_REFUSED", "Check your library connection."),
+        // The number says which request of that command this one is.
+        let refusals: [(String, Int, String, String?)] = [
+            ("restorePreview", 0, "RESTORE_PREVIEW_REFUSED", nil),
+            ("restorePreview", 1, "RESTORE_BACKUP_DAMAGED", nil),
+            ("restoreImport", 0, "RESTORE_SELECTION_REFUSED", "Check your library connection."),
         ]
-        for (command, code, existing) in refusals {
+        for (command, index, code, existing) in refusals {
             store.failure = existing
             let fixture = Fixture()
             let flow = DesktopRestoreBackupFlow(store: store) { name, params in
@@ -33,7 +35,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
             flow.begin()
             await idle(flow)
             try flow.select(selection(fixture))
-            let rejected = try await runtime.request(command)
+            let rejected = try await runtime.request(command, index: index)
             let message = "This backup could not be verified."
             try runtime.publish([
                 "id": XCTUnwrap(rejected["id"] as? String), "ok": false,
@@ -49,7 +51,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         }
         // A command without a waiting restore page still needs its error shown.
         store.command("restorePreview")
-        let unclaimed = try await runtime.request("restorePreview", index: 1)
+        let unclaimed = try await runtime.request("restorePreview", index: 2)
         let message = "Check the backup and try again."
         try runtime.publish([
             "id": XCTUnwrap(unclaimed["id"] as? String), "ok": false,
@@ -171,6 +173,29 @@ final class DesktopRestoreFlowTests: XCTestCase {
         XCTAssertFalse(flow.startupVerified)
     }
 
+    func testPreparingThisMacDoesNotSpeakOfABackup() async throws {
+        var said: [String] = []
+        var flow: DesktopRestoreBackupFlow!
+        flow = DesktopRestoreBackupFlow { name, _ in
+            said.append("\(name): \(flow.progress ?? "nothing")")
+            throw CancellationError()
+        }
+        XCTAssertNil(flow.progress)
+        flow.prepareHome(name: "Maya’s Mac")
+        XCTAssertNotNil(flow.progress)
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said.first, "prepare: Preparing this Mac. This can take a minute…")
+        XCTAssertNil(flow.progress)
+        said = []
+        flow.begin()
+        while flow.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(said, ["restoreStatus: Working on the backup…"])
+    }
+
     func testFreshHomeRequiresExplicitChoiceBeforeAnyRuntimeMutation() async throws {
         let flow = DesktopRestoreBackupFlow { name, _ in
             if name == "restoreStatus" {
@@ -287,6 +312,9 @@ final class DesktopRestoreFlowTests: XCTestCase {
         var needsCode = false
         var sawCode = false
         var bytes: Int64 = 0
+        var maximum = 1_048_576
+        var damaged = false
+        var refusesImport = false
         func request(_ command: String, params: [String: BridgeValue]) async throws -> BridgeValue {
             calls.append(command)
             switch command {
@@ -309,11 +337,14 @@ final class DesktopRestoreFlowTests: XCTestCase {
                 return try value(
                     #"{"kind":"desktopRestoreStatus","operationId":"\#(id)","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)\#(review)}"#
                 )
-            case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":1048576}"#)
-            case "restoreImport": return try value(
+            case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":\#(maximum)}"#)
+            case "restoreImport":
+                if refusesImport { throw DesktopBridgeReplyWaiter.Failure("This backup could not be read.") }
+                return try value(
                     #"{"kind":"desktopRestoreImport","importId":"\#(id)","imported":true,"bytes":\#(bytes)}"#
                 )
             case "restorePreview":
+                if damaged { throw DesktopBridgeReplyWaiter.Failure("This backup could not be verified.") }
                 sawCode = params["recoveryCode"] == .string("fictional recovery code")
                 if needsCode,
                    !sawCode {
@@ -393,6 +424,73 @@ final class DesktopRestoreFlowTests: XCTestCase {
         await idle(flow)
         XCTAssertTrue(flow.startupVerified)
         XCTAssertEqual(flow.status?.status, .complete)
+    }
+
+    func testAGoodBackupCanBeChosenAfterOneWasRefused() async throws {
+        for (refuse, accept) in [
+            ({ $0.damaged = true }, { $0.damaged = false }),
+            ({ $0.refusesImport = true }, { $0.refusesImport = false }),
+        ] as [((Fixture) -> Void, (Fixture) -> Void)] {
+            let fixture = Fixture()
+            let flow = DesktopRestoreBackupFlow(request: fixture.request)
+            flow.begin()
+            await idle(flow)
+            refuse(fixture)
+            try flow.select(selection(fixture))
+            await idle(flow)
+            XCTAssertNotNil(flow.error)
+            XCTAssertNil(flow.preview)
+            try await DesktopSnapshotRenderer.render(
+                DesktopRestoreBackupView(flow: flow).environment(DesktopStore.preview()),
+                name: "restore-backup-refused",
+                size: CGSize(width: 720, height: 700)
+            ) { view in
+                let choose = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: view).first {
+                    $0.accessibilityLabel() == "Choose another backup…"
+                })
+                XCTAssertTrue(choose.isAccessibilityEnabled())
+            }
+            accept(fixture)
+            fixture.calls = []
+            try flow.select(selection(fixture))
+            await idle(flow)
+            XCTAssertNil(flow.error)
+            XCTAssertNotNil(flow.preview?.confirmation)
+            XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
+        }
+    }
+
+    func testABackupThatDoesNotFitSaysSoAndAnOldPlaceIsReplaced() async throws {
+        let fixture = Fixture()
+        fixture.maximum = 4
+        let flow = DesktopRestoreBackupFlow(request: fixture.request)
+        flow.begin()
+        await idle(flow)
+        try flow.select(selection(fixture))
+        await idle(flow)
+        XCTAssertEqual(
+            flow.error, "There isn’t enough free space to open this backup. Free some space, then choose it again."
+        )
+        XCTAssertNil(flow.selected)
+        XCTAssertFalse(fixture.calls.contains("restoreImport"))
+        // Space was freed, so the next place is larger.
+        fixture.maximum = 1_048_576
+        fixture.calls = []
+        try flow.select(selection(fixture))
+        await idle(flow)
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.preview?.confirmation)
+        XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
+
+        let waited = DesktopRestoreBackupFlow(request: fixture.request)
+        waited.begin()
+        await idle(waited)
+        waited.now = { ContinuousClock.now.advanced(by: DesktopRestoreBackupFlow.placeLasts) }
+        fixture.calls = []
+        try waited.select(selection(fixture))
+        await idle(waited)
+        XCTAssertNotNil(waited.preview?.confirmation)
+        XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
     }
 
     func testRecoveryCodeIsExplicitAndClearedOnSubmitAndCancellationDoesNotDeleteOriginal() async throws {

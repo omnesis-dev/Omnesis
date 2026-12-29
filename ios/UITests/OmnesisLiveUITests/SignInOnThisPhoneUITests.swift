@@ -243,7 +243,20 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     }
 
     /// Opens the provider's page and answers the system's question about it.
+    ///
+    /// The system's browser can be left with a blank page on a busy machine,
+    /// although the provider answered (#2389). A person closes it and opens it
+    /// again, and so does this, once.
     private func openPage(with button: XCUIElement? = nil) {
+        presentPage(with: button)
+        if link("Approve").waitForExistence(timeout: Self.patience / 2) { return }
+        shoot("blank-page")
+        closePage()
+        presentPage(with: app.buttons["Open again"])
+        XCTAssertTrue(link("Approve").waitForExistence(timeout: Self.patience), "the provider's page never appeared")
+    }
+
+    private func presentPage(with button: XCUIElement? = nil) {
         let button = button ?? pageButton
         XCTAssertTrue(button.waitForExistence(timeout: Self.patience), "the button that opens the page never appeared")
         // The button leaves the screen once the app opens the page.
@@ -260,7 +273,6 @@ final class SignInOnThisPhoneUITests: XCTestCase {
                 + "\(app.debugDescription)\n\(springboard.debugDescription)"
         )
         retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
-        XCTAssertTrue(link("Approve").waitForExistence(timeout: Self.patience), "the provider's page never appeared")
     }
 
     /// Opens the help for a sign-in that did not come back, and taps one of its rows.

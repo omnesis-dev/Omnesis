@@ -81,6 +81,22 @@ describe("saving a copy", () => {
     expect(await readdir(folder)).toEqual([]);
   });
 
+  it("lets go of the library's answer when the chosen place can't be written to", async () => {
+    let answer: IncomingMessage | undefined;
+    const library = serving(tar("{}"));
+    const api = {
+      open: async (...request: Parameters<LibraryApi["open"]>) => {
+        answer = await library.open(...request);
+        return answer;
+      },
+    } as unknown as LibraryApi;
+    const missing = join(folder, "gone", "copy.tar");
+    await expect(
+      downloadArtifact(api, { id, kind: "backup" }, { destination: missing }),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(answer?.destroyed).toBe(true);
+  });
+
   it("asks for readable files only for an export", async () => {
     const readable = { destination, readable: true };
     await expect(

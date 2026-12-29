@@ -1,0 +1,10 @@
+{
+  "journeys": ["models"],
+  "notNeeded": {
+    "portal": "Both already say, before a new search model is used, that the library is prepared again.",
+    "linux-windows": "Both already say, before a new search model is used, that the library is prepared again."
+  },
+  "owed": {
+    "phones": "Say before a new search model is used that everything in the library is prepared again. ModelPickerSheet.swift and ModelsScreen.kt assign it at once."
+  }
+}

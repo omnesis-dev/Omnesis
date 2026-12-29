@@ -25,6 +25,8 @@ let streamRefusals = 0;
 const emitted = [];
 // The Last-Event-ID each stream connection sent, in order ("" when it sent none).
 const resumeIds = [];
+// "kept", "released" once the session was let go of but can be resumed, or "deleted".
+let conversation = "kept";
 const messages = [];
 let partial = "";
 let busy = false,
@@ -395,6 +397,10 @@ const server = createServer(async (request, response) => {
     agentEnabled = JSON.parse(body || "{}").enabled === true;
     return json({ enabled: agentEnabled });
   }
+  if (path === "/fixture-conversation" && request.method === "POST") {
+    conversation = JSON.parse(body || "{}").state;
+    return json({ state: conversation });
+  }
   if (path === "/agent/model")
     return json({
       providerId: "fixture",
@@ -459,6 +465,12 @@ const server = createServer(async (request, response) => {
       response.end();
       return;
     }
+    if (params.resumeFromId != null && conversation === "deleted") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    conversation = "kept";
     creates++;
     return json({
       sessionId: "fixture-session",
@@ -480,6 +492,11 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === "/agent/sessions/fixture-session/messages" && request.method === "POST") {
+    if (conversation !== "kept") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
     const { text } = JSON.parse(body);
     if (typeof text !== "string" || !text) {
       response.writeHead(400);

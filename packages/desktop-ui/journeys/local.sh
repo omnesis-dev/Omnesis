@@ -67,6 +67,20 @@ add_browser() {
     >"$XDG_CONFIG_HOME/mimeapps.list"
 }
 
+# Where the running application writes its output. A run puts it in the output folder, so that a
+# journey that never stops still leaves the log of the application it was driving.
+running() {
+  echo "${OMNESIS_JOURNEYS_RUNNING:-$OMNESIS_JOURNEYS_STATE}"
+}
+
+# A journey that did not stop also leaves what the library it started wrote.
+keep_running_logs() {
+  local home
+  [[ -f $OMNESIS_JOURNEYS_STATE/pid && -f $OMNESIS_JOURNEYS_STATE/home ]] || return 0
+  home=$(<"$OMNESIS_JOURNEYS_STATE/home")
+  cp "$home"/.local/state/omnesis-desktop/logs/*.log "$(running)/" 2>/dev/null || true
+}
+
 case ${1:-} in
 start)
   stop_application
@@ -115,7 +129,7 @@ start)
   OMNESIS_DESKTOP_UI=$(node -p 'JSON.stringify(["bash", "-c", process.argv[1]])' \
     "cd '$package' && $interface")
   setsid "${network[@]}" "$root/desktop/src/Omnesis.Desktop.Gtk/bin/automation/Debug/net10.0/omnesis-desktop" \
-    >"$OMNESIS_JOURNEYS_STATE/application.log" 2>&1 </dev/null &
+    >"$(running)/application.log" 2>&1 </dev/null &
   echo $! >"$OMNESIS_JOURNEYS_STATE/pid"
   exit
   ;;
@@ -129,7 +143,7 @@ shortcut)
   ;;
 stop)
   stop_application
-  cp "$OMNESIS_JOURNEYS_STATE/application.log" "$2/"
+  mv "$(running)/application.log" "$2/"
   # What the library and the collector it started wrote, of the journey that just ended.
   home=$(<"$OMNESIS_JOURNEYS_STATE/home")
   cp "$home"/.local/state/omnesis-desktop/logs/*.log "$2/" 2>/dev/null || true
@@ -141,7 +155,10 @@ output=${1:?Name a folder for the pictures.}
 shift
 export OMNESIS_JOURNEYS_STATE OMNESIS_SCENES_PORT=${OMNESIS_SCENES_PORT:-17811}
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
-trap 'stop_application; remove_state' EXIT
+export OMNESIS_JOURNEYS_RUNNING=$output/running
+mkdir -p "$OMNESIS_JOURNEYS_RUNNING"
+# Once every journey stopped, nothing is left running and the folder is empty.
+trap 'keep_running_logs; stop_application; rmdir "$OMNESIS_JOURNEYS_RUNNING" 2>/dev/null; remove_state' EXIT
 node -e '
   const [script, state, library, pictures, scenes, elsewhere, panel] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];

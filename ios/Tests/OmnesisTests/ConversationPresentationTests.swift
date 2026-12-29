@@ -195,6 +195,57 @@ final class ConversationPresentationTests: XCTestCase {
         XCTAssertEqual(call.result, .error(code: "FAILED", message: "Unavailable"))
     }
 
+    func testATurnStoppedBeforeItsAnswerLeavesThePreviousAnswerAlone() async {
+        let ends: [AgentEvent] = [
+            .messageEnd(sessionId: "session", messageId: "second", stopReason: "canceled"),
+            .error(sessionId: "session", messageId: "second", code: "backend_error", message: "Unavailable", provider: nil),
+        ]
+        for end in ends {
+            let coordinator = AgentCoordinator()
+            coordinator.installPreviewState(
+                sessionId: "session",
+                model: "m",
+                backend: "b",
+                title: "Example",
+                turns: [],
+                citations: [],
+                conversations: []
+            )
+            await coordinator.applyEventForTesting(.messageStart(sessionId: "session", messageId: "first"))
+            await coordinator.applyEventForTesting(.textDelta(sessionId: "session", messageId: "first", delta: "An answer"))
+            await coordinator.applyEventForTesting(.messageEnd(sessionId: "session", messageId: "first", stopReason: "end_turn"))
+            await coordinator.applyEventForTesting(.userMessage(sessionId: "session", userMessageId: "next", text: "Continue"))
+            await coordinator.applyEventForTesting(end)
+            let answers = coordinator.turns.compactMap { turn -> AgentAssistantTurn? in
+                if case .assistant(let answer) = turn { return answer }
+                return nil
+            }
+            XCTAssertEqual(answers.map(\.id), ["first", "second"])
+            XCTAssertEqual(answers.first?.stopReason, "end_turn")
+            XCTAssertNil(answers.first?.failure)
+            XCTAssertEqual(answers.last?.isComplete, true)
+        }
+    }
+
+    func testAnEndStaysOnTheRunningAnswerAboveAQueuedQuestion() async {
+        let coordinator = AgentCoordinator()
+        coordinator.installPreviewState(
+            sessionId: "session",
+            model: "m",
+            backend: "b",
+            title: "Example",
+            turns: [],
+            citations: [],
+            conversations: []
+        )
+        await coordinator.applyEventForTesting(.messageStart(sessionId: "session", messageId: "running"))
+        await coordinator.applyEventForTesting(.userMessage(sessionId: "session", userMessageId: "queued", text: "And then?"))
+        await coordinator.applyEventForTesting(.messageEnd(sessionId: "session", messageId: "running", stopReason: "canceled"))
+        XCTAssertEqual(coordinator.turns.count, 2)
+        guard case .assistant(let answer) = coordinator.turns.first else { return XCTFail("Missing answer") }
+        XCTAssertEqual(answer.stopReason, "canceled")
+    }
+
     func testInterruptFlushesDurableTailAndPreventsLateActivityResurrection() async {
         let coordinator = AgentCoordinator()
         coordinator.installPreviewState(

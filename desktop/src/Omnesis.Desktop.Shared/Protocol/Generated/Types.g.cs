@@ -31,6 +31,8 @@ public sealed record Hello
     public required string Locale { get; init; }
     /// <summary>An IANA name.</summary>
     public required string TimeZone { get; init; }
+    /// <summary>Whether the system's clock counts to 24. The locale decides if absent.</summary>
+    public bool? Clock24 { get; init; }
     /// <summary>Started in the background, without a window.</summary>
     public bool? Hidden { get; init; }
     /// <summary>The desktop shows tray icons.</summary>
@@ -783,10 +785,14 @@ public sealed record ComputerState
 {
     /// <summary>Whether the application starts when the owner signs in. Absent when the system does not say.</summary>
     public bool? OpenAtLogin { get; init; }
+    /// <summary>Whether the system lets what runs in the background start when the owner signs in. Absent when it does not say or always does.</summary>
+    public bool? BackgroundAtLogin { get; init; }
     /// <summary>Runs from a battery, so closing it is expected.</summary>
     public bool? Portable { get; init; }
     /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>
     public bool? Sleeps { get; init; }
+    /// <summary>Whether the system shows this application's notifications. Absent when it does not say.</summary>
+    public bool? Notifications { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SystemSettingsPage>))]
@@ -796,6 +802,8 @@ public enum SystemSettingsPage
     Power,
     [JsonStringEnumMemberName("startup")]
     Startup,
+    [JsonStringEnumMemberName("notifications")]
+    Notifications,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AppCommand>))]

@@ -57,7 +57,11 @@ Pull requests that touch an application run all of its journeys this way (`linux
 `windows-desktop.yml`) and keep the pictures for a week.
 
 Every journey keeps numbered pictures in its folder. Look at them: a journey proves that something
-works, not that it looks right.
+works, not that it looks right. On Linux, `local.sh` writes the running application's output to
+`running/application.log` in the output folder and moves it into the journey's folder when the journey
+stops, so a journey that never stops still leaves that log, and those of its library, in `running/`.
+In CI, `scripts/ci/hang-watch.sh` ends a journey step that outlives its limit after recording every
+process's stack beside the pictures.
 
 ## Target
 
@@ -95,16 +99,18 @@ A target file says how to reach one application:
 A computer can keep its owner's library, collect for the library of another one, or only use it. The
 journeys of `journeys/roles.ts` set the application up in each of these roles and move it between them:
 
-| Journey          | What it proves                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------- |
-| `role-alone`     | A new account with a passkey, a library with its certificate, a folder and its note    |
-| `role-keep`      | Another computer asks twice, the codes match, and it is in Devices once approved       |
-| `role-collect`   | Joining, collecting a folder, changing a privacy policy, then stopping, the note stays |
-| `role-use`       | Joining to search, ask and change a privacy policy, no more than that, then collecting |
-| `role-leave`     | Erasing Omnesis here leaves the library on the other computer as it was                |
-| `folder-denied`  | A folder it may not read is refused by name; losing access later is said, and repaired |
-| `library-away`   | The other computer's library stops and comes back; the page and the draft stay         |
-| `passkey-change` | The account opens in the browser; a phone gets its code only after the passkey         |
+| Journey             | What it proves                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| `role-alone`        | A new account with a passkey, a library with its certificate, a folder and its note    |
+| `role-keep`         | Another computer asks twice, the codes match, and it is in Devices once approved       |
+| `role-collect`      | Joining, collecting a folder, changing a privacy policy, then stopping, the note stays |
+| `role-use`          | Joining to search, ask and change a privacy policy, no more than that, then collecting |
+| `role-leave`        | Erasing Omnesis here leaves the library on the other computer as it was                |
+| `folder-denied`     | A folder it may not read is refused by name; losing access later is said, and repaired |
+| `library-away`      | The other computer's library stops and comes back; the page and the draft stay         |
+| `answers-fail`      | An AI service that refuses its key or breaks off is named, and asking again works      |
+| `removed-elsewhere` | A computer removed on another device says so, reconnects, or takes another library     |
+| `passkey-change`    | The account opens in the browser; a phone gets its code only after the passkey         |
 
 Such a journey gets an `Elsewhere` (`elsewhere.ts`) next to its stage: the owner's browser and their
 other computers. `scripts/desktop/roles-world.mts` provides it with the real relay, a certificate

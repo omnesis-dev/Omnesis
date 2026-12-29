@@ -106,11 +106,23 @@ async function sha256Of(file) {
   return hash.digest("hex");
 }
 
-/** Fetch `url` into `file` with curl, which honours the machine's proxy settings, or Node's fetch. */
+/** curl's exit codes for a transfer that broke off: a partial file, or a failed send or receive. */
+const BROKEN_TRANSFER = new Set([18, 55, 56]);
+const TRANSFER_ATTEMPTS = 3;
+
+/**
+ * Fetch `url` into `file` with curl, which honours the machine's proxy settings, or Node's fetch.
+ * curl's own `--retry` leaves out a connection lost in the middle of a transfer, and the flag that
+ * adds it is unknown to older versions of curl, so that case is tried again here.
+ */
 export async function downloadFile(url, file, run = spawnSync) {
-  const curl = run("curl", ["-fsSL", "--retry", "3", "--connect-timeout", "30", "-o", file, url], {
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  const fetchWithCurl = () =>
+    run("curl", ["-fsSL", "--retry", "3", "--connect-timeout", "30", "-o", file, url], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+  let curl = fetchWithCurl();
+  for (let attempt = 1; attempt < TRANSFER_ATTEMPTS && BROKEN_TRANSFER.has(curl.status); attempt++)
+    curl = fetchWithCurl();
   if (!curl.error) {
     if (curl.status !== 0)
       throw new Error(`downloading ${url} failed (curl exited ${curl.status})`);

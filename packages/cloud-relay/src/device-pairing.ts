@@ -35,6 +35,7 @@ import {
   signDeviceTranscript,
   type SignInProof,
 } from "./device-enrollment.js";
+import { DeviceSignInEnded, signInLifetime } from "./sign-in-ended.js";
 import type { DeviceKey } from "./device-key-file.js";
 
 const log = createLogger("cloud-relay:pairing");
@@ -126,7 +127,7 @@ export async function pairCloudDevice(
   };
   const signal = AbortSignal.any([
     ...(options.signal ? [options.signal] : []),
-    AbortSignal.timeout(600_000),
+    signInLifetime(600_000, "Device pairing request expired"),
   ]);
   signal.throwIfAborted();
   const deviceKey = dependencies.deviceKey;
@@ -168,8 +169,10 @@ export async function pairCloudDevice(
     });
     if (result.verificationCode !== code)
       throw new Error("Gateway comparison code changed; pairing refused");
-    if (result.expiresAt <= Date.now()) throw new Error("Device pairing request expired");
-    if (result.status === "denied") throw new Error("Gateway owner denied the pairing request");
+    if (result.expiresAt <= Date.now())
+      throw new DeviceSignInEnded("expired", "Device pairing request expired");
+    if (result.status === "denied")
+      throw new DeviceSignInEnded("denied", "Gateway owner denied the pairing request");
     return result;
   };
   const evidence = deviceKey
@@ -340,7 +343,7 @@ async function compareBeforeExpiry(
 ): Promise<boolean> {
   const expiry = new AbortController();
   const timer = setTimeout(
-    () => expiry.abort(new Error("Device pairing request expired")),
+    () => expiry.abort(new DeviceSignInEnded("expired", "Device pairing request expired")),
     Math.max(1, Math.min(600_000, expiresAt - Date.now())),
   );
   const comparison = AbortSignal.any([signal, expiry.signal]);

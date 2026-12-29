@@ -1,6 +1,0 @@
-{
-  "journeys": ["setup", "shell/window", "lifecycle"],
-  "owed": {
-    "macos": "Keep why a sign-in was refused. The runtime answers it with an error state, and DesktopStore.swift drops the message at the next status check (five seconds at most) when the phase goes back to welcome, chooseHome or accountRequired, so the button seems to do nothing. Show it above the page the attempt was started from, also on the sign-in page."
-  }
-}

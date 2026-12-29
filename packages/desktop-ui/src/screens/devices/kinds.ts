@@ -75,6 +75,16 @@ export const needsReconnecting = (device: DeviceRow): boolean => device.needsPai
 export const isRemoved = (device: DeviceRow): boolean =>
   device.revokedAt != null && !needsReconnecting(device);
 
+/** The library no longer accepts what this computer collects: it was removed, or has to pair again. */
+export function collectorRefused(app: App): boolean {
+  const { library, state } = app.session;
+  const id = library?.api.connection.collectorDeviceId;
+  // Where the library lives, its own collector connects again by itself.
+  if (!library?.devices || id === undefined || state?.mode === "home") return false;
+  const device = library.devices.find((row) => row.id === id);
+  return device !== undefined && (needsReconnecting(device) || isRemoved(device));
+}
+
 /** This computer in the list of devices: what collects here, or what only uses the library. */
 export const thisDevice = (app: App): string | undefined => {
   const { collectorDeviceId, deviceId } = app.library.api.connection;

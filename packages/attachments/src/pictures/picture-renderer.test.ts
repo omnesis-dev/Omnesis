@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   MAX_COPY_BYTES,
+  NO_LIMITED_TOOL_ON_WINDOWS,
   PictureBusyError,
   PictureRenderer,
   PictureTimeoutError,
@@ -22,6 +23,9 @@ import {
 const NOW = "2026-03-04T08:12:00.000Z";
 const RED = { r: 220, g: 20, b: 20 };
 const BLUE = { r: 20, g: 20, b: 220 };
+/** The stand-in tool's exit codes. */
+const ALLOCATION_REFUSED = 3;
+const WRITE_REFUSED = 4;
 
 /** A picture whose left half is red and right half blue. */
 function halves(width: number, height: number) {
@@ -441,32 +445,103 @@ describe("PictureRenderer — HEIC", () => {
     await expect(slow.render(heicHeader(800, 600))).rejects.toThrow(PictureTimeoutError);
   });
 
-  describe.skipIf(process.platform === "darwin")("the tool's limits", () => {
+  test("is not converted on Windows, where the tool cannot be limited", async () => {
+    let runs = 0;
+    const windows = renderer({
+      platform: "win32",
+      runTool: () => {
+        runs++;
+        return Promise.resolve();
+      },
+    });
+    expect(await windows.render(heicHeader(800, 600))).toEqual({ kind: "unavailable" });
+    expect(runs).toBe(0);
+  });
+
+  describe("the tool", () => {
     let dir: string;
-    beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "omnesis-picture-tool-"))));
+    /**
+     * A stand-in for the tool, run by this Node: it allocates, writes or
+     * hangs as told, and exits with its own code when an allocation or a
+     * write is refused, so a refusal is told apart from any other failure.
+     */
+    let tool: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "omnesis-picture-tool-"));
+      tool = join(dir, "tool.mjs");
+      writeFileSync(
+        tool,
+        `import { openSync, writeSync } from "node:fs";
+const [mode, arg] = process.argv.slice(2);
+if (mode === "allocate") {
+  try {
+    Buffer.alloc(Number(arg)).fill(1);
+  } catch {
+    process.exit(${ALLOCATION_REFUSED});
+  }
+} else if (mode === "write") {
+  const fd = openSync(arg, "w");
+  writeSync(fd, "done");
+} else if (mode === "write-forever") {
+  const fd = openSync(arg, "w");
+  const chunk = Buffer.alloc(1024 * 1024);
+  try {
+    for (;;) writeSync(fd, chunk);
+  } catch {
+    process.exit(${WRITE_REFUSED});
+  }
+} else if (mode === "hang") {
+  setInterval(() => {}, 1000);
+}
+`,
+      );
+    });
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    const run = (args: string[], timeoutMs = 20_000) =>
+      runPictureTool(process.execPath, [tool, ...args], timeoutMs);
 
-    test("it runs with its memory bounded", async () => {
-      const bounded = 'test "$(ulimit -v)" -le 2097152';
-      await runPictureTool("/bin/sh", ["-c", bounded], 20_000);
-    });
+    // macOS has no working address-space limit; sips runs there without one.
+    describe.runIf(process.platform !== "darwin" && process.platform !== "win32")(
+      "its limits",
+      () => {
+        test("its memory is bounded", async () => {
+          await run(["allocate", String(64 * 1024 * 1024)]);
+          await expect(run(["allocate", String(3 * 1024 * 1024 * 1024)])).rejects.toMatchObject({
+            code: ALLOCATION_REFUSED,
+          });
+        });
 
-    test("one that writes without end is stopped, and an ordinary one is not", async () => {
-      const file = join(dir, "out.jpg");
-      const endless = `cat /dev/zero > "${file}"`;
-      await expect(runPictureTool("/bin/sh", ["-c", endless], 20_000)).rejects.toThrow();
-      expect(statSync(file).size).toBeLessThanOrEqual(64 * 1024 * 1024);
-      const other = join(dir, "other.jpg");
-      await runPictureTool("/bin/sh", ["-c", `echo done > "${other}"`], 20_000);
-      expect(existsSync(other)).toBe(true);
-    });
+        test("one that writes without end is stopped, and an ordinary one is not", async () => {
+          const file = join(dir, "out.jpg");
+          await expect(run(["write-forever", file])).rejects.toMatchObject({
+            code: WRITE_REFUSED,
+          });
+          expect(statSync(file).size).toBeLessThanOrEqual(64 * 1024 * 1024);
+          const other = join(dir, "other.jpg");
+          await run(["write", other]);
+          expect(existsSync(other)).toBe(true);
+        });
+      },
+    );
 
-    test("one that never ends is killed at the deadline, and a missing one is told apart", async () => {
-      await expect(runPictureTool("sleep", ["30"], 200)).rejects.toThrow(PictureTimeoutError);
-      await expect(runPictureTool("no-such-picture-tool", [], 5000)).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-    });
+    test.skipIf(process.platform === "win32")(
+      "one that never ends is killed at the deadline, and a missing one is told apart",
+      async () => {
+        await expect(run(["hang"], 200)).rejects.toThrow(PictureTimeoutError);
+        await expect(runPictureTool("no-such-picture-tool", [], 5000)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      },
+    );
+
+    test.runIf(process.platform === "win32")(
+      "is never started on Windows, where it cannot be limited",
+      async () => {
+        const file = join(dir, "out.jpg");
+        await expect(run(["write", file])).rejects.toThrow(NO_LIMITED_TOOL_ON_WINDOWS);
+        expect(existsSync(file)).toBe(false);
+      },
+    );
   });
 
   const hasTool = (() => {

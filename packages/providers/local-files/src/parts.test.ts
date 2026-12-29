@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId, documentContinuationProblem } from "@omnesis/types";
 import { FILE_PART_CHARS, PAGE_TEXT_BUDGET_CHARS } from "./policy.js";
+import { displayLocalFilePath as displayPath } from "./paths.js";
 import { localFilesStateSpec } from "./state.js";
 import { partsOf } from "./types.js";
 import definition from "./index.js";
@@ -323,8 +324,7 @@ describe("local-files, a file too large to read", () => {
         kind: "unknown",
         code: "local-files-oversized-file",
         count: 1,
-        message:
-          "1 file is too large to read and is not indexed: larger than the 2.4 MiB this source reads.",
+        message: `1 file is too large to read and is not indexed: larger than the 2.4 MiB this source reads: ${displayPath(join(root, "over.txt"))}.`,
       },
     ]);
     // Nothing is stored for the skipped file; its id is still claimed, as

@@ -351,7 +351,7 @@ final class DesktopSourcesPageTests: XCTestCase {
     func testAddSourceDoesNotResumeAcrossIdentityChangesOrLongDisconnects() throws {
         let ready = try joinedCatalog()
         let waiting = DesktopState(phase: .waiting, mode: "joined", collecting: true)
-        let start = ContinuousClock.now
+        let start = SuspendingClock.now
         for other in [
             try joinedCatalog(token: "replaced"),
             try joinedCatalog(collector: "replacement"),

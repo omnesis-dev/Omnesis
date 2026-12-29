@@ -57,6 +57,18 @@ internal sealed class Notifications : IDisposable
         }
     }
 
+    /// <returns>Null when Windows does not say.</returns>
+    public bool? Allowed()
+    {
+        if (!registered) return null;
+        return AppNotificationManager.Default.Setting switch
+        {
+            AppNotificationSetting.Enabled => true,
+            AppNotificationSetting.Unsupported => null,
+            _ => false,
+        };
+    }
+
     public void Answer(AppNotificationActivatedEventArgs notification)
     {
         if (notification.Arguments.TryGetValue(Argument, out string? id)) answered?.Invoke(id);

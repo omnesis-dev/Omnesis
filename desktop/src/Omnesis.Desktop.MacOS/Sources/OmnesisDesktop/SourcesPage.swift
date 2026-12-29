@@ -49,7 +49,6 @@ struct DesktopSourcesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var showCollecting = false
-    @State private var starting: DesktopDescriptor?
     @State private var showingSafari = false
     @State private var suggestionWidth: CGFloat = 0
     @State private var browsingRecent: DesktopSource?
@@ -112,14 +111,14 @@ struct DesktopSourcesView: View {
         } content: {
             content
         }
-        .desktopPage(item: $store.sourceCatalog) { selection in
+        .desktopPage(item: $store.sourceCatalog, key: "source-catalog") { selection in
             DesktopAddSourcePage(selection: selection, health: health, live: live).environment(store)
         }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
-        .desktopPage(item: $starting) { descriptor in
+        .desktopPage(item: $store.startingSource, key: "starting-source") { descriptor in
             if let api = store.api {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
             }
@@ -175,7 +174,7 @@ struct DesktopSourcesView: View {
             if navigator?.path.isEmpty == false { navigator?.path.removeAll() }
             opened = nil
             repairing = nil
-            starting = nil
+            store.startingSource = nil
             browsingRecent = nil
             importing = nil
         }
@@ -403,7 +402,7 @@ struct DesktopSourcesView: View {
             }.disabled(busy)
         }
         if let descriptor, let next = menu.nextSetup(among: store.sources) {
-            Button(next.title, systemImage: "plus") { starting = descriptor }
+            Button(next.title, systemImage: "plus") { store.startingSource = descriptor }
         }
         if !menu.detachable.isEmpty {
             Menu("Stop collecting on", systemImage: "minus.rectangle") {
@@ -474,7 +473,7 @@ struct DesktopSourcesView: View {
                             detail: "Keep the web pages you read so you can find them again.",
                             art: capture.art,
                             badgedIcon: true
-                        ) { starting = capture }
+                        ) { store.startingSource = capture }
                             .accessibilityIdentifier("sources-browser-extension")
                     }
                     // A copy of Omnesis that cannot add an extension to Safari offers no Safari tile.
@@ -517,7 +516,7 @@ struct DesktopSourcesView: View {
                     DesktopTileGrid {
                         ForEach(popular) { descriptor in
                             DesktopIconTile(title: descriptor.name, detail: descriptor.provider?.name, art: descriptor.art) {
-                                starting = descriptor
+                                store.startingSource = descriptor
                             }
                             .accessibilityIdentifier("sources-start-\(descriptor.id)")
                         }

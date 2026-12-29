@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { writeProblem } from "../../app/files.js";
 import { isAbort } from "../../library/api.js";
 import { artifactFileName, downloadArtifact } from "../../library/artifact-download.js";
 import { Model } from "../../runtime/model.js";
@@ -183,7 +184,7 @@ export class Backups extends Model {
     this.changed();
     const finished = await work.run(
       "copy",
-      "The copy wasn’t saved. Check the free space where you saved it and try again.",
+      (error) => `The copy wasn’t saved. ${writeProblem(error) ?? "Try again."}`,
       async () => {
         await downloadArtifact(this.#app.library.api, item, {
           destination,

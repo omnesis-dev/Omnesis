@@ -60,7 +60,7 @@ final class DesktopLibraryNavigator {
     /// A bound page uses the same value path as documents and people. Registration of a
     /// second navigationDestination(isPresented:) in a pushed page can loop in SwiftUI's
     /// NavigationStackChildren layout on macOS. Build once, when the binding becomes true.
-    func present(id: UUID, binding: Binding<Bool>, build: () -> AnyView) {
+    func present(id: AnyHashable, binding: Binding<Bool>, build: () -> AnyView) {
         guard binding.wrappedValue else { return closePresented(id: id) }
         guard presentedIndex(id: id) == nil else { return }
         let key = "presented-\(id)"
@@ -70,15 +70,26 @@ final class DesktopLibraryNavigator {
         }) { page }))
     }
 
-    private func presentedIndex(id: UUID) -> Int? {
+    func isPresented(id: AnyHashable) -> Bool {
+        presentedIndex(id: id) != nil
+    }
+
+    private func presentedIndex(id: AnyHashable) -> Int? {
         path.firstIndex {
             if case .place(let page) = $0 { return page.id == "presented-\(id)" }
             return false
         }
     }
 
-    func closePresented(id: UUID) {
+    func closePresented(id: AnyHashable) {
         if let index = presentedIndex(id: id) { path.removeSubrange(index...) }
+    }
+
+    /// Closes a presented page together with the page that opened it, back to the one before both.
+    func closeWithOpener(id: AnyHashable) -> Bool {
+        guard let index = presentedIndex(id: id), index > 0 else { return false }
+        path.removeSubrange((index - 1)...)
+        return true
     }
 
     /// The system Back button, dismiss(), keyboard shortcuts, and a sidebar change can all

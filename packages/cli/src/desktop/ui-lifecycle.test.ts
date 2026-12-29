@@ -22,6 +22,7 @@ lines.on("line", (line) => {
   if (command === "garble") return send({ id: null, ok: false, error: { code: "INVALID_REQUEST", message: "No." } });
   if (command === "refuse") return send({ id, ok: false, error: { code: "NO", message: "Not now." } });
   if (command === "ask") send({ event: "interaction", interaction: { id: "q", kind: "compareCode", code: "12" } });
+  if (command === "stop") return send({ id, ok: true, result: { phase: "waiting", stopped: true, command, pid: process.pid } });
   send({ id, ok: true, result: { command, params, pid: process.pid } });
 });`;
 
@@ -45,6 +46,29 @@ it("keeps the code of a refusal", async () => {
   });
 });
 
+it("asks a new helper when one that had answered leaves in good order", async () => {
+  // Answers one question and leaves without a word at the second.
+  const once = `
+let asked = false;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  if (asked) process.exit(0);
+  asked = true;
+  process.stdout.write(JSON.stringify({ version: 1, id: JSON.parse(line).id, ok: true, result: { pid: process.pid } }) + "\\n");
+});`;
+  const bridge = (lifecycle = new BridgeLifecycle({ file: process.execPath, args: ["-e", once] }));
+  const first = (await bridge.request("status")) as { pid: number };
+  const second = (await bridge.request("status")) as { pid: number };
+  expect(second.pid).not.toBe(first.pid);
+});
+
+it("reports a helper that leaves without ever answering", async () => {
+  const bridge = (lifecycle = new BridgeLifecycle({
+    file: process.execPath,
+    args: ["-e", 'process.stdin.once("data", () => process.exit(0))'],
+  }));
+  await expect(bridge.request("status")).rejects.toMatchObject({ code: "ENDED" });
+});
+
 it("starts a new helper after one ended", async () => {
   const bridge = start();
   const first = (await bridge.request("status")) as { pid: number };
@@ -65,6 +89,17 @@ it("replaces an idle helper before it runs out of requests", async () => {
   const second = await pid("status");
   expect(second).not.toBe(first);
   expect(await pid("status")).toBe(second);
+});
+
+it("tells the helper that replaces another that the owner stopped Omnesis", async () => {
+  const bridge = (lifecycle = new BridgeLifecycle(
+    { file: process.execPath, args: ["-e", helper] },
+    1,
+  ));
+  const first = (await bridge.request("stop")) as { pid: number };
+  const second = (await bridge.request("status")) as { pid: number };
+  expect(second).toMatchObject({ command: "stop", stopped: true });
+  expect(second.pid).not.toBe(first.pid);
 });
 
 it("does not wait for a request the helper could not read", async () => {

@@ -91,7 +91,7 @@ final class RuntimeInteractionIdentityTests: XCTestCase {
         let bridge = RuntimeBridge()
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
         var opened: [URL] = []
-        store.openURL = { opened.append($0) }
+        store.openURL = { opened.append($0); return true }
         var prompt = try promptEnvelope("11111111-1111-4111-8111-111111111111", kind: "openBrowser")
         bridge.onEnvelope?(prompt)
         XCTAssertNil(store.interaction)

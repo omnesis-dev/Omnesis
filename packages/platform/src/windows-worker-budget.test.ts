@@ -5,10 +5,19 @@ import { win32 } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WindowsBootstrapRequest } from "./windows-worker-cache.js";
 
-const state = vi.hoisted(() => ({ run: vi.fn(), data: new Map<string, unknown>(), now: 0 }));
+const state = vi.hoisted(() => ({
+  run: vi.fn(),
+  data: new Map<string, unknown>(),
+  now: 0,
+  generations: new Set<string>(),
+}));
 vi.mock("node:child_process", async (original) => ({
   ...(await original<typeof import("node:child_process")>()),
   execFileSync: state.run,
+}));
+vi.mock("node:fs", async (original) => ({
+  ...(await original<typeof import("node:fs")>()),
+  existsSync: (path: string) => state.generations.has(path),
 }));
 vi.mock("node:worker_threads", async (original) => ({
   ...(await original<typeof import("node:worker_threads")>()),
@@ -20,6 +29,7 @@ beforeEach(() => {
   vi.resetModules();
   state.run.mockReset();
   state.data.clear();
+  state.generations.clear();
   state.now = 0;
   vi.stubEnv("SystemRoot", "C:\\Windows");
   vi.stubEnv("LOCALAPPDATA", "C:\\example\\Local");
@@ -70,6 +80,37 @@ function verified(request: WindowsBootstrapRequest) {
       }),
     ),
   };
+}
+
+const timedOut = {
+  exitCode: null,
+  signal: null,
+  stderr: "",
+  stdout: Buffer.alloc(0),
+  failure: "timeout" as const,
+};
+
+/**
+ * A runner on a machine whose disk cache has never held the bootstrap's
+ * files: whichever job runs first pays the cold reads, later jobs do not.
+ */
+function coldDiskRunner(coldMs: number) {
+  let cold = true;
+  return vi.fn((request: WindowsBootstrapRequest, remainingMs: number) => {
+    // A rehearsal builds nothing; a bootstrap also compiles and verifies.
+    const workMs = request.input.length === 0 ? 1_000 : 4_000;
+    const costMs = (cold ? coldMs : 0) + workMs;
+    if (costMs > remainingMs) {
+      // Modelled pessimistically: a killed job leaves the cache cold.
+      state.now += remainingMs;
+      return timedOut;
+    }
+    cold = false;
+    state.now += costMs;
+    return request.input.length === 0
+      ? { exitCode: 0, signal: null, stderr: "", stdout: Buffer.alloc(0) }
+      : verified(request);
+  });
 }
 
 describe("one Windows native initialization budget", () => {
@@ -230,6 +271,87 @@ describe("one Windows native initialization budget", () => {
     expect(windowsWorkerInvocation("job", bootstrap).parentBirth).toBe("133088768000000001");
     expect(state.run).toHaveBeenCalledOnce();
     expect(state.run.mock.calls[0]![2].timeout).toBe(30_000);
+  });
+
+  it("rehearses a first bootstrap's cold reads before the initialization allowance starts", async () => {
+    slowIdentity(1_000);
+    const { prepareWindowsNativeWorker, windowsWorkerInvocation } =
+      await import("./windows-worker-cache.js");
+    const runner = coldDiskRunner(27_000);
+    prepareWindowsNativeWorker(runner);
+    expect(runner).toHaveBeenCalledOnce();
+    const [rehearsal, rehearsalMs] = runner.mock.calls[0]!;
+    expect(rehearsalMs).toBe(30_000);
+    expect(rehearsal.input).toHaveLength(0);
+    expect(rehearsal.invocation.command).toBe(
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    );
+    expect(rehearsal.invocation.args).toContain("-EncodedCommand");
+    expect(state.now).toBe(29_000);
+    expect(windowsWorkerInvocation("job", runner).parentBirth).toBe("133088768000000001");
+    expect(runner.mock.calls[1]![1]).toBe(30_000);
+    expect(state.now).toBe(33_000);
+    prepareWindowsNativeWorker(runner);
+    expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses the same cold first bootstrap without a rehearsal", async () => {
+    slowIdentity(1_000);
+    const { prepareWindowsNativeWorker, windowsWorkerInvocation } =
+      await import("./windows-worker-cache.js");
+    const runner = coldDiskRunner(27_000);
+    prepareWindowsNativeWorker();
+    expect(runner).not.toHaveBeenCalled();
+    expect(() => windowsWorkerInvocation("job", runner)).toThrow(
+      "Cannot initialize the protected Windows native worker (timeout; owner 0 ms, bootstrap 30000 ms, 30000 ms allowance)",
+    );
+  });
+
+  it("does not rehearse when this machine already holds the current generation", async () => {
+    slowIdentity(1_000);
+    const { windowsWorkerInvocation } = await import("./windows-worker-cache.js");
+    const runner = coldDiskRunner(0);
+    windowsWorkerInvocation("job", runner);
+    const generation = win32.dirname(
+      JSON.parse(runner.mock.results[0]!.value.stdout.toString("utf8")).executable,
+    );
+    vi.resetModules();
+    state.data.clear();
+    state.generations.add(generation);
+    const fresh = await import("./windows-worker-cache.js");
+    const later = coldDiskRunner(0);
+    fresh.prepareWindowsNativeWorker(later);
+    expect(later).not.toHaveBeenCalled();
+    fresh.windowsWorkerInvocation("job", later);
+    expect(later).toHaveBeenCalledOnce();
+    expect(later.mock.calls[0]![0].input.length).toBeGreaterThan(0);
+  });
+
+  it("names the rehearsal when initialization still runs out after it", async () => {
+    slowIdentity(1_000);
+    const { prepareWindowsNativeWorker, windowsWorkerInvocation } =
+      await import("./windows-worker-cache.js");
+    const runner = coldDiskRunner(60_000);
+    prepareWindowsNativeWorker(runner);
+    expect(state.now).toBe(31_000);
+    expect(() => windowsWorkerInvocation("job", runner)).toThrow(
+      "Cannot initialize the protected Windows native worker (timeout; rehearsal 30000 ms, owner 0 ms, bootstrap 30000 ms, 30000 ms allowance)",
+    );
+    expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a rehearsal that throws and initializes on its own", async () => {
+    slowIdentity(1_000);
+    const { prepareWindowsNativeWorker, windowsWorkerInvocation } =
+      await import("./windows-worker-cache.js");
+    const runner = vi.fn((request: WindowsBootstrapRequest) => {
+      if (request.input.length === 0) throw new Error("Invented rehearsal failure");
+      state.now += 3_000;
+      return verified(request);
+    });
+    expect(() => prepareWindowsNativeWorker(runner)).not.toThrow();
+    expect(windowsWorkerInvocation("job", runner).parentBirth).toBe("133088768000000001");
+    expect(runner).toHaveBeenCalledTimes(2);
   });
 
   it("refuses the same slow first load when it falls inside the initialization allowance", async () => {

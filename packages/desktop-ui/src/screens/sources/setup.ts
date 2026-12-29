@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { hasGuide, listSetting } from "../../library/descriptors.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { openCollecting } from "../links.js";
 import { companionGuide } from "./guide.js";
 import { paramShape, settingShape, sourceField } from "./fields.js";
 import { spokenError } from "./health.js";
@@ -160,18 +162,32 @@ export class SourceSetupScreen extends Screen {
 
   /** The list of kinds is still on its way, or no computer that is on offers this one. */
   #unknown(): Children {
-    const { library } = this.#app;
+    const { library, words } = this.#app;
     if (library.descriptors.items === undefined) return ui.skeleton({ shape: "rows", count: 3 });
+    const state = this.#app.session.state;
+    // This computer may be the one that could, once it collects at all.
+    const canStart = state !== undefined && usesLibraryOnly(state);
     return ui.statusCard({
       name: "source-setup-unavailable",
       kind: "off",
       title: `No computer that is on can collect ${this.#name}`,
-      message: "Turn on a computer that collects it, or connect one. This page moves on by itself.",
-      actions: ui.button({
-        name: "source-setup-devices",
-        title: "Open Devices",
-        onActivate: () => this.#app.show("devices"),
-      }),
+      message: canStart
+        ? `Collect from ${words.thisComputer}, or turn on a computer that collects it. This page moves on by itself.`
+        : "Turn on a computer that collects it, or connect one. This page moves on by itself.",
+      actions: [
+        ui.button({
+          name: "source-setup-devices",
+          title: "Open Devices",
+          onActivate: () => this.#app.show("devices"),
+        }),
+        canStart &&
+          ui.button({
+            name: "source-setup-start-collecting",
+            title: `Collect from ${words.thisComputerTitle}`,
+            style: "suggested",
+            onActivate: () => openCollecting(this.#app),
+          }),
+      ],
     });
   }
 

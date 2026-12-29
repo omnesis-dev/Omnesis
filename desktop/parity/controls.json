@@ -43,7 +43,6 @@
     "source-actions-*": "sources-table",
     "source-move-title": "source-setup",
     "source-move-details": "source-setup",
-    "collecting-data-*": "collecting-data",
     "computer-address-failure": "inline-pairing-error",
     "computer-address-waiting": "phone-pairing-waiting",
     "pairing-install-extension": "source-guide-link-*",
@@ -87,6 +86,38 @@
     "update-confirm": "update-go-back"
   },
   "macosOnly": [
+    {
+      "reason": "Why an answer failed, what to do about it and the technical text are three lines the Mac driver reads one by one; the shared pages show them as one failed turn.",
+      "controls": ["chat-failure-message", "chat-failure-details"]
+    },
+    {
+      "reason": "The shared notes page shows what came through a phone's share sheet in a change of its own.",
+      "controls": ["notes-shared-*", "notes-shared-retry"]
+    },
+    {
+      "reason": "The shared checklist and Add a source lead to reconnecting in a change of their own.",
+      "controls": ["setup-reconnect-collector", "finding-sources-reconnect"]
+    },
+    {
+      "reason": "The shared conversation item carries its menu itself, so the button has no name of its own.",
+      "controls": ["sidebar-conversation-actions-*"]
+    },
+    {
+      "reason": "The Mac app prepares its own runtime while it sets up, which can take long enough to cancel.",
+      "controls": ["setup-cancel"]
+    },
+    {
+      "reason": "On Linux and Windows the system's installer replaces the application; a Mac that can't replace itself is sent to the download.",
+      "controls": ["update-get-omnesis"]
+    },
+    {
+      "reason": "Only the Mac app can cancel its own start, so only it has a page for a cancelled one.",
+      "controls": ["startup-cancelled", "startup-cancelled-retry"]
+    },
+    {
+      "reason": "The Linux and Windows applications still owe a way to finish without collecting: surfaces/answers names it.",
+      "controls": ["resume-library-use-only"]
+    },
     {
       "reason": "The Mac app can request a fresh service status while waiting for its collector identity. The shared desktop checklist opens Devices and refreshes automatically.",
       "controls": ["setup-check-collector"]
@@ -182,10 +213,6 @@
     {
       "reason": "macOS asks before an application may look for devices on the local network; Linux and Windows have no such permission to repair.",
       "controls": ["nearby-privacy-settings"]
-    },
-    {
-      "reason": "No host call tells whether the system shows notifications; requests always show in the window too.",
-      "controls": ["approval-notifications-off"]
     },
     {
       "reason": "Disconnecting returns to the list, where the assistant is gone, so no message repeats it.",

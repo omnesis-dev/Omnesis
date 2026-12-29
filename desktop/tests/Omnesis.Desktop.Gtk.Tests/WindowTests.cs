@@ -309,6 +309,29 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AnAlertThatLostTheKeyboardGetsItBackOnItsOwnButton()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        DialogFocus.Keep(kit.Window);
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"alert","parent":1,"slot":"overlays","index":0,"events":["choose"],
+               "props":{"title":"Choose another folder","actions":[{"id":"ok","title":"OK"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Adw.Dialog dialog = Assert.IsAssignableFrom<Adw.Dialog>(kit.Window.GetVisibleDialog());
+        kit.Window.SetFocus(null);
+        Run();
+        Assert.NotNull(dialog.GetDefaultWidget());
+        Assert.Equal(dialog.GetDefaultWidget(), kit.Window.GetFocus());
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void EscapeInASearchFieldClearsItThenLeavesTheDialog()
     {
         (Kit kit, GtkViewFactory factory) = Open();

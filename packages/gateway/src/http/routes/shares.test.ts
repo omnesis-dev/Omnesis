@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,11 +66,34 @@ beforeEach(async () => {
     },
   });
 });
+/**
+ * Files this process still holds open under `dir`, read from the descriptor
+ * table where the platform exposes one. Windows refuses to delete an open
+ * file, so anything listed here would make the directory removal fail there.
+ */
+function openFilesUnder(dir: string): string[] {
+  const table = "/proc/self/fd";
+  if (!existsSync(table)) return [];
+  const prefix = realpathSync(dir) + "/";
+  return readdirSync(table).flatMap((fd) => {
+    try {
+      const target = readlinkSync(join(table, fd));
+      return target.startsWith(prefix) ? [target] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 afterEach(async () => {
   await shares.dispose();
   await notes.flushAll();
   notes.dispose();
+  // The server owns route services that hold files under the config dir (the
+  // Brain transcript index among them); close it before the database it reads.
+  await app.close();
   db.close();
+  expect(openFilesUnder(root)).toEqual([]);
   await rm(root, { recursive: true, force: true });
 });
 

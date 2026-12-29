@@ -16,7 +16,7 @@ import { cornerCard, failureStrip, strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
 import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
-import { Formats } from "./formats.js";
+import { Formats, interfaceLocale } from "./formats.js";
 import { openAtLoginByDefault, restoreAppearance } from "./desktop-choices.js";
 import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
@@ -105,7 +105,7 @@ export class App {
     this.runtime = runtime;
     this.hello = hello;
     this.words = wordsFor(hello.platform);
-    this.formats = new Formats(hello.locale, hello.timeZone);
+    this.formats = new Formats(interfaceLocale(hello.locale), hello.timeZone, hello.clock24);
     this.session = new Session(lifecycle, {
       openUrl: (url) => this.run(this.call("openUrl", { url })),
       presentWindow: () => this.present(),
@@ -196,8 +196,16 @@ export class App {
     return this.#sendsHeld;
   }
 
-  call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
-    return this.runtime.call(method, params);
+  async call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
+    try {
+      return await this.runtime.call(method, params);
+    } catch (error) {
+      if (method !== "openUrl" || error instanceof ApplicationClosedError) throw error;
+      throw new Error(
+        `Omnesis couldn’t open the page. Check that ${this.words.thisComputer} has a web browser.`,
+        { cause: error },
+      );
+    }
   }
 
   /** Follows work started by the owner, showing a failure in the window. */

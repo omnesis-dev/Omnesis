@@ -12,10 +12,11 @@ struct SourceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceFlow
-    var fromCatalog = false
+    /// This page as the Add a source page opened it; nil when another page did.
+    var catalogPage: AnyHashable?
 
     private var preparing: Bool {
-        !flow.complete && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
+        !flow.complete && !flow.hasNoComputer && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
     }
 
     private var computer: String {
@@ -36,10 +37,8 @@ struct SourceSetupView: View {
         }
         .disabled(store.api !== flow.api)
         .onAppear {
-            let context = store.apiContext
-            flow.isCurrentAPI = { [weak owner = store, weak api = flow.api, weak context] in
-                api != nil && owner?.api === api && context?.isCurrent == true
-            }
+            flow.pages += 1
+            flow.isCurrentAPI = store.isCurrent(flow)
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.invalidatePresentation()
@@ -48,6 +47,12 @@ struct SourceSetupView: View {
         }
         // Gets the chosen computer ready by itself, and tries again while the page stays open.
         .task(id: flow.deviceId) {
+            while !Task.isCancelled, flow.hasNoComputer {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                await store.refreshPrerequisiteMetadata()
+                guard !Task.isCancelled else { return }
+                flow.look(in: store.descriptors)
+            }
             while !Task.isCancelled, preparing {
                 await flow.prepareSelectedDevice()
                 guard preparing else { return }
@@ -59,7 +64,14 @@ struct SourceSetupView: View {
             return .handled
         })
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
-        .onDisappear { Task { await flow.cancel() } }
+        .onDisappear {
+            flow.pages -= 1
+            Task {
+                // A window that is made again for the same library opens this page again a moment later.
+                if store.isChosen(flow) { try? await Task.sleep(for: .seconds(2)) }
+                if flow.pages == 0 { await flow.leave() }
+            }
+        }
     }
 
     private var setup: some View {
@@ -123,6 +135,8 @@ struct SourceSetupView: View {
                 descriptor: flow.descriptor, openLink: { store.openBrowser($0) },
                 openPortal: { store.openPortal() }, safariCapture: store.safariCapture
             )
+        } else if flow.hasNoComputer {
+            noComputer
         } else if flow.needsAccess, flow.descriptorDeviceId == flow.deviceId, flow.descriptor.permissionRequirements?.isEmpty != true {
             DesktopCollectionAccessCard(
                 flow: flow.access,
@@ -148,6 +162,25 @@ struct SourceSetupView: View {
         } else {
             form
         }
+    }
+
+    private var noComputer: some View {
+        // This Mac may be the one that could, once it collects at all.
+        let canStart = store.state.usesLibraryOnly
+        return DesktopStatusCard(
+            kind: .off,
+            title: "No computer that is on can collect \(flow.descriptor.name)",
+            message: canStart
+                ? "Collect from this Mac, or turn on a computer that collects it. This page moves on by itself."
+                : "Turn on a computer that collects it, or connect one. This page moves on by itself."
+        ) {
+            Button("Open Devices") { store.destination = .devices }
+                .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-setup-devices")
+            if canStart {
+                Button("Collect from This Mac") { store.openCollecting() }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-setup-start-collecting")
+            }
+        }.accessibilityIdentifier("source-setup-unavailable")
     }
 
     private var hostPicker: some View {
@@ -226,11 +259,7 @@ struct SourceSetupView: View {
         return DesktopStatusCard(kind: .ready, title: outcome.title, message: outcome.message) {
             Button("Done") {
                 // Leave setup and the catalog together, preserving the page that opened them.
-                if fromCatalog, let navigator, navigator.path.count >= 2 {
-                    navigator.path.removeLast(2)
-                } else {
-                    dismiss()
-                }
+                guard let catalogPage, navigator?.closeWithOpener(id: catalogPage) == true else { return dismiss() }
             }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
         }.accessibilityIdentifier("source-setup-added")
     }

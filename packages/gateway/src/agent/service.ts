@@ -637,6 +637,8 @@ const DEFAULT_CONVERSATION_LIST_LIMIT = 50;
 const MAX_CONVERSATION_LIST_LIMIT = 100;
 const CONVERSATION_LIST_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
 const MAX_CONVERSATION_LIST_SNAPSHOTS = 64;
+/** How long a transcript the disk refused waits before it is written again. */
+const UNSAVED_RETRY_MS = 15_000;
 const EMPTY_RESPONSE_TRANSCRIPT_TEXT =
   "Model request failed: http_empty_response: Model returned an empty response.";
 const READ_ONLY_ANSWER_PROMPT = `
@@ -937,6 +939,9 @@ export class AgentService {
   private readonly maxListenersPerCaller: number;
   private readonly maxBufferedEvents: number;
   private readonly store: ConversationStore | undefined;
+  /** Conversations whose latest transcript is not on disk yet. */
+  private readonly unsaved = new Map<string, { viewed: boolean }>();
+  private unsavedTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
   private readonly onTurnComplete: ((sessionId: string) => void) | undefined;
@@ -1439,6 +1444,7 @@ export class AgentService {
         this.deepResearchActive.has(id) ||
         this.realtimeOwners.has(id) ||
         this.voiceOwners.has(id) ||
+        this.unsaved.has(id) ||
         this.controls.active(id)
       )
         continue;
@@ -2571,7 +2577,7 @@ export class AgentService {
     if (already) return { messageId: already.messageId, appended: false };
     const live = this.sessions.get(id);
     if (live) {
-      if (live.session.busy || this.conversationPersistenceCounts.has(id)) {
+      if (live.session.busy || this.unsaved.has(id) || this.conversationPersistenceCounts.has(id)) {
         throw new AgentError(
           "session_busy",
           "the Morning brief conversation is in the middle of a turn",
@@ -2627,7 +2633,11 @@ export class AgentService {
     const redacted = await this.withResumeGate(conversationId, async () => {
       const live = this.sessions.get(conversationId);
       if (live) {
-        if (live.session.busy || this.conversationPersistenceCounts.has(conversationId))
+        if (
+          live.session.busy ||
+          this.unsaved.has(conversationId) ||
+          this.conversationPersistenceCounts.has(conversationId)
+        )
           throw new AgentError("session_busy", "the Morning brief conversation is in a turn");
         await this.evictSession(conversationId);
       }
@@ -3789,7 +3799,11 @@ export class AgentService {
    * Research loop so both write back through the same path — the report becomes
    * exactly ONE omnesis-chat document.
    */
-  private async persistAndNotify(sessionId: string, arrivingMessageId?: string): Promise<void> {
+  private async persistAndNotify(
+    sessionId: string,
+    arrivingMessageId?: string,
+    retry?: { viewed: boolean },
+  ): Promise<void> {
     if (!this.store) {
       if (arrivingMessageId) {
         this.readState?.finishExpectedContent(sessionId, arrivingMessageId);
@@ -3805,7 +3819,14 @@ export class AgentService {
       return;
     }
     try {
-      await this.persistConversation(sessionId, live.callerId, live.meta, arrivingMessageId);
+      await this.persistConversation(
+        sessionId,
+        live.callerId,
+        live.meta,
+        arrivingMessageId,
+        retry?.viewed !== true,
+      );
+      this.unsaved.delete(sessionId);
       // A watch-firing thread does not write back into the corpus: a watch
       // that matches documents would match the conversation it just
       // produced about them, firing again on its own output. The cost is
@@ -3823,9 +3844,45 @@ export class AgentService {
     } catch (err) {
       if (this.observeConversationCleanup(err)) throw err;
       log.warn(`failed to persist conversation ${sessionId}: ${(err as Error).message ?? err}`);
+      this.keepUnsaved(
+        sessionId,
+        retry ?? { viewed: this.readState?.isViewing(sessionId, arrivingMessageId) === true },
+      );
     } finally {
       if (arrivingMessageId) {
         this.readState?.finishExpectedContent(sessionId, arrivingMessageId);
+      }
+    }
+  }
+
+  /**
+   * A transcript the disk refused stays in memory, and is written again until
+   * it is stored: a full disk is usually put right within minutes, and the
+   * operator has already read the answer. `viewed` keeps that they had, so a later write does not
+   * announce it as new.
+   */
+  private keepUnsaved(sessionId: string, answer: { viewed: boolean }): void {
+    this.unsaved.set(sessionId, answer);
+    if (this.disposing || this.unsavedTimer) return;
+    this.unsavedTimer = setTimeout(() => {
+      this.unsavedTimer = undefined;
+      void this.saveUnsaved();
+    }, UNSAVED_RETRY_MS);
+    this.unsavedTimer.unref();
+  }
+
+  private async saveUnsaved(): Promise<void> {
+    for (const [sessionId, answer] of [...this.unsaved]) {
+      // A turn in flight saves the whole transcript when it ends.
+      if (this.sessions.get(sessionId)?.session.busy && !this.disposing) {
+        this.keepUnsaved(sessionId, answer);
+        continue;
+      }
+      this.unsaved.delete(sessionId);
+      try {
+        await this.persistAndNotify(sessionId, undefined, answer);
+      } catch (err) {
+        this.observeConversationCleanup(err);
       }
     }
   }
@@ -5020,6 +5077,7 @@ export class AgentService {
       this.deepResearchActive.has(sessionId) ||
       this.realtimeOwners.has(sessionId) ||
       this.voiceOwners.has(sessionId) ||
+      (this.unsaved.has(sessionId) && !this.conversationDeletionTombstones.has(sessionId)) ||
       this.controls.active(sessionId)
     ) {
       // The caller may be the original idle-timer firing (in which case
@@ -5039,6 +5097,7 @@ export class AgentService {
     this.sessionDepth.delete(sessionId);
     this.activeTurnReplays.delete(sessionId);
     this.sessions.delete(sessionId);
+    this.unsaved.delete(sessionId);
     this.planStore.forgetSession(sessionId);
     await entry.session.dispose();
     if (this.onSessionClose) {
@@ -5136,6 +5195,8 @@ export class AgentService {
     }
     if (this.controls.hasWork) await this.controls.settle();
     this.controls.rejectWaitingResults();
+    clearTimeout(this.unsavedTimer);
+    if (this.unsaved.size > 0) await this.saveUnsaved();
     this.sessions.clear();
     this.sessionObservers.clear();
     this.deepResearchRuns.clear();

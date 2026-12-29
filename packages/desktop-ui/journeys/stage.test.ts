@@ -228,6 +228,18 @@ describe("the journey stage", () => {
     await expect(hasty.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
   });
 
+  it("leaves a list open that opened while its control was still moving", async () => {
+    const list = application.add("list", 300);
+    const clicks = vi.spyOn(application, "click").mockImplementation(async () => {
+      list.bounds!.y = 290;
+      const bounds = { x: 100, y: 200, width: 200, height: 40 };
+      list.parts = [{ id: "b", title: "Second", bounds, enabled: true, selected: false }];
+      await Promise.resolve();
+    });
+    await stage.click("list");
+    expect(clicks).toHaveBeenCalledOnce();
+  });
+
   it("aims again at a control that was still moving", async () => {
     const save = application.add("save", 300);
     const click = application.click.bind(application);

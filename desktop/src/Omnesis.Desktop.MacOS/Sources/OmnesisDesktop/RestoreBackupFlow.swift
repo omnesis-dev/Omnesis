@@ -8,11 +8,15 @@ import Observation
 @MainActor @Observable
 final class DesktopRestoreBackupFlow {
     typealias Request = @MainActor (String, [String: BridgeValue]) async throws -> BridgeValue
+    /// The engine gives up a place nobody used within half an hour.
+    static let placeLasts: Duration = .seconds(20 * 60)
     @ObservationIgnored private weak var store: DesktopStore?
     private let request: Request
     private var operation: Task<Void, Never>?
     private(set) var busy = false
     private(set) var cancelling = false
+    /// This Mac is getting ready to keep a library; no backup has been chosen yet.
+    private var preparingHome = false
     private(set) var slot: DesktopRestoreImport?
     private(set) var selected: DesktopRestoreFileSelection?
     private(set) var imported = false
@@ -23,6 +27,10 @@ final class DesktopRestoreBackupFlow {
     private(set) var requiresAccount = false
     private(set) var signup: DesktopState.Signup?
     private var publicationRequested = false
+    /// A place takes one backup, whether or not that backup turned out to be good.
+    private var slotUsed = false
+    @ObservationIgnored private var slotKeptAt = ContinuousClock.now
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var recoveryCode = ""
     var recoveryEnvelope: BridgeValue?
     var confirmReplacement = false
@@ -32,6 +40,14 @@ final class DesktopRestoreBackupFlow {
     init(store: DesktopStore? = nil, request: @escaping Request) {
         self.store = store
         self.request = request
+    }
+
+    /// Restores over `store`'s own library.
+    convenience init(of store: DesktopStore) {
+        self.init(store: store) { [weak store] name, params in
+            guard let store else { throw CancellationError() }
+            return try await store.request(name, params: params)
+        }
     }
 
     func observeAccountContext(_ state: DesktopState) {
@@ -53,7 +69,10 @@ final class DesktopRestoreBackupFlow {
     }
 
     func prepareHome(name: String) {
-        run {
+        // The new library opens while its account connects, which replaces the page this began on.
+        run(changingLibrary: true) {
+            self.preparingHome = true
+            defer { self.preparingHome = false }
             let prepared: DesktopState = try await self.call("prepare", params: ["mode": .string("home"), "name": .string(name)])
             self.observeAccountContext(prepared)
             guard prepared.mode == "home", prepared.encrypted == true else {
@@ -65,13 +84,20 @@ final class DesktopRestoreBackupFlow {
             self.status = try await self.currentStatus()
             let slot: DesktopRestoreImport = try await self.call("restorePrepareImport")
             guard slot.selectable else { throw Self.refusal("Omnesis could not reserve safe storage for your backup.") }
-            self.slot = slot
+            self.keep(slot)
         }
     }
 
     var canApply: Bool {
         !busy && !cancelling && !publicationRequested && confirmReplacement && preview?.confirmation != nil &&
             (preview?.originalMayBeReadable == false || acknowledgeReadableOriginal)
+    }
+
+    /// What the page says while it works, or nothing.
+    var progress: String? {
+        if cancelling { return "Cancelling and checking the operation…" }
+        guard busy else { return nil }
+        return preparingHome ? "Preparing this Mac. This can take a minute…" : "Working on the backup…"
     }
 
     var needsRecoveryAttention: Bool {
@@ -85,17 +111,46 @@ final class DesktopRestoreBackupFlow {
             guard current.status == .idle || current.status == .complete || current.status == .rolledBack else { return }
             let slot: DesktopRestoreImport = try await self.call("restorePrepareImport")
             guard slot.selectable else { throw Self.refusal("Omnesis could not reserve storage for the selected backup.") }
-            self.slot = slot
+            self.keep(slot)
         }
     }
 
+    private func keep(_ slot: DesktopRestoreImport) {
+        self.slot = slot
+        slotUsed = false
+        slotKeptAt = now()
+    }
+
+    /// Where `bytes` of backup are read to: a new place after one was refused or waited too long, or
+    /// when the backup doesn't fit, since space may have been freed since the place was measured.
+    private func place(_ slot: DesktopRestoreImport, for bytes: Int64) async throws -> DesktopRestoreImport {
+        guard slotUsed || bytes > (slot.maxBytes ?? 0) || slotKeptAt.duration(to: now()) >= Self.placeLasts else { return slot }
+        slotUsed = true
+        // A refused backup may already have given its place up.
+        _ = try? await request("restoreImportCancel", ["importId": .string(slot.importId)])
+        try Task.checkCancellation()
+        let next: DesktopRestoreImport = try await call("restorePrepareImport")
+        guard next.selectable else { throw Self.refusal("Omnesis could not reserve storage for the selected backup.") }
+        keep(next)
+        return next
+    }
+
     func select(_ selection: DesktopRestoreFileSelection) {
-        guard let slot, slot.selectable, !imported, selection.bytes <= (slot.maxBytes ?? 0) else { return }
+        guard let kept = slot, kept.selectable, !busy, !cancelling else { return }
         selected = selection
+        imported = false
         preview = nil
+        recoveryCode = ""
+        recoveryEnvelope = nil
         confirmReplacement = false
         acknowledgeReadableOriginal = false
         run {
+            let slot = try await self.place(kept, for: selection.bytes)
+            guard selection.bytes <= (slot.maxBytes ?? 0) else {
+                self.selected = nil
+                throw Self.refusal("There isn’t enough free space to open this backup. Free some space, then choose it again.")
+            }
+            self.slotUsed = true
             let result: DesktopRestoreImport = try await self.call("restoreImport", params: [
                 "importId": .string(slot.importId), "selection": .object(selection.parameters),
             ])
@@ -164,7 +219,27 @@ final class DesktopRestoreBackupFlow {
     }
 
     func refreshRecovery() {
-        run { self.status = try await self.currentStatus() }
+        run {
+            self.status = try await self.currentStatus()
+            await self.offerAnotherBackupIfUntouched()
+        }
+    }
+
+    /// The replacement was refused before it began, so the library is as it was. The reason stays on
+    /// screen and the person can choose the backup again.
+    private func offerAnotherBackupIfUntouched() async {
+        guard publicationRequested, outcome == nil, status?.status == .idle else { return }
+        publicationRequested = false
+        let used = slot
+        slot = nil
+        selected = nil
+        imported = false
+        preview = nil
+        confirmReplacement = false
+        acknowledgeReadableOriginal = false
+        if let used { _ = try? await request("restoreImportCancel", ["importId": .string(used.importId)]) }
+        guard !Task.isCancelled, let next: DesktopRestoreImport = try? await call("restorePrepareImport"), next.selectable else { return }
+        keep(next)
     }
 
     func cancel() async {
@@ -232,6 +307,7 @@ final class DesktopRestoreBackupFlow {
                 // A lost reply can follow a real commit. An explicit Cancel checks after draining instead.
                 if changingLibrary, !Task.isCancelled, let current = try? await currentStatus() {
                     status = current
+                    await offerAnotherBackupIfUntouched()
                 }
             }
         }

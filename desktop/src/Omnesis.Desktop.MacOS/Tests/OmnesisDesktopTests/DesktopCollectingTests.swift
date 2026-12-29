@@ -146,6 +146,7 @@ final class DesktopCollectingTests: XCTestCase {
             DesktopCollectingView().environment(store), name: "collecting-not-connected", size: Self.size
         ) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-on", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("once that computer is on and online again", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Stop Collecting…", in: view))
         }
     }
@@ -169,6 +170,7 @@ final class DesktopCollectingTests: XCTestCase {
         try await DesktopSnapshotRenderer.render(
             DesktopCollectingView(model: model).environment(store), name: "collecting-stop-review", size: Self.size
         ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-return", in: view), "Stopping is not for ever")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example Notes", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your other computers keep collecting it", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-data-keep", in: view))

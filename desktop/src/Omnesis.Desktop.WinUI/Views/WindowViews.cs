@@ -331,6 +331,7 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
             Activate();
             invoked.Handled = true;
         };
+        Item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (_, _) => PaintIcon());
     }
 
     // The shared code says which entry is selected, so a press alone selects none.
@@ -350,7 +351,7 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         Item.Content = props.Title;
         IsSelected = props.Selected == true;
         if (changes.Has(nameof(NavItemProps.Symbol))) Item.Icon = Symbols.NewIcon(Symbols.PlaceGlyphOf(props.Symbol));
-        Item.Icon.Wear(null, ("Foreground", IsSelected ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"));
+        PaintIcon();
         Item.FontWeight = IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (changes.HasAny(nameof(NavItemProps.Count), nameof(NavItemProps.Attention)))
         {
@@ -365,6 +366,10 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         // On creation the parent arranges everything anyway.
         Ancestor<SidebarView>()?.SelectionChanged();
     }
+
+    /// <summary>An open conversation takes the highlight from its place, whose icon stays in the accent colour.</summary>
+    private void PaintIcon() =>
+        Item.Icon?.Wear(null, ("Foreground", Item.IsSelected ? "OmnesisChosenPlaceBrush" : IsSelected ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"));
 
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() => Stage.Part(Item, "entry", null, Item.IsSelected);

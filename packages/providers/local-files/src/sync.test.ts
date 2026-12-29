@@ -38,6 +38,17 @@ function denyDirectoryReads(path: string) {
   }) as typeof fs.readdirSync);
 }
 
+/** Refuse to open one file, on every platform, until the spy is restored. */
+function denyFileOpen(path: string) {
+  const original = fs.openSync;
+  return vi.spyOn(fs, "openSync").mockImplementation(((...args) => {
+    if (relative(path, String(args[0])) === "") {
+      throw Object.assign(new Error("Fictional file access denied"), { code: "EACCES" });
+    }
+    return Reflect.apply(original, fs, args);
+  }) as typeof fs.openSync);
+}
+
 const sourceId = SourceId("local-files:host");
 const providerId = ProviderId("local-files:host");
 
@@ -819,7 +830,7 @@ describe("local-files sync", () => {
     let blindCursor: LocalFilesSyncCursor;
     try {
       const second = await instance.sync(cursor);
-      expect(second.permissionDenied).toBe(true);
+      expect(second.permissionDenied).toBeUndefined();
       expect(second.presentExternalIds).toBeUndefined();
       expect(second.presentClaims).toBeUndefined();
       expect(second.membershipCoverage).toBeUndefined();
@@ -835,6 +846,89 @@ describe("local-files sync", () => {
     expect(Object.keys((third.cursor as LocalFilesSyncCursor).fileMap)).not.toContain(
       join(root, "keep.txt"),
     );
+  });
+
+  test("a folder that will not open leaves the rest of its parent read, and is named", async () => {
+    write(root, "aa-closed/inner.txt", "a note inside the folder that stays closed");
+    write(root, "zz-open/after.txt", "a note the walk reaches after the closed folder");
+    const instance = await createInstance(root);
+    const denial = denyDirectoryReads(join(root, "aa-closed"));
+    try {
+      const page = await instance.sync(null);
+      expect(page.permissionDenied).toBeUndefined();
+      expect(page.documents.map((doc) => doc.title)).toEqual(["after.txt"]);
+      expect(page.presentExternalIds).toBeUndefined();
+      expect(page.issues?.map((issue) => issue.message).join()).toContain("aa-closed");
+    } finally {
+      denial.mockRestore();
+    }
+  });
+
+  test("a folder that is gone is named, keeps what it held, and is read again once back", async () => {
+    write(root, "kept.txt", "a note in a folder on a disk that gets unplugged");
+    const instance = await createInstance(root);
+    const first = await instance.sync(null);
+    renameSync(root, `${root}-away`);
+    const away = await instance.sync(first.cursor);
+    expect(away.presentExternalIds).toBeUndefined();
+    expect(away.deletedExternalIds ?? []).toEqual([]);
+    expect(away.issues).toHaveLength(1);
+    expect(away.issues![0]).toMatchObject({
+      code: "snapshot-withheld",
+      message: expect.stringMatching(/^This folder is no longer on this computer: /u),
+    });
+    renameSync(`${root}-away`, root);
+    const back = await instance.sync(away.cursor);
+    expect(back.presentExternalIds).toEqual(first.presentExternalIds);
+    expect(back.issues).toEqual([]);
+  });
+
+  test("a file that will not open is named, costs only itself, and is read once it opens", async () => {
+    write(root, "closed.txt", "a note that will not open at first");
+    write(root, "open.txt", "a note that opens from the start");
+    const instance = await createInstance(root);
+    const denial = denyFileOpen(join(root, "closed.txt"));
+    let cursor;
+    try {
+      for (const expected of [["open.txt"], []]) {
+        const page = await instance.sync(cursor ?? null);
+        expect(page.permissionDenied).toBeUndefined();
+        expect(page.documents.map((doc) => doc.title)).toEqual(expected);
+        const issue = page.issues?.find(({ code }) => code === "local-files-unopened-file");
+        expect(issue).toMatchObject({ count: 1, kind: "permission", scope: "item" });
+        expect(issue!.message).toContain("closed.txt");
+        cursor = page.cursor;
+      }
+    } finally {
+      denial.mockRestore();
+    }
+    const read = await instance.sync(cursor!);
+    expect(read.documents.map((doc) => doc.title)).toEqual(["closed.txt"]);
+    expect(read.issues).toEqual([]);
+  });
+
+  test("files that will not open are tried once in a cycle of several pages", async () => {
+    for (let i = 0; i < 120; i++) write(root, `note-${i}.txt`, `Fictional note number ${i}`);
+    const instance = await createInstance(root);
+    const opens = vi.spyOn(fs, "openSync").mockImplementation(() => {
+      throw Object.assign(new Error("Fictional file access denied"), { code: "EACCES" });
+    });
+    try {
+      let cursor = null;
+      for (let cycle = 1; cycle <= 2; cycle++) {
+        let pages = 0;
+        for (let more = true; more && pages < 10; pages++) {
+          const page = await instance.sync(cursor);
+          cursor = page.cursor;
+          more = page.hasMore;
+        }
+        expect(pages).toBe(3);
+        const tried = opens.mock.calls.filter(([path]) => String(path).includes("note-"));
+        expect(tried).toHaveLength(120 * cycle);
+      }
+    } finally {
+      opens.mockRestore();
+    }
   });
 
   test("one blind folder does not stop a healthy sibling vouching for itself", async () => {

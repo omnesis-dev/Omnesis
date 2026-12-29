@@ -622,7 +622,7 @@ internal sealed class MeterView : WinView<MeterProps>
         {
             TextTone.Normal => $"OmnesisPart{index % PaletteSize}Brush",
             TextTone.Secondary or TextTone.Tertiary => "ControlStrongFillColorDefaultBrush",
-            TextTone.Accent => "AccentFillColorDefaultBrush",
+            TextTone.Accent => "OmnesisAccentEdgeBrush",
             TextTone.Success => "SystemFillColorSuccessBrush",
             TextTone.Warning => "SystemFillColorCautionBrush",
             TextTone.Danger => "SystemFillColorCriticalBrush",
@@ -672,7 +672,7 @@ internal sealed class HistogramView : WinView<HistogramProps>
             Border removed = new();
             Border kept = new();
             removed.Wear(null, ("Background", "SystemFillColorCriticalBrush"));
-            kept.Wear(null, ("Background", "AccentFillColorDefaultBrush"));
+            kept.Wear(null, ("Background", "OmnesisAccentEdgeBrush"));
             foreach (Border part in new[] { removed, kept })
             {
                 ToolTipService.SetToolTip(part, value.Tooltip);

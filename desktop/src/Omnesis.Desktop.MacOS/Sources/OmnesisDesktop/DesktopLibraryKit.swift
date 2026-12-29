@@ -201,6 +201,7 @@ enum DesktopPlainFailure {
         if let gateway = error as? GatewayClient.Error {
             switch gateway {
             case .serverError(429, _): return slowDown
+            case .serverError(507, _): return DesktopAPIError.libraryFull
             case .unauthorized: return "This Mac is no longer signed in to your library."
             case .forbidden: return "This Mac does not have permission to do that."
             default: break
@@ -208,6 +209,7 @@ enum DesktopPlainFailure {
         }
         if case .refusal(let status, _, _)? = error as? DesktopAPIError {
             if status == 429 { return slowDown }
+            if status == 507 { return error.localizedDescription }
             if status == 401 { return "This Mac is no longer signed in to your library." }
             if status == 403 { return "This Mac does not have permission to do that." }
         }

@@ -31,6 +31,8 @@ struct DesktopStatusMenuModel: Equatable {
         var hasEnabledLocalSources = false
         /// Whether collecting on this Mac was paused from the menu.
         var paused = false
+        /// What Sync Now or Pause could not do the last time it was chosen.
+        var problem: String?
         /// Whether this Mac keeps the library, rather than joining one kept elsewhere.
         var home = true
     }
@@ -73,6 +75,10 @@ struct DesktopStatusMenuModel: Equatable {
         if facts.library.needsPerson {
             status = "Needs you: \(facts.setupAttention ?? facts.library.label)"
             statusTarget = .setup
+            statusKind = .attention
+        } else if open, let problem = facts.problem {
+            status = problem
+            statusTarget = .sources
             statusKind = .attention
         } else if open, let first = facts.sourcesNeedingYou.first {
             status = facts.sourcesNeedingYou.count == 1

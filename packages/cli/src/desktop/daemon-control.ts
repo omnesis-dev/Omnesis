@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createConnection, createServer, type Socket } from "node:net";
 import { chmod, lstat, mkdir, readFile, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWriteFile } from "@omnesis/core";
+import { atomicWriteFile, type StartFailure } from "@omnesis/core";
 import { z } from "zod";
 import { desktopPlatform, type DesktopControlEndpoint } from "./platform/index.js";
 import { ownerOnlyMode } from "./platform/private-path.js";
@@ -15,6 +15,8 @@ import type { DesktopProfile } from "./environment.js";
 const CONTROL_TIMEOUT_MS = 80_000;
 const STOP_COMMAND = "stop\n";
 const STOPPED_REPLY = "stopped\n";
+const START_FAILURE_COMMAND = "startFailure\n";
+const START_FAILURE_TIMEOUT_MS = 2_000;
 
 interface ControlListener {
   path: string;
@@ -98,6 +100,8 @@ export async function startDesktopDaemonControl(
     stop(): void;
     drained: Promise<void>;
     restartCollector?(signal: AbortSignal): Promise<DesktopCollectorRestartResult>;
+    /** Why the library's last start failed, until one succeeds. */
+    startFailure?(): StartFailure | undefined;
   },
 ): Promise<{ close(): Promise<void> }> {
   const endpoint = desktopControlEndpoint(profile);
@@ -134,6 +138,11 @@ export async function startDesktopDaemonControl(
             (result) => socket.end(JSON.stringify(result) + "\n"),
             () => socket.end('{"error":"COLLECTOR_RESTART_UNAVAILABLE"}\n'),
           );
+        return;
+      }
+      if (bytes.toString("utf8") === START_FAILURE_COMMAND) {
+        accepted = true;
+        socket.end(JSON.stringify({ startFailure: options.startFailure?.() ?? null }) + "\n");
         return;
       }
       if (bytes.toString("utf8") !== STOP_COMMAND) {
@@ -196,6 +205,37 @@ export async function desktopDaemonListening(profile: DesktopProfile): Promise<b
     };
     socket.once("connect", () => settle(true));
     socket.once("error", () => settle(false));
+  });
+}
+
+const startFailureSchema = z.object({
+  startFailure: z.enum(["settings", "damaged", "forbidden", "full", "newer"]),
+});
+
+/** Undefined when the service knows no reason, does not know the question, or does not run. */
+export async function desktopDaemonStartFailure(
+  profile: DesktopProfile,
+  signal: AbortSignal,
+): Promise<StartFailure | undefined> {
+  const path = await clientPath(profile).catch(() => null);
+  if (path === null) return undefined;
+  const operation = AbortSignal.any([signal, AbortSignal.timeout(START_FAILURE_TIMEOUT_MS)]);
+  return new Promise((resolve) => {
+    const socket = createConnection({ path, signal: operation });
+    let response = "";
+    socket.once("connect", () => socket.write(START_FAILURE_COMMAND));
+    socket.on("data", (chunk: Buffer) => {
+      response += chunk.toString("utf8");
+      if (response.length > 256) socket.destroy();
+    });
+    socket.on("error", () => {});
+    socket.once("close", () => {
+      try {
+        resolve(startFailureSchema.parse(JSON.parse(response)).startFailure);
+      } catch {
+        resolve(undefined);
+      }
+    });
   });
 }
 

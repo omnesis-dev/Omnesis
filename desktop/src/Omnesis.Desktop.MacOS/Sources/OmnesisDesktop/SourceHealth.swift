@@ -28,8 +28,15 @@ struct DesktopSourceHealth: Decodable, Identifiable {
             return nil
         }
 
+        /// What the pass is doing, in the source's own words. A phone may write them as the message or the
+        /// phase; a collector's phase is a code such as "bootstrap".
+        private var stage: String? {
+            let words = [message, phase].map { $0?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+            if !words[0].isEmpty { return words[0] }
+            return words[1].first?.isUppercase == true ? words[1] : nil
+        }
+
         var label: String {
-            let stage = [phase, message].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
             let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
             let count: String?
             if let counts {
@@ -53,8 +60,35 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     /// A device's pass has its own total. Never present one member's fraction as the whole source's.
     var collectionReports: [DesktopSourceHealth] {
-        if let members, !members.isEmpty { return members }
-        return [self]
+        if let members, !members.isEmpty { return members.map(\.standing) }
+        return [standing]
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sourceId, deviceId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName
+    }
+
+    /// While this device collects: what it said before that, which this attempt has yet to prove or end.
+    /// At most one report; an array because a value cannot hold itself.
+    private var before: [DesktopSourceHealth] = []
+
+    /// This report with what the same devices said before they began to collect.
+    func following(_ last: DesktopSourceHealth?) -> DesktopSourceHealth {
+        var next = self
+        if state == "syncing", let last { next.before = last.state == "syncing" ? last.before : [last] }
+        next.members = members?.map { member in
+            member.following(last?.members?.first { $0.deviceId == member.deviceId })
+        }
+        return next
+    }
+
+    /// The report that says what is wrong. A new attempt does not mean that a problem is over, so what
+    /// failed still stands until the attempt ends or brings something in. An attempt needs a sign-in to
+    /// start, so a lost one is over by then.
+    private var standing: DesktopSourceHealth {
+        guard state == "syncing", let before = before.first, !needsAccessRecovery, !before.needsSignIn,
+              before.failed || before.needsAccessRecovery else { return self }
+        return before.state == "error" && (progress?.processed ?? 0) > 0 ? self : before
     }
 
     struct Notice: Decodable, Identifiable {
@@ -91,7 +125,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     let lastSyncAt: String?
     let progress: Progress?
     let notices: [Notice]?
-    let members: [DesktopSourceHealth]?
+    private(set) var members: [DesktopSourceHealth]?
     let errorMessage: String?
     let erroredAt: String?
     let remediation: Remediation?
@@ -129,6 +163,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         if text.hasPrefix("java.net.ConnectException: ") || text.hasPrefix("java.net.UnknownHostException: ") {
             return true
         }
+        if DesktopSourceErrorText.isOffline(text) { return true }
         guard text.hasPrefix("Failed to connect to ") else { return false }
         return text.range(of: #"^Failed to connect to [^\s/]*/[^\s/]+:\d+$"#, options: .regularExpression) != nil
     }
@@ -156,6 +191,12 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     static func safeText(_ text: String) -> String {
+        ownerText(text) ?? text
+    }
+
+    /// The report in words its owner can use, or nothing when it is shown as the device wrote it.
+    static func ownerText(_ text: String) -> String? {
+        if let plain = DesktopSourceErrorText.plain(text) { return plain }
         if suggestsSignIn(text) { return "Sign in again to resume collection." }
         if text.range(of: #"\bomnesis\s+keyring\s+"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return "Unlock the keyring on the computer collecting this source."
@@ -169,14 +210,23 @@ struct DesktopSourceHealth: Decodable, Identifiable {
             return "Check this source on the computer collecting it."
         }
         if isInterruption(text) {
-            return "The device couldn’t connect. Check its network and the gateway. Sync will retry automatically."
+            return "The device couldn’t connect. Check its network. Omnesis tries again by itself."
         }
         guard text.contains("NSURLErrorDomain Code=") || text.contains("java.net.") ||
-            text.contains("Failed to connect to ") else { return text }
-        return "The device couldn’t complete the request. Check the connection on that device."
+            text.contains("Failed to connect to ") else { return nil }
+        return "The device couldn’t complete the request. Check its connection."
+    }
+
+    static func ownerSteps(_ steps: [String]) -> [String] {
+        steps.filter(DesktopSourceErrorText.isStep).map(safeText)
     }
 
     var displayError: String? { errorMessage.map(Self.safeText) }
+
+    /// The reason of a plain failure as the device wrote it.
+    var rawReason: String? {
+        notices?.first { $0.severity == "error" }?.detail ?? errorMessage
+    }
 
     /// Older gateways have structured remedies but no composed notices yet.
     var displayNotices: [Notice] {
@@ -189,7 +239,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
                 }
                 return Notice(
                     kind: notice.kind, severity: notice.severity, title: Self.safeText(notice.title),
-                    detail: notice.detail.map(Self.safeText), steps: notice.steps?.map(Self.safeText)
+                    detail: notice.detail.map(Self.safeText), steps: notice.steps.map(Self.ownerSteps)
                 )
             }
         }
@@ -197,7 +247,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         if let remediation {
             return [Notice(
                 kind: "error", severity: "error", title: Self.safeText(remediation.summary),
-                detail: nil, steps: remediation.steps.map(Self.safeText)
+                detail: nil, steps: Self.ownerSteps(remediation.steps)
             )]
         }
         if let errorMessage = displayError, !errorMessage.isEmpty {
@@ -245,8 +295,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     var needsAttention: Bool {
         if needsSignIn || needsAccessRecovery || state == "stale" { return true }
-        if let members, !members.isEmpty { return members.contains(where: \.needsAttention) }
-        return failed
+        return collectionReports.contains { $0.needsSignIn || $0.needsAccessRecovery || $0.failed }
     }
 
     var lastSyncDate: Date? {
@@ -315,7 +364,9 @@ final class DesktopSourceHealthMonitor {
             do {
                 let rows = try await api.sourceHealth()
                 guard !Task.isCancelled, generation == requestGeneration else { return }
-                statuses = Dictionary(rows.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
+                statuses = Dictionary(
+                    rows.map { ($0.sourceId, $0.following(statuses[$0.sourceId])) }, uniquingKeysWith: { _, latest in latest }
+                )
                 awaitingActivation = []
                 retryingInitialHealth = false
                 failure = nil
