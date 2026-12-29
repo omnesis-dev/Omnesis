@@ -253,6 +253,20 @@ describe("the journey stage", () => {
     expect(application.events).toHaveLength(1);
   });
 
+  it("does not click twice when a control that was still moving reacts late", async () => {
+    const row = application.add("row", 300);
+    const clicks = vi.spyOn(application, "click").mockImplementation(() => {
+      row.bounds!.y = 290;
+      setTimeout(() => {
+        application.events.push({ node: row.id, name: "activate" });
+        application.nodes = application.nodes.filter((node) => node !== row);
+      }, 600);
+      return Promise.resolve();
+    });
+    await stage.click("row");
+    expect(clicks).toHaveBeenCalledOnce();
+  });
+
   it("waits for a control that reacts late, and tells how long it took", async () => {
     application.add("late", 100);
     const press = application.click.bind(application);
