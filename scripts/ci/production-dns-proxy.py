@@ -14,6 +14,11 @@ import struct
 import sys
 import time
 
+# Each upstream gets this long to answer one question, and the question is
+# sent again at this interval until it does (a resolver's retransmission).
+UPSTREAM_WINDOW = 2.0
+UPSTREAM_RESEND = 0.5
+
 
 def question(packet):
     if len(packet) < 12:
@@ -55,6 +60,49 @@ async def main():
                 pass
         return refusal(packet, 3)
 
+    async def ask_udp(server, packet):
+        """Ask one upstream over UDP, resending the question while no answer arrives.
+
+        A single lost datagram must not become a failure: clients treat the
+        SERVFAIL sent when the window ends as a final answer for their attempt,
+        and c-ares gives up after two of them. Strays and answers to other
+        questions are ignored rather than ending the wait.
+        """
+        deadline = loop.time() + UPSTREAM_WINDOW
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
+            upstream.setblocking(False)
+            while loop.time() < deadline:
+                resend_at = min(loop.time() + UPSTREAM_RESEND, deadline)
+                try:
+                    await loop.sock_sendto(upstream, packet, (server, upstream_port))
+                except OSError:
+                    pass
+                while (remaining := resend_at - loop.time()) > 0:
+                    try:
+                        response, peer = await asyncio.wait_for(
+                            loop.sock_recvfrom(upstream, 65535), remaining
+                        )
+                    except TimeoutError:
+                        break
+                    except OSError:
+                        # Windows reports an earlier datagram's ICMP error here.
+                        await asyncio.sleep(max(0, resend_at - loop.time()))
+                        break
+                    if peer[0] == server and len(response) >= 12 and response[:2] == packet[:2]:
+                        return response
+        return None
+
+    async def ask_tcp(server, packet):
+        reader, writer = await asyncio.wait_for(asyncio.open_connection(server, upstream_port), 2)
+        try:
+            writer.write(struct.pack("!H", len(packet)) + packet)
+            await writer.drain()
+            length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), 2))[0]
+            return await asyncio.wait_for(reader.readexactly(length), 2)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
     async def answer(packet, tcp=False):
         try:
             name = question(packet)
@@ -69,29 +117,11 @@ async def main():
                 return await ask_local(packet, port)
         for server in config["upstream"]:
             try:
-                if tcp:
-                    reader, writer = await asyncio.wait_for(
-                        asyncio.open_connection(server, upstream_port), 2
-                    )
-                    try:
-                        writer.write(struct.pack("!H", len(packet)) + packet)
-                        await writer.drain()
-                        length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), 2))[0]
-                        response = await asyncio.wait_for(reader.readexactly(length), 2)
-                    finally:
-                        writer.close()
-                        await writer.wait_closed()
-                else:
-                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
-                        upstream.setblocking(False)
-                        await loop.sock_sendto(upstream, packet, (server, upstream_port))
-                        response, peer = await asyncio.wait_for(loop.sock_recvfrom(upstream, 65535), 2)
-                        if peer[0] != server:
-                            continue
-                if len(response) >= 12 and response[:2] == packet[:2]:
-                    return response
+                response = await (ask_tcp(server, packet) if tcp else ask_udp(server, packet))
             except (OSError, TimeoutError, asyncio.IncompleteReadError):
                 continue
+            if response is not None and len(response) >= 12 and response[:2] == packet[:2]:
+                return response
         return refusal(packet, 2)
 
     class UDP(asyncio.DatagramProtocol):
