@@ -98,7 +98,15 @@ export function linuxPanel(socketPath: string): Desk {
  * so the application is told of a click as the taskbar tells it. Its menu is the real one, clicked
  * with the real pointer.
  */
-export function windowsDesk(desktop: WindowsDesktop, automation: Automation): Desk {
+/** What the Windows input script says about a choice it clicked. */
+const chosen = z.object({ tries: z.number(), closed: z.boolean() });
+
+/** `note` keeps what the desktop did with each choice, for the journey's folder. */
+export function windowsDesk(
+  desktop: WindowsDesktop,
+  automation: Automation,
+  note: (line: string) => void = () => {},
+): Desk {
   return {
     async tray() {
       const { nodes } = await automation.snapshot();
@@ -117,7 +125,10 @@ export function windowsDesk(desktop: WindowsDesktop, automation: Automation): De
       await desktop.ask({ do: "tray-activate" });
     },
     async choose(title) {
-      await desktop.ask({ do: "tray-choose", title });
+      const { tries, closed } = chosen.parse(await desktop.ask({ do: "tray-choose", title }));
+      note(
+        `tray-choose "${title}": clicked on try ${tries}, menu ${closed ? "closed" : "still open"} after the click`,
+      );
     },
     notices: () => automation.notices(),
     async open(title) {

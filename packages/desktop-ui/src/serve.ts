@@ -21,6 +21,8 @@ export interface ServeOptions {
   readonly input: Readable;
   readonly output: Writable;
   readonly onError: (error: unknown) => void;
+  /** A line about what the application did, free of the owner's content, for diagnosing it. */
+  readonly onNote?: ((line: string) => void) | undefined;
 }
 
 export interface ServeAppOptions extends ServeOptions {
@@ -41,6 +43,7 @@ export async function serve(
     channel: { send: (message) => void options.output.write(`${JSON.stringify(message)}\n`) },
     render: () => program?.render() ?? ui.divider({}),
     onError: options.onError,
+    onNote: options.onNote,
   });
   options.output.on("error", () => lines.close());
   try {
