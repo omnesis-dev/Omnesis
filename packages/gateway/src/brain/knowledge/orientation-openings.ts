@@ -478,6 +478,12 @@ const weak = new Set(
 const relative =
   /^(?:today|tonight|tomorrow|yesterday|aujourd['’]hui|demain|hier|heute|heutige|morgen|gestern|mañana|ayer|oggi|domani|ieri|hoje|amanhã|ontem|vandaag|gisteren)$/u;
 
+// A broad request about today's schedule should not cause more reads
+// just because several similarly labelled calendars are connected.
+export function namesBooking(query: Set<string>, title: Set<string>) {
+  return [...title].filter((t) => query.has(t) && !relative.test(t) && !weak.has(t)).length >= 2;
+}
+
 // With an explicit comparison, both sources can be needed even if one
 // repeats the other’s words. Keep that exception to the second read.
 const comparing =

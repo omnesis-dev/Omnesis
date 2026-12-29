@@ -63,7 +63,7 @@ export function captureOwnerOrientation(
       const { text, briefs, proposals, timing, earlier } = rendered;
       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
       const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
-      if (!proposals.length) return view;
+      if (!proposals.length && !rendered.ambiguousBooking) return view;
       check();
       const rows = liveOriginals(
         db,
@@ -75,6 +75,7 @@ export function captureOwnerOrientation(
           text: view.text,
           ...(Number.isFinite(validUntil) ? { validUntil } : {}),
           highlights: text,
+          ...(rendered.ambiguousBooking ? { ambiguousBooking: true } : {}),
           ...(timing ? { timing } : {}),
           ...(earlier ? { earlier } : {}),
           candidates: proposals.flatMap((p) => {

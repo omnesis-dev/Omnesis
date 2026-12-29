@@ -2896,6 +2896,16 @@
   ],
   "names": [
     {
+      "value": "Schattenspiel Probe",
+      "paths": ["packages/gateway/src/agent/returning-evidence.test.ts"],
+      "reason": "German nouns in a fictional rehearsal title and a question about its entrance."
+    },
+    {
+      "value": "Welchen Eingang",
+      "paths": ["packages/gateway/src/agent/returning-evidence.test.ts"],
+      "reason": "German nouns in a fictional rehearsal title and a question about its entrance."
+    },
+    {
       "value": "Enter Them Again",
       "paths": ["packages/desktop-ui/src/screens/sources/setup.test.ts"],
       "reason": "title of a button, not a person"

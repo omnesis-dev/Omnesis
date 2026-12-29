@@ -205,6 +205,31 @@ it("covers a second subject before another nearly identical appointment and its 
   expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
 });
 
+it("uses a spare slot only for a named pair and keeps crowded alternatives as links", () => {
+  const pair = ["first", "second"].map((id) =>
+    event({ text: "Studio rehearsal today", refs: ["source:" + id] }),
+  );
+  const show = (query: string, more: OrientationCandidate[] = []) =>
+    renderOrientationBriefs([...pair, ...more], { ...view(query), proposeExcerpts: true });
+  const ask = "Where is the studio rehearsal?";
+  expect(show(ask).proposals).toHaveLength(2);
+  const leads = renderOrientationBriefs(pair, view(ask));
+  expect(leads.briefs.today).toHaveLength(1);
+  expect(leads.briefs.today[0]!.refs.sort()).toEqual(["source:first", "source:second"]);
+  expect(leads.proposals).toEqual([]);
+  expect(show("Which rehearsal today?").proposals).toEqual([]);
+  expect(show("What is happening today?").briefs.today).toHaveLength(1);
+  const full = show(ask, [
+    event({ text: "Lunch delivery", refs: ["source:delivery"] }),
+    event({ text: "Poster design", refs: ["source:poster"] }),
+  ]);
+  expect(full.briefs.today).toHaveLength(3);
+  expect(full.text).toContain("source:first");
+  expect(full.text).toContain("source:second");
+  expect(full.proposals).toEqual([]);
+  expect(full.text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+});
+
 it("opens only originals whose specific reference agrees with the question", () => {
   const rows = ["XZ482", "XZ483"].map((code, i) =>
     event({ text: code + " clay samples", at: now + (1 + i) * 60_000, refs: ["source:" + code] }),

@@ -1393,6 +1393,13 @@ versions. A single-source observation must match the whole body. Selection favor
 item can expand from its exact title to a body beginning with that title,
 including a complete Markdown heading. The whole body must fit, including
 line breaks, the location and any final qualification.
+Two distinct scheduled records can have the same heading and time.
+When the question names that booking and there is a spare slot, the reader
+can show both short bodies together. It shows identical text once.
+If one read fails, either body is too long or the group cannot fit,
+neither body opens automatically. A bounded list of links can still help
+the agent check the records. A shared title and time do not establish
+whether the records are copies.
 The limit is 180 UTF-16 units per body within the same 1,350-unit highlight
 budget. Optional timing hints can yield their space first. A row marked
 `OPEN` contains an original in its third field. Other links remain leads.

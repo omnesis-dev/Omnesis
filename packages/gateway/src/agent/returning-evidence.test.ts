@@ -535,24 +535,104 @@ function bookings() {
 }
 
 it.each([
-  ["Orchid rehearsal", "brass soloists", "string players", "Which entrance for "],
-  ["Atelier de porcelaine", "groupe vert", "groupe orange", "Quelle entrée pour "],
+  [
+    "Orchid rehearsal",
+    "brass soloists",
+    "string players",
+    "Which entrance should I use for @?",
+    "Where should I enter for @?",
+  ],
+  [
+    "Canal tour",
+    "morning workshop",
+    "evening workshop",
+    "Where do I enter for @?",
+    "Which entrance leads to @?",
+  ],
+  [
+    "Gallery setup",
+    "woven panels",
+    "wooden panels",
+    "Where should I take my boxes for @?",
+    "Have we settled on an entry point for @?",
+  ],
+  [
+    "Autumn festival",
+    "committee",
+    "stewards",
+    "What entrance is my meeting at for @?",
+    "What's the entrance for @?",
+  ],
+  ["Penguin parade", "Romina", "Georgia", "Where do I arrive for @?", "How do I get into @?"],
+  [
+    "Atelier de porcelaine",
+    "groupe vert",
+    "groupe orange",
+    "Par quelle porte rejoindre @ ?",
+    "Où dois-je entrer pour @ ?",
+  ],
+  [
+    "Taller de retratos",
+    "grupo acuarela",
+    "grupo pastel",
+    "¿Qué entrada uso para @?",
+    "¿Dónde entro para @?",
+  ],
+  [
+    "Schattenspiel Probe",
+    "Flötengruppe",
+    "Streichergruppe",
+    "Welchen Eingang nehme ich für @?",
+    "Wo treffe ich mich bei @?",
+  ],
+  ["棚の設営", "東側のチーム", "西側のチーム", "@の集合場所は？", "@の入口はどこ？"],
+  [
+    "Lantern casting",
+    "needle workers",
+    "field workers",
+    "Where is the entrance at @?",
+    "Which door at @?",
+  ],
+  [
+    "Poster design",
+    "village",
+    "forest",
+    "Which entrance suits the assembly @?",
+    "Where do I go for @?",
+  ],
+  [
+    "Puzzle club",
+    "long games",
+    "short games",
+    "Which entrance should I use for @?",
+    "Where is the entrance at @?",
+  ],
 ])(
-  "lets a current booking displace a repeat about a different group at %s",
-  async (name, oldGroup, newGroup, ask) => {
+  "opens the right appointment before and after a change of group for %s",
+  async (name, oldGroup, newGroup, ask, rephrase) => {
     const f = bookings();
     const prior = f.book("first", name + " " + oldGroup, "Enter at the east gate.");
     const current = f.book("second", name + " " + newGroup, "Meet by the west arcade.", 21);
-    await f.learn([prior], { query: ask + name + " " + oldGroup });
     const fetch = vi.spyOn(f.documents, "fetch");
-    const context = await f.prepare(ask + name + " " + newGroup);
-    expect(fetch.mock.calls.map(([id]) => id)).toEqual([current]);
-    const packet = context.sourcePassages!()!;
-    expect(packet.section).toContain("west arcade");
-    expect(packet.section).not.toContain("east gate");
-    expect(f.citations.snapshot(next)).toEqual([]);
-    packet.confirm();
-    expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([current]);
+    const query = (template: string, group: string) => template.replace("@", name + " " + group);
+    const check = async (text: string, id: string) => {
+      fetch.mockClear();
+      f.citations.forgetTurn(next);
+      const context = await f.prepare(text);
+      expect(fetch.mock.calls.map(([key]) => key)).toEqual([id]);
+      const packet = context.sourcePassages?.();
+      expect(packet?.section).toContain(id === current ? "west arcade" : "east gate");
+      expect(packet?.section).not.toContain(id === current ? "east gate" : "west arcade");
+      expect(f.citations.snapshot(next)).toEqual([]);
+      packet!.confirm();
+      expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([id]);
+      return context;
+    };
+    await check(query(ask, newGroup), current);
+    await f.learn([prior], { query: query(ask, oldGroup) });
+    await check(query(ask, oldGroup), prior);
+    await check(query(rephrase, oldGroup), prior);
+    const context = await check(query(ask, newGroup), current);
     f.access.erasure++;
     expect(context.sourcePassages?.()).toBeUndefined();
     expect(f.citations.snapshot(next)).toEqual([]);
@@ -571,6 +651,54 @@ it("leaves competing current bookings as leads instead of guessing from a previo
   expect(context.sourcePassages?.()).toBeUndefined();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it.each(["rooms", "mirrored", "long", "failed", "several", "repeat", "repeatSeveral"] as const)(
+  "does not choose a room on the strength of identical calendar headings (%s)",
+  async (kind) => {
+    const f = bookings();
+    const title = "Orchid rehearsal";
+    const a = "Brass soloists use the east gate.";
+    const b = "String players use the west arcade.";
+    const prior = f.book("brass", title, a);
+    const other = f.book(
+      "strings",
+      title,
+      kind === "mirrored" ? a : b + ".".repeat(kind === "long" ? 181 : 0),
+    );
+    if (kind === "several" || kind === "repeatSeveral")
+      f.book("choir", title, "Choir members use the steps.");
+    if (kind === "repeat" || kind === "repeatSeveral")
+      await f.learn([prior], { query: "Where do the brass soloists enter for Orchid rehearsal?" });
+    const read = f.documents.fetch.bind(f.documents);
+    const fetch = vi
+      .spyOn(f.documents, "fetch")
+      .mockImplementation((id, options) =>
+        kind === "failed" && id === other
+          ? Promise.reject(new Error("Unavailable"))
+          : read(id, options),
+      );
+    const view = await f.prepare("Where do the string players enter for Orchid rehearsal?");
+    expect(view.systemPromptSection).toContain(prior);
+    expect(view.systemPromptSection).toContain(other);
+    expect(view.systemPromptSection).not.toContain("overlap by");
+    expect(fetch).toHaveBeenCalledTimes(
+      kind === "several" || kind === "repeat" || kind === "repeatSeveral" ? 0 : 2,
+    );
+    const packet = view.sourcePassages?.();
+    if (kind !== "rooms" && kind !== "mirrored") {
+      expect(packet).toBeUndefined();
+      expect(f.citations.snapshot(next)).toEqual([]);
+      return;
+    }
+    expect(packet!.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    expect(packet!.section.split(a)).toHaveLength(2);
+    expect(packet!.section.includes(b)).toBe(kind === "rooms");
+    packet!.confirm();
+    const exposed = f.citations.snapshot(next).map((row) => row.documentId);
+    if (kind === "rooms") expect(exposed.sort()).toEqual([prior, other].sort());
+    else expect(exposed).toHaveLength(1);
+  },
+);
 
 it.each([true, false])(
   "opens an earlier linked original only if its current companion fits (%s)",

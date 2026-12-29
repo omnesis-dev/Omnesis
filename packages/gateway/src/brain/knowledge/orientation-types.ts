@@ -59,8 +59,12 @@ export interface HighlightCandidate {
   scheduled: boolean;
   /** A historical lead can only open alongside this current original. */
   companionId?: string;
+  /** Same time and title. A different body must be shown alongside this one. */
+  alternativeId?: string;
 }
 export interface HighlightContext {
+  /** Several appointments match the named title, even if none can be opened. */
+  ambiguousBooking?: boolean;
   /** Exclusive expiry of a displayed assertion. Not part of the prompt. */
   validUntil?: number;
   text: string;

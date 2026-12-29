@@ -152,6 +152,29 @@ export async function openOriginals(
         continue;
       const added = fillRow(highlights!, candidate, passage, view);
       if (!added) continue;
+      if (candidate.alternativeId) {
+        const peer = view.candidates.findIndex(
+          (p) =>
+            p.documentId === candidate.alternativeId && p.alternativeId === candidate.documentId,
+        );
+        // Stage both before accepting either. A failed read or a final
+        // qualification that will not fit must not select an alternative.
+        if (peer <= index) continue;
+        const other = results[peer];
+        if (
+          other?.status !== "fulfilled" ||
+          !other.value ||
+          (!unchanged && !current([other.value.row]))
+        )
+          continue;
+        if (passage.content !== other.value.passage.content) {
+          const both = fillRow(added, view.candidates[peer]!, other.value.passage, view);
+          if (!both) continue;
+          highlights = both;
+          reads.push(item.value, other.value);
+          continue;
+        }
+      }
       highlights = added;
     }
     reads.push(item.value);

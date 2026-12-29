@@ -287,6 +287,9 @@ export class ReturningEvidence {
               view: HighlightContext | undefined,
               selected: (mode?: "inherited") => boolean,
             ) => {
+              // Even when no opening fits, multiple matching bookings
+              // leave the changed question for a deliberate read.
+              if (route && view?.ambiguousBooking) return;
               if (!view || (route && !challenges(view))) return reopen?.(turn, signal);
               // The replacement must be one unambiguous current original.
               // Leave competing links for an explicit read.
