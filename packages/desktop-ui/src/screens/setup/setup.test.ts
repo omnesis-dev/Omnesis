@@ -600,6 +600,32 @@ describe("setup", () => {
     expect(ui.get("reset-setup")).toBeDefined();
   });
 
+  it("names the folder a failure is about", async () => {
+    const message = "Omnesis can't find your library. Connect its disk, then try again.";
+    const { ui } = await open({ phase: "error", message, folder: "/media/disk/Omnesis Library" });
+    expect(ui.get("onboarding-error-explanation").props).toMatchObject({
+      title: message,
+      message: "/media/disk/Omnesis Library",
+    });
+  });
+
+  it("starts again without a library whose disk is lost", async () => {
+    const { ui } = await open({
+      phase: "error",
+      message: "Omnesis can't find your library.",
+      folder: "/media/disk/Omnesis Library",
+      libraryMissing: true,
+    });
+    await ui.act("missing-library-leave");
+    expect(ui.get("missing-library-confirm").props.message).toContain("/media/disk");
+    await ui.act("missing-library-confirm", "choose", "cancel");
+    expect(ui.get("missing-library-leave")).toBeDefined();
+    await ui.act("missing-library-leave");
+    await ui.act("missing-library-confirm", "choose", "confirm");
+    expect(ui.get("create-library")).toBeDefined();
+    expect(ui.get("welcome-restore")).toBeDefined();
+  });
+
   it("says so when the keyring was not unlocked", async () => {
     const { ui, lifecycle } = await open({ phase: "error", mode: "home", locked: true });
     expect(ui.find("unlock-library-declined")).toBeUndefined();

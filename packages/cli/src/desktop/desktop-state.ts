@@ -96,6 +96,10 @@ export interface DesktopState {
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";
   message?: string;
+  /** The folder the message is about. */
+  folder?: string;
+  /** The library was put in a folder that is not there now, as when its disk is unplugged. */
+  libraryMissing?: boolean;
   /** Why the library on this Mac does not start, while that keeps it from starting. */
   startFailure?: StartFailure;
   connection?: DesktopConnection & {

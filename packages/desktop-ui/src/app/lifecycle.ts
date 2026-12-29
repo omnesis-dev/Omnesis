@@ -47,6 +47,10 @@ export const lifecycleState = z.object({
   ]),
   mode: z.enum(["home", "joined"]).optional(),
   message: z.string().optional(),
+  /** The folder the message is about. */
+  folder: z.string().optional(),
+  /** The library was put in a folder that is not there now, as when its disk is unplugged. */
+  libraryMissing: z.boolean().optional(),
   startFailure: z.string().optional(),
   connection: connection.optional(),
   pairingRepairRequired: z.boolean().optional(),
@@ -112,6 +116,8 @@ export interface Lifecycle {
   location(): Promise<LibraryLocation>;
   /** Null returns to the default. Throws when the folder cannot hold a library. */
   setLocation(folder: string | null): Promise<LibraryLocation>;
+  /** Sets this computer free from a library whose disk is gone. Throws when the library is there. */
+  leaveMissingLibrary(): Promise<void>;
   /** An encrypted connection to the library's own address, once what answers there is proven to be it. */
   reach(connection: LibraryConnection, signal: AbortSignal): Promise<Duplex>;
   close(): Promise<void>;

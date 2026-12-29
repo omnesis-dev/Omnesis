@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { selectedDesktopDirectory } from "./generation.js";
 import { desktopPlatform } from "./platform/index.js";
 import {
   desktopLibraryLocation,
+  leaveMissingDesktopLibrary,
   selectDesktopLibraryLocation,
   validateDesktopLibraryParent,
 } from "./library-location.js";
@@ -52,6 +62,28 @@ describe("library location", () => {
       isDefault: false,
       fixed: true,
     });
+  });
+
+  it("lets go of a library whose disk is gone, and only then", async () => {
+    const forgotten: string[] = [];
+    const leave = () =>
+      leaveMissingDesktopLibrary((profile) => {
+        forgotten.push(profile.configDir);
+        return Promise.resolve();
+      });
+    await expect(leave()).rejects.toThrow("nothing was changed");
+    await selectDesktopLibraryLocation(disk);
+    await expect(leave()).rejects.toThrow("nothing was changed");
+    const away = join(root, "unplugged");
+    renameSync(disk, away);
+    await leave();
+    expect(forgotten).toEqual([join(disk, "Omnesis Library", "Data")]);
+    expect(existsSync(anchor)).toBe(false);
+    expect(selectedDesktopDirectory(anchor)).toBe(anchor);
+    expect(existsSync(join(away, "Omnesis Library", "identity.json"))).toBe(true);
+    // The record of where it was stays.
+    const kept = readdirSync(dirname(anchor)).find((name) => name.includes(".missing-"));
+    expect(existsSync(join(dirname(anchor), kept!, "library-location.json"))).toBe(true);
   });
 
   it("never moves a setup that has started", async () => {

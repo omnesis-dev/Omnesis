@@ -4,6 +4,7 @@
 import { DeviceSignInEnded, GatewayTlsIdentityRefused } from "@omnesis/cloud-relay";
 import { tlsErrorCode } from "@omnesis/core";
 import { DesktopGatewayRefusal } from "./gateway-access.js";
+import { DesktopLibraryFolderError, type DesktopFolderProblem } from "./generation.js";
 
 const OFFLINE = new Set([
   "ENOTFOUND",
@@ -95,8 +96,17 @@ export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
   return undefined;
 }
 
+/** What the application's state says when the library's own folder is the problem. */
+export function desktopFolderProblem(failure: unknown): DesktopFolderProblem | undefined {
+  for (const error of causes(failure))
+    if (error instanceof DesktopLibraryFolderError) return error.state;
+  return undefined;
+}
+
 /** What the owner can do about that. Undefined for every other failure, whose words stay in the log. */
 export function desktopFailureReason(failure: unknown): string | undefined {
+  const folder = desktopFolderProblem(failure);
+  if (folder) return folder.message;
   const obstacle = desktopObstacle(failure);
   return obstacle && reasons[obstacle];
 }

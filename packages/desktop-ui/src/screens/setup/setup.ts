@@ -1063,7 +1063,11 @@ class SetupScreen extends Screen {
           name: "onboarding-error-explanation",
           kind: search ? "attention" : "failed",
           title: search ? "Search isn’t installed yet" : reason,
-          message: search ? `Omnesis downloads it to ${words.thisComputer}.` : undefined,
+          message: search
+            ? `Omnesis downloads it to ${words.thisComputer}.`
+            : session.failure
+              ? undefined
+              : state.folder,
         }),
       ],
       buttons: search
@@ -1071,9 +1075,21 @@ class SetupScreen extends Screen {
             session.command("prepare", { mode: "home" }),
           )
         : this.#primary("onboarding-error-retry", "Try Again", () => session.command("status")),
-      // A library that was replaced or moved can fail this way for good.
-      leave:
-        state.mode === "joined" ? this.#otherLibrary("Use a Different Library…") : this.#settings(),
+      // A library that was replaced, moved or lost with its disk can fail this way for good.
+      leave: state.libraryMissing
+        ? this.#buttons([
+            ui.button({
+              name: "missing-library-leave",
+              title: "Set Up Without It…",
+              style: "link",
+              disabled: session.busy,
+              onActivate: () => void this.#leaveMissing(state),
+            }),
+            this.#settings(),
+          ])
+        : state.mode === "joined"
+          ? this.#otherLibrary("Use a Different Library…")
+          : this.#settings(),
     };
   }
 
@@ -1124,6 +1140,28 @@ class SetupScreen extends Screen {
       disabled: disabled || busy,
       onActivate: () => void action(),
     });
+  }
+
+  /** Starts again on a computer whose library was on a disk that is lost. */
+  async #leaveMissing(state: LifecycleState): Promise<void> {
+    const { nav, session, words } = this.#app;
+    const answer = await nav.alert(
+      "Set up Omnesis without this library?",
+      `Do this only if the disk is lost or broken. You can then create a library, restore a backup or use a library on another computer. Omnesis won’t open the library on that disk on ${words.thisComputer} again. Nothing on the disk is changed.${state.folder ? `\n\n${state.folder}` : ""}`,
+      [
+        { id: "cancel", title: "Cancel", style: "cancel" },
+        { id: "confirm", title: "Set Up Again", style: "destructive" },
+      ],
+      "missing-library-confirm",
+    );
+    if (answer !== "confirm") return;
+    try {
+      await session.lifecycle.leaveMissingLibrary();
+    } catch (error) {
+      session.fail(error);
+      return;
+    }
+    await session.command("status");
   }
 
   /** Gives up the library this computer is set up with, for another one. */

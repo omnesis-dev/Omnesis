@@ -46,6 +46,29 @@ it("keeps the code of a refusal", async () => {
   });
 });
 
+it("asks a new helper when one that had answered leaves in good order", async () => {
+  // Answers one question and leaves without a word at the second.
+  const once = `
+let asked = false;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  if (asked) process.exit(0);
+  asked = true;
+  process.stdout.write(JSON.stringify({ version: 1, id: JSON.parse(line).id, ok: true, result: { pid: process.pid } }) + "\\n");
+});`;
+  const bridge = (lifecycle = new BridgeLifecycle({ file: process.execPath, args: ["-e", once] }));
+  const first = (await bridge.request("status")) as { pid: number };
+  const second = (await bridge.request("status")) as { pid: number };
+  expect(second.pid).not.toBe(first.pid);
+});
+
+it("reports a helper that leaves without ever answering", async () => {
+  const bridge = (lifecycle = new BridgeLifecycle({
+    file: process.execPath,
+    args: ["-e", 'process.stdin.once("data", () => process.exit(0))'],
+  }));
+  await expect(bridge.request("status")).rejects.toMatchObject({ code: "ENDED" });
+});
+
 it("starts a new helper after one ended", async () => {
   const bridge = start();
   const first = (await bridge.request("status")) as { pid: number };

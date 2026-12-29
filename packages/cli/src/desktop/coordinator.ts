@@ -14,6 +14,7 @@ import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-crede
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
 import {
   desktopFailureReason,
+  desktopFolderProblem,
   desktopLibraryFailureReason,
   desktopObstacle,
 } from "./failure-reason.js";
@@ -469,6 +470,7 @@ export class DesktopCoordinator {
         message:
           desktopFailureReason(error) ??
           "Omnesis could not finish this step. Try again to check the current status.",
+        ...desktopFolderProblem(error),
       };
     }
   }

@@ -7,6 +7,21 @@ import { createLogger } from "@omnesis/core";
 import { defineCommand } from "citty";
 import { desktopProfile } from "../desktop/environment.js";
 import { desktopPlatform } from "../desktop/platform/index.js";
+import { answerDesktopStartRefusal, desktopStartRefusal } from "../desktop/start-refusal.js";
+
+/** The engine, or why it can't start when the owner can do something about that. */
+async function openEngine() {
+  try {
+    const { DesktopCoordinator } = await import("../desktop/coordinator.js");
+    const { runDesktopProtocol } = await import("../desktop/protocol.js");
+    return { coordinator: new DesktopCoordinator(desktopProfile()), runDesktopProtocol };
+  } catch (error) {
+    const reason = desktopStartRefusal(error);
+    if (reason === undefined) throw error;
+    createLogger("cli:desktop").error(`The engine can't start: ${String(error)}`);
+    return reason;
+  }
+}
 
 export const desktopCommand = defineCommand({
   meta: { name: "desktop", description: "Manage the native desktop application's private runtime" },
@@ -17,9 +32,15 @@ export const desktopCommand = defineCommand({
         description: "Serve the native application's private JSON-line channel",
       },
       async run() {
-        const { DesktopCoordinator } = await import("../desktop/coordinator.js");
-        const { runDesktopProtocol } = await import("../desktop/protocol.js");
-        const coordinator = new DesktopCoordinator(desktopProfile());
+        const engine = await openEngine();
+        if ("message" in engine)
+          return answerDesktopStartRefusal(engine, {
+            input: process.stdin,
+            output: process.stdout,
+            // Only another process looks again for files that were missing here.
+            recovered: () => true,
+          });
+        const { coordinator, runDesktopProtocol } = engine;
         const controller = new AbortController();
         const abort = () => controller.abort();
         process.once("SIGINT", abort);
