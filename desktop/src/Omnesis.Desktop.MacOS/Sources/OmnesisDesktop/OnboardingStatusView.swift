@@ -64,6 +64,8 @@ struct DesktopStartProblemStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("library-start-restore")
             }
+            // Settings › Updates looks for a new version only while the library is open.
+            if problem == .newer { DesktopGetOmnesisButton(large: true) }
             DesktopSetupSettingsLink()
         }
     }

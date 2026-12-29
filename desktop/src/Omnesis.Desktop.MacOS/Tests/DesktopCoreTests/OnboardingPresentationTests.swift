@@ -25,6 +25,7 @@ final class OnboardingPresentationTests: XCTestCase {
             (#"{"phase":"waiting","mode":"home","startFailure":"damaged"}"#, .damaged),
             (#"{"phase":"waiting","mode":"home","startFailure":"forbidden"}"#, .forbidden),
             (#"{"phase":"waiting","mode":"home","startFailure":"full"}"#, .full),
+            (#"{"phase":"waiting","mode":"home","startFailure":"newer"}"#, .newer),
             (#"{"phase":"waiting","mode":"home","startFailure":"a-later-reason"}"#, nil),
             (#"{"phase":"waiting","mode":"home"}"#, nil),
             (#"{"phase":"waiting","mode":"joined","startFailure":"full"}"#, nil),

@@ -33,7 +33,7 @@ extension DesktopState {
 
 /// What keeps a library on this Mac from starting. It starts by itself once that is gone.
 public enum DesktopStartProblem: String, Sendable {
-    case settings, damaged, forbidden, full
+    case settings, damaged, forbidden, full, newer
 
     public var title: String {
         switch self {
@@ -41,6 +41,7 @@ public enum DesktopStartProblem: String, Sendable {
         case .settings: "Your library’s settings are damaged"
         case .forbidden: "Omnesis can’t save in your library’s folder"
         case .full: "There isn’t enough free space on this Mac"
+        case .newer: "Your library needs a newer version of Omnesis"
         }
     }
 
@@ -54,6 +55,9 @@ public enum DesktopStartProblem: String, Sendable {
         case .forbidden:
             "Check that you may change the folder and that its disk isn’t read-only. Your library then starts by itself."
         case .full: "Free up some space. Your library then starts by itself."
+        case .newer:
+            "A newer version of Omnesis has already used this library. Install the latest version on this Mac. "
+                + "Your library stays as it is."
         }
     }
 
