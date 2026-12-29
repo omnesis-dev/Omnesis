@@ -7,8 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setLogFile } from "@omnesis/core";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { keepDesktopDaemon, runDesktopKeeperEntry } from "./background-keeper.js";
+import {
+  awaitDesktopLibrary,
+  keepDesktopDaemon,
+  runDesktopKeeperEntry,
+} from "./background-keeper.js";
 import { desktopLogDirectory } from "./environment.js";
+import { DesktopLibraryFolderError } from "./generation.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import type { ChildProcess } from "node:child_process";
 import type { DesktopProfile } from "./environment.js";
@@ -106,7 +111,34 @@ it("keeps the background log when a login starts it without one", async () => {
   const inherited: unknown[] = [];
   const deps = keeper([1, 0]);
   deps.sleep.mockImplementation(async () => void inherited.push(process.env.OMNESIS_LOG_FILE));
-  await runDesktopKeeperEntry(profile, undefined, deps);
+  await runDesktopKeeperEntry(() => profile, undefined, deps);
   expect(inherited).toEqual([log]);
   expect(readFileSync(log, "utf8")).toContain("Background service ended (1)");
+});
+
+it("waits at login for a library whose disk appears later, and leaves another library alone", async () => {
+  const signal = new AbortController().signal;
+  const folder = join("disk", "Omnesis Library");
+  const away = new DesktopLibraryFolderError("away", folder, "away");
+  const back = { ...profile, configDir: join(folder, "Data") };
+  const finds = (...results: (DesktopProfile | Error)[]) =>
+    vi.fn(() => {
+      const next = results.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+  const sleep = vi.fn(async () => {});
+
+  await expect(awaitDesktopLibrary(finds(profile), signal, sleep)).resolves.toBe(profile);
+  expect(sleep).not.toHaveBeenCalled();
+  await expect(awaitDesktopLibrary(finds(away, away, back), signal, sleep)).resolves.toBe(back);
+  expect(sleep).toHaveBeenCalledTimes(2);
+  await expect(awaitDesktopLibrary(finds(away, profile), signal, sleep)).resolves.toBeUndefined();
+  const other = new DesktopLibraryFolderError("away", join("other", "Omnesis Library"), "away");
+  await expect(awaitDesktopLibrary(finds(away, other), signal, sleep)).resolves.toBeUndefined();
+  const shared = new DesktopLibraryFolderError("shared", folder, "shared");
+  await expect(awaitDesktopLibrary(finds(shared), signal, sleep)).rejects.toBe(shared);
+  await expect(
+    awaitDesktopLibrary(finds(away), AbortSignal.abort(), sleep),
+  ).resolves.toBeUndefined();
 });

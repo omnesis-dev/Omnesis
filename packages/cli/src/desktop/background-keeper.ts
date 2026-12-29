@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, resolveSubprocessEntry, setLogFile } from "@omnesis/core";
 import {
@@ -15,6 +16,7 @@ import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
+import { DesktopLibraryFolderError } from "./generation.js";
 import type { DesktopProfile } from "./environment.js";
 
 const log = createLogger("cli:desktop:keeper");
@@ -23,6 +25,7 @@ const RETRY_MAX_MS = 60_000;
 const STABLE_MS = 60_000;
 const STOP_TIMEOUT_MS = 75_000;
 const RECALL_CHECK_MS = 1_000;
+const FOLDER_CHECK_MS = 5_000;
 
 interface KeeperDependencies {
   spawn(activation?: DesktopRestoreActivation): ChildProcess;
@@ -124,9 +127,34 @@ function runOnce(child: ChildProcess, signal: AbortSignal): Promise<number | nul
   });
 }
 
+/**
+ * A disk can appear well after the login that starts this process, so a library that is away is
+ * waited for. Another library, or none, in its place has its own start: undefined.
+ */
+export async function awaitDesktopLibrary(
+  find: () => DesktopProfile,
+  signal: AbortSignal,
+  sleep: KeeperDependencies["sleep"] = defaults.sleep,
+): Promise<DesktopProfile | undefined> {
+  let away: string | undefined;
+  while (!signal.aborted) {
+    try {
+      const profile = find();
+      return away === undefined || profile.configDir.startsWith(away + sep) ? profile : undefined;
+    } catch (error) {
+      if (!(error instanceof DesktopLibraryFolderError) || error.reason !== "away") throw error;
+      if (away === undefined) log.warn("The library's folder is away; waiting for it");
+      else if (away !== error.folder) return undefined;
+      away = error.folder;
+    }
+    await sleep(FOLDER_CHECK_MS, signal).catch(() => undefined);
+  }
+  return undefined;
+}
+
 /** Runs in the background process the app or the login starts. */
 export async function runDesktopKeeperEntry(
-  profile: DesktopProfile,
+  find: () => DesktopProfile,
   activation?: DesktopRestoreActivation,
   overrides: Partial<KeeperDependencies> = {},
 ): Promise<void> {
@@ -138,7 +166,8 @@ export async function runDesktopKeeperEntry(
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
   try {
-    await keepDesktopDaemon(profile, { signal: stop.signal, activation }, overrides);
+    const profile = await awaitDesktopLibrary(find, stop.signal, overrides.sleep);
+    if (profile) await keepDesktopDaemon(profile, { signal: stop.signal, activation }, overrides);
   } finally {
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);

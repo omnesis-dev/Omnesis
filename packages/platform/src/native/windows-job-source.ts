@@ -58,6 +58,7 @@ public static partial class OmnesisProcessJob {
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr process,out uint code);
   [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process,int kind,out ulong sequence,int size,out int returned);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetProcessTimes(IntPtr process,out FileTime creation,out FileTime exit,out FileTime kernel,out FileTime user);
   [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle,uint milliseconds);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -265,6 +266,15 @@ public static partial class OmnesisProcessJob {
     return members.Count==0;
   }
   static ulong Birth(IntPtr process) { FileTime a,b,c,d; Check(GetProcessTimes(process,out a,out b,out c,out d)); return a.Value; }
+  // Windows numbers processes in the order it starts them. Start times can't
+  // tell the order: after the clock is set back, a child looks older than its
+  // parent for as long as that parent lives.
+  static bool StartedAfterThisProcess(IntPtr process) {
+    ulong other,own;int size;
+    if(NtQueryInformationProcess(process,92,out other,8,out size)==0 && size==8 &&
+        NtQueryInformationProcess(GetCurrentProcess(),92,out own,8,out size)==0 && size==8) return other>own;
+    return Birth(process)>Birth(GetCurrentProcess());
+  }
   static byte[] ReadExact(int count) {
     byte[] result=new byte[count]; int offset=0;
     while(offset<count) {
@@ -326,7 +336,7 @@ public static partial class OmnesisProcessJob {
       parent=OpenProcess(SYNCHRONIZE|QUERY,false,(uint)parentPid);
       if(parent==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
       // The actual parent existed before this helper; a reused PID did not.
-      if(Birth(parent)>Birth(GetCurrentProcess()) || WaitForSingleObject(parent,0)==WAIT_OBJECT)
+      if(StartedAfterThisProcess(parent) || WaitForSingleObject(parent,0)==WAIT_OBJECT)
         throw new InvalidOperationException("Process launcher parent exited");
       job=CreateJobObject(IntPtr.Zero,null);
       if(job==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
