@@ -136,6 +136,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
     })),
     protected: vi.fn(async () => true),
     keyringLocked: vi.fn(async () => false),
+    keyMissing: vi.fn(async () => false),
     unlockKeyring: vi.fn(async () => {}),
     restartCollector: vi.fn(async () => ({
       kind: "desktopCollectorRestart" as const,
@@ -431,6 +432,19 @@ test("an unavailable or unprotected home never claims readiness", async () => {
   const state = await f.run("status");
   expect(state.phase).toBe("waiting");
   expect(JSON.stringify(state)).not.toContain("fictional-private-error");
+});
+
+test("a library whose key is gone says that, and asks nobody to unlock anything", async () => {
+  const f = fixture("home");
+  f.deps.protected.mockResolvedValue(false);
+  f.deps.keyMissing.mockResolvedValue(true);
+  expect(await f.run("status")).toMatchObject({
+    phase: "error",
+    mode: "home",
+    keyMissing: true,
+    message: "Your library's key is no longer in your Mac's Keychain.",
+  });
+  expect(f.deps.request).not.toHaveBeenCalled();
 });
 
 test("a library behind a locked keyring says so until unlock opens it", async () => {

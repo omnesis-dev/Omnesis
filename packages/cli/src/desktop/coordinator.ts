@@ -506,7 +506,14 @@ export class DesktopCoordinator {
     if (retirement) return retirement;
     const install = await this.deps.readInstall(this.profile);
     if (!install) return this.setupChoice();
-    if (install.phase !== "configured" || !(await this.deps.protected(this.profile)))
+    if (install.phase !== "configured" || !(await this.deps.protected(this.profile))) {
+      if (install.phase === "configured" && (await this.deps.keyMissing(this.profile)))
+        return {
+          phase: "error",
+          mode: install.mode,
+          keyMissing: true,
+          message: desktopText("Your library's key is no longer in your Mac's Keychain."),
+        };
       return {
         phase: "error",
         mode: install.mode,
@@ -516,6 +523,7 @@ export class DesktopCoordinator {
           (install.phase === "configured" ? undefined : desktopPlatform.secretRecovery) ??
           desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
+    }
     signal.throwIfAborted();
     if (this.ownerStopped) return desktopStoppedState(install);
     if (install.mode === "joined") {

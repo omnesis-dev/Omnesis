@@ -70,6 +70,8 @@ export const lifecycleState = z.object({
   retired: z.boolean().optional(),
   retirement: z.object({ mode: z.string(), phase: z.string() }).optional(),
   locked: z.boolean().optional(),
+  /** The key of this computer is gone from the system's store, which answers. */
+  keyMissing: z.boolean().optional(),
   stopped: z.boolean().optional(),
   pending: z.string().optional(),
   collecting: z.boolean().optional(),

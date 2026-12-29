@@ -942,6 +942,28 @@ describe("settings while no library is open", () => {
     expect(ui.get("recovery-import-choose")).toBeDefined();
   });
 
+  it("names a key that is gone, and leads to the recovery file instead of to signing in", async () => {
+    const { ui, lifecycle } = await open({ phase: "error", mode: "home", keyMissing: true });
+    lifecycle.answers.set("recoveryStatus", () => ({
+      available: true,
+      hasEnvelope: true,
+      envelopeValid: false,
+    }));
+    expect(ui.text()).toContain("Your library’s key is missing");
+    expect(ui.get("onboarding-error-retry").props.style).not.toBe("suggested");
+    await ui.act("key-missing-recover");
+    expect(ui.find("recovery-prepare")).toBeUndefined();
+    await ui.act("recovery-restore");
+    expect(ui.get("recovery-import-choose")).toBeDefined();
+  });
+
+  it("lets a computer that lost the key to its saved connection connect again", async () => {
+    const { ui } = await open({ phase: "error", mode: "joined", keyMissing: true });
+    expect(ui.text()).toContain("Connect this computer again");
+    expect(ui.find("key-missing-recover")).toBeUndefined();
+    expect(ui.text()).toContain("Connect Again…");
+  });
+
   it("opens from the tray, and keeps the page the owner already has open", async () => {
     const { app, ui } = await open(broken);
     app.show("settings");
