@@ -185,6 +185,22 @@ describe("Omnesis's own settings", () => {
     expect(names({ pushBased: true, maxAgeApplies: false })).toEqual([]);
   });
 
+  test("copies a source leaves to the owner are off until turned on", () => {
+    const copies = (subject: Parameters<typeof frameworkSettingsFor>[0], experiment = true) =>
+      frameworkSettingsFor(subject, experiment).find(({ name }) => name === "documentPreviews");
+    expect(copies({ pictureCopies: "opt-in" })).toMatchObject({
+      label: "Keep small image copies",
+      default: false,
+      change: "resync",
+    });
+    expect(copies({ pictureCopies: true })).toMatchObject({ default: true });
+    // Its own previews need no asking for.
+    expect(copies({ pictureCopies: "opt-in", documentPreviews: true })).toMatchObject({
+      default: true,
+    });
+    expect(copies({ pictureCopies: "opt-in" }, false)).toBeUndefined();
+  });
+
   test("a source's own interval is the interval's default", () => {
     const interval = frameworkSettingsFor({ defaultSyncInterval: "12h" }, false).find(
       (setting) => setting.name === "syncInterval",

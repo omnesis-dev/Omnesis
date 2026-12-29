@@ -35,6 +35,8 @@ export interface ResyncContentSupport {
   /** The source reads this content alone; otherwise the scope re-reads the whole source. */
   narrow: boolean;
   note?: ResyncContentNote;
+  /** The source keeps this content only once the owner turns it on in its settings. */
+  optIn?: true;
 }
 
 /**

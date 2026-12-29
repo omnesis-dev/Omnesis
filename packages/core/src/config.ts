@@ -41,7 +41,8 @@ export interface SourceConfig {
   /**
    * Whether a source that makes preview images, or small copies of the pictures
    * it finds (see the descriptor's `documentPreviews` and `pictureCopies`),
-   * saves them. On unless set to `false`.
+   * saves them. On unless set to `false`; for a source whose copies are
+   * `"opt-in"`, off unless set to `true`.
    */
   documentPreviews?: boolean;
   /**

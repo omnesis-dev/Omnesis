@@ -3,8 +3,9 @@
 
 /**
  * The Immich source: one Immich user's photo and video library,
- * read through that user's API key, one document per asset. Text and
- * metadata only — when, where, who, albums, camera — never the image.
+ * read through that user's API key, one document per asset: when, where, who,
+ * albums, camera. No picture is read unless the owner turns on small image
+ * copies for the source, part of the Image Understanding experiment.
  *
  * Still to come (#592): OCR text, tags, photos partners share (as a source of
  * their own, so access levels can tell them apart), other people's assets in
@@ -12,6 +13,7 @@
  * Place names in the reader's language wait on places as entities (#622).
  */
 
+import { join } from "node:path";
 import {
   config,
   defineProvider,
@@ -31,6 +33,7 @@ import {
   hasCredentials,
   loadCredentials,
 } from "./provider.js";
+import { ImmichPictureCopies } from "./picture-copies.js";
 import { DEFAULT_PAGE_SIZE, ImmichAssetSource } from "./source.js";
 import { immichStateSpec } from "./state.js";
 import { validateImmichCursor } from "./types.js";
@@ -136,10 +139,12 @@ export function buildImmichProvider(
         id: IMMICH_SOURCE_ID,
         name: "Immich",
         description:
-          "Photos and videos from a self-hosted Immich library — when, where, who and which albums, never the images",
+          "Photos and videos from a self-hosted Immich library — when, where, who and which albums",
         unitName: "photos",
         icon: immichIcon,
         defaultSyncInterval: "30m",
+        pictureCopies: "opt-in",
+        contentPasses: [{ content: "pictures" }],
         contract: {
           outputRevision: 2,
           state: immichStateSpec,
@@ -179,18 +184,35 @@ export function buildImmichProvider(
               `"${linkAddress}" is not an address photos can be linked to. Set "Address for links" to an http:// or https:// address with no query, or leave it blank.`,
             );
           }
+          const copies =
+            host?.previews && host.renderPicture
+              ? ImmichPictureCopies.open({
+                  client: ctx.client,
+                  previews: host.previews,
+                  renderPicture: host.renderPicture,
+                  ledgerPath: join(host.stateDir, "picture-copies.db"),
+                })
+              : undefined;
           const source = new ImmichAssetSource(ctx.client, providerId, sourceId, ctx.accountId, {
             ...(ctx.userId ? { expectedUserId: ctx.userId } : {}),
             ...(host ? { albumStore: fileAlbumStore(host.stateDir, host.configDir) } : {}),
             ...(linkBaseUrl ? { linkBaseUrl } : {}),
             pageSize: typeof options?.pageSize === "number" ? options.pageSize : undefined,
             dataCutoff,
+            ...(copies ? { copies } : {}),
           });
           return Promise.resolve({
             // The host resolves the stored cursor against `contract.state`
             // first; validating again here is what lets the synthetic twin,
             // which inherits no contract, pass its cursor through unchanged.
             sync: (cursor, opts) => source.sync(validateImmichCursor(cursor), opts),
+            syncContent: (cursor, { signal }) => source.syncPictures(cursor, signal),
+            ...(copies
+              ? {
+                  onPushEvent: (callback) => copies.onMoreWaiting(callback),
+                  dispose: () => Promise.resolve(copies.close()),
+                }
+              : {}),
           });
         },
       },

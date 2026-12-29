@@ -3,7 +3,10 @@
 
 import type { ProviderCredentialsSpec } from "@omnesis/core";
 
-/** The API-key permissions the source cannot sync without. */
+/**
+ * The API-key permissions the source cannot sync without. `asset.view` is not
+ * one: only small image copies need it, and a key without it syncs the rest.
+ */
 export const REQUIRED_PERMISSIONS = ["asset.read", "album.read", "user.read"] as const;
 
 /**
@@ -35,7 +38,8 @@ export const immichCredentialsSpec: ProviderCredentialsSpec = {
   wizard: {
     intro:
       "Omnesis reads one Immich user's library through that user's API key. " +
-      "It indexes dates, places, named people, albums and descriptions — never the photos themselves.",
+      "It indexes dates, places, named people, albums and descriptions. Unless you choose otherwise " +
+      "later, it never reads the photos themselves.",
     why:
       "The key stays on this collector in the Omnesis secret store. Immich decides what it can " +
       "see, so Omnesis only ever reads what that user can open in Immich.",

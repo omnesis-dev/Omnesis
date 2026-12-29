@@ -2959,6 +2959,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/collector/src/e2e/immich-pictures.e2e.test.ts",
         "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
         "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
         "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts",
@@ -4325,6 +4326,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/providers/immich/src/picture-copies.test.ts",
         "packages/providers/whatsapp/src/chat-identity.test.ts",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",

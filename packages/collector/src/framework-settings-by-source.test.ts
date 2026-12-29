@@ -67,7 +67,7 @@ const EXPECTED: Record<string, string[]> = {
   // what arrives is still aged out.
   hermes: ["maxAge"],
   imap: [...SCHEDULED, ...PICTURES],
-  immich: SCHEDULED,
+  immich: [...SCHEDULED, "documentPreviews"],
   kondo: SCHEDULED,
   "local-files": [...SCHEDULED, ...ATTACHMENTS],
   "lunchflow-accounts": SCHEDULED,
