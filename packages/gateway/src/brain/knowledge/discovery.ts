@@ -16,7 +16,7 @@ import { KnowledgeStorageError } from "./types.js";
 import { knowledgeHash } from "./storage-validation.js";
 import { parseClaimMarkup } from "./claims.js";
 import { saveKnowledgeNode, getKnowledgeNode } from "./storage.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { isKnowledgeEvidenceReadable, pendingRemovalClause } from "./storage-source-fence.js";
 import { parseClaimReference } from "./references.js";
 
 import {
@@ -25,7 +25,10 @@ import {
   type WikiPublicationReceipt,
 } from "./wiki-publication.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
-import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
+import {
+  joinedKnowledgeSourceRevisionSql,
+  readKnowledgeSourceRevision,
+} from "./source-revision.js";
 import type Database from "better-sqlite3";
 import type { SaveKnowledgeNodeInput } from "./types.js";
 export { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
@@ -144,22 +147,17 @@ export function listKnowledgeDiscoveryBacklog(
   options: KnowledgeDiscoveryBacklogOptions,
 ): DiscoveryDocument[] {
   const exclusion = cognitionAuthoredSqlExclusion("d.source_id");
-  const removalFence = db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'")
-    .get()
-    ? "AND NOT EXISTS(SELECT 1 FROM removed_sources rs WHERE rs.id=d.source_id)"
-    : "";
   return db
     .prepare<unknown[], DiscoveryDocument>(
-      `SELECT d.id,d.content_hash AS contentHash,${knowledgeSourceRevisionSql()} AS sourceRevision,d.title,
+      `SELECT d.id,d.content_hash AS contentHash,${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,d.title,
     d.source_created_at AS sourceCreatedAt,d.source_updated_at AS sourceUpdatedAt FROM documents d
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-    WHERE COALESCE(r.deleted,0)=0 AND ${exclusion.sql || "1"} ${removalFence}
+    WHERE COALESCE(r.deleted,0)=0 AND ${exclusion.sql || "1"}${pendingRemovalClause(db)}
       ${options.sourceId === undefined ? "" : "AND d.source_id=?"}
       ${options.notBefore === undefined ? "" : "AND d.source_created_at>=?"}
       ${options.recentInventoryWindowMs === undefined ? "" : `AND ${recentInventoryDocumentSql("d")}`}
       ${options.excludeRecentInventoryWindowMs === undefined ? "" : `AND NOT ${recentInventoryDocumentSql("d")}`}
-      AND ${backlogLedgerSql("d.id", knowledgeSourceRevisionSql())}
+      AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql())}
     ORDER BY d.source_created_at ${options.direction === "oldest-first" ? "ASC" : "DESC"},d.id LIMIT ?`,
     )
     .all(
@@ -190,10 +188,11 @@ export function isInKnowledgeDiscoveryBacklog(
   document: Pick<DiscoveryDocument, "id" | "sourceRevision">,
   options: Pick<KnowledgeDiscoveryBacklogOptions, "phase" | "now" | "policyVersion">,
 ): boolean {
-  if (readKnowledgeSourceRevision(db, document.id) !== document.sourceRevision) return false;
   return !!db
     .prepare<[string, string, string, string, number], { one: number }>(
-      `SELECT 1 AS one FROM (SELECT ? AS id,? AS revision) x WHERE ${backlogLedgerSql("x.id", "x.revision")}`,
+      `SELECT 1 AS one FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+        WHERE d.id=? AND ${joinedKnowledgeSourceRevisionSql()}=? AND COALESCE(r.deleted,0)=0${pendingRemovalClause(db)}
+        AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql())}`,
     )
     .get(
       document.id,

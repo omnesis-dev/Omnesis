@@ -8,7 +8,7 @@ import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { unreadablePendingClaimIds } from "./unreadable-support.js";
 import { rootHintScope, rootInputs, type OrientationHint } from "./root-inputs.js";
 import { knowledgeNodeView, type KnowledgeNodeView } from "./node-view.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import { WIKI_CURATION_TASK, WIKI_LOG_CURATION_TASK } from "./wiki-authoring.js";
 import { CHRONOLOGICAL_LOG_REVIEW, isChronologicalLog } from "./wiki-page-shape.js";
 import { oneTimePageReview } from "./related-knowledge.js";
@@ -21,7 +21,7 @@ import {
   assertKnowledgeDiscoveryComplete,
   requiredKnowledgeDiscoveryPhases,
 } from "./discovery-completion.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { isKnowledgeEvidenceReadable, pendingRemovalClause } from "./storage-source-fence.js";
 import {
   listKnowledgeFrontier,
   type KnowledgeDiscoveryGate,
@@ -242,9 +242,9 @@ export class KnowledgeEngine {
     return (
       this.deps.db
         .prepare<unknown[], SourceInput>(
-          `SELECT d.id,d.title,d.content,d.content_hash AS contentHash,${knowledgeSourceRevisionSql()} AS sourceRevision,d.source_created_at AS sourceCreatedAt,d.source_updated_at AS sourceUpdatedAt
+          `SELECT d.id,d.title,d.content,d.content_hash AS contentHash,${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,d.source_created_at AS sourceCreatedAt,d.source_updated_at AS sourceUpdatedAt
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-      WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${inclusion.sql}`,
+      WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${inclusion.sql}${pendingRemovalClause(this.deps.db)}`,
         )
         .get(id, ...inclusion.params) ?? null
     );
@@ -273,7 +273,7 @@ export class KnowledgeEngine {
       CROSS JOIN knowledge_claims c ON c.node_id=h.node_id AND c.id=h.claim_id
       WHERE substr(v.key,1,7)='source:' AND ${reviewableRouteSql("offer")}
         AND h.claim_id IN (SELECT value FROM json_each(?))
-        AND ${knowledgeSourceRevisionSql()}=h.source_revision AND ${inclusion.sql}
+        AND ${knowledgeSourceRevisionSql()}=h.source_revision AND ${inclusion.sql}${pendingRemovalClause(this.deps.db)}
         AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions r WHERE r.document_id=d.id AND r.deleted=1)
       ORDER BY h.disposition IS NOT NULL,h.ordinal,h.source_id,h.claim_id LIMIT 16`,
       )

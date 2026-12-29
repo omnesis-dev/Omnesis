@@ -7,6 +7,8 @@ import { createKnowledgeTables } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import {
   getKnowledgeCandidate,
+  listKnowledgeDiscoveryBacklog,
+  isInKnowledgeDiscoveryBacklog,
   proposeKnowledgeCandidate,
   recordKnowledgeCoverage,
   settleKnowledgeCandidate,
@@ -121,6 +123,37 @@ describe("bounded organization reconsideration", () => {
     expect(
       admitKnowledgeOrganization(db, { admission, workPrefix: "work", retryAt: 201 }, 101),
     ).toBe(false);
+  });
+  it("keeps a matching sibling stream in both one-slot queues during removal", () => {
+    candidate();
+    db.exec(`INSERT INTO documents VALUES('next','fictional-source','New workshop','Next season.','v1','2025-12-27','2025-12-27');
+      ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'local';
+      ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'card';
+      ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'east';
+      UPDATE documents SET stream_id='west' WHERE id='next';
+      CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT)`);
+    proposeKnowledgeCandidate(
+      db,
+      {
+        id: "next-card",
+        identityKey: "project:next",
+        title: "Next season",
+        scope: "A second workshop",
+        evidenceVersions: { next: "v1" },
+      },
+      2,
+    );
+    const options = { now: 103, limit: 1, retryMs: 100, phase: "organization" as const };
+    const earlier = listKnowledgeDiscoveryBacklog(db, options)[0]!;
+    expect(earlier.id).toBe("evidence");
+    expect(listOrganizationAdmissions(db, options).map((v) => v.id)).toEqual([
+      "candidate-workshop",
+    ]);
+    db.exec("INSERT INTO removed_documents VALUES('local','fictional-source','card','east')");
+    expect(listKnowledgeDiscoveryBacklog(db, options).map((v) => v.id)).toEqual(["next"]);
+    expect(isInKnowledgeDiscoveryBacklog(db, earlier, options)).toBe(false);
+    expect(listOrganizationAdmissions(db, options).map((v) => v.id)).toEqual(["next-card"]);
+    expect(organizationCandidatesForSource(db, "evidence")).toEqual([]);
   });
   it("does not let privacy-hidden candidates starve a bounded valid admission", () => {
     candidate();

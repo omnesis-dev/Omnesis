@@ -465,6 +465,7 @@ export class KnowledgeIntake {
       if (!docs.length) this.exhausted.rest("inventory", sourceId, mark, deps.clock());
       for (const doc of docs) {
         const now = deps.clock();
+        if (!isInKnowledgeDiscoveryBacklog(deps.db, doc, { phase: "organization", now })) continue;
         await deps.writeGate["knowledge.enqueue"](
           {
             id: this.context.id("kw"),

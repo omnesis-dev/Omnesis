@@ -173,7 +173,41 @@ async function wiki(id = "project", ref = "source:input", text = "The workshop b
   });
 }
 
+function withdrawInput(action: "source removed" | "record removed" | "other stream") {
+  if (action === "source removed") {
+    db.exec(
+      "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
+    );
+    return;
+  }
+  db.exec(`ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'sample';
+    ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'ref';
+    ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'blue';
+    CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT)`);
+  db.prepare("INSERT INTO removed_documents VALUES('sample','fictional','ref',?)").run(
+    action === "other stream" ? "red" : "blue",
+  );
+}
+
 describe("knowledge coordinator", () => {
+  it.each(["source removed", "record removed", "other stream"] as const)(
+    "rechecks a queued original before a decision or offer (%s)",
+    async (action) => {
+      source();
+      await engine.tick();
+      const batch = batchFor("input");
+      const before = decisions;
+      withdrawInput(action);
+      const view = await engine.next(batch.id, batch.runId);
+      if (action === "other stream") {
+        expect(view.items.some((item) => item.source?.id === "input")).toBe(true);
+      } else {
+        expect(view.items.some((item) => item.source?.id === "input")).toBe(false);
+        expect(decisions).toBe(before);
+        expect(JSON.stringify(view)).not.toContain("workshop begins Friday");
+      }
+    },
+  );
   it.each(["verdict", "commit"])(
     "offers a correction to a task enabled during discovery (%s)",
     async (phase) => {
@@ -2715,19 +2749,8 @@ describe("knowledge coordinator", () => {
         await wiki();
         await wiki("digest", "wiki:project#claim:fact");
         page("still-readable");
-        if (step === "source removed")
-          db.exec(
-            "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
-          );
-        if (step === "record removed" || step === "other stream") {
-          db.exec(`ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'sample';
-            ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'ref';
-            ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'blue';
-            CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT)`);
-          db.prepare("INSERT INTO removed_documents VALUES('sample','fictional','ref',?)").run(
-            step === "other stream" ? "red" : "blue",
-          );
-        }
+        if (step === "source removed" || step === "record removed" || step === "other stream")
+          withdrawInput(step);
         if (step === "source excluded") settings = { ...settings, excludedSources: ["fictional"] };
         if (step === "ancestor removed")
           db.prepare(
@@ -4714,6 +4737,24 @@ describe("explicit initial inventory admission", () => {
       now,
     });
   }
+  it("rechecks a recent inventory page after the reader returns", async () => {
+    createSourceInventoryTables(db);
+    inventorySource("input", now - 86_400_000);
+    const direct = directKnowledgeSelectionReads(db);
+    const reads: KnowledgeSelectionReads = {
+      ...direct,
+      async knowledgeDiscoveryBacklog(options) {
+        const records = await direct.knowledgeDiscoveryBacklog(options);
+        expect(records.map((d) => d.id)).toEqual(["input"]);
+        withdrawInput("record removed");
+        return records;
+      },
+    };
+    await new KnowledgeEngine({ ...engine.deps, selectionReads: reads }).tick();
+    expect(
+      db.prepare("SELECT subject_id FROM knowledge_work WHERE subject_kind='source'").all(),
+    ).toEqual([]);
+  });
   it("admits recent inventory newest-first while old inventory waits for historical consent", async () => {
     createSourceInventoryTables(db);
     inventorySource("old", now - 60 * 86_400_000);

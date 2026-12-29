@@ -5,7 +5,7 @@ import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-sourc
 import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
 import { getKnowledgeCandidate, type KnowledgeCandidate } from "./discovery.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { isKnowledgeEvidenceReadable, pendingRemovalClause } from "./storage-source-fence.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { enqueueKnowledgeWork } from "./work.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
@@ -27,18 +27,15 @@ export interface OrganizationAdmissionOptions {
 function visibility(db: Database.Database, excluded: readonly string[]) {
   // Filter unreadable evidence before LIMIT. Privacy cleanup can be deferred;
   // hidden candidates must not occupy every bounded scheduling slot meanwhile.
-  const removed = db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'")
-    .get();
   const metadata = db
     .prepare<[], { name: string }>("PRAGMA table_info(documents)")
     .all()
     .some((column) => column.name === "metadata");
-  const included = brainSourceInclusionSql(excluded, "oe.source_id");
-  const readable = `EXISTS(SELECT 1 FROM documents oe LEFT JOIN knowledge_source_revisions r ON r.document_id=oe.id
-    WHERE oe.id=e.value AND COALESCE(r.deleted,0)=0 AND oe.source_id NOT IN (?,?) AND ${included.sql}
-    ${metadata ? "AND COALESCE(json_extract(oe.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
-    ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources rs WHERE rs.id=oe.source_id)" : ""})`;
+  const included = brainSourceInclusionSql(excluded, "d.source_id");
+  const readable = `EXISTS(SELECT 1 FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+    WHERE d.id=e.value AND COALESCE(r.deleted,0)=0 AND d.source_id NOT IN (?,?) AND ${included.sql}
+    ${metadata ? "AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
+    ${pendingRemovalClause(db)})`;
   const evidenceParams = [
     KNOWLEDGE_SOURCE_ID,
     OPEN_LOOP_SOURCE_ID,

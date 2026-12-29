@@ -21,6 +21,20 @@ export function originalVisibilityClause(db: Database.Database) {
     : "";
 }
 
+/** Hide records as soon as either type of removal is registered. Include
+ * this on d before ordering or limiting a set of candidates, and when a
+ * worker returns to read a queued record. */
+export function pendingRemovalClause(db: Database.Database) {
+  const removed = knowledgeLookup(
+    db,
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'",
+  ).get();
+  return (
+    originalVisibilityClause(db) +
+    (removed ? " AND NOT EXISTS(SELECT 1 FROM removed_sources rs WHERE rs.id=d.source_id)" : "")
+  );
+}
+
 /** Sum fixed columns from the original's SQLite header. Alias documents to d. */
 export function originalSizeSql(db: Database.Database) {
   // Older, minimal stores can lack metadata, titles and source dates. Use
@@ -69,16 +83,12 @@ export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
   );
   const source = columns.has("source_id");
   const metadata = source && columns.has("metadata");
-  const removals =
-    source &&
-    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'").get();
   const read = db.prepare<[string], SourceIdentity & { revision: string }>(
     `SELECT ${joinedKnowledgeSourceRevisionSql()} revision,
       ${source ? "d.source_id" : "NULL"} source_id,
       ${metadata ? "json_extract(d.metadata,'$.documentType')" : "NULL"} document_type
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-      WHERE d.id=? AND coalesce(r.deleted,0)=0${originalVisibilityClause(db)}
-      ${removals ? "AND NOT EXISTS (SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`,
+      WHERE d.id=? AND coalesce(r.deleted,0)=0${source ? pendingRemovalClause(db) : ""}`,
   );
   return (documentId: string) => {
     const row = read.get(documentId);

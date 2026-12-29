@@ -1721,6 +1721,12 @@ work finishes. Bootstrap status reports the floor as `horizon.notBefore`; the
 coverage timeline counts unreviewed documents before it as `outOfScope` and
 inventory status as a `beyond-horizon` window, so neither reads as a backlog
 that never drains.
+A source or individual item marked for removal stops qualifying for admission
+before each selection limit. Its content stays out of source decisions and
+queued offers even if cleanup is still running. Item checks include the stream,
+so a matching identifier on another device can remain eligible. The gateway
+rechecks a returned inventory page before queuing its work.
+
 Admission fills the available batch allowance in rounds across sources, preserving
 the configured chronological order within each source. A prolific source can use
 capacity left by exhausted sources. Admitted history is due immediately at routine
