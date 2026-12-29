@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection"],
-  "notNeeded": {
-    "linux-windows": "The shared application already keeps its library and pages for any connection change at the same address, certificate and installation (#follow in packages/desktop-ui/src/app/session.ts), so direct addresses a joined computer learns never reopen a page there. This change brings the Mac app to the same rule for those addresses."
-  }
-}

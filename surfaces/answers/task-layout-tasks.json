@@ -1,6 +1,0 @@
-{
-  "journeys": ["tasks"],
-  "notNeeded": {
-    "phones": "Only the portal loads Tasks lazily against an older open tab’s translation catalog. Both phone apps already show a collapsed localized count and keep evidence and Undo in task history."
-  }
-}
