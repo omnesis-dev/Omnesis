@@ -78,7 +78,8 @@ final class UpdateVolumeTests: XCTestCase {
     }
 
     func testCommandNameKeepsOperandsOut() {
-        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/hdiutil", ["attach", "-readonly", "/fixture/a.dmg"]), "hdiutil attach")
+        let attach = ["attach", "-readonly", "/fixture/a.dmg"]
+        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/hdiutil", attach), "hdiutil attach")
         XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/sbin/diskutil", ["mount", "readOnly"]), "diskutil mount")
         XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/ditto", ["/fixture/a", "/fixture/b"]), "ditto")
         XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/hdiutil", []), "hdiutil")

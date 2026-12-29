@@ -62,7 +62,8 @@ enum DesktopUpdatePlatformCommand {
         }
         func failure(_ outcome: Failure.Outcome) -> Failure {
             let failure = Failure(command: commandName(executable, arguments), outcome: outcome, errorOutput: errors.excerpt())
-            log.error("\(failure.command, privacy: .public) \(failure.ending, privacy: .public): \(failure.errorOutput, privacy: .private)")
+            let ending = "\(failure.command) \(failure.ending)"
+            log.error("\(ending, privacy: .public): \(failure.errorOutput, privacy: .private)")
             return failure
         }
         var output = Data()
