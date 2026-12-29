@@ -1390,7 +1390,14 @@ original, its permissions and its invitation status after sampling.
 Declined invitations, unavailable records or competing active plans can
 still crowd out a wanted date. A separate
 analytics lookup gets up to 50 ms of the shared 200 ms context budget.
-Task entries require Tasks. The gateway rechecks the day, permissions and
+Task entries require Tasks. An optional hint can check up to 4,096
+ancestry rows at a time. If the task batch exceeds this limit, the worker
+splits it to keep smaller independent tasks visible. It omits a task still
+too large on its own. Manual tasks can appear before their first knowledge
+mirror. Full reads keep their complete ancestry checks. Within this view,
+the worker resolves a repeated civil date once and shares prepared queries
+for aliases and original records. It retains neither their results nor
+permissions across reads. The gateway rechecks the day, permissions and
 data generation before handing over context. The reader shares compiled
 queries only for the duration of a single synchronous walk. After a tool
 call or a wait, a changed database generation allows up to 200 ms to
@@ -1507,8 +1514,10 @@ A repeated reference number or overlapping terms can select one unambiguous
 group. At least one shared cue must also match a cited quote or title.
 Numeric qualifiers, including short codes and leading zeroes, must agree in
 order. The same check covers recognized calendar terms so that a question
-about Friday cannot reuse a Monday lookup. This is a conservative word
-check. It does not resolve arbitrary date expressions. Longer questions and ambiguous matches use ordinary retrieval. The
+about Friday cannot reuse a Monday lookup. The shortcut and highlights use
+the same list of supported weekday languages and relative days. Switching from
+Italian _oggi_ to _domani_ drops the old route, even when both appointments
+have the same title. This is a conservative word check. It does not resolve arbitrary date expressions. Longer questions and ambiguous matches use ordinary retrieval. The
 gateway opens all the originals again, checking current permissions, versions,
 tombstones, exclusions and the ingest counters for independent sources.
 Even an unrelated new document can suppress the shortcut. A changed record

@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
-import { calendarLabels, namesCalendarDate, weekday } from "./calendar-cues.js";
+import {
+  calendarLabels,
+  namesCalendarDate,
+  relativeDay,
+  todayWord,
+  weekday,
+} from "./calendar-cues.js";
 import type { OrientationWindow, OwnerOrientationRequest } from "./orientation-types.js";
 
 // Interactive turns usually reuse a zone. Bound the cache even when callers
@@ -45,10 +51,6 @@ export function orientationWindow(request: OwnerOrientationRequest): Orientation
     weekEnd: week.toExclusiveMs,
   };
 }
-
-export const todayWord = /^(?:today|aujourd['’]hui|heute|heutige|oggi|hoje|vandaag)$/u;
-export const relativeDay =
-  /^(?:today|tonight|tomorrow|yesterday|aujourd['’]hui|demain|hier|heute|heutige|morgen|gestern|mañana|ayer|oggi|domani|ieri|hoje|amanhã|ontem|vandaag|gisteren)$/u;
 
 /** Recognize one explicit day next to a complete booking title. A weekday
  * already past in the owner's week could refer to the following week.

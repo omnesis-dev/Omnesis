@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { calendarLabels, normalizeClockLabels } from "./calendar-cues.js";
+import {
+  calendarLabels,
+  normalizeClockLabels,
+  relativeDay as relative,
+  todayWord,
+} from "./calendar-cues.js";
 import { isRoutingReference, routingTerms } from "./cue-index.js";
-import { relativeDay as relative, todayWord } from "./orientation-clock.js";
 import type { OrientationCandidate } from "./orientation-types.js";
 
 type Row = {

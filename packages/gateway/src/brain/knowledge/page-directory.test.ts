@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
@@ -78,6 +78,31 @@ function page(
 }
 const listed = (text: string) =>
   JSON.parse(text.split("\n").at(-1)!) as Array<{ title: string; ref: string }>;
+
+it("shares compiled page lookups within an opening and reads alias changes on the next one", () => {
+  for (let i = 0; i < 32; i++) page("route_" + i, "Instrument " + i, 100 + i);
+  const capture = () =>
+    captureOwnerOrientation(db, {
+      now: 500,
+      timeZone: "UTC",
+      tasks: false,
+      rootMaxChars: 8000,
+      query: "",
+      excludedSources: [],
+    }).overview;
+  const prepared = vi.spyOn(db, "prepare");
+  expect(capture()).toContain("wiki:route_31");
+  expect(
+    prepared.mock.calls.filter(([sql]) =>
+      sql.includes("SELECT d.rowid FROM documents d JOIN knowledge_nodes n"),
+    ),
+  ).toHaveLength(1);
+  prepared.mockRestore();
+  db.exec("UPDATE documents SET external_id='detached' WHERE id='projection-route_31'");
+  expect(capture()).not.toContain("wiki:route_31");
+  db.exec("UPDATE documents SET external_id='route_31' WHERE id='projection-route_31'");
+  expect(capture()).toContain("wiki:route_31");
+});
 
 it("lists readable wiki pages newest first, by title and ref", () => {
   page("older", "Observatory visits", 100);

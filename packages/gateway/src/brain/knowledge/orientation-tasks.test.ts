@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, it, expect } from "vitest";
+import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { createOpenLoop, updateOpenLoop, type CreateOpenLoopInput } from "../storage/open-loops.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { createOrientationDeadlineIndex } from "./orientation-index.js";
+import { withKnowledgeLookups } from "./read-lookups.js";
+import { knowledgeNodeFence } from "./storage-fence.js";
 import { taskCandidates } from "./orientation-tasks.js";
 import { recordStatements, queryPlan } from "./test-utils.js";
 import type Database from "better-sqlite3";
@@ -188,6 +190,33 @@ it("reserves each local day for deadlines and plans even if the padded weekend a
   ]);
 });
 
+it("omits a task with an overflowing graph, keeping independent and unmirrored tasks", () => {
+  for (const id of ["assembly", "pack", "adjust", "preflight"]) createTask(id);
+  db.exec(`
+    INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    SELECT id,'loop',title,'','',1,1,'h','current','{}','{}',1,1 FROM open_loops WHERE id!='preflight';
+    DELETE FROM knowledge_owner_changes WHERE owner_id IN ('assembly','pack');
+    -- 64 groups of 64 leaves. Only the assembly reaches them.
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<4160)
+    INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    SELECT 'part'||i,'wiki','Diagram','','',1,1,'h','current','{}','{}',1,1 FROM seq;
+    INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash)
+    SELECT id,'tree','Tree',0,4,'all','verified','f',1,'h' FROM knowledge_nodes
+      WHERE id='assembly' OR (id LIKE 'part%' AND CAST(substr(id,5) AS INTEGER)<=64);
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<4160)
+    INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    SELECT CASE WHEN i<=64 THEN 'assembly' ELSE 'part'||((i-65)/64+1) END,
+      'tree','wiki:part'||i,'part'||i,'node','supports','1' FROM seq`);
+  expect(knowledgeNodeFence(db, "assembly")).toEqual({ hidden: false, stale: false });
+  expect(
+    read()
+      .map((t) => t.refs[0])
+      .sort(),
+  ).toEqual(["loop:pack", "loop:preflight"]);
+  db.exec("UPDATE knowledge_nodes SET validity='stale' WHERE id='pack'");
+  expect(read().map((t) => t.refs[0])).toEqual(["loop:preflight"]);
+});
+
 it("refuses the entire task when a linked original is suppressed in its own stream", () => {
   db.exec(`
     INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,
@@ -197,8 +226,15 @@ it("refuses the entire task when a linked original is suppressed in its own stre
     INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
       VALUES ('fixture','board:one','stub','elsewhere',1);
   `);
-  createTask("dispatch", { docs: ["ticket"] });
-  expect(read()).toMatchObject([{ refs: ["loop:dispatch", "source:ticket"] }]);
+  for (let i = 0; i < 16; i++) createTask("dispatch" + i, { docs: ["ticket"] });
+  const prepares = vi.spyOn(db, "prepare");
+  const captured = withKnowledgeLookups(db, () => read());
+  expect(
+    prepares.mock.calls.filter(([sql]) => sql.includes("d.source_id source,json_extract")),
+  ).toHaveLength(1);
+  prepares.mockRestore();
+  expect(captured).toHaveLength(16);
+  expect(captured[0]).toMatchObject({ refs: ["loop:dispatch0", "source:ticket"] });
   expect(read({ excludedSources: ["board"] })).toEqual([]);
   db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
     VALUES ('fixture','board:one','stub','',2)`);

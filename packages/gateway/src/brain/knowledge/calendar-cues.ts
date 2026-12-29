@@ -54,7 +54,13 @@ export function normalizeClockLabels(text: string) {
     .replace(/(?<=\p{Nd})\s*([ap])\.?\s*m\.?(?![\p{L}\p{N}])/gu, " $1m");
 }
 
-const calendarLocales = ["en", "fr", "de", "es", "it", "pt", "ja", "zh", "nl"];
+// A change of day must also disqualify a remembered route when a
+// recurring booking has exactly the same title on both dates.
+export const todayWord = /^(?:today|aujourd['’]hui|heute|heutige|hoy|oggi|hoje|vandaag)$/u;
+export const relativeDay =
+  /^(?:today|tonight|tomorrow|yesterday|aujourd['’]hui|demain|hier|heute|heutige|hoy|morgen|gestern|mañana|ayer|oggi|domani|ieri|hoje|amanhã|ontem|vandaag|gisteren)$/u;
+
+export const calendarLocales = ["en", "fr", "de", "es", "it", "pt", "ja", "zh", "nl"] as const;
 const weekdays = new Map<string, string>();
 export function weekday(word: string) {
   if (!weekdays.size) {

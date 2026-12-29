@@ -3,7 +3,11 @@
 
 import { createHmac, randomBytes } from "node:crypto";
 import { hostTimeZone, normalizeTimeZone, type AgentEvent } from "@omnesis/core";
-import { normalizeClockLabels } from "../brain/knowledge/calendar-cues.js";
+import {
+  calendarLocales,
+  normalizeClockLabels,
+  relativeDay,
+} from "../brain/knowledge/calendar-cues.js";
 import { isRoutingReference, routingTerms } from "../brain/knowledge/cue-index.js";
 import { rankingWord, words } from "../brain/knowledge/orientation-openings.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
@@ -51,11 +55,7 @@ function calendarLabels() {
     "last",
     "next",
     "previous",
-    "tonight",
     "sept",
-    "yesterday",
-    "today",
-    "tomorrow",
     "noon",
     "midnight",
     "morning",
@@ -69,18 +69,13 @@ function calendarLabels() {
     "dernière",
     "prochain",
     "prochaine",
-    "hier",
-    "demain",
     "aujourd",
     "pasado",
     "pasada",
     "próximo",
     "próxima",
-    "ayer",
-    "hoy",
-    "mañana",
   ]);
-  for (const locale of ["en", "fr", "es", "it", "de", "pt"]) {
+  for (const locale of calendarLocales) {
     const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
     const month = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" });
     const shortMonth = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
@@ -184,11 +179,12 @@ export class ReturningEvidence {
     const question = normalizeLabels(text);
     if (question.length > MAX_QUESTION_CHARS) return;
     const normalized = routingTerms(question);
-    const namedDates = (calendar ??= calendarLabels());
+    const names = (calendar ??= calendarLabels());
+    const namedDate = (word: string) => names.has(word) || relativeDay.test(word);
     const labels = (question.match(/[\p{L}\p{M}\p{Nd}]+/gu) ?? []).filter((word, i, words) => {
       if (word === "am" || word === "pm") return /\p{Nd}/u.test(words[i - 1] ?? "");
-      if (word === "this") return namedDates.has(words[i + 1] ?? "");
-      return /\p{Nd}/u.test(word) || namedDates.has(word);
+      if (word === "this") return namedDate(words[i + 1] ?? "");
+      return /\p{Nd}/u.test(word) || namedDate(word);
     });
     // The cue index drops short words in many scripts. A capitalized
     // name or abbreviation inside a question may still be the one
@@ -197,7 +193,7 @@ export class ReturningEvidence {
     for (const token of original.matchAll(
       /(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}]{1,2}(?![\p{L}\p{M}\p{N}]|[-_/‐‑–]\p{N})/gu,
     )) {
-      if (namedDates.has(token[0].toLowerCase())) continue;
+      if (namedDate(token[0].toLowerCase())) continue;
       const before = original.slice(0, token.index).trimEnd();
       if (before && !/[.?!]$/u.test(before)) labels.push("short:" + token[0].toLowerCase());
     }

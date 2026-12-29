@@ -8,7 +8,7 @@ import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { localDay, shiftDay } from "./orientation-clock.js";
 import { deadlineLabel, activeDeadline, ownedOpenTask } from "./orientation-index.js";
 import { liveOriginals } from "./related-originals.js";
-import { knowledgeNodeFence, knowledgeOwnerReadPredicate } from "./storage-fence.js";
+import { knowledgeNodeFences, knowledgeOwnerReadPredicate } from "./storage-fence.js";
 import type { OrientationCandidate, OrientationWindow } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
@@ -19,11 +19,17 @@ const by = z.strictObject({
   type: z.enum(["by", "on_day"]).optional(),
   kind: z.enum(["by", "on_day"]).optional(),
 });
-function dated(value: unknown, timeZone: string) {
+function dated(value: unknown, timeZone: string, midnights: Map<string, number>) {
   const label = typeof value === "string" ? value : by.safeParse(value).data?.date;
   if (!label) return undefined;
-  if (day.safeParse(label).success)
-    return { at: resolveTemporalRange({ from: label, timeZone }).fromMs, allDay: true };
+  if (day.safeParse(label).success) {
+    let at = midnights.get(label);
+    if (at === undefined) {
+      at = resolveTemporalRange({ from: label, timeZone }).fromMs;
+      midnights.set(label, at);
+    }
+    return { at, allDay: true };
+  }
   if (instant.safeParse(label).success) return { at: Date.parse(label), allDay: false };
   return undefined;
 }
@@ -69,9 +75,17 @@ export function taskCandidates(
   // description or task history into a brief.
   const visible = db.prepare<
     [string],
-    { title: string; importance: number; deadline: string | null; scheduledFor: string | null }
+    {
+      id: string;
+      tracked: number;
+      title: string;
+      importance: number;
+      deadline: string | null;
+      scheduledFor: string | null;
+    }
   >(`
-    SELECT title,importance,deadline_json deadline,scheduled_for scheduledFor FROM open_loops o
+    SELECT o.id,title,importance,deadline_json deadline,scheduled_for scheduledFor,
+      EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id) tracked FROM open_loops o
      WHERE o.id=? AND ${ownedOpenTask} AND ${knowledgeOwnerReadPredicate(db, "o.id")}
        AND octet_length(title)<=720 AND length(title)<=180
        AND (deadline_json IS NULL OR (octet_length(deadline_json)<=2048 AND json_valid(deadline_json)))
@@ -79,14 +93,37 @@ export function taskCandidates(
   const linked = db.prepare<[string], { id: string }>(
     "SELECT doc_id id FROM open_loop_docs WHERE loop_id=? ORDER BY doc_id LIMIT 9",
   );
-  const tracked = db.prepare<[string], { id: string }>("SELECT id FROM knowledge_nodes WHERE id=?");
-  const result: OrientationCandidate[] = [];
-  for (const id of ids) {
+  // Only tasks with an existing mirror require its ancestry to be current.
+  // Separate a large graph from its neighbours if the hint budget overflows.
+  const candidates = [...ids].flatMap((id) => {
     check();
-    const task = visible.get(id);
-    if (!task) continue;
-    const due = dated(task.deadline ? JSON.parse(task.deadline) : null, w.timeZone);
-    const plan = dated(task.scheduledFor, w.timeZone);
+    return visible.get(id) ?? [];
+  });
+  const tracked = candidates.filter((task) => task.tracked);
+  const omit = new Set<string>();
+  function assess(group: { id: string }[]) {
+    check();
+    const fences = knowledgeNodeFences(db, group, "page-hint");
+    if (group.length > 1 && fences.every((f) => f.hidden)) {
+      const middle = group.length >> 1;
+      assess(group.slice(0, middle));
+      assess(group.slice(middle));
+      return;
+    }
+    fences.forEach((f, i) => {
+      if (f.hidden || f.stale) omit.add(group[i]!.id);
+    });
+  }
+  if (tracked.length) assess(tracked);
+  // All labels here belong to one view in one time zone.
+  const midnights = new Map<string, number>();
+  const result: OrientationCandidate[] = [];
+  for (const task of candidates) {
+    check();
+    const { id } = task;
+    if (omit.has(id)) continue;
+    const due = dated(task.deadline ? JSON.parse(task.deadline) : null, w.timeZone, midnights);
+    const plan = dated(task.scheduledFor, w.timeZone, midnights);
     const inWeek = (event: ReturnType<typeof dated>) =>
       !!event && event.at >= w.weekStart && event.at < w.weekEnd;
     const today = (event: ReturnType<typeof dated>) =>
@@ -101,11 +138,6 @@ export function taskCandidates(
             ? plan
             : undefined;
     if (!chosen) continue;
-    // A manually recorded task can precede its knowledge mirror.
-    if (tracked.get(id)) {
-      const fence = knowledgeNodeFence(db, id);
-      if (fence.hidden || fence.stale) continue;
-    }
     const links = linked.all(id);
     if (links.length > 8) continue;
     const docs = links.map((row) => row.id);

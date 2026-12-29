@@ -17,7 +17,7 @@ import {
 } from "./answer-policy.js";
 import { proofPending, proofPolicyCurrentSql } from "./proof-policy.js";
 import { ProofRechecks } from "./proof-rechecks.js";
-import { withKnowledgeLookups } from "./read-lookups.js";
+import { knowledgeLookup, withKnowledgeLookups } from "./read-lookups.js";
 import { isKnowledgeDocumentReadable } from "./retrieval-fence.js";
 import { parseClaimReference } from "./references.js";
 import { resolveKnowledgeReference } from "./storage-validation.js";
@@ -35,7 +35,10 @@ export function readKnowledgeNodeDocumentContext(
   options: KnowledgeAnswerOptions = {},
 ) {
   if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
+    ).get()
   )
     return undefined;
   const id = projectionId(db, nodeId, "direct");
@@ -77,7 +80,10 @@ function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string
  */
 export function knowledgePageRefForDocument(db: Db, documentId: string): string | null {
   if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
+    ).get()
   )
     return null;
   const node = db
@@ -92,20 +98,22 @@ export function resolveKnowledgeDocumentAlias(db: Db, id: string): string | null
   if (!id.startsWith("wiki:")) return id;
   if (!/^wiki:[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
   if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
+    ).get()
   )
     return null;
   // Resolve identity only. The fetch port applies source authorization and its
   // byte cap before the ordinary full-read privacy/revision fence materializes it.
   return (
-    db
-      .prepare<[string, string, string], { id: string }>(
-        `SELECT id FROM documents WHERE rowid=(
+    knowledgeLookup<[string, string, string], { id: string }>(
+      db,
+      `SELECT id FROM documents WHERE rowid=(
           SELECT d.rowid FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id
           WHERE d.provider_id=? AND d.source_id=? AND n.id=? AND n.kind IN ('wiki','root')
             AND ${unwithdrawnNodeSql} LIMIT 1)`,
-      )
-      .get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, id.slice(5))?.id ?? null
+    ).get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, id.slice(5))?.id ?? null
   );
 }
 

@@ -253,6 +253,7 @@ describe("a named occurrence of a recurring booking", () => {
       "Ceramics induction next Friday",
       "Ceramics induction on Friday next week",
       "Ceramics induction for tomorrow or Friday",
+      "Ceramics induction mañana",
       "Ceramics induction on 2026-10-62",
       "Both rooms for ceramics induction on Friday",
       "Les deux séances de ceramics induction le vendredi",
@@ -280,6 +281,7 @@ describe("a named occurrence of a recurring booking", () => {
       ["yesterday", "27"],
       ["demain", "29"],
       ["oggi", "28"],
+      ["hoy", "28"],
     ] as const) {
       expect(
         show("Room for ceramics induction " + term + "?", rows, "UTC", when).proposals.map(

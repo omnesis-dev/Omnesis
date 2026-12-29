@@ -244,6 +244,12 @@ it.each([
   ["lunes", "miércoles"],
   ["Montag", "Freitag"],
   ["giugno", "luglio"],
+  ["oggi", "domani"],
+  ["hoy", "ayer"],
+  ["hoje", "amanhã"],
+  ["heute", "gestern"],
+  ["maandag", "vrijdag"],
+  ["vandaag", "gisteren"],
 ])("keeps the requested calendar scope for repeated questions about %s", async (day, other) => {
   const f = fixture();
   const id = insert("day", "Studio pottery locker for " + day + " is beside the kiln.");
@@ -493,7 +499,7 @@ function bookings() {
   orientation.dataVersion = ownerDataVersion(db);
   orientation.read = async (request) =>
     KNOWLEDGE_CONTEXT_READS.knowledgeOwnerOrientation(db, request, new PreemptBuffer().share());
-  function book(externalId: string, title: string, detail: string, hour = 20) {
+  function book(externalId: string, title: string, detail: string, hour = 20, day = 26) {
     const sourceId = SourceId("fixture:rehearsals");
     const content = title + "\n" + detail;
     upsertDocuments(
@@ -509,8 +515,8 @@ function bookings() {
           sourceCreatedAt: then,
           sourceUpdatedAt: then,
           metadata: {
-            scheduledAt: `2026-06-26T${hour}:00:00Z`,
-            endsAt: `2026-06-26T${hour}:30:00Z`,
+            scheduledAt: `2026-06-${day}T${hour}:00:00Z`,
+            endsAt: `2026-06-${day}T${hour}:30:00Z`,
           },
         },
       ],
@@ -535,6 +541,23 @@ function bookings() {
   }
   return { ...f, book };
 }
+
+it("reopens the requested day when the same title recurs and only the day changes", async () => {
+  const f = bookings();
+  const title = "Laboratorio di ceramica";
+  const today = f.book("today", title, "Sala verde.");
+  const tomorrow = f.book("tomorrow", title, "Sala viola.", 20, 27);
+  const question = (day: string) => `Dove si tiene il ${title} ${day}?`;
+  await f.learn([today], { query: question("oggi") });
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const context = await f.prepare(question("domani"));
+  expect(fetch.mock.calls.map(([id]) => id)).toEqual([tomorrow]);
+  const packet = context.sourcePassages?.();
+  expect(packet?.section).toContain("Sala viola.");
+  expect(packet?.section).not.toContain("Sala verde.");
+  packet!.confirm();
+  expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([tomorrow]);
+});
 
 it.each([
   [

@@ -6,6 +6,7 @@ import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-
 import { messageReplies } from "./message-replies.js";
 import { originalBridge } from "./original-bridge.js";
 import { rankPageCues } from "./page-directory.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { knowledgeNodeFences } from "./storage-fence.js";
 import { unsuppressedOriginalSql } from "./storage-source-fence.js";
@@ -56,7 +57,7 @@ function originalLookup(db: Database.Database, snapshot = false) {
   const caption = snapshot
     ? ", EXISTS(SELECT 1 FROM document_captions WHERE document_id=d.id) AS captioned"
     : "";
-  const source = db.prepare<
+  const source = knowledgeLookup<
     [string],
     {
       source: string;
@@ -67,6 +68,7 @@ function originalLookup(db: Database.Database, snapshot = false) {
       captioned?: number;
     }
   >(
+    db,
     `SELECT d.source_id source,json_extract(d.metadata,'$.documentType') kind,substr(d.title,1,192) title,
        d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision${caption}
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
