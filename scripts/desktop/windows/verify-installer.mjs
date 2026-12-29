@@ -39,6 +39,7 @@ export function processesBelow(folder, listing) {
 const powershell = (command) =>
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     encoding: "utf8",
+    env: environment,
     maxBuffer: 64 * 1024 * 1024,
   });
 
@@ -96,33 +97,33 @@ function expectGone(places) {
   if (left.length > 0) throw new Error(`Removing Omnesis left:\n${left.join("\n")}`);
 }
 
-/** The exit code of a program `start` detached; this process stays for it. */
-const ended = (child) =>
-  new Promise((done, failed) => {
-    child.ref();
-    child.once("exit", done);
-    child.once("error", failed);
-  });
-
 /**
- * An owner who quits and opens the application again at once finds it open, however far its end had
- * come: before the last moment it starts again by itself, and after it the new start does.
+ * Quits the application, opens it again a moment later and gives the exit code of quitting. The
+ * window goes away once the application is ending, so the new start cannot come before that.
  */
-async function reopenAtOnce(folder, start) {
-  let lasts = 0;
-  // Milliseconds before the end. The first round starts after it, and measures how long quitting takes.
-  for (const early of [0, 600, 450, 300, 200, 100, 50]) {
+const quitAndOpen = (program, id, pause) =>
+  powershell(
+    [
+      `$running = Get-Process -Id ${id}`,
+      `$quit = Start-Process -FilePath '${program}' -ArgumentList '--quit' -PassThru`,
+      "$null = $quit.Handle",
+      "while (-not $running.HasExited) { $running.Refresh(); if ($running.MainWindowHandle -eq 0) { break }; Start-Sleep -Milliseconds 5 }",
+      `Start-Sleep -Milliseconds ${pause}`,
+      "$ends = if ($running.HasExited) { 'after its end' } else { 'while it ended' }",
+      `Start-Process -FilePath '${program}'`,
+      "$quit.WaitForExit()",
+      'Write-Output "$($quit.ExitCode) $ends"',
+    ].join("; "),
+  ).trim();
+
+/** An owner who opens the application right after quitting it finds it open, however far its end had come. */
+async function reopenAtOnce(folder) {
+  for (const pause of [0, 50, 100, 150, 200, 300, 2000]) {
     const running = await openedWindow(folder);
-    const asked = Date.now();
-    const quit = ended(start(["--quit"]));
-    if (early > 0) await wait(Math.max(0, lasts - early));
-    else await quit;
-    start([]);
-    const code = await quit;
-    if (early === 0) lasts = Date.now() - asked;
-    if (code !== 10) throw new Error(`Quitting the open application ended with ${code}`);
+    const [code, ...when] = quitAndOpen(join(folder, SHELL_PROGRAM), running, pause).split(" ");
+    if (code !== "10") throw new Error(`Quitting the open application ended with ${code}`);
     if ((await openedWindow(folder)) === running) throw new Error("The application did not quit");
-    process.stdout.write(`Opened again ${early} ms before the end of ${lasts} ms\n`);
+    process.stdout.write(`Opened again ${pause} ms after the window went, ${when.join(" ")}\n`);
   }
 }
 
@@ -164,7 +165,7 @@ export async function verifyInstaller(installer) {
   if (after === before) throw new Error("The update did not replace the running application");
   expectGone([`${folder}.previous`]);
   await readRuntimeManifest(join(folder, "runtime"), "windows");
-  await reopenAtOnce(folder, start);
+  await reopenAtOnce(folder);
 
   // Whatever the library is, removing the application leaves it.
   const kept = join(library, "kept.txt");

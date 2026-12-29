@@ -22,6 +22,9 @@ internal static class Program
     /// <summary>Tells the notification centre, the taskbar and the shortcuts of an installer that they mean the same application.</summary>
     public const string AppId = "Omnesis.Desktop";
 
+    /// <summary>Set by the running application once it follows another start.</summary>
+    private const string HeardEvent = @"Local\Omnesis.Desktop.Heard";
+
     private static readonly TimeSpan LongestQuit = TimeSpan.FromSeconds(20);
 
     // An application that no longer reads what it is told has little left to do before its process ends.
@@ -102,21 +105,52 @@ internal static class Program
     /// </summary>
     private static bool TakenOver(AppActivationArguments activation, AppInstance running)
     {
+        int id = (int)running.ProcessId;
+        using EventWaitHandle heard = new(false, EventResetMode.AutoReset, HeardEvent);
+        Task told = PassOn(activation, running);
+        for (System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < LongestEnd;)
+        {
+            if (heard.WaitOne(TimeSpan.FromMilliseconds(50))) return true;
+            if (!Runs(id)) return false;
+        }
+
         try
         {
-            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById((int)running.ProcessId);
-            Task told = PassOn(activation, running);
-            return !process.WaitForExit(LongestEnd) && told.Wait(LongestQuit);
+            // It runs and says nothing, as a busy one does and one that an update is about to replace.
+            return told.Wait(LongestQuit);
         }
-        catch (Exception error) when (error is ArgumentException or AggregateException)
+        catch (AggregateException)
         {
             // It ended in the meantime.
             return false;
         }
-        catch (System.ComponentModel.Win32Exception)
+    }
+
+    /// <summary>Tells the start that waits in <see cref="TakenOver"/> that the application does what it asked for.</summary>
+    public static void SayHeard()
+    {
+        try
         {
-            // Windows lets nobody wait for an application that runs as an administrator.
+            if (!EventWaitHandle.TryOpenExisting(HeardEvent, out EventWaitHandle? waiting)) return;
+            using (waiting) waiting.Set();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // One of the two runs as an administrator. The other start waits a little longer.
+        }
+    }
+
+    /// <summary>Asks without a handle to the process, which Windows can refuse for one that is ending or runs as an administrator.</summary>
+    private static bool Runs(int id)
+    {
+        try
+        {
+            System.Diagnostics.Process.GetProcessById(id).Dispose();
             return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 

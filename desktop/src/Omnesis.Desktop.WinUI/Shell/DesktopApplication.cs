@@ -118,19 +118,20 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     /// <summary>Does what another start of the application asked for: a task of the taskbar, or just the window.</summary>
     private void Follow(AppActivationArguments activation, bool again)
     {
-        if (leaving)
-        {
-            // The owner opened the application while it was still finishing.
-            if (activation.Data is not ILaunchActivatedEventArgs { Arguments: var words } || !words.Contains(Program.QuitArgument, StringComparison.Ordinal)) (StartsAgain, StaysHidden) = (true, false);
-            return;
-        }
+        bool quits = again && activation.Data is ILaunchActivatedEventArgs { Arguments: var words } && words.Contains(Program.QuitArgument, StringComparison.Ordinal);
+        // The owner opened the application while it was still finishing.
+        if (leaving && !quits) (StartsAgain, StaysHidden) = (true, false);
+
+        // The start that asked to quit waits for the end instead.
+        if (again && !quits) Program.SayHeard();
+        if (leaving) return;
 
         switch (activation.Data)
         {
             case Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs notification:
                 notifications.Answer(notification);
                 break;
-            case ILaunchActivatedEventArgs launch when again && launch.Arguments.Contains(Program.QuitArgument, StringComparison.Ordinal):
+            case ILaunchActivatedEventArgs when quits:
                 AskToQuit();
                 break;
             case ILaunchActivatedEventArgs launch when JumpList.CommandOf(launch.Arguments) is { } command:
