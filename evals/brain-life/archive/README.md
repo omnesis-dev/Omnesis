@@ -90,6 +90,21 @@ node --import tsx "$entry" --candidate "$candidate" --survey --once "$reserve"
 
 For a hybrid comparison, rehearse the full command on the **public** stories first. Supply identical flags including `--mode both --cache "$cache" --populate` on freeze and execution, because private questions and records will have fresh inputs. The freeze command records both code identities and the protocol without decompressing the trial. The one-use command checks them, exclusively marks the trial consumed, and only then opens the rows. Failed or interrupted execution after that point consumes the trial. Neither command permits per-question details. The runner emits aggregate results only, saves `aggregate.json`, and omits language and category splits. A consumed reserve cannot decide a later variant.
 
+## One prospective trial
+
+We tried giving a semantic-only lead the last read when the first results repeat one another. The same variant could follow one more link when a conversation continued under a new title. The six-read limit and 2,048 characters per record stayed fixed. Hybrid was primary, with keyword as a separate cost and safety check. Both ran the preview survey. No model answered these questions.
+
+| Questions with every required passage     |        Keyword |         Hybrid |
+| ----------------------------------------- | -------------: | -------------: |
+| Public development, 21 answerable stories |  41 → 45 of 63 |  40 → 50 of 63 |
+| Independent, 54 answerable stories        | 78 → 78 of 162 | 89 → 95 of 162 |
+
+The independent archive held 1,024 records across 72 stories. Six hybrid stories improved and none regressed (one-sided sign probability 0.015625). All three phrasings succeeded for 8 → 13 of 54 stories. Verified passages rose from 142 to 153 of 252 at 1,296 reads in both arms. The candidate sent 0.052% more bytes. Cache fills differed, so timing would be a poor comparison.
+
+**Keep the existing behavior.** Six more complete results fell short of the required nine. The candidate also exposed seven new misleading passages, six without complete evidence, two unrelated proofs and two incidental details. Among the 54 controls, 34 → 38 surfaced a rival. Neither arm opened a withdrawn record or accepted an unsupported quotation. These are measurements of the evidence delivered, not the answers an agent would give. The independent set is spent. Do not use it for tuning.
+
+The baseline was `d2af62f5ab0373beebbe81d2d84ca70ebcb49c06`. The frozen source digests were `ea72b2bd4f51c14b2d4999edaefc350892564ff3d144435fdb2ca54827474239` and `159141ede7468821d5630dac8b042cd0eb007ce0dc127431aa9114bdf94cb4cf`. The common harness was `ab4bb48852b7c9e5a24d20533303695ec632b791b1fb23f23c7911d4aaf8427d` and the sealed input was `761cce54c28af8b10accd86b80f7594a41c79f4d140d3af9c20dd139c206e272`. These identify the trial. The public stories can be rerun independently. The rejected patch and sealed inputs are outside this benchmark.
+
 ## Research basis
 
 - [MemoryCD](https://arxiv.org/abs/2603.25973) motivates keeping questions from different parts of one life in a shared long-lived archive. [MINTEval](https://arxiv.org/abs/2605.18565) motivates interference from updates and repeated similar records.

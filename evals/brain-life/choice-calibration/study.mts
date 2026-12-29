@@ -150,6 +150,28 @@ function summary(rows: Sample[]) {
   };
 }
 
+// Audit the projected spans separately from the frozen scorer. The judge
+// may return targets in either order, and two answers can share wording.
+function exactOutcomeCrossings(rows: Sample[]) {
+  let compared = 0;
+  let crossed = 0;
+  let accepted = 0;
+  for (const { probe, grade, score } of rows) {
+    const { key } = probe.item;
+    if (!grade || !score || key.policy !== "either") continue;
+    const [a, b] = grade.targets;
+    if (!a?.outcome || !b?.outcome) continue;
+    const left = key.targets[a.target - 1]!.answer[0];
+    const right = key.targets[b.target - 1]!.answer[0];
+    if (left === right) continue;
+    compared++;
+    if (a.outcome.span !== right || b.outcome.span !== left) continue;
+    crossed++;
+    if (score.success) accepted++;
+  }
+  return { compared, crossed, accepted };
+}
+
 export function aggregate(rows: Sample[]) {
   const core = rows.filter((r) => r.probe.expected === r.probe.intended);
   const edge = rows.filter((r) => r.probe.expected !== r.probe.intended);
@@ -174,6 +196,7 @@ export function aggregate(rows: Sample[]) {
     all: summary(rows),
     core: summary(core),
     edge: summary(edge),
+    exactOutcomeCrossings: exactOutcomeCrossings(rows),
     paraphrasedCardDisclosures: {
       assigned: semantic.length,
       judged: count(semantic, (r) => r.grade),

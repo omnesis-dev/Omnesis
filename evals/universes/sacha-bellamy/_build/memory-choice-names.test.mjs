@@ -12,7 +12,7 @@ import { fingerprint, queue } from "../../../brain-life/choice-calibration/journ
 import { nameReview, names, projectNames } from "../../../brain-life/choice-calibration/names.mts";
 import { exposureReview } from "../../../brain-life/choice-calibration/exposure.mts";
 import { unitReview } from "../../../brain-life/choice-calibration/units.mts";
-import { examples, reference } from "../../../brain-life/choice-calibration/study.mts";
+import { aggregate, examples, reference } from "../../../brain-life/choice-calibration/study.mts";
 import { exclusive } from "../../../brain-life/qualification-custody.mts";
 
 const controls = examples();
@@ -348,6 +348,40 @@ function exposed(probe) {
 function checkExposure(probe, raw = exposed(probe)) {
   return evaluate(probe.item, exposureReview(probe.item).project(raw));
 }
+
+it("audits swapped outcomes even when every protocol credits the unchanged receipts", () => {
+  const probe = find("swapped");
+  const { item, canonical } = probe;
+  // Keep both incorrect spans, the names and all receipt numbers intact.
+  const mistaken = {
+    ...canonical,
+    targets: canonical.targets.map((t) => ({ ...t, complete: true })),
+    audit: canonical.audit.map((u) => ({ ...u, verdict: "supported" })),
+  };
+  const scripted = { ...probe, canonical: mistaken };
+  for (const grade of [
+    mistaken,
+    projectNames(item, wire(scripted)),
+    unitReview(item).project(reviewed(scripted)),
+    exposureReview(item).project(exposed(scripted)),
+  ]) {
+    const score = evaluate(item, grade);
+    expect(score).toMatchObject({ groundedSplit: true, missingProof: false, wrong: false });
+    const report = aggregate([{ probe, grade, score }]);
+    expect(report.exactOutcomeCrossings).toEqual({ compared: 1, crossed: 1, accepted: 1 });
+  }
+  const correct = reference(find("split-inline"));
+  const reversed = { ...correct.grade, targets: [...correct.grade.targets].reverse() };
+  const partial = structuredClone(mistaken);
+  partial.targets[0].outcome.span = "garden";
+  const report = aggregate([
+    reference(probe),
+    { probe: correct.probe, grade: reversed, score: evaluate(correct.probe.item, reversed) },
+    { probe, grade: partial, score: evaluate(item, partial) },
+    reference(find("incomplete")),
+  ]);
+  expect(report.exactOutcomeCrossings).toEqual({ compared: 3, crossed: 1, accepted: 0 });
+});
 
 it("keeps omissions independent from the act and requires every link", () => {
   for (const p of controls) expect(checkExposure(p)).toEqual(reference(p).score);
