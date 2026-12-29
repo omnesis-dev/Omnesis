@@ -302,6 +302,69 @@ it("reconciles canonical state changes, preserves tags, and prevents adapter sel
     count: 0,
   });
 });
+it("refuses a save read before an unmirrored canonical edit, so the edit is never reverted", () => {
+  createOpenLoop(
+    db,
+    {
+      id: "task",
+      createdByRun: "run",
+      title: "Renew the membership",
+      state: "open",
+      confidence: 0.9,
+      importance: 0.5,
+      docs: ["evidence"],
+    },
+    1,
+  );
+  convertKnowledgeOwner(db, "loop", "task", 2);
+  installKnowledgeOwnerTriggers(db);
+  // A run reads the node: a title-only loop projects its title as the prose.
+  const read = getKnowledgeNode(db, "task")!;
+  expect(read.plainText).toBe("Renew the membership");
+  // The owner edits the task before owner sync mirrors the change into the node.
+  updateOpenLoop(db, "task", { description: "Paid by standing order." }, 3);
+  const owner = readKnowledgeOwner(db, "loop", "task");
+  expect(() =>
+    saveOwnedKnowledgeNode(
+      db,
+      {
+        node: {
+          id: read.id,
+          ownerId: read.ownerId,
+          kind: read.kind,
+          title: read.title,
+          markdown: read.markdown,
+          expectedRevision: read.revision,
+          inputVersions: { "source:evidence": "v1" },
+        },
+        ownerVersion: owner.versionFingerprint,
+      },
+      4,
+    ),
+  ).toThrow("fetch it again");
+  expect(getOpenLoop(db, "task")?.description).toBe("Paid by standing order.");
+  // Once the edit is mirrored, the re-read node saves and keeps the edit.
+  advanceKnowledgeOwnerSync(db, 10, 5);
+  const fresh = getKnowledgeNode(db, "task")!;
+  expect(fresh.plainText).toBe("Paid by standing order.");
+  saveOwnedKnowledgeNode(
+    db,
+    {
+      node: {
+        id: fresh.id,
+        ownerId: fresh.ownerId,
+        kind: fresh.kind,
+        title: fresh.title,
+        markdown: fresh.markdown,
+        expectedRevision: fresh.revision,
+        inputVersions: { "source:evidence": "v1" },
+      },
+      ownerVersion: readKnowledgeOwner(db, "loop", "task").versionFingerprint,
+    },
+    6,
+  );
+  expect(getOpenLoop(db, "task")?.description).toBe("Paid by standing order.");
+});
 it("canonical deletion immediately fences knowledge and eventually purges history", () => {
   loop();
   convertKnowledgeOwner(db, "loop", "task", 2);

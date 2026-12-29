@@ -246,6 +246,16 @@ export function saveOwnedKnowledgeNode(
         "revision_conflict",
         "Canonical owner changed during synthesis",
       );
+    // The proposal was written from the stored node. Owner sync mirrors a
+    // canonical edit into it later, so a node that no longer matches its owner
+    // was read before an edit (a user's task change, say); saving it would
+    // write that older prose back over the edit.
+    const stored = getKnowledgeNode(db, proposed.id);
+    if (stored && (stored.plainText !== owner.markdown || stored.title !== owner.title))
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Canonical owner changed since this synthesis was read; fetch it again before saving",
+      );
     if (
       (proposed.kind === "doc_annotation" || proposed.kind === "person_annotation") &&
       proposed.title !== owner.title
