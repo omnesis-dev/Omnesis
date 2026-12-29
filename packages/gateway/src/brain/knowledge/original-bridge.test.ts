@@ -106,6 +106,33 @@ it("consults interior labels only within earlier search hits, rechecking the liv
   expect(checked()).toEqual([]);
 });
 
+it("retains repeated positions and checks caption visibility again on the next read", () => {
+  const { db } = scene();
+  const ids = ["via", "last", "via"];
+  const rows = () => JSON.parse(originalSnapshot(db, ids)!);
+  const before = rows();
+  expect(before).toMatchObject([
+    { source: "fixture:via", captioned: 0 },
+    { source: "fixture:last", captioned: 0 },
+    { source: "fixture:via", captioned: 0 },
+  ]);
+  setDocumentCaption(db, {
+    documentId: "via",
+    text: "Additional description",
+    pictureEtag: "v1",
+    model: "test",
+    promptVersion: 1,
+    createdAt: "2026-04-12T10:00:00Z",
+  });
+  expect(rows()).toEqual([
+    { ...before[0], captioned: 1 },
+    before[1],
+    { ...before[2], captioned: 1 },
+  ]);
+  db.exec("DELETE FROM documents WHERE id='via'");
+  expect(originalSnapshot(db, ids)).toBeNull();
+});
+
 it("will not infer through missing, generated, oversized or captioned records", () => {
   const { db, related } = scene();
   for (const id of ["start", "via", "last"]) {

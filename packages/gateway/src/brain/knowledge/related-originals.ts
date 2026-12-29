@@ -84,8 +84,8 @@ function originalLookup(db: Database.Database, snapshot = false) {
 
 /** Deduplicate only within this synchronous snapshot. Delivery must perform
  * a fresh lookup after every asynchronous search or document read. */
-export function liveOriginals(db: Database.Database, ids: readonly string[]) {
-  const read = originalLookup(db);
+function originalRows(db: Database.Database, ids: readonly string[], snapshot: boolean) {
+  const read = originalLookup(db, snapshot);
   const collect = () => {
     const rows = new Map<string, NonNullable<ReturnType<typeof read>>>();
     for (const id of new Set(ids)) {
@@ -97,13 +97,15 @@ export function liveOriginals(db: Database.Database, ids: readonly string[]) {
   return db.inTransaction ? collect() : db.transaction(collect)();
 }
 
+export function liveOriginals(db: Database.Database, ids: readonly string[]) {
+  return originalRows(db, ids, false);
+}
+
 export function originalSnapshot(db: Database.Database, ids: readonly string[]): string | null {
-  const read = originalLookup(db, true);
-  const collect = () => {
-    const rows = ids.map(read);
-    return rows.every(Boolean) ? JSON.stringify(rows) : null;
-  };
-  return db.inTransaction ? collect() : db.transaction(collect)();
+  const live = originalRows(db, ids, true);
+  // A repeated hit occupies its own position but shares this read's eligibility check.
+  const rows = ids.map((id) => live.get(id));
+  return rows.every(Boolean) ? JSON.stringify(rows) : null;
 }
 
 /** An original can be named together with another original by a wiki
