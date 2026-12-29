@@ -13,6 +13,7 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { STORAGE_REFUSED_MESSAGE } from "@omnesis/core";
 import { SCOPE_WRITE_ALL, SourceId, parseSourceId } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
@@ -161,5 +162,29 @@ describe("WsEventHandler — structured remediation", () => {
       syncStatus.listMembers(SourceId(SRC)).find((m) => m.deviceId === conn.deviceId)?.remediation,
     ).toBeUndefined();
     expect(writeGate.clearSyncError).toHaveBeenCalledWith(SRC, conn.deviceId);
+  });
+});
+
+describe("WsEventHandler: a sync refused to protect the storage", () => {
+  test.each([
+    ["a collector that sends the code", { errorMessage: "any", errorCode: "insufficient-storage" }],
+    [
+      "a collector that quotes the gateway's answer",
+      {
+        errorMessage:
+          'Gateway error 507: {"error":"Storage limit reached.","code":"INSUFFICIENT_STORAGE"}',
+      },
+    ],
+  ])("%s is held and persisted as one plain sentence", (_name, extra) => {
+    const { handler, syncStatus, writeGate } = makeHandler();
+    handler.handleEvent(conn, statusEvent("error", extra));
+    expect(syncStatus.get(SourceId(SRC))?.errorMessage).toBe(STORAGE_REFUSED_MESSAGE);
+    expect(writeGate.setSyncError).toHaveBeenCalledWith(
+      SRC,
+      STORAGE_REFUSED_MESSAGE,
+      conn.deviceId,
+      undefined,
+      conn.deviceId,
+    );
   });
 });

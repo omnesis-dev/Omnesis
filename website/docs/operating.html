@@ -537,12 +537,20 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           Storage pressure pauses ingestion and space-growing background work; existing data is not
           deleted to satisfy a limit. Reads and storage controls remain available. A warning
           triangle marks Settings when storage needs attention. The Storage tab explains the problem
-          and offers controls. Free disk space by removing unused downloaded models or moving
-          retained backup copies to another disk, or raise your gateway size limit. Removing source
-          data makes database pages reusable but may leave physical usage unchanged, so trimming
-          alone may not clear the limit. Work resumes after space clears the recovery margin,
-          avoiding repeated pause/resume cycles near the threshold. If a current capacity
-          measurement cannot be obtained, growth pauses until measurement succeeds again.
+          and offers controls. When your own size limit is reached, raise it, or delete unused
+          downloaded models or old backups. When a disk is nearly full, raising the size limit does
+          not help: the Storage tab shows how much to free on that disk, by deleting anything on it
+          or moving retained backup copies to another disk. Removing source data makes database
+          pages reusable but may leave physical usage unchanged, so trimming alone may not clear
+          either limit. Work resumes after space clears the recovery margin, avoiding repeated
+          pause/resume cycles near the threshold. If a current capacity measurement cannot be
+          obtained, growth pauses until measurement succeeds again.
+        </p>
+        <p>
+          A source that tries to sync during a pause says that the gateway paused syncing to protect
+          its storage. When the pause ends, the gateway asks connected collectors to sync those
+          sources again, a few at a time; a collector that was offline is asked when it reconnects.
+          The gateway log records each pause and each resume with the measured figures.
         </p>
         <p>
           Choose <strong>Trim</strong> from a source row’s actions. Enter a cutoff date and review

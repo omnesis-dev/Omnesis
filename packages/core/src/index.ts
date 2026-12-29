@@ -1509,6 +1509,11 @@ export {
   permissionActionSchema,
 } from "./sync-remediation.js";
 export {
+  STORAGE_REFUSED_ERROR_CODE,
+  STORAGE_REFUSED_MESSAGE,
+  isStorageRefusalMessage,
+} from "./storage-refusal.js";
+export {
   boundSyncIssues,
   syncIssueIdentity,
   syncIssueAssessmentsSchema,

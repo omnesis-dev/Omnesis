@@ -50,6 +50,7 @@ export const bundles = {
       "state-migration.e2e.test.ts",
       "keyed-migrations-upgrade.e2e.test.ts",
       "storage-management.e2e.test.ts",
+      "storage-resume.e2e.test.ts",
       "auth-challenge.e2e.test.ts",
       "old-collector-wire.e2e.test.ts",
       "managed-upgrade-compat.e2e.test.ts",

@@ -6,10 +6,13 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { STORAGE_REFUSED_MESSAGE } from "@omnesis/core";
 import { AccountId, SourceId, SourceType, type DeviceId } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { addSourceMember, createSource } from "../../data/repositories/SourceRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
+import { setSyncError } from "../../data/repositories/SyncStateRepository.js";
+import { SyncStatusRegistry } from "../../sync-status.js";
 import { directWriteGate } from "../../write-gate.js";
 import { cascadeCognitiveStateThroughGate } from "../../brain/cognitive-state-cascade.js";
 import { StatusCache } from "./StatusCache.js";
@@ -156,5 +159,70 @@ describe("SourceService.syncNow", () => {
       message: "collector busy",
     });
     expect(result).not.toHaveProperty("newItems");
+  });
+});
+
+describe("SourceService.storageRefusedSources", () => {
+  const RAW = 'Gateway error 507: {"error":"Storage limit reached.","code":"INSUFFICIENT_STORAGE"}';
+
+  test("lists an enabled source whose latest sync was refused, in either wording", () => {
+    const { sourceId, owner } = seedExclusive();
+    const ws = wsServer(async () => ({ ok: true }));
+    const service = makeService({ wsServer: ws.server });
+    expect(service.storageRefusedSources()).toEqual([]);
+    setSyncError(db, sourceId, RAW, "", undefined, owner);
+    expect(service.storageRefusedSources()).toEqual([sourceId]);
+    setSyncError(db, sourceId, STORAGE_REFUSED_MESSAGE, "", undefined, owner);
+    expect(service.storageRefusedSources()).toEqual([sourceId]);
+    setSyncError(db, sourceId, "connection refused", "", undefined, owner);
+    expect(service.storageRefusedSources()).toEqual([]);
+  });
+
+  test("skips a paused source, one on an offline device and one already syncing", () => {
+    const { sourceId, owner } = seedExclusive();
+    setSyncError(db, sourceId, RAW, "", undefined, owner);
+    const online = wsServer(async () => ({ ok: true })).server;
+    const offline = wsServer(
+      async () => ({ ok: true }),
+      () => false,
+    ).server;
+    expect(makeService({ wsServer: offline }).storageRefusedSources()).toEqual([]);
+
+    const syncStatus = new SyncStatusRegistry();
+    const service = makeService({ wsServer: online, syncStatus });
+    syncStatus.update({ sourceId, deviceId: owner, state: "syncing", lastUpdated: 1 });
+    expect(service.storageRefusedSources()).toEqual([]);
+    syncStatus.update({ sourceId, deviceId: owner, state: "error", lastUpdated: 2 });
+    expect(service.storageRefusedSources()).toEqual([sourceId]);
+
+    db.prepare("UPDATE sources SET enabled = 0 WHERE id = ?").run(sourceId);
+    expect(service.storageRefusedSources()).toEqual([]);
+    db.prepare("DELETE FROM sources WHERE id = ?").run(sourceId);
+    expect(service.storageRefusedSources()).toEqual([]);
+  });
+
+  test("a shared source is listed once, while a member that was refused is online", () => {
+    const owner = createDevice(db, { name: "Maya-Laptop", kind: "collector" }).id;
+    const sibling = createDevice(db, { name: "Studio-Mini", kind: "collector" }).id;
+    const source = createSource(db, {
+      type: SourceType("tasks-synth"),
+      accountId: AccountId("local"),
+      deviceId: owner,
+      multiDeviceMode: "replicated",
+    });
+    if (!source) throw new Error("fixture source was not created");
+    addSourceMember(db, source.id, sibling);
+    setSyncError(db, source.id, RAW, sibling, undefined, sibling);
+    const onlineWith = (...ids: DeviceId[]) =>
+      makeService({
+        wsServer: wsServer(
+          async () => ({ ok: true }),
+          (id) => ids.includes(id),
+        ).server,
+      });
+    expect(onlineWith(owner).storageRefusedSources()).toEqual([]);
+    expect(onlineWith(sibling).storageRefusedSources()).toEqual([source.id]);
+    setSyncError(db, source.id, RAW, owner, undefined, owner);
+    expect(onlineWith(owner, sibling).storageRefusedSources()).toEqual([source.id]);
   });
 });

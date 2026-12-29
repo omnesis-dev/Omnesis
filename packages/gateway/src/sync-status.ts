@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { STORAGE_REFUSED_MESSAGE, isStorageRefusalMessage } from "@omnesis/core";
 import { isActionableMobilePermissionState } from "@omnesis/types/mobile-permission-health";
 import {
   SourceId,
@@ -598,7 +599,9 @@ export function deriveDisplayStatus(
       : isRateLimitedMessage(persistedError)
         ? "rate-limited"
         : "error";
-    errorMessage = persistedError;
+    errorMessage = isStorageRefusalMessage(persistedError)
+      ? STORAGE_REFUSED_MESSAGE
+      : persistedError;
     erroredAt = persistedErroredAt;
     if (state === "error" && persisted?.last_error_remediation) {
       remediation =
