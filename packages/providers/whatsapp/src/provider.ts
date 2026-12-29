@@ -847,17 +847,17 @@ export class WhatsAppProvider implements Provider {
    * decrypt. We rebuild the matching message kind from the stored descriptors.
    */
   getMediaDownloader(): MediaDownloadFn {
-    return async (msg: StoredMessage): Promise<MediaDownloadResult> => {
+    return async (msg, { askPhone = false } = {}): Promise<MediaDownloadResult> => {
       // Serve from the eager cache if we already grabbed these bytes on receipt
       // (consume-once: the drain processes them and won't ask again on success).
       const cached = this.mediaCache.take(mediaCacheKey(msg));
       if (cached) return { kind: "ok", data: cached };
-      return this.downloadOnce(msg);
+      return this.downloadOnce(msg, askPhone);
     };
   }
 
   /** One media download attempt from the CDN (with re-upload retry context). */
-  private async downloadOnce(msg: StoredMessage): Promise<MediaDownloadResult> {
+  private async downloadOnce(msg: StoredMessage, askPhone = false): Promise<MediaDownloadResult> {
     if (!msg.media?.mediaKey || (!msg.media.url && !msg.media.directPath)) {
       return { kind: "terminal", error: "no-decryption-keys" };
     }
@@ -888,10 +888,11 @@ export class WhatsAppProvider implements Provider {
       // Without a timeout a single dead blob would hang the whole sync until
       // the engine's wall-clock kill (failing the entire page); a bounded
       // timeout instead yields a transient failure that backs off per-message.
+      const download = (message: WAMessage) => downloadMediaMessage(message, "buffer", {}, ctx);
       const buffer = await withTimeout(
-        downloadAskingPhone(fakeProto as WAMessage, ctx, (message) =>
-          downloadMediaMessage(message, "buffer", {}, ctx),
-        ),
+        askPhone
+          ? downloadAskingPhone(fakeProto as WAMessage, ctx, download)
+          : download(fakeProto as WAMessage),
         MEDIA_DOWNLOAD_TIMEOUT_MS,
         `media download ${msg.id}`,
       );

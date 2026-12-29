@@ -90,8 +90,14 @@ export type MediaDownloadResult =
   | { kind: "transient"; error: string; offline?: true; phoneSilent?: true }
   | { kind: "terminal"; error: string };
 
-/** Function to download media from the WhatsApp CDN (with re-upload retry). */
-export type MediaDownloadFn = (msg: StoredMessage) => Promise<MediaDownloadResult>;
+/**
+ * Function to download media from the WhatsApp CDN (with re-upload retry).
+ * `askPhone`: when the file's address has expired, ask the phone for a new one.
+ */
+export type MediaDownloadFn = (
+  msg: StoredMessage,
+  options?: { askPhone?: boolean },
+) => Promise<MediaDownloadResult>;
 
 function isWhatsAppSyncCursor(v: unknown): v is WhatsAppSyncCursor {
   if (!v || typeof v !== "object") return false;
@@ -540,7 +546,7 @@ export class WhatsAppMessagesSource {
     if (!hasDownloadKeys(msg)) return { why: "no download key", gone: true };
     if (!shouldExtractAttachment(mimeType, childMeta.sizeBytes, this.attachmentConfig).extract)
       return { why: "excluded by the attachment settings" };
-    const download = await this.downloadMedia!(msg);
+    const download = await this.downloadMedia!(msg, { askPhone: true });
     if (download.kind !== "ok") {
       if (download.kind === "terminal") return { why: "no longer available", gone: true };
       if (download.offline) return "offline";

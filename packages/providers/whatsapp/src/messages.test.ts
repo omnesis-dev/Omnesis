@@ -998,6 +998,21 @@ describe("WhatsAppMessagesSource", () => {
         expect(page.documents).toHaveLength(1);
       });
 
+      test("asks the phone for an expired file only while reading older content again", async () => {
+        store.addMessages([photo("img-1")]);
+        const download = vi.fn<MediaDownloadFn>(async () => ({ kind: "transient", error: "403" }));
+        const attSource = createAttSource({
+          downloadMedia: download,
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        await attSource.sync(null);
+        expect(download.mock.calls.map(([, options]) => options?.askPhone)).toEqual([undefined]);
+        download.mockClear();
+        await attSource.syncContent(null, { content: "pictures", signal });
+        expect(download.mock.calls.map(([, options]) => options?.askPhone)).toEqual([true]);
+      });
+
       test("counts a picture without a download key as gone, and one that may come later as not", async () => {
         const keyless = photo("img-1");
         store.addMessages([
