@@ -48,6 +48,43 @@ final class UpdateVolumeTests: XCTestCase {
         }
     }
 
+    func testFailedCommandNamesTheToolItsEndingAndItsErrorOutput() throws {
+        let home = FileManager.default.temporaryDirectory
+        func failure(_ script: String) throws -> DesktopUpdatePlatformCommand.Failure {
+            var caught: DesktopUpdatePlatformCommand.Failure?
+            do { try DesktopUpdatePlatformCommand.run("/bin/sh", ["-c", script], home: home) }
+            catch let failure as DesktopUpdatePlatformCommand.Failure { caught = failure }
+            return try XCTUnwrap(caught, "The script must fail")
+        }
+        let exited = try failure("echo 'fixture: attach failed - Resource busy' >&2; echo second line >&2; exit 3")
+        XCTAssertEqual(exited.command, "sh")
+        XCTAssertEqual(exited.outcome, .exited(3))
+        XCTAssertEqual(exited.errorOutput, "fixture: attach failed - Resource busy | second line")
+        XCTAssertEqual(String(describing: exited), "sh exited with code 3: fixture: attach failed - Resource busy | second line")
+        let shown = try XCTUnwrap(exited.errorDescription)
+        XCTAssertTrue(shown.hasSuffix("(sh exited with code 3.)"), shown)
+        XCTAssertFalse(shown.contains("Resource busy"), "The tool's own text can name paths and stays out of the owner's message")
+
+        XCTAssertEqual(try failure("kill -TERM $$").outcome, .signalled(SIGTERM))
+
+        // Megabytes of error output neither block the tool nor grow the failure.
+        let chatty = try failure("yes 'fixture error line' | head -c 3000000 >&2; exit 1")
+        XCTAssertEqual(chatty.outcome, .exited(1))
+        XCTAssertLessThanOrEqual(chatty.errorOutput.count, DesktopUpdatePlatformCommand.errorExcerptLimit)
+        XCTAssertTrue(chatty.errorOutput.hasPrefix("fixture error line | fixture error line"))
+
+        XCTAssertEqual(try failure("head -c 1100000 /dev/zero").outcome, .outputTooLarge)
+        XCTAssertEqual(try DesktopUpdatePlatformCommand.run("/bin/sh", ["-c", "printf ok"], home: home), Data("ok".utf8))
+    }
+
+    func testCommandNameKeepsOperandsOut() {
+        let attach = ["attach", "-readonly", "/fixture/a.dmg"]
+        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/hdiutil", attach), "hdiutil attach")
+        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/sbin/diskutil", ["mount", "readOnly"]), "diskutil mount")
+        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/ditto", ["/fixture/a", "/fixture/b"]), "ditto")
+        XCTAssertEqual(DesktopUpdatePlatformCommand.commandName("/usr/bin/hdiutil", []), "hdiutil")
+    }
+
     func testRecoveryMatchesTheAttemptAndRefusesAmbiguousAttachments() throws {
         let artifact = "/fixture/installer.dmg"
         let point = "/fixture/mounts/new"
