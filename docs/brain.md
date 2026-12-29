@@ -1275,6 +1275,11 @@ recent pages, and two highlights lists when there is evidence to display.
 An empty initial overview takes no space in the prompt.
 Use the overview to recognize people and subjects before searching. The
 directory avoids repeating linked titles and fits in 1,800 characters.
+On enabled turns it places exact title and reference-number matches first
+and lists each route as a title and handle. An update already showing both
+in Today or This week needs no second listing. The saved space stays empty.
+Other admitted titles can still point to related subjects the question
+never names. The separate named-page note may be unavailable.
 An older untagged overview is marked unchecked. A stale, qualified, partially
 tagged or oversized overview falls back to whole, independently supported observations under
 their page and heading, or just the route to the root. No prompt text
@@ -1337,8 +1342,10 @@ or an older link. A removed link confers no citation receipt.
 The reader considers up to 16 pages, including term matches and pages
 reached through the newest 40 document timestamps per horizon. A timestamp
 can belong to a wiki projection or an unrelated document. Within these
-bounded lookups, historical and withdrawn pages do not consume a term-match
-or supporting-page slot. A cue pending refresh cannot suggest a page, but
+bounded lookups, historical and withdrawn pages do not consume a final
+term-match or supporting-page slot. They can still fill an earlier window
+of four dependencies per document or twelve ranked cues.
+A cue pending refresh cannot suggest a page, but
 direct evidence can still lead to it.
 The edit-time lookup uses a separate index of eligible page IDs and edit
 times. Even a large import of historical pages cannot push an active page
@@ -1401,7 +1408,9 @@ item can expand from its exact title to a body beginning with that title,
 including a complete Markdown heading. The whole body must fit, including
 line breaks, the location and any final qualification.
 Two distinct scheduled records can have the same heading and time.
-When the question names that booking and there is a spare slot, the reader
+If their statuses differ, each keeps its own status and neither opens
+automatically. A wiki update cannot independently open either version.
+For a named pair with the same status and a spare slot, the reader
 can show both short bodies together. It shows identical text once.
 If one read fails, either body is too long or the group cannot fit,
 neither body opens automatically. A bounded list of links can still help
@@ -1424,12 +1433,11 @@ If that fails, the agent continues without the optional context.
 
 Opening uses the same transport, permission and quote checks as repeat
 questions below. A matching repeat group normally takes precedence. If
-the question replaces a term from the earlier evidence, a single remembered
+the question adds a term, even one missing from the earlier quote, a single remembered
 original can yield to a current highlight that matches both the shared
 subject and the new term. With several competing highlights, the agent
 sees links and can open them deliberately. Only one selection is read.
-Neither path
-grants a read of a neighbor, an attachment or a linked wiki page.
+Neither path grants a read of a neighbor, an attachment or a linked wiki page.
 When the host offers original text in a turn, its cited documents need a
 fresh read before reuse. The history stores that obligation alongside the
 citation result. It survives resume without saving an extra copy of the

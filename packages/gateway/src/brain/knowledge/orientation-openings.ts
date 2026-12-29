@@ -16,14 +16,14 @@ type Row = {
 
 // Group possessive and plural spellings only for ranking. IDs,
 // evidence identity and the displayed content stay exact.
+export function rankingWord(t: string) {
+  return !isRoutingReference(t) && t.length > 4 && t.endsWith("s") && !t.endsWith("ss")
+    ? t.replace(/['’]?s$/u, "")
+    : t;
+}
+
 export function words(text: string) {
-  return new Set(
-    routingTerms(text).map((t) =>
-      !isRoutingReference(t) && t.length > 4 && t.endsWith("s") && !t.endsWith("ss")
-        ? t.replace(/['’]?s$/u, "")
-        : t,
-    ),
-  );
+  return new Set(routingTerms(text).map(rankingWord));
 }
 
 export function common(a: Set<string>, b: Set<string>): number {

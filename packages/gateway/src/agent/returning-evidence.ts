@@ -5,6 +5,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { hostTimeZone, normalizeTimeZone, type AgentEvent } from "@omnesis/core";
 import { normalizeClockLabels } from "../brain/knowledge/calendar-cues.js";
 import { isRoutingReference, routingTerms } from "../brain/knowledge/cue-index.js";
+import { rankingWord, words } from "../brain/knowledge/orientation-openings.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
 import { withoutOwnerContext } from "./optional-context.js";
 import { openOriginals } from "./open-originals.js";
@@ -234,21 +235,17 @@ export class ReturningEvidence {
     const scope = stamp([]);
     if (!scope) return;
     const route = select(this.routes, scope, terms, refs, start);
-    // A question can replace a group or place while keeping most of
-    // the wording. Only in this case let the current highlights compete
-    // with a single remembered original. Exact repeats and groups keep
-    // their parallel read. No speculative read of both alternatives.
-    const compare =
-      route?.rows.length === 1 &&
-      [...route.anchors].some((t) => !terms.has(t)) &&
-      [...terms].some((t) => !route.terms.has(t));
+    // A new group or place qualifies the question even if the old
+    // citation omitted it. Exact repeats and groups keep the parallel read.
+    const compare = route?.rows.length === 1 && [...terms].some((t) => !route.terms.has(t));
     const challenges = (view: HighlightContext) =>
       route &&
       view.candidates.some(({ documentId, line, companionId }) => {
         if (companionId || documentId === route.rows[0]!.documentId) return false;
-        const matches = routingTerms(normalizeLabels(line[2] ?? ""))
-          .map(cueKey)
-          .filter((t) => terms.has(t));
+        // Match the brief's ranking vocabulary only for this comparison.
+        // The remembered terms, dates and references remain exact.
+        const title = words(normalizeLabels(line[2] ?? ""));
+        const matches = normalized.filter((t) => title.has(rankingWord(t))).map(cueKey);
         return (
           matches.some((t) => route.anchors.has(t)) && matches.some((t) => !route.terms.has(t))
         );

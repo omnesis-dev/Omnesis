@@ -639,6 +639,58 @@ it.each([
   },
 );
 
+it.each([
+  [
+    "partial quote",
+    "Crystal workshop",
+    "Crystal workshop",
+    "Where do the dancers enter for Crystal workshop?",
+    "Where do the singers enter for Crystal workshop?",
+  ],
+  [
+    "added qualifier",
+    "Crystal workshop",
+    "Crystal workshop singers",
+    "Where do I enter for Crystal workshop?",
+    "Where do I enter for Crystal workshop singers?",
+  ],
+  [
+    "plural in title",
+    "Crystal workshop guests",
+    "Crystal workshop volunteers",
+    "Where do the guests enter for Crystal workshop?",
+    "Where does a volunteer enter for Crystal workshop?",
+  ],
+])(
+  "checks the current group even when the old quote omits it (%s)",
+  async (_reason, oldTitle, newTitle, before, after) => {
+    const f = bookings();
+    const quote = "Use the fountain gate.";
+    const old = f.book("first", oldTitle, "Dancers and guests. " + quote);
+    const same = oldTitle === newTitle;
+    const current = f.book(
+      "second",
+      newTitle,
+      "Singers and volunteers. Use the ramp.",
+      same ? 20 : 21,
+    );
+    await f.learn([old], { query: before, quote });
+    const fetch = vi.spyOn(f.documents, "fetch");
+    const view = await f.prepare(after);
+    const packet = view.sourcePassages?.();
+    expect(fetch.mock.calls.map(([id]) => id)).toEqual(same ? [] : [current]);
+    if (same) {
+      expect(view.systemPromptSection).toContain(old);
+      expect(view.systemPromptSection).toContain(current);
+      expect(packet).toBeUndefined();
+    } else {
+      expect(packet?.section).toContain("Use the ramp.");
+      packet!.confirm();
+      expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([current]);
+    }
+  },
+);
+
 it("leaves competing current bookings as leads instead of guessing from a previous answer", async () => {
   const f = bookings();
   const prior = f.book("first", "Orchid rehearsal for brass soloists", "Meet at the east gate.");

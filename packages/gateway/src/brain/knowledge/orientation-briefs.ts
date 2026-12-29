@@ -331,27 +331,46 @@ export function renderOrientationBriefs(
   // Two calendars can carry the same booking, or different rooms for
   // different groups. A matching header alone cannot settle that. Use
   // a spare slot only for a named pair and never count it as a clash.
+  // Protect the document across every proposed row. A wiki update
+  // can cite one of these bookings too, even when there is no slot
+  // left for the second appointment.
+  const byTime = new Map<string, Map<string, (typeof rows)[number]>>();
+  const keyFor = (item: Item) => JSON.stringify([item.at, item.until, item.text.toLowerCase()]);
+  for (const row of ranked) {
+    const ref = bookingSource(row.entry);
+    if (!ref) continue;
+    const key = keyFor(row.entry);
+    let group = byTime.get(key);
+    if (!group) {
+      group = new Map();
+      byTime.set(key, group);
+    }
+    group.set(ref, row);
+  }
+  const blocked = new Set<string>();
   let ambiguousBooking = false;
-  const alternatives = new Map<string[], string | null>();
+  for (const group of byTime.values()) {
+    if (group.size < 2) continue;
+    const sample = group.values().next().value!;
+    if (sample.identifiers || namesBooking(query, sample.surface)) ambiguousBooking = true;
+    for (const ref of group.keys()) blocked.add(ref.slice(7));
+  }
+  const alternatives = new Map<string[], string>();
   for (const row of [...chosen]) {
     const item = row.entry;
     const source = bookingSource(item);
-    if (!source || !common(row.surface, query)) continue;
-    const others = new Map<string, typeof row>();
-    for (const candidate of ranked) {
-      const ref = bookingSource(candidate.entry);
-      if (ref && ref !== source && sameHeading(candidate.entry, item)) others.set(ref, candidate);
-      if (others.size === 2) break;
-    }
-    const [other] = others.values();
-    if (!other) continue;
-    alternatives.set(row.line, null);
-    if (!row.identifiers && !namesBooking(query, row.surface)) continue;
-    ambiguousBooking = true;
+    if (!source || (!row.identifiers && !namesBooking(query, row.surface))) continue;
+    const group = byTime.get(keyFor(item))!;
+    if (group.size < 2) continue;
+    // Keep distinct statuses visible. An invitation and a confirmed
+    // booking cannot share a label, even if their descriptions match.
+    if ([...group.values()].some((r) => r.entry.status !== item.status)) continue;
+    const others = [...group].filter(([ref]) => ref !== source);
+    const other = others[0]![1];
     const label = row.line[1]!;
     if (
       w.proposeExcerpts &&
-      others.size === 1 &&
+      others.length === 1 &&
       chosen.filter((r) => r.today === row.today).length < SLOTS
     ) {
       row.line[1] = label + " · same title and time";
@@ -373,21 +392,26 @@ export function renderOrientationBriefs(
     // More than two leads, or no extra slot. Leave a bounded group
     // of handles for a deliberate read instead of guessing which one.
     row.line[1] = label + " · check matching records";
-    const refs = [...others.keys()];
+    const refs = others.slice(0, 2).map(([ref]) => ref);
     row.line.push(...refs);
     if (JSON.stringify(row.line).length <= MAX_LINE && render().length <= BRIEF_CHARACTERS) {
       item.refs = [...item.refs, ...refs];
       item.status = row.line[1];
     } else {
       row.line.splice(-refs.length);
-      row.line[1] = label;
+      if (JSON.stringify(row.line).length <= MAX_LINE && render().length <= BRIEF_CHARACTERS)
+        item.status = row.line[1];
+      else row.line[1] = label;
     }
   }
   // Earlier context cannot displace a highlight or expand the budget.
   if (chosen.length && chosen.length < 2 * SLOTS) {
     background = earlierContext(
       rows,
-      chosen.filter((row) => !alternatives.has(row.line)),
+      chosen.filter(
+        (row) =>
+          !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7))),
+      ),
       query,
       w.query.slice(0, 1024),
     );
@@ -404,7 +428,7 @@ export function renderOrientationBriefs(
     : [];
   const proposals = selected.flatMap((p) => {
     const id = alternatives.get(p.line);
-    if (id === undefined) return [p];
+    if (id === undefined) return blocked.has(p.documentId) ? [] : [p];
     return id &&
       selected.some(
         (other) => other.documentId === id && alternatives.get(other.line) === p.documentId,

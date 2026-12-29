@@ -32,8 +32,6 @@ export function captureOwnerOrientation(
       const { canOpen, otherPages } = ownerRouteLookup(db, check);
       const root = ownerLifeOverview(db, request.now, request.rootMaxChars, check, canOpen);
       check();
-      const overview = root.text + otherPages(root.linked);
-      check();
       let validUntil = root.validUntil ?? Infinity;
       // Dispatch can cross an expiry even if no excerpt was requested
       // and the database saw no writes. Keep the deadline on the host.
@@ -43,13 +41,16 @@ export function captureOwnerOrientation(
               excerpts: { text, validUntil, highlights: "", candidates: [] },
             }
           : {};
-      if (request.retainedOnly)
+      if (request.retainedOnly) {
+        const overview = root.text + otherPages(root.linked);
+        check();
         return {
           overview,
           briefs: { today: [], week: [] },
           text: overview,
           ...deadlineOnly(overview),
         };
+      }
       const window = orientationWindow(request);
       const tasks = taskCandidates(db, window, check);
       const calendar = calendarCandidates(db, window, check);
@@ -61,6 +62,13 @@ export function captureOwnerOrientation(
       check();
       const rendered = renderOrientationBriefs(candidates, window);
       const { text, briefs, proposals, timing, earlier } = rendered;
+      const overview =
+        root.text +
+        otherPages(root.linked, {
+          query: request.query,
+          displayed: [...briefs.today, ...briefs.week],
+        });
+      check();
       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
       const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
       if (!proposals.length && !rendered.ambiguousBooking) return view;

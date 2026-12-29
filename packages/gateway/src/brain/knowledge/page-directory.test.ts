@@ -296,6 +296,32 @@ it("keeps owner routes short, once per subject and readable after withdrawal", (
   expect(routes()).toBe("");
 });
 
+it("puts literal subjects first without dropping other routes or expanding the directory", () => {
+  page("dock", "Quai central", 40);
+  page("near", "Invoice AX-7721", 30);
+  page("box", "Boîte de départ", 20);
+  page("group", "Équipage AX-772", 10);
+  const routes = (query?: string) =>
+    ownerRouteLookup(db, () => {}).otherPages(
+      new Set(),
+      query === undefined ? undefined : { query, displayed: [] },
+    );
+  const pairs = (text: string) => JSON.parse(text.split("\n").at(-1)!) as [string, string][];
+  expect(pairs(routes("Quelques notes sur la boite de depart et AX772 ?"))).toEqual([
+    ["Boîte de départ", "wiki:box"],
+    ["Équipage AX-772", "wiki:group"],
+    ["Quai central", "wiki:dock"],
+    ["Invoice AX-7721", "wiki:near"],
+  ]);
+  for (let i = 0; i < 40; i++) page("older" + i, 'The "open" workshop at the west dock ' + i, 5);
+  const retained = routes();
+  const broad = routes("What happened this week?");
+  expect(broad.length).toBeLessThan(retained.length);
+  expect(pairs(broad)).toEqual(listed(retained).map(({ title, ref }) => [title, ref]));
+  db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'");
+  expect(routes("AX772")).toBe("");
+});
+
 it("advertises owner routes only while the same projection is readable and current", () => {
   page("waiting", "Unpublished card", 10, "wiki", false);
   page("detail", "Detail", 20);

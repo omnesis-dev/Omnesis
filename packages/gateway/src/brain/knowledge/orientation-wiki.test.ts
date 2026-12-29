@@ -108,6 +108,20 @@ it("omits the empty bootstrap overview until it can orient the reader", () => {
   expect(overview()).toContain('"unchecked":true');
 });
 
+it("omits a duplicate directory entry only while a highlight shows its title and handle", () => {
+  original("bulletin", recent);
+  page("studio", ["source:bulletin"]);
+  const focus = (retainedOnly: boolean) =>
+    captureOwnerOrientation(db, { ...window, retainedOnly, rootMaxChars: 8000 });
+  const active = focus(false);
+  expect(active.briefs.today[0]?.status).toContain("Studio directory");
+  expect(active.overview).toBe("");
+  expect(active.text.match(/wiki:studio/g)).toHaveLength(1);
+  expect(focus(true).overview).toContain("wiki:studio");
+  db.prepare("UPDATE knowledge_claims SET valid_until=? WHERE node_id='studio'").run(now);
+  expect(focus(false).overview).toContain("wiki:studio");
+});
+
 it("keeps a historical page available to deliberate search but out of automatic context", () => {
   original("meeting", recent);
   page("old_studio", ["source:meeting"]);

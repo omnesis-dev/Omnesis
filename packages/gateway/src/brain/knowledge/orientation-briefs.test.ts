@@ -854,3 +854,68 @@ describe("historical context and original selection", () => {
     ).toEqual(["near", "overlap"]);
   });
 });
+
+it.each(["update", "earlier", "invitation", "tentative"] as const)(
+  "does not open one competing appointment via another row (%s)",
+  (kind) => {
+    const a = event({ text: "Crystal workshop", status: "scheduled", refs: ["source:alpha"] });
+    const b = event({
+      ...a,
+      refs: ["source:beta"],
+      status: kind === "invitation" || kind === "tentative" ? kind : "scheduled",
+    });
+    const extra =
+      kind === "update" || kind === "earlier"
+        ? [
+            event({
+              ...a,
+              kind: kind === "update" ? "update" : "fact",
+              status: "verified",
+              text: "Crystal workshop: fountain gate.",
+              refs: ["wiki:book", "source:alpha"],
+            }),
+            event({
+              text: "Dinner",
+              at: now + 3500000,
+              until: now + 5500000,
+              refs: ["source:meal"],
+            }),
+          ]
+        : [];
+    const { briefs, proposals, ambiguousBooking } = renderOrientationBriefs([a, b, ...extra], {
+      ...view("Which entrance for Crystal workshop?"),
+      proposeExcerpts: true,
+    });
+    expect(ambiguousBooking).toBe(true);
+    expect(
+      proposals.filter((p) => ["alpha", "beta"].includes(p.documentId) && !p.alternativeId),
+    ).toEqual([]);
+    if (!extra.length)
+      expect(briefs.today.map((e) => e.status).sort()).toEqual([kind, "scheduled"].sort());
+  },
+);
+
+it("checks ambiguity per occurrence when one source also supplies a later slot", () => {
+  const first = event({ text: "Crystal workshop", refs: ["source:alpha"] });
+  const other = event({ ...first, refs: ["source:beta"] });
+  const repeat = event({ ...first, at: now + 3900000, until: now + 4800000 });
+  const result = renderOrientationBriefs([first, other, repeat], {
+    ...view("Which entrance for Crystal workshop?"),
+    proposeExcerpts: true,
+  });
+  expect(result.briefs.today.some((row) => row.at === repeat.at)).toBe(true);
+  expect(result.proposals.every((row) => row.alternativeId)).toBe(true);
+});
+
+it("retains a warning when there is room for the title but no space for the other links", () => {
+  const text = "Crystal workshop " + "room ".repeat(24).trim();
+  const slots = ["a", "b", "c"].map((t) => event({ text, refs: ["source:" + t.repeat(36)] }));
+  const result = renderOrientationBriefs(slots, {
+    ...view("Which entrance for Crystal workshop?"),
+    proposeExcerpts: true,
+  });
+  expect(result.text).toContain("check matching records");
+  expect(result.text).toContain(text);
+  expect(result.proposals).toEqual([]);
+  expect(result.briefs.today[0]?.refs).toHaveLength(1);
+});
