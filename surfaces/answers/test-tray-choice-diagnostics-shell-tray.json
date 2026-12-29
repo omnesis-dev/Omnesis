@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/tray"],
-  "notNeeded": {
-    "macos": "Diagnostic log lines for the Windows journeys only: the menu, its choices and what they do are unchanged, so no other app has anything to match."
-  }
-}
