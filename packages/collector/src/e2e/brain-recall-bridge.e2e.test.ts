@@ -152,6 +152,7 @@ const hits = z.object({
   ),
 });
 const draft = "Unsent preview-only draft.";
+const reply = "Checked the available records.";
 function plan({ history, message }: ConversationContext) {
   const survey = !message.includes("Ordinary");
   const calls = [
@@ -172,7 +173,7 @@ function plan({ history, message }: ConversationContext) {
       );
     }
   }
-  return { calls, finalText: "Checked the available records." };
+  return { calls, finalText: reply };
 }
 
 beforeAll(async () => {
@@ -286,7 +287,19 @@ it("bridges independent wiki claims only in a survey and drops the lead when the
     items: [{ kind: "annotate.recorded", documentId: sibling, quote: packing.content }],
   });
   expect(survey.citations).toMatchObject([{ documentId: sibling, quote: packing.content }]);
-  expect(JSON.stringify(await bench.obs.conversation(survey.sessionId))).not.toContain(draft);
+  // The stream ends before the transcript write. Session controls stay busy
+  // through persistence. Once idle, a missing conversation is a real failure.
+  await waitFor("the survey turn to finish saving", async () => {
+    const controls = await bench.harness.gatewayJson<{ busy: boolean }>(
+      `/agent/sessions/${survey.sessionId}/controls`,
+    );
+    return controls.busy === false ? true : null;
+  });
+  const saved = await bench.obs.conversation(survey.sessionId);
+  const last = saved.messages.at(-1);
+  expect(last?.role).toBe("assistant");
+  expect(last?.parts).toContainEqual(expect.objectContaining({ kind: "text", text: reply }));
+  expect(JSON.stringify(saved)).not.toContain(draft);
 
   holdRepair = true;
   await bench.update(arrival, "Vellbirch received a brass heron instead.");

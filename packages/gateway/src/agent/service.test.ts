@@ -1836,16 +1836,32 @@ describe("AgentService", () => {
       store,
     });
     const { sessionId } = await service.createSession(callerA);
+    let streamed = false;
+    const stop = service.subscribe(callerA, (_, event) => {
+      if (event.type === "agent.message.end") streamed = true;
+    });
     service.sendMessage(callerA, sessionId, "Invented pin ordering question");
     await saveStarted;
+    stop();
+    // The stream has ended, but the HTTP controls must still signal that
+    // reading the transcript could race the first write.
+    const busyDuringSave = service.liveConversationControls(sessionId)?.busy;
+    const storedDuringSave = await base.load(sessionId);
 
     const pinning = service.setConversationPinned(sessionId, true);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(pinWrites).toBe(0);
-
+    const writesDuringSave = pinWrites;
     releaseSave();
     await expect(pinning).resolves.toBe(true);
-    await waitUntil(conversationIdle(service, sessionId), "the ordered pin mutation to settle");
+    expect(streamed).toBe(true);
+    expect(busyDuringSave).toBe(true);
+    expect(storedDuringSave).toBeNull();
+    expect(writesDuringSave).toBe(0);
+    const idle = conversationIdle(service, sessionId);
+    await waitUntil(
+      () => idle() && service.liveConversationControls(sessionId)?.busy === false,
+      "the ordered pin mutation and turn to settle",
+    );
     expect(pinWrites).toBe(1);
     expect(await base.load(sessionId)).toMatchObject({ pinned: true });
   });
