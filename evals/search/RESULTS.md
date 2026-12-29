@@ -5,78 +5,80 @@ See [README.md](README.md) for what is measured and how to read it.
 
 ## Runs
 
-| Run              |    Mode |    Commit |  Passages | Queries | Hit@10 | nDCG@10 | Recall@100 | MRR@10 | In-memory ranker | p95 query |
-| ---------------- | ------: | --------: | --------: | ------: | -----: | ------: | ---------: | -----: | ---------------: | --------: |
-| baseline-lexical | lexical | 08f05e41a | 1,749,043 |  13,495 |  0.642 |   0.400 |      0.722 |  0.415 |             100% |     44 ms |
+| Run                        |    Mode |    Commit |  Passages | Queries | Hit@10 | nDCG@10 | Recall@100 | MRR@10 | In-memory ranker | p95 query |
+| -------------------------- | ------: | --------: | --------: | ------: | -----: | ------: | ---------: | -----: | ---------------: | --------: |
+| baseline-lexical           | lexical | 08f05e41a | 1,749,043 |  13,495 |  0.642 |   0.400 |      0.722 |  0.415 |             100% |     44 ms |
+| brain-first-import-lexical | lexical | 6e12ca7fc | 1,749,043 |  13,495 |  0.804 |   0.510 |      0.886 |  0.515 |             100% |     69 ms |
+| brain-branch-base-lexical  | lexical | 35667cec5 | 1,749,043 |  13,495 |  0.804 |   0.510 |      0.886 |  0.515 |             100% |     48 ms |
 
 The four scores are macro averages: every language counts equally. "In-memory ranker" is the
 share of queries the default keyword ranker served; the FTS5 fallback served the rest.
 
 ## Hit@10 by language
 
-| Language   | baseline-lexical |
-| ---------- | ---------------: |
-| Arabic     |            0.807 |
-| Bengali    |            0.633 |
-| Chinese    |            0.015 |
-| English    |            0.880 |
-| Finnish    |            0.786 |
-| French     |            0.784 |
-| German     |            0.702 |
-| Hindi      |            0.471 |
-| Indonesian |            0.869 |
-| Japanese   |            0.219 |
-| Korean     |            0.573 |
-| Persian    |            0.720 |
-| Russian    |            0.637 |
-| Spanish    |            0.917 |
-| Swahili    |            0.726 |
-| Telugu     |            0.364 |
-| Thai       |            0.701 |
-| Yoruba     |            0.748 |
+| Language   | baseline-lexical | brain-first-import-lexical | brain-branch-base-lexical |
+| ---------- | ---------------: | -------------------------: | ------------------------: |
+| Arabic     |            0.807 |                      0.876 |                     0.876 |
+| Bengali    |            0.633 |                      0.815 |                     0.815 |
+| Chinese    |            0.015 |                      0.807 |                     0.807 |
+| English    |            0.880 |                      0.880 |                     0.880 |
+| Finnish    |            0.786 |                      0.789 |                     0.789 |
+| French     |            0.784 |                      0.776 |                     0.776 |
+| German     |            0.702 |                      0.708 |                     0.708 |
+| Hindi      |            0.471 |                      0.734 |                     0.734 |
+| Indonesian |            0.869 |                      0.866 |                     0.865 |
+| Japanese   |            0.219 |                      0.857 |                     0.857 |
+| Korean     |            0.573 |                      0.845 |                     0.845 |
+| Persian    |            0.720 |                      0.742 |                     0.744 |
+| Russian    |            0.637 |                      0.870 |                     0.870 |
+| Spanish    |            0.917 |                      0.914 |                     0.914 |
+| Swahili    |            0.726 |                      0.726 |                     0.726 |
+| Telugu     |            0.364 |                      0.674 |                     0.674 |
+| Thai       |            0.701 |                      0.832 |                     0.832 |
+| Yoruba     |            0.748 |                      0.756 |                     0.756 |
 
 ## nDCG@10 by language
 
-| Language   | baseline-lexical |
-| ---------- | ---------------: |
-| Arabic     |            0.545 |
-| Bengali    |            0.366 |
-| Chinese    |            0.007 |
-| English    |            0.558 |
-| Finnish    |            0.541 |
-| French     |            0.395 |
-| German     |            0.360 |
-| Hindi      |            0.260 |
-| Indonesian |            0.534 |
-| Japanese   |            0.138 |
-| Korean     |            0.352 |
-| Persian    |            0.422 |
-| Russian    |            0.369 |
-| Spanish    |            0.567 |
-| Swahili    |            0.477 |
-| Telugu     |            0.253 |
-| Thai       |            0.440 |
-| Yoruba     |            0.621 |
+| Language   | baseline-lexical | brain-first-import-lexical | brain-branch-base-lexical |
+| ---------- | ---------------: | -------------------------: | ------------------------: |
+| Arabic     |            0.545 |                      0.598 |                     0.598 |
+| Bengali    |            0.366 |                      0.510 |                     0.510 |
+| Chinese    |            0.007 |                      0.456 |                     0.455 |
+| English    |            0.558 |                      0.553 |                     0.553 |
+| Finnish    |            0.541 |                      0.540 |                     0.540 |
+| French     |            0.395 |                      0.395 |                     0.395 |
+| German     |            0.360 |                      0.355 |                     0.355 |
+| Hindi      |            0.260 |                      0.437 |                     0.437 |
+| Indonesian |            0.534 |                      0.527 |                     0.527 |
+| Japanese   |            0.138 |                      0.555 |                     0.555 |
+| Korean     |            0.352 |                      0.520 |                     0.520 |
+| Persian    |            0.422 |                      0.451 |                     0.452 |
+| Russian    |            0.369 |                      0.569 |                     0.569 |
+| Spanish    |            0.567 |                      0.564 |                     0.564 |
+| Swahili    |            0.477 |                      0.474 |                     0.473 |
+| Telugu     |            0.253 |                      0.515 |                     0.515 |
+| Thai       |            0.440 |                      0.539 |                     0.538 |
+| Yoruba     |            0.621 |                      0.628 |                     0.628 |
 
 ## Recall@100 by language
 
-| Language   | baseline-lexical |
-| ---------- | ---------------: |
-| Arabic     |            0.888 |
-| Bengali    |            0.758 |
-| Chinese    |            0.018 |
-| English    |            0.952 |
-| Finnish    |            0.819 |
-| French     |            0.870 |
-| German     |            0.769 |
-| Hindi      |            0.588 |
-| Indonesian |            0.928 |
-| Japanese   |            0.271 |
-| Korean     |            0.640 |
-| Persian    |            0.852 |
-| Russian    |            0.668 |
-| Spanish    |            0.905 |
-| Swahili    |            0.807 |
-| Telugu     |            0.581 |
-| Thai       |            0.809 |
-| Yoruba     |            0.877 |
+| Language   | baseline-lexical | brain-first-import-lexical | brain-branch-base-lexical |
+| ---------- | ---------------: | -------------------------: | ------------------------: |
+| Arabic     |            0.888 |                      0.945 |                     0.945 |
+| Bengali    |            0.758 |                      0.922 |                     0.922 |
+| Chinese    |            0.018 |                      0.902 |                     0.902 |
+| English    |            0.952 |                      0.951 |                     0.951 |
+| Finnish    |            0.819 |                      0.819 |                     0.819 |
+| French     |            0.870 |                      0.871 |                     0.871 |
+| German     |            0.769 |                      0.768 |                     0.768 |
+| Hindi      |            0.588 |                      0.851 |                     0.851 |
+| Indonesian |            0.928 |                      0.926 |                     0.926 |
+| Japanese   |            0.271 |                      0.935 |                     0.935 |
+| Korean     |            0.640 |                      0.942 |                     0.942 |
+| Persian    |            0.852 |                      0.875 |                     0.876 |
+| Russian    |            0.668 |                      0.914 |                     0.914 |
+| Spanish    |            0.905 |                      0.906 |                     0.906 |
+| Swahili    |            0.807 |                      0.806 |                     0.806 |
+| Telugu     |            0.581 |                      0.799 |                     0.799 |
+| Thai       |            0.809 |                      0.936 |                     0.936 |
+| Yoruba     |            0.877 |                      0.877 |                     0.877 |
