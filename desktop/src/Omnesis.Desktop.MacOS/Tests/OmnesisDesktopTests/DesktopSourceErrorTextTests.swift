@@ -91,4 +91,37 @@ final class DesktopSourceErrorTextTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Technical details", in: view))
         }
     }
+
+    /// One file that will not open does not stop the source: the rest is collected, and the page names it.
+    func testAFileThatWouldNotOpenIsNamedWhileTheSourceGoesOn() async throws {
+        let title = "1 file could not be opened, so its current content is not indexed: ~/Notes/Trip plan.md."
+        let report = try JSONDecoder().decode(DesktopSourceHealth.self, from: JSONSerialization.data(withJSONObject: [
+            "sourceId": "notes:local", "deviceId": "local", "state": "synced",
+            "notices": [[
+                "kind": "sync-issue", "severity": "warning", "title": title,
+                "detail": "Omnesis tries this file again at every sync.",
+                "steps": ["Allow your account to read the file, or close the program that keeps it open."],
+            ]],
+        ] as [String: Any]))
+        let source = try self.source()
+        XCTAssertFalse(report.needsAccessRecovery, "Collection goes on, so there is no access to give")
+        XCTAssertFalse(report.needsAttention)
+        XCTAssertNil(DesktopSourceProblem.of(report, source: source))
+
+        try await DesktopSnapshotRenderer.render(
+            VStack(spacing: 24) {
+                DesktopSourceHealthView(
+                    source: source, status: report, current: true, devices: [], canSignIn: false,
+                    account: nil, localId: "local", reviewAccess: { _ in }, signIn: { _ in }
+                )
+                DesktopSourceNotesPage(source: source, reports: [report], name: { _ in "This Mac" })
+            }.padding(24),
+            name: "source-notes-unopened-file", size: CGSize(width: 720, height: 420)
+        ) { view in
+            for words in ["Collection notes", "Trip plan.md", "tries this file again", "Allow your account to read the file"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(words, in: view), words)
+            }
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Give access", in: view))
+        }
+    }
 }
