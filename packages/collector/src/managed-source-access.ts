@@ -19,7 +19,7 @@ export function managedAccessRemediation(source: RegisteredSource): SyncRemediat
         }
       : {}),
     steps: [
-      "Open collection access guidance on the computer hosting this source, then check again. Indexed information is kept.",
+      "Allow Omnesis to read this source's folder on the computer that collects it, then check again. Indexed information is kept.",
     ],
     restartRequired: false,
     actions: [

@@ -309,7 +309,7 @@ through the registry. Verify:
   refreshing credentials or saving state. Close late handles and preserve physical ownership.
 - A readable result is source/device/scope access, not a global OS authorization or proof of
   the responsible application. Never read TCC databases or equate Settings navigation with a grant.
-- Readers that safely catch real EPERM/EACCES report `permissionDenied: true` on the page. Generic gaps, corrupt input and scan ceilings must not manufacture permission denial. Managed retry keeps known negative access evidence until actual successful completion.
+- One file or folder that refuses to open is named in the page's `issues` while the rest is published. A page reports `permissionDenied: true` only when `isCollectionBlocked()` recognises that the system blocks the whole program (macOS privacy settings). Generic gaps, corrupt input and scan ceilings must not manufacture permission denial. Managed retry keeps known negative access evidence until actual successful completion.
 - Test denied → regrant and loss during enumeration. Preserve cursors and existing data;
   withhold snapshots, tombstones and pages on explicitly denied reads. Bounded or indeterminate
   health scans stay unknown, not granted; configured readers may continue only under their own
