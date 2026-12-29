@@ -510,10 +510,11 @@ extension View {
     /// task pages open inside it, never as a sheet or a second window.
     func desktopPage(
         isPresented: Binding<Bool>,
+        key: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        modifier(DesktopPagePresenter(isPresented: isPresented, destination: content))
+        modifier(DesktopPagePresenter(isPresented: isPresented, key: key, destination: content))
             .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
                 if wasShown, !isShown { onDismiss?() }
             }
@@ -531,14 +532,17 @@ extension View {
             }
     }
 
+    /// `key` names the page when what it shows is kept outside this view. A view that is made again then
+    /// finds the page it already opened, instead of opening it a second time on top.
     func desktopPage<Item: Identifiable>(
         item: Binding<Item?>,
+        key: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> some View
     ) -> some View {
         // A key path keeps the derived binding equal to itself from one update to the next, so the
         // stack does not see a new destination each time the presenting page is drawn again.
-        desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
+        desktopPage(isPresented: item.desktopPagePresented, key: key, onDismiss: onDismiss) {
             DesktopItemPage(item: item, destination: content)
         }
     }
@@ -549,8 +553,9 @@ extension View {
 private struct DesktopPagePresenter<Page: View>: ViewModifier {
     @Environment(\.desktopLibraryNavigator) private var navigator
     @Binding var isPresented: Bool
+    let key: AnyHashable?
     let destination: () -> Page
-    @State private var id = UUID()
+    @State private var own = UUID()
     @State private var requested = false
     @State private var appeared = false
 
@@ -562,7 +567,7 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
                 // Back can reveal the parent one frame before its binding is cleared.
                 guard requested != isPresented else { return }
                 requested = isPresented
-                guard appearing, !navigator.path.isEmpty else { return present(in: navigator) }
+                guard appearing, !navigator.path.isEmpty, !navigator.isPresented(id: id) else { return present(in: navigator) }
                 // This page was itself opened in this frame, with its own page already asked for. The stack
                 // takes one change of its path per frame, and would drop the second one.
                 let path = navigator.path
@@ -578,6 +583,10 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
         }
     }
 
+    private var id: AnyHashable {
+        key ?? AnyHashable(own)
+    }
+
     private func present(in navigator: DesktopLibraryNavigator) {
         navigator.present(id: id, binding: $isPresented) {
             AnyView(DesktopBoundDestination(id: id, isPresented: $isPresented, page: destination()))
@@ -588,7 +597,7 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
 /// A task may clear its binding from inside the destination while the presenting
 /// view is offscreen and its change handlers are suspended.
 private struct DesktopBoundDestination<Page: View>: View {
-    let id: UUID
+    let id: AnyHashable
     @Binding var isPresented: Bool
     let page: Page
     @Environment(\.desktopLibraryNavigator) private var navigator

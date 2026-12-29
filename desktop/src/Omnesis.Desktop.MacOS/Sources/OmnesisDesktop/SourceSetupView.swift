@@ -12,7 +12,8 @@ struct SourceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceFlow
-    var fromCatalog = false
+    /// This page as the Add a source page opened it; nil when another page did.
+    var catalogPage: AnyHashable?
 
     private var preparing: Bool {
         !flow.complete && !flow.hasNoComputer && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
@@ -258,11 +259,7 @@ struct SourceSetupView: View {
         return DesktopStatusCard(kind: .ready, title: outcome.title, message: outcome.message) {
             Button("Done") {
                 // Leave setup and the catalog together, preserving the page that opened them.
-                if fromCatalog, let navigator, navigator.path.count >= 2 {
-                    navigator.path.removeLast(2)
-                } else {
-                    dismiss()
-                }
+                guard let catalogPage, navigator?.closeWithOpener(id: catalogPage) == true else { return dismiss() }
             }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
         }.accessibilityIdentifier("source-setup-added")
     }

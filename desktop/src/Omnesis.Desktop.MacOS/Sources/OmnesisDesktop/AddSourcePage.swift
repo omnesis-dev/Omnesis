@@ -21,6 +21,11 @@ final class DesktopSourceCatalogSelection: Identifiable {
         }
     }
 
+    /// Names the page that `chosen` opens, however often the catalog is drawn anew under it.
+    var setupPage: AnyHashable {
+        ObjectIdentifier(self)
+    }
+
     var query: String
     var chosen: Choice?
     private var interrupted: SuspendingClock.Instant?
@@ -263,13 +268,13 @@ struct DesktopAddSourcePage: View {
             }
         }
         .onAppear { searchFocused = true }
-        .desktopPage(item: $selection.chosen) { choice in
+        .desktopPage(item: $selection.chosen, key: selection.setupPage) { choice in
             if choice.added.count > 1 {
                 DesktopAddedSourcesPage(descriptor: choice.descriptor, health: health, live: live).environment(store)
             } else if let source = choice.added.first {
                 DesktopSourceDetailDestination(source: source, health: health, live: live).environment(store)
             } else if let api = store.api {
-                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), fromCatalog: true)
+                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), catalogPage: selection.setupPage)
                     .environment(store).id(ObjectIdentifier(api))
             }
         }
