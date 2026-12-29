@@ -767,6 +767,7 @@ function createUnifiedHandler(
               question: input.question,
               conversationId: input.conversationId,
               authorizationDigest: answerAuthorization.digest,
+              approvalMode: input.approval ?? "never",
             }),
             workflowId: authority.workflowId,
             ...(input.conversationId ? { conversationId: input.conversationId } : {}),

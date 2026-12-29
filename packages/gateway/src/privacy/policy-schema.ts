@@ -241,9 +241,13 @@ function enableCredentialApproval(policy: string): string {
 }
 
 function disableCredentialApproval(policy: string): string {
-  const withoutClause = policy
-    .split("\n")
-    .filter((line) => line !== PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE);
+  // The credential gate looks for the clause anywhere in the text, so every
+  // occurrence goes, whatever an edit by hand left around it on its line.
+  const withoutClause = policy.split("\n").flatMap((line) => {
+    if (!line.includes(PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE)) return [line];
+    const rest = line.replaceAll(PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE, "").trim();
+    return rest ? [rest] : [];
+  });
   const restored = replaceOnce(
     dropEmptyApprovalSection(withoutClause).join("\n"),
     PRIVACY_POLICY_CREDENTIAL_APPROVAL_SENTENCE,

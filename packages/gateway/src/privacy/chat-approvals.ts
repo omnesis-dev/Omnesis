@@ -32,11 +32,16 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { assertNever, createLogger } from "@omnesis/core";
 import { approvalDisclosureDigest } from "./approval-hook.js";
+import { heldFindings, technicalHoldReason } from "./hold-reasons.js";
 import { firingEstimateReview } from "./approval-hook-adapters.js";
 import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import type { ApprovalHookAdapter, ApprovalHookPending } from "./approval-hook.js";
 import type { InChatApprovalAuthority } from "./approval-authority.js";
-import type { AnswerCitation, PrivacyApprovalDetail, PrivacyFinding } from "@omnesis/types/privacy";
+import type {
+  AnswerCitation,
+  PrivacyApprovalDetail,
+  PrivacyReviewRecord,
+} from "@omnesis/types/privacy";
 import type { SubscriptionApprovalDetail } from "@omnesis/types";
 import type { WatchInstructionsHookSnapshot } from "../subscriptions/watch-instructions.js";
 
@@ -201,9 +206,13 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 const REASON_FALLBACK = "It includes details your privacy policy asks you to review.";
 
-function reasonsOf(findings: readonly PrivacyFinding[] | undefined): string[] {
+function reasonsOf(
+  review: Pick<PrivacyReviewRecord, "findings" | "fallbackCause"> | null | undefined,
+): string[] {
   const seen = new Set<string>();
-  for (const finding of findings ?? [])
+  const technical = technicalHoldReason(review?.fallbackCause);
+  if (technical) seen.add(technical);
+  for (const finding of heldFindings(review?.findings ?? []))
     seen.add(REASONS.find(([pattern]) => pattern.test(finding.category))?.[1] ?? REASON_FALLBACK);
   return [...seen];
 }
@@ -230,7 +239,7 @@ function answerView(pending: ApprovalHookPending): KindView {
         value: detail.workflowName === DEFAULT_WORKFLOW_NAME ? "" : detail.workflowName,
       },
     ].filter(({ value }) => value.trim()),
-    reasons: reasonsOf(detail.review?.findings),
+    reasons: reasonsOf(detail.review),
     approveLabel: "Share answer",
     denyLabel: "Don't share",
     expiresAt: pending.expiresAt,
@@ -267,7 +276,7 @@ function subscriptionView(pending: ApprovalHookPending): KindView {
     summary:
       "The agent is told only that a match happened. Each later question about a match passes your privacy review on its own.",
     details,
-    reasons: reasonsOf(detail.privacyReview?.findings),
+    reasons: reasonsOf(detail.privacyReview),
     approveLabel: "Allow watch",
     denyLabel: "Deny",
     expiresAt: pending.expiresAt,

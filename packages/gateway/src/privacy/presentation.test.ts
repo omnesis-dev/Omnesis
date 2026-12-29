@@ -942,6 +942,64 @@ describe("privacy exchange presentation", () => {
     });
   });
 
+  it.each(["deny", "expire"] as const)(
+    "keeps what a held answer had removed after the hold ends: %s",
+    (end) => {
+      const held = begin("What does the fictional planning note say?");
+      const candidate = "The fictional note plans a workshop.";
+      completeAnswerTask(db, {
+        taskId: held.taskId,
+        ownerId: "token:external-token",
+        review: { ...baseReview, fallbackCause: "policy_requires_review" },
+        now: 350,
+        outcome: {
+          kind: "approval",
+          approvalId: "approval-settled",
+          candidateAnswer: candidate,
+          candidateCitations: [],
+          candidateDigest: digestCandidate(candidate),
+          releaseStatus: "released_with_reductions",
+          reductions: ["A street address was removed."],
+          expiresAt: end === "expire" ? 1_000 : 10_000,
+        },
+      });
+      if (end === "deny")
+        resolvePrivacyApproval(db, {
+          approvalId: "approval-settled",
+          action: "deny",
+          requestContext: { requestId: "r", tokenId: "t", deviceId: null },
+          releaseId: "release-unused",
+          now: 400,
+        });
+      expect(exchanges(held.conversationId)[0]).toMatchObject({
+        sharedAnswer: null,
+        reductions: ["A street address was removed."],
+      });
+    },
+  );
+
+  it("shows no draft from an earlier attempt of a retried request", () => {
+    const first = begin("What is planned for the fictional workshop?");
+    const record = (id: string, kind: "external_request" | "candidate_generated", now: number) =>
+      appendAnswerAuditEvent(db, {
+        id,
+        taskId: first.taskId,
+        ownerId: "token:external-token",
+        kind,
+        display: auditDisplay({
+          title: kind,
+          text: "An earlier fictional draft.",
+          digest: digestCandidate("An earlier fictional draft."),
+        }),
+        payload: { candidateAnswer: "An earlier fictional draft." },
+        now,
+      });
+    record("earlier-draft", "candidate_generated", 110);
+    expect(exchanges(first.conversationId)[0]?.draftAnswer).toBe("An earlier fictional draft.");
+    record("second-attempt", "external_request", 120);
+    expect(exchanges(first.conversationId)[0]?.draftAnswer).toBeNull();
+  });
+
   it("batches external-agent identities for approval lists", () => {
     function holdOne(index: number) {
       const task = begin(`Synthetic approval identity question ${index}`);

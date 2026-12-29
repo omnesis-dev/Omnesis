@@ -283,10 +283,35 @@ describe("Answer MCP privacy projection", () => {
     };
     const profiled = answerToolResult(released, profile);
     expect(profiled._meta?.[ANSWER_PROFILE_META_KEY]).toEqual(profile);
+    // The tools behind an answer that was not released stay in Omnesis.
+    for (const refused of [
+      {
+        status: "denied" as const,
+        workflowId: "wf_fictional",
+        conversationId: "conv_fictional",
+        taskId: "task_fictional",
+        reason: "policy_denied" as const,
+      },
+      {
+        status: "approval_required" as const,
+        workflowId: "wf_fictional",
+        conversationId: "conv_fictional",
+        taskId: "task_fictional",
+        approvalId: "approval_fictional",
+        approvalExpiresAt: 1_800_000_000_000,
+      },
+    ])
+      expect(answerToolResult(refused, profile)._meta).toBeUndefined();
     // The released answer itself is untouched by profiling.
     expect(profiled.structuredContent).toEqual(released);
     expect(profiled.content[0]?.text).toBe("Fictional released answer.");
   });
+});
+
+it("tells a caller whose sources changed apart from one without Answer access", () => {
+  const changed = safeAnswerErrorMessage(new AnswerMcpGatewayError(403, "ANSWER_ACCESS_CHANGED"));
+  expect(changed).toContain("it was not released");
+  expect(changed).not.toBe(safeAnswerErrorMessage(new AnswerMcpGatewayError(403, "FORBIDDEN")));
 });
 
 describe("MCP approval waiting input", () => {

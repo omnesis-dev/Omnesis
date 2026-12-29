@@ -280,7 +280,9 @@ export function chatApprovalOutcomeText(outcome: ChatApprovalOutcome): string {
     case "resolved":
       return `The user ${outcome.status === "approved" ? "approved" : "denied"} this in your client.`;
     case "already_resolved":
-      return "The user had already decided this in Omnesis; their decision there stands.";
+      return outcome.status === "expired"
+        ? "This approval had already closed in Omnesis without a decision."
+        : "The user had already decided this in Omnesis; their decision there stands.";
     case "gone":
       return "The user had already decided or withdrawn this in Omnesis.";
     case "changed":

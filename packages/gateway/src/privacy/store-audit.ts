@@ -8,7 +8,7 @@ import { PRIVACY_AUDIT_EVENT_KINDS } from "@omnesis/types/privacy";
 import { compareReleasedAnswer } from "./answer-diff.js";
 import { scopedAnswerHistory, type ScopedAnswerHistory } from "./answer-history.js";
 import { getOwnedTask, parseDisclosureCategories, responseForTask } from "./store-internals.js";
-import { parseStoredCitations } from "./answer-citations.js";
+import { digestAnswerCandidate, parseCitations, parseStoredCitations } from "./answer-citations.js";
 import {
   fallbackExternalAgentIdentity,
   latestPrivacyExchangeOutcomes,
@@ -508,7 +508,9 @@ export function assemblePrivacyReviewerContext(
       .get(conversationId)?.count ?? priorExternalConversation.length;
   const cumulativeDisclosure = loadWorkflowCumulativeDisclosure(db, workflowId);
   let safeCategories: PrivacyCumulativeCategory[] = [];
-  if (scoped) {
+  // A withheld turn's categories describe sources this caller can no longer
+  // read, so only the turns still readable contribute.
+  if (scoped?.withheld) {
     const reviews = db
       .prepare<[string], { review_json: string | null }>(
         "SELECT review_json FROM answer_tasks WHERE id IN (SELECT value FROM json_each(?)) AND status IN ('released','released_with_reductions')",
@@ -541,21 +543,17 @@ export function assemblePrivacyReviewerContext(
       );
     }
   }
-  const opaqueCategories =
-    !!scoped &&
-    cumulativeDisclosure.categories.reduce((sum, item) => sum + item.count, 0) !==
-      safeCategories.reduce((sum, item) => sum + item.count, 0);
   return {
     priorExternalConversation,
     ...(scoped
       ? {
           scopeReads: scoped.reads,
-          scopeHistoryWithheld: scoped.withheld || opaqueCategories,
+          scopeHistoryWithheld: scoped.withheld,
         }
       : {}),
     cumulativeDisclosure: {
       ...cumulativeDisclosure,
-      ...(scoped ? { categories: safeCategories } : {}),
+      ...(scoped?.withheld ? { categories: safeCategories } : {}),
       olderTurnsOmitted: Math.floor(
         Math.max(0, totalMessages - priorExternalConversation.length) / 2,
       ),
@@ -903,15 +901,20 @@ function projectAuditEvents(db: PrivacyDb, rows: AuditEventRow[]): PrivacyAuditE
       continue;
     }
     if (!isReducedRelease(summary.display)) continue;
-    const candidateAnswer = recordedAnswer(db, candidate.payload_id, "candidateAnswer");
-    const releasedAnswer = recordedAnswer(db, row.payload_id, "answer");
+    const candidateAnswer = recordedAnswer(
+      db,
+      candidate.payload_id,
+      "candidateAnswer",
+      "candidateCitations",
+    );
+    const releasedAnswer = recordedAnswer(db, row.payload_id, "answer", "citations");
     if (candidateAnswer === null || releasedAnswer === null) continue;
     // A payload that no longer hashes to the digest its step published is not
     // evidence, and a comparison drawn from it would be a claim about text the
     // record cannot vouch for.
-    if (sha256(candidateAnswer) !== candidateDigest) continue;
-    if (sha256(releasedAnswer) !== releasedDigest) continue;
-    summary.answerComparison = compareReleasedAnswer(candidateAnswer, releasedAnswer);
+    if (candidateAnswer.digest !== candidateDigest) continue;
+    if (releasedAnswer.digest !== releasedDigest) continue;
+    summary.answerComparison = compareReleasedAnswer(candidateAnswer.text, releasedAnswer.text);
   }
   return summaries;
 }
@@ -995,8 +998,13 @@ function isReducedRelease(display: PrivacyAuditEventDisplay): boolean {
   return display.status?.code === "reduced" || display.reductions.length > 0;
 }
 
-/** One answer string out of a trusted payload, or null when it is not there. */
-function recordedAnswer(db: PrivacyDb, payloadId: string | null, field: string): string | null {
+/** An answer as one audit step recorded it, with the digest its text and citations give, or null when it is not there. */
+function recordedAnswer(
+  db: PrivacyDb,
+  payloadId: string | null,
+  field: string,
+  citationsField: string,
+): { text: string; digest: string } | null {
   if (!payloadId) return null;
   const row = db
     .prepare<[string], { payload_json: string }>(
@@ -1006,8 +1014,9 @@ function recordedAnswer(db: PrivacyDb, payloadId: string | null, field: string):
   if (!row) return null;
   const payload = parseUnknownJson(row.payload_json);
   if (!isRecord(payload)) return null;
-  const value = payload[field];
-  return typeof value === "string" ? value : null;
+  const text = payload[field];
+  if (typeof text !== "string") return null;
+  return { text, digest: digestAnswerCandidate(text, parseCitations(payload[citationsField])) };
 }
 
 function normalizeEventKind(kind: string): PrivacyAuditEventKind | "unknown" {

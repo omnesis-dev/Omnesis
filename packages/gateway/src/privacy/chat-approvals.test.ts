@@ -123,6 +123,26 @@ describe("ChatApprovalService", () => {
     expect(chatApprovalMessage(approval.view, null)).toContain("When is the Q4 budget review?");
   });
 
+  it("gives the check's own trouble as the reason, not a detail it allowed", async () => {
+    const { answers, service } = setup();
+    const pending = answerPending("a1");
+    const disclosure = pending.disclosure as { review: object };
+    answers.records.set("a1", {
+      ...pending,
+      disclosure: {
+        ...disclosure,
+        review: {
+          ...disclosure.review,
+          fallbackCause: "low_confidence",
+          findings: [{ category: "calendar", description: "A time.", disposition: "allow" }],
+        },
+      },
+    });
+    expect((await service.forAnswer("grant-1", "a1"))!.view.reasons).toEqual([
+      "The privacy check was not confident enough to decide by itself.",
+    ]);
+  });
+
   it("carries the sources released with the answer beside it, never in the view", async () => {
     const { answers, service } = setup();
     const pending = answerPending("a1");

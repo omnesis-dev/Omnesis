@@ -798,17 +798,6 @@ export class AnswerService {
       input.taskId,
       this.scopeObservers.get(input.taskId)?.snapshot(),
     );
-    if (reviewerContext.scopeHistoryWithheld)
-      return this.holdOrDenyWithoutApproval(
-        input.taskId,
-        input.ownerId,
-        input.candidate,
-        review.review,
-        this.now(),
-        false,
-        [],
-        input.approvalMode,
-      );
     try {
       return await this.commitReviewedCandidate(
         input.taskId,
@@ -825,24 +814,14 @@ export class AnswerService {
         input.policyFamilyId,
         profiler,
         input.approvedWatchFiring,
+        {
+          historyWithheld: reviewerContext.scopeHistoryWithheld === true,
+          holdOnDisclosureChange: attempt >= MAX_DISCLOSURE_RETRIES,
+        },
       );
     } catch (err) {
       if (!(err instanceof AnswerStoreError) || err.code !== "disclosure_changed") throw err;
-      if (attempt < 2) return this.reviewAndCommitFreshDisclosure(input, profiler, attempt + 1);
-      return this.holdOrDenyWithoutApproval(
-        input.taskId,
-        input.ownerId,
-        input.candidate,
-        {
-          ...review.review,
-          rationale:
-            "Workflow disclosures changed repeatedly during review, so explicit approval is required.",
-        },
-        this.now(),
-        false,
-        [],
-        input.approvalMode,
-      );
+      return this.reviewAndCommitFreshDisclosure(input, profiler, attempt + 1);
     }
   }
 
@@ -861,10 +840,11 @@ export class AnswerService {
     policyFamilyId?: string,
     profiler?: AnswerProfiler,
     approvedWatchFiring?: ApprovedWatchFiringContext,
+    release: ReleaseConditions = { historyWithheld: false, holdOnDisclosureChange: false },
   ): Promise<AnswerResponse> {
     const now = this.now();
     if (result.decision === "allow") {
-      return this.releaseIfPolicyCurrent(
+      return this.releaseAllowed(
         taskId,
         ownerId,
         candidate,
@@ -875,6 +855,7 @@ export class AnswerService {
         cumulativeDisclosure.existenceRevision,
         approvalMode,
         policyFamilyId,
+        release,
       );
     }
     if (result.decision === "deny") {
@@ -962,7 +943,7 @@ export class AnswerService {
     }
 
     if (latest.decision === "allow") {
-      return this.releaseIfPolicyCurrent(
+      return this.releaseAllowed(
         taskId,
         ownerId,
         current,
@@ -973,6 +954,7 @@ export class AnswerService {
         cumulativeDisclosure.existenceRevision,
         approvalMode,
         policyFamilyId,
+        release,
       );
     }
     if (latest.decision === "deny") {
@@ -1087,7 +1069,12 @@ export class AnswerService {
     );
   }
 
-  private async releaseIfPolicyCurrent(
+  /**
+   * Release a candidate whose exact text the reviewer allowed, unless what the
+   * reviewer was shown no longer supports an automatic release; then that same
+   * text is held.
+   */
+  private async releaseAllowed(
     taskId: string,
     ownerId: string,
     candidate: AnswerCandidate,
@@ -1096,9 +1083,26 @@ export class AnswerService {
     reduced: boolean,
     expectedDisclosureRevision: number,
     expectedExistenceDisclosureRevision: number,
-    approvalMode: "allow" | "never" = "allow",
-    policyFamilyId?: string,
+    approvalMode: "allow" | "never",
+    policyFamilyId: string | undefined,
+    conditions: ReleaseConditions,
   ): Promise<AnswerResponse> {
+    const hold = (rationale: string) =>
+      this.holdOrDenyWithoutApproval(
+        taskId,
+        ownerId,
+        candidate,
+        { ...review, fallbackCause: "policy_requires_review", rationale },
+        this.now(),
+        reduced,
+        reductions,
+        approvalMode,
+      );
+    if (conditions.historyWithheld) {
+      return hold(
+        "Earlier answers in this conversation used sources this agent can no longer read, so this answer could not be checked against everything already shared. Explicit approval is required.",
+      );
+    }
     // Named families are fenced by runFamilyIfRevision below. The file-backed
     // guard represents only the legacy/default family; applying it to a named
     // family would compare unrelated revision sequences.
@@ -1145,24 +1149,20 @@ export class AnswerService {
           )) ?? null)
         : await this.deps.policyStore.runIfRevision(review.policyRevision, operation);
     } catch (err) {
-      if (!(err instanceof AnswerStoreError) || err.code !== "policy_changed") throw err;
+      if (!(err instanceof AnswerStoreError)) throw err;
+      if (err.code === "disclosure_changed" && conditions.holdOnDisclosureChange) {
+        return hold(
+          "Workflow disclosures changed repeatedly during review, so explicit approval is required.",
+        );
+      }
+      if (err.code !== "policy_changed") throw err;
       released = null;
     }
     if (released) return released;
-    return this.holdOrDenyWithoutApproval(
-      taskId,
-      ownerId,
-      candidate,
-      {
-        ...review,
-        rationale: policyFamilyId
-          ? "The grant-selected policy changed during review, so explicit approval is required."
-          : "The policy changed during review, so explicit approval is required.",
-      },
-      this.now(),
-      reduced,
-      reductions,
-      approvalMode,
+    return hold(
+      policyFamilyId
+        ? "The grant-selected policy changed during review, so explicit approval is required."
+        : "The policy changed during review, so explicit approval is required.",
     );
   }
 
@@ -1564,8 +1564,23 @@ function unappliedReductionReview(review: PrivacyReviewRecord): PrivacyReviewRec
   };
 }
 
-/** Reductions applied to one answer before it is held for the user instead. */
-const MAX_REDUCTION_ROUNDS = 3;
+/** What, besides the reviewer's verdict, decides whether an allowed answer is released or held. */
+interface ReleaseConditions {
+  /** Earlier turns were kept from the reviewer because this caller may no longer read their sources. */
+  historyWithheld: boolean;
+  /** Hold instead of reviewing again when another release changed what the workflow has disclosed. */
+  holdOnDisclosureChange: boolean;
+}
+
+/** Reviews repeated because another release changed the workflow's disclosures, before holding. */
+const MAX_DISCLOSURE_RETRIES = 2;
+
+/**
+ * Reductions applied to one answer before it is held for the user instead. A
+ * reviewer may find one kind of detail per round, such as an address, then the
+ * links, then an amount, so the limit is above what a careful policy names.
+ */
+const MAX_REDUCTION_ROUNDS = 6;
 
 const MAX_REVIEW_HISTORY_CHARS = 80_000;
 const MAX_REVIEW_HISTORY_MESSAGES = 20;

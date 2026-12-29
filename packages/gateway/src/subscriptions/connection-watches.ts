@@ -2996,13 +2996,15 @@ export function lifecycleOf(
  * same access, collapses onto the turn already running instead of starting a
  * second one. The access is part of it because the task's answer was made
  * under that scope: after the connection's access changes, the same question
- * is a new one.
+ * is a new one. So is the approval mode: a question refused for want of an
+ * approval can be asked again with one allowed.
  */
 export function connectionFiringAnswerRequestId(input: {
   firingId: string;
   question: string;
   conversationId: string | undefined;
   authorizationDigest: string;
+  approvalMode: "allow" | "never";
 }): string {
   const digest = createHash("sha256")
     .update(
@@ -3011,6 +3013,7 @@ export function connectionFiringAnswerRequestId(input: {
         input.question,
         input.conversationId ?? null,
         input.authorizationDigest,
+        input.approvalMode,
       ]),
       "utf8",
     )

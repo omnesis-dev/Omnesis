@@ -30,6 +30,14 @@ import type {
 export const PRIVACY_REVIEWER_HEALTH_WINDOW_MS = 24 * 60 * 60 * 1_000;
 export const PRIVACY_REVIEWER_HEALTH_FAILURE_THRESHOLD = 3;
 
+/**
+ * Where the task's latest attempt starts in its audit log. A retry reuses the
+ * task, and what an earlier attempt drafted is not what this one did.
+ */
+const LATEST_ATTEMPT_SQL = `COALESCE((SELECT MAX(request.sequence)
+                 FROM answer_audit_events request
+                WHERE request.task_id = t.id AND request.event_type = 'external_request'), 0)`;
+
 interface ExchangeRow {
   id: string;
   workflow_id: string;
@@ -401,11 +409,13 @@ function readExchangeRows(
               (SELECT candidate.display_json
                  FROM answer_audit_events candidate
                 WHERE candidate.task_id = t.id AND candidate.event_type = 'candidate_generated'
+                  AND candidate.sequence > ${LATEST_ATTEMPT_SQL}
                 ORDER BY candidate.sequence DESC LIMIT 1) AS candidate_display_json,
               (SELECT payload.payload_json
                  FROM answer_audit_events candidate
                  JOIN answer_audit_payloads payload ON payload.id = candidate.payload_id
                 WHERE candidate.task_id = t.id AND candidate.event_type = 'candidate_generated'
+                  AND candidate.sequence > ${LATEST_ATTEMPT_SQL}
                 ORDER BY candidate.sequence DESC LIMIT 1) AS candidate_payload_json,
               (SELECT failed.display_json
                  FROM answer_audit_events failed
@@ -820,9 +830,7 @@ function toExchangePresentation(
     reductions:
       status === "released" || status === "released_with_reductions"
         ? parseStringArray(row.release_reductions_json)
-        : isPending
-          ? parseStringArray(row.approval_reductions_json)
-          : [],
+        : parseStringArray(row.approval_reductions_json),
     approval:
       row.approval_id && approvalStatus && row.approval_expires_at !== null
         ? {
