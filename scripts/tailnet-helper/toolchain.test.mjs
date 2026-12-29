@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   atLeast,
+  downloadFile,
   goArchiveFile,
   goArchiveKey,
   goEnv,
@@ -167,6 +168,30 @@ describe("downloading the pinned toolchain", () => {
     await expect(
       pinnedGo({ cacheDir: join(dir, "cache"), toolchain: pinned, key: null }),
     ).rejects.toThrow(/install Go 1\.27\.4 or newer/u);
+  });
+});
+
+describe("downloadFile", () => {
+  /** A stand-in for running curl, which ends with these exit codes in turn. */
+  const curl = (...codes) => vi.fn(() => ({ status: codes.shift() }));
+  const url = "https://example.com/go.tar.gz";
+
+  test("tries again when the connection is lost in the middle", async () => {
+    const run = curl(56, 18, 0);
+    await downloadFile(url, join(dir, "go"), run);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  test("gives up after three broken transfers", async () => {
+    const run = curl(56, 56, 56, 0);
+    await expect(downloadFile(url, join(dir, "go"), run)).rejects.toThrow("curl exited 56");
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  test("does not repeat a download the server refused", async () => {
+    const run = curl(22, 0);
+    await expect(downloadFile(url, join(dir, "go"), run)).rejects.toThrow("curl exited 22");
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 
