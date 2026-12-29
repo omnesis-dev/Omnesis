@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { selectedDesktopDirectory } from "./generation.js";
@@ -103,5 +104,17 @@ describe("library location", () => {
     await expect(resolveDesktopLibraryParent(join(root, "missing"))).rejects.toThrow("connected");
     mkdirSync(join(disk, "Omnesis Library"));
     await expect(resolveDesktopLibraryParent(disk)).rejects.toThrow("already has");
+  });
+
+  it.runIf(process.platform === "win32")("refuses a folder its access list protects", async () => {
+    execFileSync("icacls", [disk, "/deny", `${userInfo().username}:(AD,WD)`]);
+    await expect(resolveDesktopLibraryParent(disk)).rejects.toThrow("you can write to");
+    execFileSync("icacls", [disk, "/remove:d", userInfo().username]);
+    await expect(resolveDesktopLibraryParent(disk)).resolves.toBe(disk);
+  });
+
+  it("leaves nothing behind in a folder it looked at", async () => {
+    await resolveDesktopLibraryParent(disk);
+    expect(readdirSync(disk)).toEqual([]);
   });
 });

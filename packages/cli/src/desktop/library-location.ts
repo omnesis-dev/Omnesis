@@ -8,16 +8,19 @@ import {
   constants,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   realpath,
   rename,
   rm,
+  rmdir,
   statfs,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { describeWindowsVolume, secureWindowsPrivatePathSync } from "@omnesis/platform";
 import { unregisterDesktopBackgroundService } from "./background-service.js";
+import { desktopObstacle } from "./failure-reason.js";
 import {
   DesktopLibraryFolderError,
   desktopProfileForGeneration,
@@ -97,7 +100,20 @@ export async function resolveDesktopLibraryParent(chosen: string): Promise<strin
   if (existsSync(join(folder, WRAPPER))) {
     throw refused("That folder already has an Omnesis library. Choose another one.");
   }
+  await tryNewFolder(folder);
   return folder;
+}
+
+/** Windows says that a folder can be written to whatever its access list forbids, so this tries it. */
+async function tryNewFolder(parent: string): Promise<void> {
+  try {
+    await rmdir(await mkdtemp(join(parent, ".omnesis-")));
+  } catch (error) {
+    const full = desktopObstacle(error) === "full";
+    throw refused(
+      full ? "That disk is full. Choose another folder." : "Choose a folder you can write to.",
+    );
+  }
 }
 
 /**
