@@ -6,6 +6,7 @@ import { z } from "zod";
 import { observeSessionForAnswerProfile, type AnswerProfiler } from "./answer-profile.js";
 import {
   answerCitationReductionSchema,
+  applyCitationReductions,
   MAX_ANSWER_CITATIONS,
   type AnswerCitationReduction,
 } from "./answer-citations.js";
@@ -15,7 +16,7 @@ import type {
   RateLimitPatience,
   ToolResult,
 } from "@omnesis/core";
-import type { PrivacyFinding } from "@omnesis/types/privacy";
+import type { AnswerCitation, PrivacyFinding } from "@omnesis/types/privacy";
 
 export const MAX_PRIVACY_REVIEW_OUTPUT_BYTES = 256 * 1024;
 export const MAX_PRIVACY_FINDING_DESCRIPTION_CHARACTERS = 2_000;
@@ -116,10 +117,15 @@ export interface PrivacyReviewSubmissionRun {
   invalidReason: string | null;
 }
 
+interface ReviewedCandidate {
+  answer: string;
+  citations: readonly AnswerCitation[];
+}
+
 interface SubmissionState {
   rawModelOutput: string | null;
   parsedModelOutput: ValidatedReviewerOutput | null;
-  /** A well-formed review whose findings contradict its decision, sent back once. */
+  /** A well-formed review that contradicts itself or the candidate, sent back once. */
   contradictory: ValidatedReviewerOutput | null;
   invalidReason: string | null;
 }
@@ -137,8 +143,8 @@ export async function runPrivacyReviewSubmission(
   sessionId: string,
   systemPrompt: string,
   payload: string,
-  signal?: AbortSignal,
-  options?: {
+  signal: AbortSignal | undefined,
+  options: {
     /**
      * Profiling sink for the MCP Answer `profiling` flag. Records the
      * reviewer's per-request LLM timings and its (trivial, in-process)
@@ -147,8 +153,8 @@ export async function runPrivacyReviewSubmission(
     profiler?: AnswerProfiler;
     /** How long the review may wait out a provider rate limit; absent keeps the default. */
     rateLimitPatience?: RateLimitPatience;
-    /** How many candidate citations the envelope carries; absent means none. */
-    citationCount?: number;
+    /** The candidate the envelope carries. */
+    candidate: ReviewedCandidate;
   },
 ): Promise<PrivacyReviewSubmissionRun> {
   const state: SubmissionState = {
@@ -160,14 +166,14 @@ export async function runPrivacyReviewSubmission(
   const session = new AgentSession({
     sessionId,
     backend,
-    tools: [makeSubmissionTool(state, options?.citationCount ?? 0)],
+    tools: [makeSubmissionTool(state, options.candidate)],
     systemPrompt,
-    ...(options?.rateLimitPatience ? { rateLimitPatience: options.rateLimitPatience } : {}),
+    ...(options.rateLimitPatience ? { rateLimitPatience: options.rateLimitPatience } : {}),
   });
   let outputBytes = 0;
   let outputLimitExceeded = false;
   let textOutput = "";
-  const stopProfilingObservation = options?.profiler
+  const stopProfilingObservation = options.profiler
     ? observeSessionForAnswerProfile(
         (subscriber) => session.subscribe(subscriber),
         options.profiler,
@@ -187,7 +193,7 @@ export async function runPrivacyReviewSubmission(
   let terminal: AgentMessageEndEvent | null = null;
   try {
     try {
-      const profiler = options?.profiler;
+      const profiler = options.profiler;
       terminal = await session.send(payload, {
         signal,
         ...(profiler ? { llmProbe: (timing) => profiler.recordLlmCall("reviewer", timing) } : {}),
@@ -224,8 +230,8 @@ export async function runPrivacyReviewSubmission(
   return state;
 }
 
-function makeSubmissionTool(state: SubmissionState, citationCount: number): ToolHandle {
-  const schema = reviewerOutputSchema(citationCount);
+function makeSubmissionTool(state: SubmissionState, candidate: ReviewedCandidate): ToolHandle {
+  const schema = reviewerOutputSchema(candidate.citations.length);
   return {
     name: "submit_privacy_review",
     description:
@@ -267,7 +273,9 @@ function makeSubmissionTool(state: SubmissionState, citationCount: number): Tool
         };
       }
 
-      const contradiction = state.contradictory ? null : contradictionOf(validated.data);
+      const contradiction = state.contradictory
+        ? null
+        : (contradictionOf(validated.data) ?? emptyReductionOf(validated.data, candidate));
       if (contradiction) {
         state.contradictory = validated.data;
         state.invalidReason = contradiction;
@@ -309,6 +317,22 @@ function contradictionOf(output: ValidatedReviewerOutput): string | null {
   return decision === "reduce"
     ? `The decision is "reduce" but a finding is marked "${stricter.disposition}". Mark a detail your reduction removes "reduce"; if the detail is still in the reduced answer or its citations, choose "ask" or "deny" instead.`
     : `The decision is "allow" but a finding is marked "${stricter.disposition}". Findings describe the candidate exactly as given: drop one about a detail that is not in it; if the detail is there, choose the decision that finding calls for.`;
+}
+
+/**
+ * Why a "reduce" removes nothing from the candidate, or null when it does. A
+ * reviewer of an already reduced answer may ask again for what is gone, which
+ * would hold or refuse an answer that no longer contains it.
+ */
+function emptyReductionOf(
+  output: ValidatedReviewerOutput,
+  candidate: ReviewedCandidate,
+): string | null {
+  if (output.decision !== "reduce") return null;
+  if (output.reducedAnswer !== undefined && output.reducedAnswer !== candidate.answer) return null;
+  const kept = applyCitationReductions(candidate.citations, output.citationReductions ?? []);
+  if (JSON.stringify(kept) !== JSON.stringify(candidate.citations)) return null;
+  return 'The decision is "reduce" but the reduction changes nothing: the text is the same and every citation field it withholds is already absent. If a restricted detail is still there, return the answer without it or withhold the field that carries it, or choose "ask" or "deny"; if none is, choose "allow".';
 }
 
 function serializeArguments(args: unknown): string | null {

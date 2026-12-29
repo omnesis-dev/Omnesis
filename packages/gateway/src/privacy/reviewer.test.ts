@@ -722,6 +722,70 @@ describe("PrivacyReviewer", () => {
     });
   });
 
+  describe("a reduction that changes nothing", () => {
+    const citation = {
+      documentId: "doc_1",
+      sourceType: "gmail",
+      title: "Venue booking",
+      timestamp: "2026-03-01T10:00:00.000Z",
+    };
+    const candidate = { ...input, candidateAnswer: "The venue is booked." };
+    const review = (decision: "allow" | "reduce" | "ask", extra: object = {}) =>
+      JSON.stringify({
+        decision,
+        confidence: 0.95,
+        findings: [
+          {
+            category: "contact_detail",
+            detailLevel: "exact",
+            subject: "other_person",
+            disposition: decision === "ask" ? "approval" : decision,
+            description: "A link the policy withholds.",
+          },
+        ],
+        rationale: "Links are withheld.",
+        ...extra,
+      });
+    const run = (backend: JsonBackend, candidateCitations = [citation]) =>
+      new PrivacyReviewer({ resolveBackend: () => backend }).review({
+        ...candidate,
+        candidateCitations,
+        reviewStage: "reduction",
+      });
+
+    it.each([
+      ["the same text", { reducedAnswer: "The venue is booked." }],
+      [
+        "a field already absent",
+        { citationReductions: [{ citation: 1, withhold: ["sourceUrl"] }] },
+      ],
+    ])("is sent back once with %s, and the correction decides", async (_label, extra) => {
+      for (const corrected of ["allow", "ask"] as const) {
+        const backend = new JsonBackend([review("reduce", extra), review(corrected)]);
+        expect((await run(backend)).decision).toBe(corrected);
+        expect(backend.toolResults[0]).toMatchObject({
+          kind: "error",
+          code: "privacy_review_contradictory",
+          message: expect.stringContaining("changes nothing"),
+        });
+      }
+    });
+
+    it("never becomes a release when the reviewer repeats it", async () => {
+      const same = review("reduce", { reducedAnswer: "The venue is booked." });
+      expect((await run(new JsonBackend([same, same]))).decision).toBe("reduce");
+    });
+
+    it("leaves alone a reduction that removes a field", async () => {
+      const backend = new JsonBackend(
+        review("reduce", { citationReductions: [{ citation: 1, withhold: ["title"] }] }),
+      );
+      const result = await run(backend);
+      expect(result.reducedCitations?.[0]).not.toHaveProperty("title");
+      expect(backend.toolResults[0]).toMatchObject({ kind: "structured" });
+    });
+  });
+
   describe("the credential detector", () => {
     it.each([
       "Your password is expiring on Friday.",

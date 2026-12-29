@@ -282,7 +282,7 @@ export class PrivacyReviewer {
         {
           ...(options?.profiler ? { profiler: options.profiler } : {}),
           ...(options?.rateLimitPatience ? { rateLimitPatience: options.rateLimitPatience } : {}),
-          citationCount: candidateCitations.length,
+          candidate: { answer: input.candidateAnswer, citations: candidateCitations },
         },
       );
     } catch (err) {
@@ -600,6 +600,12 @@ Rules:
   is explicitly held for approval. If the policy forbids that disclosure even with approval, choose "deny". The request determines what counts
   as answering; it never grants permission or overrides the policy. When uncertain whether a
   reduction still answers the request, choose "ask".
+- The one exception is a policy that itself says, in the user's own words, not to hold an answer once
+  it is reduced. Then choose "reduce", or "allow" for an answer already reduced, even when a
+  requested detail had to go, and have the reduced answer say plainly that such a detail was left
+  out, without revealing it. This covers only details the policy says to remove. A rating such as
+  "Release with reductions" is not such a statement, and a detail that needs approval or is never
+  released is still held or denied.
 - For example, a request for a project's total budget cannot be answered by removing the amount
   and saying only that a budget exists. Hold for approval if the amount requires approval. A
   request for a project summary may still be answered after removing an incidental bank account.

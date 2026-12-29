@@ -983,7 +983,7 @@ describe("an answer whose earlier turns the caller can no longer read", () => {
         get: async () => policyDocument,
         getFamily: async () => policyDocument,
         runIfRevision: async (_revision, operation) => operation(),
-        runFamilyIfRevision: async (_family, _revision, operation) => operation(),
+        runFamilyIfRevision: async (_family, _revision, operation) => operation(policyDocument),
       },
       now: () => 500,
     });
