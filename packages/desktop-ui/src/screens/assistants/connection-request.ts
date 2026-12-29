@@ -24,7 +24,6 @@ const envelope = z.looseObject({
     clientName: z.string(),
     redirectOrigin: z.string().nullish(),
     userCode: z.string().nullish(),
-    resource: z.string(),
     expiresAt: z.number(),
     requiresAnswer: z.boolean().nullish(),
   }),
@@ -92,11 +91,6 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
     if (request.approvalId !== this.item.request.id) throw new NoLongerWaiting("answered");
     if (request.status !== "pending" || request.expiresAt <= Date.now()) {
       throw new NoLongerWaiting("answered");
-    }
-    if (!access.resources.some(({ resource }) => resource === request.resource)) {
-      throw new OwnerMessage(
-        "This request was meant for another address. Start connecting again in your assistant.",
-      );
     }
     return { found, access };
   }
