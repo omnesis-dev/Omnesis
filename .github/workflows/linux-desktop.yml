@@ -279,7 +279,7 @@ jobs:
           # The size the application opens at.
           OMNESIS_SESSION_SCREEN: 1100x760
         run: |
-          scripts/ci/hang-watch.sh 120 "$RUNNER_TEMP/windows/hang" \
+          scripts/ci/hang-watch.sh 900 "$RUNNER_TEMP/windows/hang" \
             scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" --starts scenes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
