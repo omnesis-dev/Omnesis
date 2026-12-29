@@ -857,7 +857,12 @@ must name a record needing review in `targets` or follow a successful action
 that cites the read version in this run, such as a task, a fact, a page
 proposal or a saved claim. For a proposed or applied task change, only new
 document links and quoted evidence count toward maintenance reviews. Other
-records in the batch remain leads for finding related tasks. A source assigned to an outstanding joint
+records in the batch remain leads for finding related tasks. A proposal counts
+when it creates a candidate. Saving or editing a page counts sources cited by
+new or changed claims, including repairs to an evidence version. Looking up
+an existing candidate or carrying forward an unchanged claim gives no credit.
+An edit to a dated entry counts added links and evidence checked on that call.
+A source assigned to an outstanding joint
 organization decision can settle before the joint action. In other cases
 the worker asks the agent to act on the source or reconsider the label
 before settlement. A matching action

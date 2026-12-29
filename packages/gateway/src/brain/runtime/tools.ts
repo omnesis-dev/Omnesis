@@ -3447,10 +3447,16 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const existed = await writeGate.updateTemporalAnnotation(a.annotationId, patch, clock());
       if (!existed) return notFound("temporal annotation", a.annotationId);
       log.info(`Brain run ${runId} updated temporal annotation ${a.annotationId}`);
-      recordSourceUse(ctx)?.([
-        ...(patch.documentIds ?? []),
-        ...(patch.evidence ?? []).map((atom) => atom.docId),
-      ]);
+      const record = recordSourceUse(ctx);
+      if (record) {
+        // A replacement list can repeat every old link. Only a new link or
+        // evidence checked on this call demonstrates use in this review.
+        const previous = new Set(standing.documentIds);
+        record([
+          ...(patch.documentIds ?? []).filter((id) => !previous.has(id)),
+          ...(patch.evidence ?? []).map((atom) => atom.docId),
+        ]);
+      }
       return ok("temporal_annotation.updated", { annotationId: a.annotationId });
     },
   };

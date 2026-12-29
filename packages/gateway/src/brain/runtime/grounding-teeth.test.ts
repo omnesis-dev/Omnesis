@@ -591,6 +591,31 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     expect(verifier.calls).toEqual([]);
   });
 
+  test("temporal link edits credit additions and freshly checked evidence", async () => {
+    const original = insertDoc(db, "original", TIX_QUOTE);
+    const extra = insertDoc(db, "change", "A reminder of the expiry date.");
+    const evidence = { docId: original, quote: TIX_QUOTE };
+    const tools = buildTools();
+    const added = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ documentIds: [original], evidence }),
+        CTX,
+      ),
+    );
+    const update = async (patch: Record<string, unknown>) => {
+      const used: string[] = [];
+      const response = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId: added.data.id, ...patch },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      );
+      expect(structured(response).resultType).toBe("temporal_annotation.updated");
+      return used;
+    };
+    expect(await update({ documentIds: [original, extra] })).toEqual([extra]);
+    expect(await update({ documentIds: [extra, original] })).toEqual([]);
+    expect(await update({ documentIds: [extra, original], evidence })).toEqual([original]);
+  });
+
   test("temporal_annotation_update without evidence never consults the verifier", async () => {
     const verifier = fakeVerifier("neutral");
     const tools = buildTools({ getEntailmentVerifier: async () => verifier });

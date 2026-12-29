@@ -14,6 +14,7 @@ import { KnowledgeEngine } from "./engine.js";
 import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
 import { FrontierEditingReceipts } from "./frontier-editing-receipts.js";
 import { createKnowledgeTables } from "./schema.js";
+import { registerKnowledgeEvidence, saveKnowledgeNode } from "./storage.js";
 import { recordSourceUse, usedPageSources } from "./source-use.js";
 import { KnowledgeService } from "./service.js";
 import { buildKnowledgeTools } from "./tools.js";
@@ -113,6 +114,7 @@ function fixture(
     sourceFence: createBrainSourceFence(db, () => options.excluded ?? []),
   });
   const tools = guard.wrap([
+    ...(options.extraTools ?? []),
     ...definitions.map(([name, invoke]) => ({
       name,
       mutates: name === "knowledge_propose_page",
@@ -120,7 +122,6 @@ function fixture(
       schema: z.unknown(),
       invoke,
     })),
-    ...(options.extraTools ?? []),
   ]);
   return {
     settled,
@@ -129,9 +130,10 @@ function fixture(
       tools.find((t) => t.name === name)!.invoke(args, { ...context, ...delivery }),
   };
 }
-it("accepts the sources of a saved wiki edit even though the tool omits its markdown", async () => {
+function pageFixture() {
   createBriefsStorageTables(db);
   createKnowledgeWorkTables(db);
+  db.exec("INSERT INTO documents VALUES('other','Registration opens at noon.','v2')");
   const service = new KnowledgeService({
     db,
     log: createLogger("knowledge-edit-test"),
@@ -140,6 +142,66 @@ it("accepts the sources of a saved wiki edit even though the tool omits its mark
     writeGate: directKnowledgeGate(db),
     tasksEnabled: () => true,
   });
+  const read = async (runId = "run") => {
+    const run = fixture({ truncated: false, extraTools: buildKnowledgeTools(service, { runId }) });
+    await run.invoke("knowledge_next_frontier");
+    return run;
+  };
+  return { service, read };
+}
+it("credits a page proposal only in the run that created it", async () => {
+  const { read } = pageFixture();
+  const propose = async (runId: string, evidenceVersions: Record<string, string>) => {
+    const { invoke } = await read(runId);
+    await invoke("knowledge_list", { kind: "wiki" });
+    await invoke("knowledge_candidates");
+    const result = await invoke("knowledge_propose_page", {
+      identityKey: "workshop",
+      title: "Workshop",
+      scope: "Workshop requirements",
+      evidenceVersions,
+    });
+    expect(result).toMatchObject({ kind: "structured", data: { evidenceIds: ["doc"] } });
+    return invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+  };
+  expect(await propose("first", { doc: "v1" })).toMatchObject({ kind: "structured" });
+  expect(await propose("second", { other: "v2" })).toMatchObject({ code: "source_use_required" });
+  expect(await propose("third", { doc: "v1" })).toMatchObject({ code: "source_use_required" });
+});
+it.each(["knowledge_save", "knowledge_edit"])(
+  "%s leaves an untouched claim's source review open",
+  async (tool) => {
+    const { service, read } = pageFixture();
+    const node = {
+      id: "workshop",
+      title: "Workshop requirements",
+      kind: "wiki" as const,
+      markdown:
+        '<claim id="c" refs="source:doc">A complete source body.</claim>\n<claim id="r" refs="source:other">Registration opens.</claim>',
+      inputVersions: { "source:doc": "v1", "source:other": "v2" },
+    };
+    await service.save({ ...node, expectedRevision: 0 });
+    const { invoke } = await read();
+    await invoke("knowledge_fetch", { id: node.id, editing: true });
+    const edit = {
+      op: "replace_text",
+      old: "Registration opens.",
+      new: "Registration opens at noon.",
+    };
+    const change =
+      tool === "knowledge_save"
+        ? { ...node, expectedRevision: 1 }
+        : { id: node.id, edits: [edit], inputVersions: node.inputVersions };
+    const result = await invoke(tool, { node: change });
+    expect(result).toMatchObject({ kind: "structured", data: { node: { revision: 2 } } });
+    expect(result).not.toHaveProperty("data.pendingDiscovery");
+    expect(
+      await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+    ).toMatchObject({ code: "source_use_required" });
+  },
+);
+it("accepts the sources of a saved wiki edit even though the tool omits its markdown", async () => {
+  const { service, read } = pageFixture();
   await service.save({
     id: "workshop",
     title: "Workshop requirements",
@@ -148,13 +210,7 @@ it("accepts the sources of a saved wiki edit even though the tool omits its mark
     markdown: '<claim id="c" refs="source:doc">A complete source body.</claim>',
     inputVersions: { "source:doc": "v1" },
   });
-  const { invoke, settled } = fixture({
-    truncated: false,
-    extraTools: buildKnowledgeTools(service, { runId: "run" }).filter((t) =>
-      ["knowledge_fetch", "knowledge_edit"].includes(t.name),
-    ),
-  });
-  await invoke("knowledge_next_frontier");
+  const { invoke, settled } = await read();
   expect(await invoke("knowledge_fetch", { id: "workshop", editing: true })).toMatchObject({
     kind: "structured",
   });
@@ -505,12 +561,32 @@ it("ignores unrelated writes, including plausible evidence in a tool response", 
   ).toMatchObject({ code: "source_use_required" });
   expect(settled).not.toHaveBeenCalled();
 });
-it("counts only source references in actual claims", () => {
-  expect(
-    usedPageSources('<claim id="c" refs="source:x source:y#evidence:part">source:spurious</claim>'),
-  ).toEqual(["x", "y"]);
-  expect(usedPageSources('<claim id="c" refs="source:x">broken')).toEqual([]);
-  expect(usedPageSources("source:mention")).toEqual([]);
+it("credits quoted originals and version repairs only on the matching revision", () => {
+  db.exec("INSERT INTO documents VALUES('other','Registration opens at noon.','v1')");
+  const evidence = registerKnowledgeEvidence(
+    db,
+    { documentId: "doc", contentHash: "v1", quote: "complete source body" },
+    10,
+  );
+  const ref = "source:doc#evidence:" + evidence.id;
+  const node = {
+    id: "workshop",
+    title: "Workshop",
+    kind: "wiki" as const,
+    markdown: `<claim id="c" refs="${ref}">source:spurious</claim>\n<claim id="r" refs="source:other">Registration opens.</claim>`,
+  };
+  const save = (expectedRevision: number, version: string) =>
+    saveKnowledgeNode(
+      db,
+      { ...node, expectedRevision, inputVersions: { [ref]: "v1", "source:other": version } },
+      10 + expectedRevision,
+    );
+  const first = save(0, "v1");
+  expect(usedPageSources(db, first.node).sort()).toEqual(["doc", "other"]);
+  db.exec("UPDATE documents SET content_hash='v2' WHERE id='other'");
+  const second = save(1, "v2");
+  expect(usedPageSources(db, first.node)).toEqual([]);
+  expect(usedPageSources(db, second.node)).toEqual(["other"]);
 });
 
 function fetched(content: string): ToolResult {

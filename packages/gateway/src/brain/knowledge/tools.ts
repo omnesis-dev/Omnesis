@@ -845,7 +845,7 @@ export function buildKnowledgeTools(
       ? (getKnowledgeNode(service.deps.db, input.node.id)?.markdown.length ?? 0)
       : 0;
     const result = await saveNode(input, signal);
-    record?.(usedPageSources(result.node.markdown));
+    record?.(usedPageSources(service.deps.db, result.node));
     if (page)
       wikiWrites.info(
         `Wiki write via knowledge_save on ${result.node.id}: r${input.node.expectedRevision}→r${result.node.revision}, ${before}→${input.node.markdown.length} chars`,
@@ -890,7 +890,7 @@ export function buildKnowledgeTools(
         },
         signal,
       );
-      record?.(usedPageSources(saved.node.markdown));
+      record?.(usedPageSources(service.deps.db, saved.node));
       const { markdown: _markdown, plainText: _plainText, ...node } = saved.node;
       wikiWrites.info(
         `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${base.revision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
@@ -1252,15 +1252,17 @@ export function buildKnowledgeTools(
         assertKnowledgeCandidateEvidenceIds(Object.keys(input.evidenceVersions));
         const expectedInventoryRevision = publicationReads.assertInspected();
         const fence = runFence;
+        const id = `candidate_${randomUUID()}`;
         const result = await service.deps.writeGate["knowledge.proposeCandidate"](
-          { id: `candidate_${randomUUID()}`, ...input, expectedInventoryRevision },
+          { id, ...input, expectedInventoryRevision },
           service.deps.clock(),
           fence,
           context.sourceFence?.entries(),
         );
         checkCandidateResult(result.id);
         publicationReads.acceptProposal(result.id, result.creationInventoryRevision);
-        if (result.status !== "dismissed") record?.(result.evidenceIds);
+        // A matching identity returns the existing candidate without writing.
+        if (result.id === id) record?.(result.evidenceIds);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])
           : result;

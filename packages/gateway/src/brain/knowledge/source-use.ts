@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { parseClaimMarkup } from "./claims.js";
+import type { KnowledgeNode } from "./types.js";
 import type { ToolContext } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
+import type Database from "better-sqlite3";
 
 const ids = z.array(z.string());
 const report = Symbol("knowledge-source-use");
@@ -22,13 +23,26 @@ export function recordSourceUse(context?: ToolContext): RecordSourceUse | undefi
   return (context as Invocation | undefined)?.[report];
 }
 
-export function usedPageSources(markdown: string): string[] {
+/** The writer's claim diff includes version-only repairs. Join it to the
+ * same revision's live dependencies so retained claims and removals earn
+ * no receipt, and a concurrent revision cannot lend us its sources. */
+export function usedPageSources(
+  db: Database.Database,
+  node: Pick<KnowledgeNode, "id" | "revision">,
+): string[] {
   try {
-    return parseClaimMarkup(markdown).claims.flatMap((c) =>
-      c.refs.filter((r) => r.kind === "source").map((r) => r.id),
-    );
+    return db
+      .prepare<[string, number], { id: string }>(
+        `SELECT DISTINCT d.target_id AS id FROM knowledge_revisions r
+         JOIN knowledge_nodes n ON n.id=r.node_id AND n.revision=r.revision
+         CROSS JOIN json_each(r.diff_json, '$.changedClaimIds') c
+         CROSS JOIN knowledge_dependencies d ON d.node_id=r.node_id AND d.claim_id=c.value
+         WHERE r.node_id=? AND r.revision=? AND d.target_kind='source'`,
+      )
+      .all(node.id, node.revision)
+      .map((row) => row.id);
   } catch {
-    // A damaged legacy claim must not turn a committed write into a retry.
+    // An unavailable receipt must not turn a committed write into a retry.
     return [];
   }
 }
