@@ -98,16 +98,18 @@ function expectGone(places) {
 }
 
 /**
- * Quits the application, opens it again a moment later and gives the exit code of quitting. The
- * window goes away once the application is ending, so the new start cannot come before that.
+ * Quits the application, opens it again and gives the exit code of quitting. The new start comes
+ * `pause` milliseconds after the window went, or `latest` after quitting was asked for: a program
+ * needs a moment to ask, and one that asks at the same time can come first.
  */
-const quitAndOpen = (program, id, pause) =>
+const quitAndOpen = (program, id, { pause, latest }) =>
   powershell(
     [
       `$running = Get-Process -Id ${id}`,
       `$quit = Start-Process -FilePath '${program}' -ArgumentList '--quit' -PassThru`,
       "$null = $quit.Handle",
-      "while (-not $running.HasExited) { $running.Refresh(); if ($running.MainWindowHandle -eq 0) { break }; Start-Sleep -Milliseconds 5 }",
+      "$asked = [Diagnostics.Stopwatch]::StartNew()",
+      `while (-not $running.HasExited -and $asked.ElapsedMilliseconds -lt ${latest}) { $running.Refresh(); if ($running.MainWindowHandle -eq 0) { break }; Start-Sleep -Milliseconds 5 }`,
       `Start-Sleep -Milliseconds ${pause}`,
       "$ends = if ($running.HasExited) { 'after its end' } else { 'while it ended' }",
       `Start-Process -FilePath '${program}'`,
@@ -118,12 +120,15 @@ const quitAndOpen = (program, id, pause) =>
 
 /** An owner who opens the application right after quitting it finds it open, however far its end had come. */
 async function reopenAtOnce(folder) {
-  for (const pause of [0, 50, 100, 150, 200, 300, 2000]) {
+  const rounds = [0, 50, 100, 150, 200, 300, 2000].map((pause) => ({ pause, latest: 30_000 }));
+  // Sooner than a busy application may have started to end.
+  rounds.unshift({ pause: 0, latest: 500 });
+  for (const round of rounds) {
     const running = await openedWindow(folder);
-    const [code, ...when] = quitAndOpen(join(folder, SHELL_PROGRAM), running, pause).split(" ");
+    const [code, ...when] = quitAndOpen(join(folder, SHELL_PROGRAM), running, round).split(" ");
     if (code !== "10") throw new Error(`Quitting the open application ended with ${code}`);
     if ((await openedWindow(folder)) === running) throw new Error("The application did not quit");
-    process.stdout.write(`Opened again ${pause} ms after the window went, ${when.join(" ")}\n`);
+    process.stdout.write(`Opened again ${round.pause} ms later, ${when.join(" ")}\n`);
   }
 }
 

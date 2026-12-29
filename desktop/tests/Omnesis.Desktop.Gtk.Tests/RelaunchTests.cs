@@ -34,6 +34,13 @@ public sealed class RelaunchTests : IDisposable
         until [ -s "$0/microphone" ]; do sleep 0.1; done
         """;
 
+    // Never answers when it is asked to quit, so the application waits a while before it ends.
+    private const string QuitsSlowly = """
+        read -r hello
+        printf '%s\n' "$hello" >> "$0/hellos"
+        cat > /dev/null
+        """;
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
     private readonly string folder = Directory.CreateTempSubdirectory("omnesis-relaunch-").FullName;
 
@@ -58,6 +65,38 @@ public sealed class RelaunchTests : IDisposable
             string[] hellos = await Hellos(2);
             Assert.All(hellos, hello => Assert.Equal(hidden, IsHidden(hello)));
             Assert.Equal(program, File.ResolveLinkTarget(image, false)!.FullName);
+        }
+        finally
+        {
+            running.Kill(entireProcessTree: true);
+            await running.WaitForExitAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpensAgainOnlyWhenTheOwnerOpensItAfterQuitting(bool opened)
+    {
+        string program = Install();
+        using Process running = Process.Start(StartOf(program, QuitsSlowly))!;
+        try
+        {
+            await Hellos(1);
+            string[] quit = ["call", "--session", "--dest", Program.AppId, "--object-path", $"/{Program.AppId.Replace('.', '/')}", "--method", "org.gtk.Actions.Activate", "quit", "[]", "{}"];
+            using (Process asking = Process.Start("gdbus", quit)) await asking.WaitForExitAsync();
+            if (opened)
+            {
+                using Process opening = Process.Start(StartOf(program, QuitsSlowly))!;
+                await opening.WaitForExitAsync().WaitAsync(Patience);
+                await Hellos(2);
+                Assert.False(running.HasExited);
+            }
+            else
+            {
+                await running.WaitForExitAsync().WaitAsync(Patience);
+                Assert.Single(await Hellos(1));
+            }
         }
         finally
         {

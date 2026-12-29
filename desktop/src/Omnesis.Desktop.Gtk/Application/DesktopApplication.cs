@@ -39,6 +39,9 @@ internal sealed class DesktopApplication
     private bool shownBefore;
     private bool leaving;
 
+    // Set from the moment the owner asks to quit, which nothing takes back.
+    private bool quitting;
+
     public DesktopApplication(bool startsHidden)
     {
         this.startsHidden = startsHidden;
@@ -97,8 +100,8 @@ internal sealed class DesktopApplication
     public async void Leave(bool startAgain)
     {
         if (leaving) return;
-        leaving = true;
-        if (startAgain) NextStart = window is { IsShown: true } ? [] : [HostCalls.AutostartArgument];
+        leaving = quitting = true;
+        if (startAgain) NextStart ??= window is { IsShown: true } ? [] : [HostCalls.AutostartArgument];
         window?.Leave();
         if (process is { } running) await running.Stop(StopPatience);
         Toolkit.Quit();
@@ -117,7 +120,7 @@ internal sealed class DesktopApplication
     /// <summary>The owner opened the application, also while it was still finishing.</summary>
     private void Open()
     {
-        if (leaving) NextStart = [];
+        if (quitting) NextStart = [];
         else Present();
     }
 
@@ -293,6 +296,8 @@ internal sealed class DesktopApplication
             return;
         }
 
+        if (quitting) return;
+        quitting = true;
         // The shared code may have something to finish. One that does not answer cannot stop the owner.
         Send(app => app.Command(AppCommand.Quit));
         MainLoop.After(QuitPatience, () => Leave(startAgain: false));

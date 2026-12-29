@@ -33,6 +33,9 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     private UiConnection? connection;
     private bool leaving;
 
+    // Set from the moment the owner asks to quit, which nothing takes back.
+    private bool quitting;
+
     /// <summary>Whether to start the application again once this one has ended.</summary>
     public bool StartsAgain { get; private set; }
 
@@ -73,9 +76,8 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     public async void Leave(bool startAgain)
     {
         if (leaving) return;
-        leaving = true;
-        StartsAgain = startAgain;
-        StaysHidden = !window.IsShown;
+        leaving = quitting = true;
+        if (!StartsAgain) (StartsAgain, StaysHidden) = (startAgain, !window.IsShown);
         window.Leave();
         tray.Dispose();
         if (process is { } running) await running.Stop(StopPatience);
@@ -92,6 +94,8 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
             return;
         }
 
+        if (quitting) return;
+        quitting = true;
         // The shared code may have something to finish. One that does not answer cannot stop the owner.
         Send(app => app.Command(AppCommand.Quit));
         Kit.After(QuitPatience, () => Leave(startAgain: false));
@@ -120,11 +124,11 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
     {
         bool quits = again && activation.Data is ILaunchActivatedEventArgs { Arguments: var words } && words.Contains(Program.QuitArgument, StringComparison.Ordinal);
         // The owner opened the application while it was still finishing.
-        if (leaving && !quits) (StartsAgain, StaysHidden) = (true, false);
+        if (quitting && !quits) (StartsAgain, StaysHidden) = (true, false);
 
         // The start that asked to quit waits for the end instead.
         if (again && !quits) Program.SayHeard();
-        if (leaving) return;
+        if (quitting) return;
 
         switch (activation.Data)
         {
