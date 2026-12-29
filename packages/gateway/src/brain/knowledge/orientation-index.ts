@@ -3,6 +3,16 @@
 
 import type Database from "better-sqlite3";
 
+// A bounded time sample should not be filled with cancelled plans or
+// history. Keep the partial predicate fixed across upgrades. The renderer
+// separately checks its supported kinds and the current original.
+export const activeSlot = `status='active' AND modality IN ('scheduled','asserted') AND kind<>'episode'`;
+
+export function createOrientationSlotIndex(db: Database.Database): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS knowledge_brief_slots
+    ON document_temporal_projections(start_ms,end_exclusive_ms) WHERE ${activeSlot}`);
+}
+
 // Keep the exact predicate in the index and the bounded read. A stale page
 // may have an independently verified claim. Skip malformed legacy rows.
 export const availableWiki = `kind='wiki' AND CASE

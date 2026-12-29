@@ -178,6 +178,8 @@ describe("the keyed migration list", () => {
         DROP INDEX knowledge_source_support;
         DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-brief-pages';
         DROP INDEX knowledge_brief_pages;
+        DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-brief-slots';
+        DROP INDEX knowledge_brief_slots;
         DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-answer-source-seeks';
         DROP INDEX knowledge_answer_routes;
         CREATE INDEX knowledge_answer_routes
@@ -190,6 +192,7 @@ describe("the keyed migration list", () => {
       expect(appliedKeys(db)).toContain("2026-12-28-knowledge-answer-source-seeks");
       expect(appliedKeys(db)).toContain("2026-12-28-knowledge-source-support");
       expect(appliedKeys(db)).toContain("2026-12-29-knowledge-brief-pages");
+      expect(appliedKeys(db)).toContain("2026-12-29-knowledge-brief-slots");
     } finally {
       db.close();
     }

@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import {
   createOrientationDeadlineIndex,
   createOrientationPageIndex,
+  createOrientationSlotIndex,
 } from "../brain/knowledge/orientation-index.js";
 import {
   createKnowledgeSourceSupportIndex,
@@ -557,6 +558,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Seek recent wiki pages eligible for owner highlights across archive edits",
     invalidatesSourceCursors: false,
     up: createOrientationPageIndex,
+  },
+  {
+    key: "2026-12-29-knowledge-brief-slots",
+    description: "Seek active scheduled and asserted dates before sampling owner highlights",
+    invalidatesSourceCursors: false,
+    up: createOrientationSlotIndex,
   },
 ];
 

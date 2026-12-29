@@ -18,6 +18,7 @@ import {
   MAX_SCHEDULE_ENTRIES,
 } from "./orientation-analytics.js";
 import { localDay, shiftDay } from "./orientation-clock.js";
+import { activeSlot } from "./orientation-index.js";
 import { isClaimIdentifier } from "./references.js";
 import { unsuppressedOriginalSql } from "./storage-source-fence.js";
 import type {
@@ -75,16 +76,16 @@ function originalGuard(window: OrientationWindow) {
   };
 }
 
-// Limit the covering index walk *before* any status, permission or freshness
-// check. A dense run of declined or unreadable entries can cost a few leads,
-// never a scan through the owner's history. One lookup per surviving original.
+// Seek active date slots, then limit the index walk before checking
+// original metadata, visibility or freshness. Declined invitations and
+// unavailable originals can cost leads but cannot force an unbounded walk.
 function sample(db: Database.Database, window: OrientationWindow, order: "ASC" | "DESC") {
   const allowed = originalGuard(window);
   const rows = db.prepare<(string | number)[], Projection>(`
     WITH sample AS MATERIALIZED (
       SELECT rowid AS rid
-      FROM document_temporal_projections INDEXED BY idx_document_temporal_projections_window
-      WHERE start_ms >= ? AND start_ms < ?
+      FROM document_temporal_projections INDEXED BY knowledge_brief_slots
+      WHERE ${activeSlot} AND start_ms >= ? AND start_ms < ?
       ORDER BY start_ms ${order}, end_exclusive_ms ${order}, rowid ${order} LIMIT ?
     )
     SELECT d.id, d.source_id source, json_extract(d.metadata,'$.documentType') documentType,

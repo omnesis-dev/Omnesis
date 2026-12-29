@@ -32,6 +32,7 @@ import {
   inspectDirectOpening,
   script,
 } from "../../../brain-life/awareness/arrival-gateway.mts";
+import { lifeRoot } from "../../../brain-life/awareness/matched-overview.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
 import { assess, report } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
@@ -63,7 +64,7 @@ function withImage(id, work) {
       const direct = captureOwnerOrientation(db, request(question(id)));
       expect(captureOwnerOrientation(db, request(""))).toEqual(blank);
       expect(stored.rows).toEqual(snap.rows);
-      expect(direct.overview).toBe(blank.overview);
+      expect(lifeRoot(direct.overview)).toBe(lifeRoot(blank.overview));
       return work({ stored, blank, direct, db });
     } finally {
       db.close();
@@ -73,13 +74,13 @@ function withImage(id, work) {
   }
 }
 it("restores the actual life overview, page routes, verified mirrored pages and calendar before a turn", () => {
-  withImage("s2b", ({ stored, blank }) => {
+  withImage("s2b", ({ stored, blank, direct }) => {
     expect(blank.overview.length).toBeGreaterThan(7000);
     expect(stored.library.filter((row) => Object.keys(row.qualified).length === 2)).toHaveLength(
       12,
     );
     for (const page of history("s2b").pages) {
-      expect(blank.overview).toContain("wiki:" + page.id);
+      for (const view of [blank, direct]) expect(view.text).toContain("wiki:" + page.id);
       expect(stored.library.find((d) => d.key === page.id).body).toContain(page.statement);
     }
   });
@@ -115,7 +116,16 @@ it("replaces only highlights in the real operator prompt and guards its entire c
     "\nAt most 4 responses remain including this one.\nOrdinary tools";
   const passive = materialize(input, direct, blank, "blank", 1);
   const active = materialize(input, direct, blank, "direct", 1);
-  expect(passive.system).toBe(active.system.replace(direct.text, blank.text));
+  expect(active.system).toContain(direct.text);
+  expect(blank.overview).not.toBe(direct.overview);
+  const passiveText = direct.overview + blank.text.slice(blank.overview.length);
+  expect(passive.system).toBe(active.system.replace(direct.text, passiveText));
+  const neutralInput = input.replace(direct.text, blank.text);
+  expect(materialize(neutralInput, blank, blank, "blank", 1, direct)).toEqual(passive);
+  expect(materialize(neutralInput, blank, blank, "focused", 1, direct)).toEqual(active);
+  const other = { overview: "other" + blank.overview, text: "other" + blank.text };
+  expect(() => materialize(input, direct, other, "blank", 1)).toThrow();
+  expect(() => lifeRoot(direct.overview + "trailing text")).toThrow();
   expect(passive.shape).toBe(active.shape);
   expect(passive.system).toContain("Standing profile");
   expect(passive.system).toContain("Ordinary tools");

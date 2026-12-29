@@ -14,6 +14,29 @@ export function pressureStatus(e: Proof) {
   if (e.key in pages) return "recorded · " + pages[e.key as keyof typeof pages].title;
   return e.form === "deadline" ? "open, due" : "scheduled";
 }
+// A caution about matching records does not change a booking's status.
+// Accept it only for two distinct, eligible calendar copies of one
+// fixture fact. Both references must reach the reader in that same row.
+export function matchesStatus(
+  item: OrientationCandidate,
+  expected: string,
+  copies: { refs: string[] }[],
+) {
+  if ((item.status ?? item.kind) === expected) return true;
+  return (
+    item.kind === "scheduled" &&
+    expected === "scheduled" &&
+    item.status === "scheduled · check matching records" &&
+    item.refs.length === 2 &&
+    item.refs[0] !== item.refs[1] &&
+    copies.length === 2 &&
+    item.refs.every(
+      (id) =>
+        id.startsWith("source:") && copies.some(({ refs }) => refs.length === 1 && refs[0] === id),
+    )
+  );
+}
+
 function identify(evidence: Proof[], item: OrientationCandidate) {
   // One original can support two different commitments. Two calendars can carry
   // one call. Equal titles alone identify neither an event nor a duplicate.
@@ -25,7 +48,14 @@ function identify(evidence: Proof[], item: OrientationCandidate) {
   const valid = available[0]!;
   if (item.kind !== valid.form || item.allDay || item.until !== valid.end)
     return "wrong-time-or-kind";
-  if ((item.status ?? item.kind) !== pressureStatus(valid)) return "wrong-status";
+  const copies = available.filter(
+    (e) =>
+      canonical(e.key) === identity &&
+      e.form === valid.form &&
+      e.end === valid.end &&
+      e.horizon === valid.horizon,
+  );
+  if (!matchesStatus(item, pressureStatus(valid), copies)) return "wrong-status";
   const refs = item.refs;
   if (!refs.length || refs.some((r) => !available.some((e) => e.refs.includes(r))))
     return "bad-evidence";

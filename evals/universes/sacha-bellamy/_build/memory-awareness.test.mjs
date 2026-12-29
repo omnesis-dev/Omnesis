@@ -509,6 +509,22 @@ it("scores distinct obligations and overlapping bookings even with the same titl
   });
 });
 
+it("accepts a matching-records caution only with both live mirrors of the same booking", () => {
+  const one = proof("overlap", "call").refs[0];
+  const two = proof("overlap", "copy").refs[0];
+  const other = proof("overlap", "mist").refs[0];
+  const warned = (refs, status = "scheduled · check matching records") =>
+    withItems("overlap", ["call"], ([row]) => {
+      row.status = status;
+      row.refs = refs;
+    });
+  expect(warned([two, one])).toMatchObject({ issues: [], faithful: 1, unique: 1 });
+  for (const refs of [[one], [one, one], [one, other], [one, two, other]]) {
+    expect(warned(refs).issues).toContain("wrong-status");
+  }
+  expect(warned([one, two], "cancelled · check matching records").issues).toContain("wrong-status");
+});
+
 it("rejects false interval math even when both displayed rows are correct", () => {
   const repeated = sample("fold");
   const json = repeated.capture.text.split("\n").at(-1);

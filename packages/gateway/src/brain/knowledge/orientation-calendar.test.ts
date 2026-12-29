@@ -221,7 +221,9 @@ it("bounds work before filtering dense rows and keeps the next appointment even 
   );
   expect(plans.length).toBeGreaterThan(0);
   for (const plan of plans) {
-    expect(plan).toContain("USING COVERING INDEX idx_document_temporal_projections_window");
+    expect(plan).toMatch(
+      /SEARCH document_temporal_projections USING (?:COVERING )?INDEX knowledge_brief_slots \(start_ms>\? AND start_ms<\?\)/u,
+    );
     expect(plan).toContain("SEARCH p USING INTEGER PRIMARY KEY");
     expect(plan).not.toContain("TEMP B-TREE");
   }
@@ -235,7 +237,7 @@ it("bounds work before filtering dense rows and keeps the next appointment even 
     ]),
   ).toEqual([]);
   db.exec("UPDATE document_temporal_projections SET status='cancelled' WHERE label LIKE 'Early %'");
-  expect(read().map((item) => item.text)).toEqual(["Next"]);
+  expect(read().map((item) => item.text)).toEqual(["Before crowd", "Next"]);
 });
 
 it("unwinds the snapshot on cancellation without returning a partial result", () => {
@@ -279,3 +281,28 @@ it("honors a changed RSVP and cancellation on an otherwise active document proje
   put("Trial", { ...slot, extra: { status: "cancelled" } });
   expect(read()).toEqual([]);
 });
+
+it.each([
+  ["active", "observed", "visit"],
+  ["active", "inferred", "appointment"],
+  ["active", "asserted", "episode"],
+  ["completed", "scheduled", "appointment"],
+  ["cancelled", "scheduled", "appointment"],
+])(
+  "ignores a crowded import of %s %s %s slots before sampling each horizon",
+  (status, modality, kind) => {
+    const appointment = put("Tool fair", { scheduledAt: "2026-03-08T15:30:00Z" });
+    const deadline = put("Print labels", { dueAt: "2026-03-06T16:00:00Z" });
+    const classify = db.prepare(
+      "UPDATE document_temporal_projections SET status=?,modality=?,kind=? WHERE document_id=?",
+    );
+    for (let i = 0; i < 24; i++) {
+      const id = put(`Import ${i}`, {
+        scheduledAt: "2026-03-08T11:00:00Z",
+        dueAt: "2026-03-06T18:00:00Z",
+      });
+      classify.run(status, modality, kind, id);
+    }
+    expect(read().map((r) => r.refs)).toEqual([[`source:${deadline}`], [`source:${appointment}`]]);
+  },
+);

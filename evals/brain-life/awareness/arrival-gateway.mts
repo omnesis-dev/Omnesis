@@ -31,6 +31,7 @@ import {
   restoreQuestion,
 } from "./arrival-opening.mjs";
 import { citation, evidence, receipts } from "./arrival-proof.mjs";
+import { lifeRoot } from "./matched-overview.mjs";
 import { annotationError, annotationErrors } from "./annotation-errors.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -151,8 +152,9 @@ export function observeOpening<T>(
   }
 }
 
-// Neither the question nor page hints are blanked. Swap a single byte-exact
-// interval in the actual owner prompt, after checking it against the same DB.
+// Preserve the actual direct opening. Give both controls its exact same
+// directory. A newly displayed route can otherwise change both surfaces.
+// Validate the observed prefix and the contents outside the swap separately.
 export function materialize(
   system: string,
   direct: View,
@@ -164,8 +166,8 @@ export function materialize(
   const position = system.indexOf(direct.text);
   if (
     position < 0 ||
-    direct.overview !== blank.overview ||
-    focused.overview !== blank.overview ||
+    (direct.overview !== focused.overview && direct.overview !== blank.overview) ||
+    lifeRoot(focused.overview) !== lifeRoot(blank.overview) ||
     !focused.text.startsWith(focused.overview) ||
     (which === "originals" ? !!blank.overview : !blank.overview) ||
     !direct.text ||
@@ -175,14 +177,10 @@ export function materialize(
     number > LIMIT
   )
     throw Error("Missing unique owner context");
-  const left = system.slice(0, position + direct.overview.length);
+  const left = system.slice(0, position) + focused.overview;
   const right = system.slice(position + direct.text.length);
-  const extra =
-    which === "originals"
-      ? ""
-      : (which === "blank" ? blank : which === "focused" ? focused : direct).text.slice(
-          direct.overview.length,
-        );
+  const shown = which === "blank" ? blank : which === "focused" ? focused : direct;
+  const extra = which === "originals" ? "" : shown.text.slice(shown.overview.length);
   if (!right.includes(responseBudget(LIMIT + 1 - number))) throw Error("Missing dialogue budget");
   const tail = right + "\n" + instructions;
   return {

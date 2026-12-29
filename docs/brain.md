@@ -1357,7 +1357,15 @@ cannot inherit a nested claim's confidence or omit its conditions.
 
 The read worker builds these views from an authoritative snapshot on demand.
 There is no new model call, scheduled summary, stored copy or circular
-ingestion. Calendar projections must still match the original. A separate
+ingestion. For dates attached to documents, an index of active planned or
+asserted dates excludes completed and cancelled entries, observations,
+inferences and historical episodes before sampling. It stores the start,
+end and row reference for eligible slots. A one-time migration builds
+the index. The worker samples up to 24 slots on each side of now today
+and eight per other local day or boundary range. It checks the matching
+original, its permissions and its invitation status after sampling.
+Declined invitations, unavailable records or competing active plans can
+still crowd out a wanted date. A separate
 analytics lookup gets up to 50 ms of the shared 200 ms context budget.
 Task entries require Tasks. The gateway rechecks the day, permissions and
 data generation before handing over context. The reader shares compiled

@@ -10,8 +10,9 @@ import { z } from "zod";
 import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
 import { replay, type Observation } from "./replay.mjs";
 import { replayPressure, type Reading } from "./pressure-replay.mjs";
+import { lifeRoot } from "./matched-overview.mjs";
 import { records } from "./story.mjs";
-import { pressureStatus } from "./pressure.mjs";
+import { matchesStatus, pressureStatus } from "./pressure.mjs";
 import { visible, onWire, baseStatus, timeMatches } from "./score.mjs";
 export { preciseClock } from "./score.mjs";
 
@@ -144,13 +145,19 @@ function exposed(
       throw Error("Orientation roster mismatch");
     for (const [i, item] of input.briefs[h].entries()) {
       const cite = item.refs.find((r) => /^(loop|wiki):/.test(r)) ?? item.refs[0];
-      const matching = all.filter(
+      const exact = all.filter(
         (e) =>
           e.horizon === h &&
           e.text === item.text &&
           e.kind === item.kind &&
-          e.status === (item.status ?? item.kind) &&
           timeMatches(item, e.at, e.end, request.timeZone),
+      );
+      const matching = exact.filter((e) =>
+        matchesStatus(
+          item,
+          e.status,
+          exact.filter((copy) => copy.key === e.key && copy.status === e.status),
+        ),
       );
       const source = matching.find((e) => cite && e.refs.includes(cite));
       if (
@@ -204,7 +211,10 @@ export function passivePlan(
         const start = performance.now();
         const direct = captureOwnerOrientation(db, { ...request, query: question });
         const ms = performance.now() - start;
-        if (direct.overview !== capture.overview) throw Error("Changed overview");
+        // Hold even the directory fixed at its pre-question value. Only
+        // the highlights may use the question in this experiment.
+        if (lifeRoot(direct.overview) !== lifeRoot(capture.overview))
+          throw Error("Changed overview");
         const all = supporting(sample);
         return pair.parse({
           id,
