@@ -60,7 +60,11 @@ export function ApproveView({
         if (!key)
           throw new GatewayPasskeyError(t("content.approve.browserMismatch"));
       }
-      await approve({ requestId, ...(key ? { deviceKey: key } : {}) });
+      await approve({
+        requestId,
+        ...(request.companion ? { companion: true } : {}),
+        ...(key ? { deviceKey: key } : {}),
+      });
       setState("approved");
     } catch (failure) {
       setError(
@@ -92,6 +96,7 @@ export function ApproveView({
                     request.revokedDevice &&
                     html`<p class="cloud-pairing-revoked">${t("content.approve.revokedWarning")}</p>`
                   }
+                  ${request.companion && html`<p>${t("access.pairingReq.alsoCollects")}</p>`}
                   <code class="cloud-pairing-code">${request.verificationCode}</code>
                   <p class="login-hint">${t("content.approve.codeHint")}</p>
                   ${

@@ -92,7 +92,7 @@ class GooglePairingApprovalPresentationTest {
             var rows = listOf(row)
             val decisions = mutableListOf<Boolean>()
             override suspend fun pairingApprovalRequests() = rows
-            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) {
+            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) {
                 assertEquals(row.requestId, requestId)
                 decisions += approve
                 rows = emptyList()
@@ -121,7 +121,7 @@ class GooglePairingApprovalPresentationTest {
         val client = object : GatewayPairingApproving {
             override suspend fun pairingApprovalRequests(): List<GatewayPairingApprovalRequest> =
                 throw dev.omnesis.android.transport.GatewayException.Unauthorized()
-            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) = Unit
+            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) = Unit
         }
         val visible = mutableStateOf(true)
         var settings = 0
@@ -143,11 +143,11 @@ class GooglePairingApprovalPresentationTest {
             var rows = listOf(row)
             val approvals = mutableListOf<kotlinx.serialization.json.JsonObject>()
             override suspend fun pairingApprovalRequests() = rows
-            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) = fail("Approved without the passkey")
+            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) = fail("Approved without the passkey")
             override suspend fun pairingPasskeyLocation() = GatewayPasskeyLocation("relay.example.test", "https://g-abcdefgh.relay.example.test")
             override suspend fun pairingApprovalCeremony(requestId: String) = GatewayPasskeyCeremony(
                 "approve-request", "relay.example.test", null, "c".repeat(43), "b".repeat(43), null, System.currentTimeMillis() + 120_000)
-            override suspend fun approvePairingWithPasskey(requestId: String, proof: kotlinx.serialization.json.JsonObject, trustSignIn: Boolean) {
+            override suspend fun approvePairingWithPasskey(requestId: String, proof: kotlinx.serialization.json.JsonObject, trustSignIn: Boolean, companion: Boolean) {
                 assertEquals(row.requestId, requestId); approvals += proof; rows = emptyList()
             }
         }

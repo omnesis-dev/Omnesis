@@ -1,0 +1,7 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "phones": "The portal's Markdown library sometimes keeps the last newline of a fenced block, so the portal added a second one when copying. The other applications read fences with their own code (MarkdownView.swift, MarkdownText.kt, AnswerPresentation.swift, markdown.ts), which never adds more than one.",
+    "desktop": "The portal's Markdown library sometimes keeps the last newline of a fenced block, so the portal added a second one when copying. The other applications read fences with their own code (MarkdownView.swift, MarkdownText.kt, AnswerPresentation.swift, markdown.ts), which never adds more than one."
+  }
+}

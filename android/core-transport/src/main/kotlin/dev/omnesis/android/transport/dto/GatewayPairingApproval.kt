@@ -26,7 +26,12 @@ data class GatewayPairingApprovalRequest(
     val rememberByDefault: Boolean = false,
     /** A Google account other than the one the gateway was connected with: never remembered here. */
     val otherGoogleAccount: Boolean = false,
+    /** The collector on the same computer, which the one approval lets in as well. */
+    val companion: GatewayPairingCompanion? = null,
 )
+
+@Serializable
+data class GatewayPairingCompanion(val kind: String, val name: String)
 
 /**
  * `GET /admin/cloud-pairing/requests`: the waiting devices, and whether approving one from this
@@ -64,7 +69,11 @@ data class GatewayPasskeyCeremony(
 interface GatewayPairingApproving {
     suspend fun pairingApprovalRequests(): List<GatewayPairingApprovalRequest>
     suspend fun pairingApprovals(): GatewayPairingApprovals = GatewayPairingApprovals(pairingApprovalRequests())
-    suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean = false)
+    /**
+     * [companion]: the owner was told that the request's collector joins as well. Without it the
+     * gateway lets in the app alone.
+     */
+    suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean = false, companion: Boolean = false)
     /**
      * Where this gateway runs passkey ceremonies, or null when approving with a passkey can't work
      * there: no origin of its own, no confirmed passkey yet, or a security lock.
@@ -80,17 +89,27 @@ interface GatewayPairingApproving {
     suspend fun pairingApprovalCeremony(requestId: String): GatewayPasskeyCeremony =
         throw UnsupportedOperationException("passkey approval is not available")
     /** `POST /devices/account/approval`: approves the request with a `gateway-passkey` proof. */
-    suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean = false): Unit =
+    suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean = false, companion: Boolean = false): Unit =
         throw UnsupportedOperationException("passkey approval is not available")
 }
 
-/** `trustSignIn` is left out unless it is set. */
+/** `trustSignIn` and `companion` are left out unless they are set: a gateway refuses fields it does not know. */
 @Serializable
-internal data class GatewayPairingApprovalDecision(val requestId: String, val approve: Boolean, val trustSignIn: Boolean? = null)
+internal data class GatewayPairingApprovalDecision(
+    val requestId: String,
+    val approve: Boolean,
+    val trustSignIn: Boolean? = null,
+    val companion: Boolean? = null,
+)
 
 /** The body of `POST /devices/account/approval` from an app: no device signature, which only a portal's request needs. */
 @Serializable
-internal data class GatewayPairingPasskeyApproval(val requestId: String, val proof: JsonObject, val trustSignIn: Boolean? = null)
+internal data class GatewayPairingPasskeyApproval(
+    val requestId: String,
+    val proof: JsonObject,
+    val trustSignIn: Boolean? = null,
+    val companion: Boolean? = null,
+)
 
 @Serializable
 internal data class GatewayPairingApprovalCeremonyRequest(val requestId: String)

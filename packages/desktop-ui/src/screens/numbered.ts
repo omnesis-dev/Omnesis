@@ -27,12 +27,11 @@ export const stepNumber = (number: number): Icon => ({
 export const numbered = (steps: readonly (string | NumberedStep)[]): UiNode =>
   ui.stack(
     {},
-    steps.map((step, index) => {
+    steps.flatMap((step, index) => {
       const { text, detail, done, content, fills }: NumberedStep =
         typeof step === "string" ? { text: step } : step;
-      return ui.stack(
-        // One line stands level with its number; more of them start beside it.
-        { key: index, direction: "horizontal", align: detail || content ? "start" : "center" },
+      const line = ui.stack(
+        { key: index, direction: "horizontal", align: "start" },
         ui.icon({
           icon: done ? { symbol: "check", tint: "mint" } : stepNumber(index + 1),
           size: BADGE_SIZE,
@@ -45,6 +44,7 @@ export const numbered = (steps: readonly (string | NumberedStep)[]): UiNode =>
           content,
         ),
       );
+      return index === 0 ? [line] : [ui.divider({ key: `before-${index}` }), line];
     }),
   );
 

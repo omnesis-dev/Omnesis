@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, pathPart, query } from "../../library/api.js";
+import { Pictures, previewRef } from "../../library/pictures.js";
 import { Model } from "../../runtime/model.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -21,6 +22,8 @@ const recent = z.object({
       id: z.string(),
       title: z.string().nullish(),
       sourceCreatedAt: z.string().nullish(),
+      sourceUpdatedAt: z.string().nullish(),
+      preview: previewRef.nullish().catch(undefined),
     }),
   ),
 });
@@ -29,6 +32,7 @@ const recent = z.object({
 export class RecentItems extends Model {
   readonly #app: App;
   readonly #sourceId: string;
+  readonly #pictures: Pictures;
   #failed = false;
   #items: z.infer<typeof recent>["documents"] | undefined;
   #all = false;
@@ -38,6 +42,7 @@ export class RecentItems extends Model {
     super();
     this.#app = app;
     this.#sourceId = sourceId;
+    this.#pictures = this.adopt(new Pictures(app));
     this.every(REFRESH_MS, () => this.#read());
   }
 
@@ -76,16 +81,28 @@ export class RecentItems extends Model {
             onActivate: () => this.showAll(),
           }),
       },
-      shown.map((item) =>
-        ui.row({
+      shown.map((item) => {
+        const { preview } = item;
+        const picture = preview && this.#pictures.asset(preview);
+        const changed = item.sourceUpdatedAt ?? item.sourceCreatedAt;
+        return ui.row({
           name: `source-recent-${item.id}`,
           title: item.title?.trim() || "Untitled",
-          value: item.sourceCreatedAt
-            ? this.#app.formats.relative(item.sourceCreatedAt)
-            : undefined,
+          subtitle: changed ? this.#app.formats.relative(changed) : undefined,
           onActivate: () => openDocument(this.#app, item.id, item),
-        }),
-      ),
+          trailing:
+            picture &&
+            ui.image({
+              asset: picture,
+              description: "",
+              ...(preview?.width && preview.height
+                ? { aspectRatio: preview.width / preview.height }
+                : {}),
+              maxHeight: 40,
+              rounded: true,
+            }),
+        });
+      }),
     );
   }
 
@@ -100,6 +117,7 @@ export class RecentItems extends Model {
       // An answer to an earlier question may hold fewer items than are asked for now.
       if (this.disposed || read !== this.#reads) return;
       this.#items = documents;
+      this.#pictures.load(documents.map(({ preview }) => preview));
       this.#failed = false;
       this.changed();
     } catch (error) {

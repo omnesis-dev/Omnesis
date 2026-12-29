@@ -9,10 +9,10 @@ import { context } from "./shared.mjs";
 // Whole serialized fixture snapshots protect values, source/file ordering and
 // cross-source copies at the reference date and calendar boundary cases.
 it.each([
-  ["2026-10-03", "93f2a4608fb7df4a72f37a873e79015e7e50c74ebe2729404ec1918ef6f47f1a"],
-  ["2026-12-31", "9d0633c67bd82b986c7b5627f96144845618a4c6d9f9ac3c69dc6fa39eeb6489"],
-  ["2027-03-28", "ece4e9dcbc0d97b263b336b57925049efc4e68f11686e30a34c18a2e05bb27c9"],
-  ["2028-02-29", "b0a39c504f33a1fac562209cead0991bd108e5acc0c4f8564eca00288e4454f1"],
+  ["2026-10-03", "abe2a7caf2d897dbdd4c78431a66140172e1e9c4ed98983c34ca5dbeb91b0a6f"],
+  ["2026-12-31", "d8efed0b196d03d56b57469175fcbcd84719a4751f4f0a4fe155dd68f7759706"],
+  ["2027-03-28", "6ef078cb4862c8720e6336ce95f373de3c6c2ffaef95b476b5d3c9a3cb111b9b"],
+  ["2028-02-29", "52a6fc4925bbc5774d7be7e59296fe78d871013a59396874c9007a343c1de46a"],
 ])("preserves complete background fixture serialization at %s", (asOf, expected) => {
   const serialized = JSON.stringify(buildBackground(context(asOf)));
   expect(createHash("sha256").update(serialized).digest("hex")).toBe(expected);

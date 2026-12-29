@@ -203,6 +203,21 @@ describe("approving a held request with a passkey", () => {
     );
   });
 
+  test("says that the owner saw a computer that also collects", async () => {
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ challenge: CHALLENGE, origin: ORIGIN }))
+      .mockResolvedValueOnce(ok({ ok: true }));
+    vi.stubGlobal("fetch", transport);
+    const prove = vi.fn().mockResolvedValue({ type: "gateway-passkey" });
+    await approveWithPasskey({ requestId: REQUEST, companion: true }, { prove });
+    expect(JSON.parse(transport.mock.calls[1]![1].body)).toEqual({
+      requestId: REQUEST,
+      proof: { type: "gateway-passkey" },
+      companion: true,
+    });
+  });
+
   test("an expired request, a refused passkey and any other failure each say what to do", async () => {
     const prove = vi.fn().mockResolvedValue({ type: "gateway-passkey" });
     const sign = vi.fn().mockResolvedValue("signature");

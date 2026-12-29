@@ -53,11 +53,7 @@ public final class AdminClient: Sendable {
     }
 
     public func decidePairingApproval(requestId: String, approve: Bool) async throws {
-        struct Decision: Encodable { let requestId: String
-            let approve: Bool
-        }
-        let body = try encoder.encode(Decision(requestId: requestId, approve: approve))
-        _ = try await dispatch(method: "POST", path: "/admin/cloud-pairing/decision", body: body)
+        try await decidePairingApproval(requestId: requestId, approve: approve, trustSignIn: false, companion: false)
     }
 
     // MARK: - Source registry

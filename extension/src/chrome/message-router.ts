@@ -38,8 +38,8 @@ export interface BackgroundMessageDeps {
   popupUrl: string;
   optionsUrl: string;
   /**
-   * `tab` is the tab that emitted the capture and the exact frame address it
-   * was sent from, which a page screenshot must still show.
+   * `tab` is the tab that emitted the capture and the address it showed then,
+   * which a page screenshot must still show.
    */
   handleCapture: (
     message: Extract<ContentToSwMessage, { type: "capture" }>,
@@ -83,7 +83,9 @@ export function routeBackgroundMessage(
       deps
         .handleCapture(message, {
           id: sender.tab.id,
-          frameUrl: sender.url ?? sender.tab.url ?? null,
+          // Chrome keeps `sender.url` at the address the document loaded with, so
+          // after an in-page navigation only the tab's address is the page's.
+          frameUrl: sender.tab.url ?? sender.url ?? null,
         })
         .then((ack) => {
           if (ack.ok && ack.accepted) runDetached(deps.drain());

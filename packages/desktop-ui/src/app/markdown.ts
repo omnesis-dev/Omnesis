@@ -193,7 +193,7 @@ export function inlineSpans(text: string, style: Style = {}): Span[] {
 }
 
 /** A sentence's own punctuation is not part of the address it ends with. */
-function withoutTrailingPunctuation(address: string): string {
+export function withoutTrailingPunctuation(address: string): string {
   let link = address.replace(/[.,;:!?'"*_~]+$/, "");
   while (link.endsWith(")") && link.split(")").length > link.split("(").length) {
     link = link.slice(0, -1).replace(/[.,;:!?'"*_~]+$/, "");

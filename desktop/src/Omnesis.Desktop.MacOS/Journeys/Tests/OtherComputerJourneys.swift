@@ -66,13 +66,8 @@ final class OtherComputerJourneys: Journey {
         try click("join-sign-in")
         try signIn()
         try click(element(startingWith: "runtime-prompt-choice-"), within: Self.work)
-        try signIn()
+        // One sign-in and one code, also with collecting.
         try compareCodes()
-        if collecting {
-            try signIn()
-            try see(text("Check the collection code"), within: Self.work)
-            try compareCodes()
-        }
         try see("sidebar-place-search", within: Self.work)
         picture("library")
     }

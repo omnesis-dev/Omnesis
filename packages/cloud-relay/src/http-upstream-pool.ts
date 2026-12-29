@@ -8,6 +8,8 @@ import type { Duplex } from "node:stream";
 /** Idle connections consume the relay's per-device stream budget too. */
 export const HTTP_IDLE_CONNECTIONS = 2;
 export const HTTP_IDLE_MS = 4_000;
+/** Dials one request may make while the route keeps changing under it. */
+export const HTTP_ROUTE_REDIALS = 3;
 
 export interface HttpUpstream {
   stream: Duplex;
@@ -41,22 +43,22 @@ export class HttpUpstreamPool {
         return cached;
       cached.discard();
     }
-    const generation = this.generation;
-    const dialing = new AbortController();
-    const abort = (): void => dialing.abort();
-    signal.addEventListener("abort", abort, { once: true });
+    // A route change while dialing makes the connection being dialed unfit, not the request: an
+    // adapter at home announces its route after every successful check, so failing here would
+    // refuse whichever request happened to be connecting at that moment. The request dials again,
+    // and the dial decides the route afresh, including a route that is now blocked.
+    let generation: number;
     let connected: Awaited<ReturnType<typeof this.connect>>;
-    try {
-      connected = await this.connect(dialing.signal);
-    } finally {
-      // A finished response must not abort a socket a later request has borrowed.
-      signal.removeEventListener("abort", abort);
+    for (let dials = 1; ; dials++) {
+      generation = this.generation;
+      connected = await this.dial(signal);
+      const current = generation === this.generation;
+      if (current && !signal.aborted && !this.closed) break;
+      connected.stream.destroy();
+      if (signal.aborted || this.closed || dials >= HTTP_ROUTE_REDIALS)
+        throw new Error("HTTP upstream route changed during connection");
     }
     const { stream, path } = connected;
-    if (signal.aborted || this.closed || generation !== this.generation) {
-      stream.destroy();
-      throw new Error("HTTP upstream route changed during connection");
-    }
     const agent = new Agent({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1 });
     agent.createConnection = () => stream;
     if (stream instanceof Socket) {
@@ -100,6 +102,18 @@ export class HttpUpstreamPool {
       this.expiries.delete(lease);
     });
     return lease;
+  }
+
+  private async dial(signal: AbortSignal): Promise<Awaited<ReturnType<typeof this.connect>>> {
+    const dialing = new AbortController();
+    const abort = (): void => dialing.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      return await this.connect(dialing.signal);
+    } finally {
+      // A finished response must not abort a socket a later request has borrowed.
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   private readonly expiries = new Map<HttpUpstream, () => void>();

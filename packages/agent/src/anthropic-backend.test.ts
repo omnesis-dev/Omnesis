@@ -17,6 +17,7 @@ import type {
   MessageCountTokensParams,
   MessageCreateParamsStreaming,
   RawMessageStreamEvent,
+  StopReason,
 } from "@anthropic-ai/sdk/resources/messages/messages.js";
 
 import type { AgentEvent, ToolResult } from "@omnesis/core";
@@ -159,7 +160,7 @@ function textOnlyStream(fragments: string[]): RawMessageStreamEvent[] {
 
 function outputUsageStream(
   values: number[],
-  stopReason: "end_turn" | "max_tokens" | "model_context_window_exceeded" = "end_turn",
+  stopReason: StopReason = "end_turn",
 ): RawMessageStreamEvent[] {
   const base = textOnlyStream(["partial"]).filter((event) => event.type !== "message_delta");
   const stopIndex = base.findIndex((event) => event.type === "message_stop");
@@ -1123,6 +1124,22 @@ describe("AnthropicBackend", () => {
     if (end?.type !== "agent.message.end") throw new Error("expected message end");
     expect(end.payload.failure?.code).toBe("context_window_exceeded");
     expect(end.payload.usage.outputTokens).toBe(7);
+  });
+
+  it("ends the turn as an error when Anthropic reports schema_enforcement_failed", async () => {
+    const { client } = stubClient([outputUsageStream([7], "schema_enforcement_failed")]);
+    const events: AgentEvent[] = [];
+    for await (const event of new AnthropicBackend({
+      apiKey: "test",
+      model: "claude-test",
+      client,
+    }).runTurn(baseInput())) {
+      events.push(event);
+    }
+
+    const end = events.at(-1);
+    if (end?.type !== "agent.message.end") throw new Error("expected message end");
+    expect(end.payload.stopReason).toBe("error");
   });
 
   it("uses the last cumulative Anthropic output usage value even when deltas repeat or decrease", async () => {

@@ -1,0 +1,9 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "ios": "The Mac's DevicesView.swift changed only in its card for a device that asks to join. The others show such a request on their approval screens, which say the same in this change.",
+    "android": "The Mac's DevicesView.swift changed only in its card for a device that asks to join. The others show such a request on their approval screens, which say the same in this change.",
+    "portal": "The Mac's DevicesView.swift changed only in its card for a device that asks to join. The others show such a request on their approval screens, which say the same in this change.",
+    "linux-windows": "The Mac's DevicesView.swift changed only in its card for a device that asks to join. The others show such a request on their approval screens, which say the same in this change."
+  }
+}

@@ -4,6 +4,7 @@
 package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.dto.GatewayPairingApproving
+import dev.omnesis.android.transport.dto.GatewayPairingCompanion
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
 import dev.omnesis.android.transport.dto.GatewayPasskeyCeremony
 import dev.omnesis.android.transport.dto.GatewayPasskeyLocation
@@ -275,6 +276,19 @@ class GatewayPairingApprovalControllerTest {
         assertTrue(model.state.value.trustSignIn.isEmpty())
     }
 
+    @Test fun `a computer that brings its collector is approved with it, and declined without`(): Unit = runBlocking {
+        val computer = GatewayPairingApprovalRequest("00000000-0000-4000-8000-000000000914", "cli", "Studio desktop", "pending", "465 774", Long.MAX_VALUE, companion = GatewayPairingCompanion("collector", "Studio desktop"))
+        val alone = computer.copy(requestId = "00000000-0000-4000-8000-000000000915", companion = null)
+        val declined = computer.copy(requestId = "00000000-0000-4000-8000-000000000916")
+        val client = Client(listOf(computer, alone, declined))
+        val model = GatewayPairingApprovalController()
+        model.refresh(client)
+        model.confirmAndApprove(computer, client)
+        model.confirmAndApprove(alone, client)
+        model.decide(declined, false, client)
+        assertEquals(listOf(true, false, false), client.companions)
+    }
+
     @Test fun `rejecting never trusts the sign-in`(): Unit = runBlocking {
         val offered = GatewayPairingApprovalRequest("00000000-0000-4000-8000-000000000913", "android", "Test phone", "pending", "465 774", Long.MAX_VALUE, canTrustSignIn = true)
         val client = Client(listOf(offered))
@@ -371,14 +385,15 @@ class GatewayPairingApprovalControllerTest {
         var gate: CompletableDeferred<Unit>? = null
         val decisions = mutableListOf<Boolean>()
         val trusted = mutableListOf<Boolean>()
+        val companions = mutableListOf<Boolean>()
         private suspend fun waitForResult() {
             gate?.await()
             if (cancelled) throw CancellationException("synthetic cancellation")
             if (failure) throw java.io.IOException("synthetic offline")
         }
         override suspend fun pairingApprovalRequests(): List<GatewayPairingApprovalRequest> { waitForResult(); return rows }
-        override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) {
-            decisions += approve; trusted += trustSignIn; waitForResult()
+        override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) {
+            decisions += approve; trusted += trustSignIn; companions += companion; waitForResult()
             decisionError?.let { throw it }
         }
         var location: GatewayPasskeyLocation? = null
@@ -389,9 +404,10 @@ class GatewayPairingApprovalControllerTest {
         val passkeyApprovals = mutableListOf<Triple<String, JsonObject, Boolean>>()
         override suspend fun pairingPasskeyLocation(): GatewayPasskeyLocation? { if (locationFails) throw java.io.IOException("synthetic offline"); return location }
         override suspend fun pairingApprovalCeremony(requestId: String): GatewayPasskeyCeremony { ceremonies += requestId; return ceremony!! }
-        override suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean) {
+        override suspend fun approvePairingWithPasskey(requestId: String, proof: JsonObject, trustSignIn: Boolean, companion: Boolean) {
             if (approvalFails) throw java.io.IOException("synthetic refusal")
             passkeyApprovals += Triple(requestId, proof, trustSignIn)
+            companions += companion
         }
     }
 }

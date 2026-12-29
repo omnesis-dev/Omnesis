@@ -3,7 +3,6 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
-import { updatesScreen } from "../lifecycle/index.js";
 import { AiPanel } from "./ai-panel.js";
 import { AiSettings } from "./ai-settings.js";
 import { BackupsPanel } from "./backups.js";
@@ -12,26 +11,13 @@ import { ConnectionScreen } from "./connection.js";
 import { GeneralPanel } from "./general.js";
 import { PerformancePanel } from "./performance.js";
 import { PrivacyPanel } from "./privacy.js";
+import { libraryName, sectionTabs, UpdatesPanel, type Section } from "./sections.js";
 import { StoragePanel } from "./storage.js";
 import type { App } from "../../app/app.js";
 import type { Panel } from "./shared.js";
 
-const sections = [
-  { id: "general", title: "General", icon: { symbol: "settings" } },
-  { id: "ai", title: "AI", icon: { symbol: "sparkle" } },
-  { id: "backups", title: "Backups", icon: { symbol: "backup" } },
-  { id: "storage", title: "Storage", icon: { symbol: "storage" } },
-  { id: "privacy", title: "Privacy", icon: { symbol: "privacy" } },
-  { id: "memory", title: "Performance", icon: { symbol: "performance" } },
-] as const;
-type Section = (typeof sections)[number]["id"];
-/** The pages behind General that a link into Settings can open directly. */
-const pages = {
-  updates: updatesScreen,
-  connection: (app: App): Screen => new ConnectionScreen(app),
-};
-/** What a link into Settings can name: one of its sections, or one of those pages. */
-export type SettingsSection = Section | keyof typeof pages;
+/** What a link into Settings can name: one of its sections, or the page behind General. */
+export type SettingsSection = Section | "connection";
 
 /** Every setting of the library and of this application, one section at a time. */
 class SettingsScreen extends Screen {
@@ -40,39 +26,32 @@ class SettingsScreen extends Screen {
   readonly #panels = new Map<Section, Panel>();
   #ai: AiSettings | undefined;
   #section: Section;
-  /** The page a link named, until it is open. */
-  #page: keyof typeof pages | undefined;
+  /** Whether a link named the page about the connection, until that is open. */
+  #connection: boolean;
 
   constructor(app: App, section: SettingsSection = "general") {
     super();
     this.#app = app;
-    if (section === "updates" || section === "connection") {
-      this.#section = "general";
-      this.#page = section;
-    } else this.#section = section;
+    this.#connection = section === "connection";
+    this.#section = section === "connection" ? "general" : section;
     this.own(app.session.subscribe(() => this.changed()));
     this.#open();
   }
 
   override shown(): void {
-    const page = this.#page;
-    if (!page) return;
-    this.#page = undefined;
+    this.#panels.get(this.#section)!.shown();
+    if (!this.#connection) return;
+    this.#connection = false;
     // The page is still being put on the stack here.
     queueMicrotask(() => {
-      if (!this.disposed) this.#app.nav.push(pages[page](this.#app));
+      if (!this.disposed) this.#app.nav.push(new ConnectionScreen(this.#app));
     });
   }
 
   render(): UiNode {
     return ui.page(
-      { title: "Settings", width: "reading" },
-      ui.tabs({
-        name: "settings-tabs",
-        selected: this.#section,
-        items: sections,
-        onSelect: (id) => this.#show(id as Section),
-      }),
+      { title: "Settings", width: "reading", actions: libraryName(this.#app) },
+      sectionTabs(this.#section, (section) => this.#show(section)),
       ui.stack({ key: this.#section, gap: "loose" }, this.#panels.get(this.#section)!.render()),
     );
   }
@@ -80,6 +59,7 @@ class SettingsScreen extends Screen {
   #show(section: Section): void {
     this.#section = section;
     this.#open();
+    this.#panels.get(section)!.shown();
     this.changed();
   }
 
@@ -99,6 +79,11 @@ class SettingsScreen extends Screen {
         return new BackupsPanel(this.#app);
       case "storage":
         return new StoragePanel(this.#app);
+      case "updates":
+        return new UpdatesPanel(
+          this.#app,
+          () => this.#section === "updates" && this.#app.nav.top === this,
+        );
       case "privacy":
         return new PrivacyPanel(this.#app, ai());
       case "memory":

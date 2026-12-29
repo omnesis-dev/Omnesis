@@ -53,7 +53,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
             openbox python3-gi xauth xdotool xvfb
@@ -130,7 +130,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
             openbox python3-gi xauth xdotool xvfb
@@ -206,7 +206,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
             openbox python3-gi xauth xdotool xvfb
@@ -222,6 +222,8 @@ jobs:
           ADW_DEBUG_COLOR_SCHEME: prefer-${{ matrix.theme }}
           DOTNET_DbgEnableMiniDump: "1"
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/windows/crash.%p
+          # The size the application opens at.
+          OMNESIS_SESSION_SCREEN: 1100x760
         run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" --starts scenes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}

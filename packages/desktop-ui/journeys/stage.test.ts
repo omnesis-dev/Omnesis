@@ -228,6 +228,19 @@ describe("the journey stage", () => {
     await expect(hasty.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
   });
 
+  it("aims again at a control that was still moving", async () => {
+    const save = application.add("save", 300);
+    const click = application.click.bind(application);
+    const clicks = vi.spyOn(application, "click").mockImplementationOnce(async () => {
+      save.bounds!.y = 200;
+      await Promise.resolve();
+    });
+    clicks.mockImplementation(click);
+    await stage.click("save");
+    expect(clicks).toHaveBeenCalledTimes(2);
+    expect(application.events).toHaveLength(1);
+  });
+
   it("waits for a control that reacts late, and tells how long it took", async () => {
     application.add("late", 100);
     const press = application.click.bind(application);

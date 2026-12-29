@@ -22,12 +22,15 @@ const counts = z.looseObject({
 export class Tray extends Model {
   readonly #app: App;
   readonly #pause: CollectionPause;
+  readonly #note: (line: string) => void;
   #counted: { readonly library: Library; readonly items: number } | undefined;
 
-  constructor(app: App, record: (error: unknown) => void) {
+  /** `note` hears what each choice from the menu did, free of the owner's content. */
+  constructor(app: App, record: (error: unknown) => void, note: (line: string) => void = () => {}) {
     super();
     this.#app = app;
-    this.#pause = this.adopt(new CollectionPause(app.preferences, record));
+    this.#note = note;
+    this.#pause = this.adopt(new CollectionPause(app.preferences, record, note));
     this.every(COUNT_MS, () => this.#count());
   }
 
@@ -108,7 +111,11 @@ export class Tray extends Model {
 
   #choose(command: TrayCommand): void {
     const app = this.#app;
+    this.#note(`tray: chose ${command}`);
     switch (command) {
+      case "location":
+        // It only says where the library is.
+        return;
       case "open":
         return app.present();
       case "status": {
@@ -148,10 +155,18 @@ export class Tray extends Model {
   async #togglePause(): Promise<void> {
     const { library, state } = this.#app.session;
     const installation = state?.installationId;
-    if (!library || installation === undefined) return;
-    if (this.#pause.isPaused(installation, library.sources ?? []))
+    if (!library || installation === undefined) {
+      this.#note(`tray: pause toggle ignored, no ${library ? "installation" : "library"}`);
+      return;
+    }
+    const sources = library.sources;
+    if (this.#pause.isPaused(installation, sources ?? [])) {
+      this.#note("tray: pause toggle resumes");
       await this.#pause.resume(installation, library);
-    else await this.#pause.pause(installation, library);
+    } else {
+      this.#note(`tray: pause toggle pauses${sources ? "" : ", sources not read yet"}`);
+      await this.#pause.pause(installation, library);
+    }
   }
 
   async #count(): Promise<void> {

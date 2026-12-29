@@ -40,6 +40,8 @@ public enum PairingApprovalPresentation {
     public static let waitingDevice = "Approve this device from a device you already use. Make sure it shows this same code."
     /// Above the code of a device the owner removed before.
     public static let revoked = "You removed this device before. Approve only if it's back in your hands."
+    /// The request brings the collector of the same computer, which joins with the same approval.
+    public static let alsoCollects = "Approving also lets it collect sources from that computer."
     /// What the owner can do right after denying a device they don't recognise.
     public static let denied = "Denied. If you didn't try to connect a device, someone may know your Google password."
     public static let askFirst = "Make new devices always ask me"

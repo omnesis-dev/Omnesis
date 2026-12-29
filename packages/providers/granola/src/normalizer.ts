@@ -18,7 +18,7 @@ function transcriptDurationSeconds(note: GranolaNoteDetail): number | null {
 
 /** Best-known meeting start: calendar event start, else first transcript segment. */
 function meetingStart(note: GranolaNoteDetail): string | null {
-  return note.calendar_event?.start_time ?? note.transcript?.[0]?.start_time ?? null;
+  return note.calendar_event?.scheduled_start_time ?? note.transcript?.[0]?.start_time ?? null;
 }
 
 /** Convert a Granola note detail to a `granola_meetings` row. */
@@ -48,7 +48,7 @@ export function noteToRecord(
     has_summary: summary.length > 0,
     summary_text: note.summary_text?.trim() || null,
     transcript_segment_count: note.transcript?.length ?? 0,
-    calendar_event_title: note.calendar_event?.title ?? null,
+    calendar_event_title: note.calendar_event?.event_title ?? null,
     folder_names: folderNames.length > 0 ? JSON.stringify(folderNames) : null,
     web_url: note.web_url,
     synced_at: syncedAt,
@@ -100,7 +100,11 @@ export function noteToDocument(
         ownerEmail: note.owner.email,
         attendeeEmails: note.attendees.map((a) => a.email),
         hasTranscript: Boolean(note.transcript && note.transcript.length > 0),
-        calendarEventTitle: note.calendar_event?.title ?? undefined,
+        calendarEventTitle: note.calendar_event?.event_title ?? undefined,
+        // Links the meeting to its event in whichever calendar source holds it.
+        calendarEventIds: note.calendar_event?.calendar_event_id
+          ? [note.calendar_event.calendar_event_id]
+          : undefined,
         folders: note.folder_membership.map((f) => f.name).filter(Boolean),
       },
     },

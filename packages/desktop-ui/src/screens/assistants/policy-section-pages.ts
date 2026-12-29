@@ -95,7 +95,7 @@ export function policyParts(app: App, model: PolicyModel, policy: ReadPolicy): C
     ui.group(
       {
         title: "What may leave",
-        description: "Before an answer leaves your library, it is checked against these rules.",
+        description: "An answer is checked against these rules before it leaves your library.",
       },
       policy.table?.rows.map((row, index) =>
         ui.row({
@@ -193,13 +193,11 @@ class PolicyRuleScreen extends Screen {
               }),
             POLICY_COLUMNS.map((column) =>
               ui.group(
-                {
-                  key: column,
-                  title: COLUMNS[column].title,
-                  description: COLUMNS[column].note,
-                },
+                { key: column, title: COLUMNS[column].title },
+                ui.text({ text: COLUMNS[column].note, tone: "secondary" }),
                 ui.radioGroup({
                   name: `policy-rule-${column}`,
+                  style: "plain",
                   label: COLUMNS[column].title,
                   value: row[column],
                   options: decisionChoices(policy, row, column).map((value) => ({
@@ -295,14 +293,18 @@ class PolicySectionScreen extends Screen {
               "The policy changed while this section was open. Copy your text, close the section and open it again.",
           })
         : this.#credentials(),
-      ui.textRow({
-        name: "policy-section-text",
-        label: "Section text",
-        input: "multiline",
-        document: true,
-        value: this.#typed ?? shownInField(sectionBody(this.section)),
-        onChange: (text) => this.#type(text),
-      }),
+      ui.card(
+        { padded: true },
+        ui.textRow({
+          name: "policy-section-text",
+          label: "Section text",
+          input: "multiline",
+          bare: true,
+          document: true,
+          value: this.#typed ?? shownInField(sectionBody(this.section)),
+          onChange: (text) => this.#type(text),
+        }),
+      ),
     );
   }
 }

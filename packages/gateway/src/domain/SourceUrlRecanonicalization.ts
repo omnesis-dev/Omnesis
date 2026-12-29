@@ -28,15 +28,26 @@ export interface SourceUrlRecanonicalizationCursor {
   expectedDeclarationRevision: number;
   cycleMaxRowid: number;
   afterRowid: number;
+  /** Highest unresolved url edge when the cycle began; the edges follow the documents. */
+  cycleMaxLinkId: number;
+  afterLinkId: number;
   scanned: number;
 }
 
-export interface SourceUrlRecanonicalizationMutation {
+export interface DocumentUrlMutation {
   id: string;
   expectedUpdatedAt: string;
   expectedSourceUrl: string | null;
   normalizedSourceUrl: string | null;
 }
+
+export interface UnresolvedLinkUrlMutation {
+  linkId: number;
+  expectedTarget: string;
+  normalizedTarget: string;
+}
+
+export type SourceUrlRecanonicalizationMutation = DocumentUrlMutation | UnresolvedLinkUrlMutation;
 
 export interface SourceUrlRecanonicalizationPlan {
   cursor: SourceUrlRecanonicalizationCursor;
@@ -77,6 +88,17 @@ export function planSourceUrlRecanonicalization(
     expectedDeclarationRevision,
     cycleMaxRowid,
     afterRowid: prior?.afterRowid ?? 0,
+    cycleMaxLinkId:
+      prior?.cycleMaxLinkId ??
+      db
+        .prepare<[], { id: number }>(
+          `SELECT id FROM document_links
+            WHERE link_type = 'url' AND target_doc_id IS NULL
+            ORDER BY id DESC LIMIT 1`,
+        )
+        .get()?.id ??
+      0,
+    afterLinkId: prior?.afterLinkId ?? 0,
     scanned: prior?.scanned ?? 0,
   };
 
@@ -94,6 +116,29 @@ export function planSourceUrlRecanonicalization(
     };
   }
 
+  const registry = getCachedSafeUrlCanonicalizerRegistry(specs, fingerprint);
+  const page =
+    cursor.afterRowid < cursor.cycleMaxRowid
+      ? planDocumentPage(db, cursor, registry)
+      : planUnresolvedLinkPage(db, cursor, registry);
+  return {
+    ...page,
+    done:
+      page.cursor.afterRowid >= cursor.cycleMaxRowid &&
+      page.cursor.afterLinkId >= cursor.cycleMaxLinkId,
+    alreadyCurrent: false,
+    abandoned: false,
+  };
+}
+
+type PlannedPage = Pick<SourceUrlRecanonicalizationPlan, "cursor" | "mutations">;
+type CanonicalizerRegistry = ReadonlyMap<string, UrlCanonicalizerSpec>;
+
+function planDocumentPage(
+  db: Db,
+  cursor: SourceUrlRecanonicalizationCursor,
+  registry: CanonicalizerRegistry,
+): PlannedPage {
   const rows = db
     .prepare<
       [number, number, number],
@@ -106,8 +151,7 @@ export function planSourceUrlRecanonicalization(
         LIMIT ?`,
     )
     .all(cursor.afterRowid, cursor.cycleMaxRowid, SOURCE_URL_RECANONICALIZE_PAGE_SIZE);
-  const registry = getCachedSafeUrlCanonicalizerRegistry(specs, fingerprint);
-  const mutations: SourceUrlRecanonicalizationMutation[] = [];
+  const mutations: DocumentUrlMutation[] = [];
   for (const row of rows) {
     try {
       const metadata = documentsMetadataCodec.parseWithFallback(row.metadata, { rowId: row.id });
@@ -125,14 +169,46 @@ export function planSourceUrlRecanonicalization(
       // A malformed legacy row does not abort the bounded read page.
     }
   }
-  const afterRowid = rows.at(-1)?.rowid ?? cursor.afterRowid;
-  const nextCursor = { ...cursor, afterRowid, scanned: cursor.scanned + rows.length };
+  const afterRowid = rows.at(-1)?.rowid ?? cursor.cycleMaxRowid;
   return {
-    cursor: nextCursor,
+    cursor: { ...cursor, afterRowid, scanned: cursor.scanned + rows.length },
     mutations,
-    done: rows.length === 0 || afterRowid >= cursor.cycleMaxRowid,
-    alreadyCurrent: false,
-    abandoned: false,
+  };
+}
+
+/**
+ * An unresolved url edge waits for a document whose `source_url` equals its
+ * stored target, so an edge left in a form the current declarations no longer
+ * produce would wait forever. Resolved edges move with their document.
+ */
+function planUnresolvedLinkPage(
+  db: Db,
+  cursor: SourceUrlRecanonicalizationCursor,
+  registry: CanonicalizerRegistry,
+): PlannedPage {
+  const rows = db
+    .prepare<
+      [number, number, number],
+      { id: number; raw_target: string; normalized_target: string }
+    >(
+      `SELECT id, raw_target, normalized_target
+         FROM document_links
+        WHERE link_type = 'url' AND target_doc_id IS NULL AND id > ? AND id <= ?
+        ORDER BY id
+        LIMIT ?`,
+    )
+    .all(cursor.afterLinkId, cursor.cycleMaxLinkId, SOURCE_URL_RECANONICALIZE_PAGE_SIZE);
+  const mutations: UnresolvedLinkUrlMutation[] = [];
+  for (const row of rows) {
+    const normalizedTarget = normalizeUrl(row.raw_target, registry);
+    if (normalizedTarget !== row.normalized_target) {
+      mutations.push({ linkId: row.id, expectedTarget: row.normalized_target, normalizedTarget });
+    }
+  }
+  const afterLinkId = rows.at(-1)?.id ?? cursor.cycleMaxLinkId;
+  return {
+    cursor: { ...cursor, afterLinkId, scanned: cursor.scanned + rows.length },
+    mutations,
   };
 }
 
@@ -181,10 +257,39 @@ export function applySourceUrlRecanonicalizationPage(
       `UPDATE document_links SET normalized_target = ?
         WHERE target_doc_id = ? AND link_type = 'url' AND normalized_target = ?`,
     );
+    const dropSupersededUnresolvedEdge = db.prepare<[number, string, string]>(
+      `DELETE FROM document_links
+        WHERE id = ? AND normalized_target = ? AND target_doc_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM document_links canonical
+             WHERE canonical.source_doc_id = document_links.source_doc_id
+               AND canonical.link_type = 'url'
+               AND canonical.normalized_target = ?
+          )`,
+    );
+    const recanonicalizeUnresolvedEdge = db.prepare<[string, number, string]>(
+      `UPDATE document_links SET normalized_target = ?
+        WHERE id = ? AND normalized_target = ? AND target_doc_id IS NULL`,
+    );
     const now = new Date().toISOString();
     let touched = 0;
     let removedEdges = 0;
     for (const mutation of mutations) {
+      if ("linkId" in mutation) {
+        // One document often links the same resource under several URLs, which
+        // now share a canonical form: the first edge takes it, the rest go.
+        const { linkId, expectedTarget, normalizedTarget } = mutation;
+        const dropped = dropSupersededUnresolvedEdge.run(
+          linkId,
+          expectedTarget,
+          normalizedTarget,
+        ).changes;
+        removedEdges += dropped;
+        touched +=
+          dropped ||
+          recanonicalizeUnresolvedEdge.run(normalizedTarget, linkId, expectedTarget).changes;
+        continue;
+      }
       const changes = update.run(
         mutation.normalizedSourceUrl,
         now,

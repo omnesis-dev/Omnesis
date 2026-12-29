@@ -62,7 +62,7 @@ export function highlighted(text: string, terms: readonly string[]): Span[] {
   let end = 0;
   for (const [from, to] of matches(text, terms)) {
     if (from > end) spans.push({ text: text.slice(end, from) });
-    spans.push({ text: text.slice(from, to), highlight: true });
+    spans.push({ text: text.slice(from, to), bold: true, highlight: true });
     end = to;
   }
   if (end < text.length) spans.push({ text: text.slice(end) });

@@ -242,7 +242,7 @@ private struct AskTimelineCard: View {
                     ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
                         HStack(alignment: .top, spacing: 6) {
                             Text(field.label).font(.system(size: 11, weight: .medium)).foregroundStyle(DesktopTheme.tertiary)
-                            Text(field.value ?? "—").font(.system(size: 11)).foregroundStyle(DesktopTheme.secondary)
+                            Text(TextLinks.attributed(field.value ?? "—")).font(.system(size: 11)).foregroundStyle(DesktopTheme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -261,6 +261,11 @@ private struct AskTimelineCard: View {
                 }.padding(.top, 2)
             }
         }
+        .tint(DesktopTheme.accent)
+        .environment(\.openURL, OpenURLAction { url in
+            openSource(url)
+            return .handled
+        })
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -325,7 +330,7 @@ private struct AskTimelineNote: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Image(systemName: "sparkle").font(.system(size: 8)).opacity(0.5)
-            Text(text).font(.system(size: 11)).italic(italic).fixedSize(horizontal: false, vertical: true)
+            Text(TextLinks.attributed(text)).font(.system(size: 11)).italic(italic).fixedSize(horizontal: false, vertical: true)
         }.foregroundStyle(DesktopTheme.tertiary)
     }
 }
@@ -347,7 +352,7 @@ private struct AskTimelineQuote: View {
         HStack(alignment: .top, spacing: 7) {
             Rectangle().fill(DesktopTheme.decorative.opacity(0.6)).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.quote).italic()
+                Text(TextLinks.attributed(entry.quote)).italic()
                 if let author = entry.quoteAuthor { Text("— \(author)").italic() }
             }
             .font(.system(size: 11)).foregroundStyle(DesktopTheme.secondary).fixedSize(horizontal: false, vertical: true)
@@ -360,7 +365,7 @@ private struct AskTimelineQuote: View {
             if let author = entry.quoteAuthor {
                 Text(author).font(.system(size: 11, weight: .semibold)).foregroundStyle(authorColor ?? DesktopTheme.ink)
             }
-            Text(entry.quote).font(.system(size: 11)).foregroundStyle(DesktopTheme.ink).fixedSize(horizontal: false, vertical: true)
+            Text(TextLinks.attributed(entry.quote)).font(.system(size: 11)).foregroundStyle(DesktopTheme.ink).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.leading, mine ? 10 : 10 + AskChatBubble.tail).padding(.trailing, mine ? 10 + AskChatBubble.tail : 10)
         .padding(.vertical, 6)

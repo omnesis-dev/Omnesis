@@ -9,5 +9,6 @@ import type { Screen } from "../../app/navigator.js";
 /** Everyone in the library. */
 export const peopleScreen = (app: App): Screen => new PeopleScreen(app);
 
-/** One person. */
-export const personScreen = (app: App, person: string): Screen => new PersonScreen(app, person);
+/** One person, and the name the page it is opened from knows them by. */
+export const personScreen = (app: App, person: string, name?: string): Screen =>
+  new PersonScreen(app, person, name);

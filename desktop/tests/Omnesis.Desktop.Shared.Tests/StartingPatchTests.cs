@@ -23,6 +23,7 @@ public class StartingPatchTests
     public void ItStandsWhereTheFirstPageOfSetupStands()
     {
         JsonNode landing = StartingPatch.Create().Single(node => (string?)node!["kind"] == "landing")!;
-        Assert.Equal("start", (string?)landing["props"]!["align"]);
+        Assert.Null(landing["props"]!["align"]);
+        Assert.True((bool?)landing["props"]!["quiet"]);
     }
 }

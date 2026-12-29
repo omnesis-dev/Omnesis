@@ -39,6 +39,41 @@ describe("the connection to a library", () => {
     }
   });
 
+  it("follows the proxy to another port, and nothing to another library", async () => {
+    const ports: number[] = [];
+    const servers = [0, 1].map((index) =>
+      createServer((_, response) => {
+        ports.push(index);
+        response.setHeader("content-type", "application/json");
+        response.end('{"ok":true}');
+      }),
+    );
+    for (const server of servers) {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    }
+    const [first, second] = servers.map(
+      (server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    );
+    const api = new LibraryApi({ url: first!, token, deviceId: "d1" });
+    const ok = z.object({ ok: z.boolean() });
+    try {
+      await api.json("GET", "/status", ok);
+      api.renew({ url: second!, token, deviceId: "d1" });
+      await api.json("GET", "/status", ok);
+      expect(ports).toEqual([0, 1]);
+      for (const other of [
+        { url: first!, token, deviceId: "d2" },
+        { url: first!, token },
+        { url: "https://library.example.com", token, deviceId: "d1" },
+      ]) {
+        expect(() => api.renew(other)).toThrow("another address");
+      }
+    } finally {
+      api.close();
+      for (const server of servers) server.close();
+    }
+  });
+
   it("sends what goes under the owner's session to the library's own address, not the proxy", async () => {
     const asked = { proxy: [] as string[], library: [] as unknown[] };
     const proxy = createServer((request, response) => {

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { ui, type UiNode } from "../../runtime/element.js";
 import { numbered } from "../numbered.js";
-import { expiry, pairingTrouble, pairingWait } from "./code-card.js";
+import { expiry, withoutCode } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
 import { DevicePairing } from "./pairing.js";
 import { DeviceScreen } from "./device-screen.js";
@@ -47,69 +47,82 @@ export class PhonePairingScreen extends DeviceScreen {
             ? `Reconnect ${this.#repairs.name}`
             : `Connect your ${phone}`,
         width: "reading",
+        footer: ui.stack(
+          { direction: "horizontal", justify: "end" },
+          ui.button({
+            name: "phone-pairing-done",
+            title: "Done",
+            ...(joined ? { style: "suggested" as const, isDefault: true } : {}),
+            onActivate: () => this.app.nav.leave(this.#opener),
+          }),
+        ),
       },
       this.waiting(),
-      joined ? this.#connected() : this.#code(phone),
+      joined &&
+        ui.statusCard({
+          name: "phone-pairing-completion",
+          kind: "ready",
+          title: "You’re all set",
+          message: "It can now ask, search and add notes from anywhere.",
+        }),
+      ui.split(
+        {
+          name: "phone-pairing-content",
+          ratio: 0.5,
+          secondary: ui.card({ name: "phone-pairing-card", padded: true }, this.#code(phone)),
+        },
+        this.#steps(phone),
+      ),
     );
   }
 
-  #connected(): UiNode {
-    return ui.statusCard({
-      name: "phone-pairing-completion",
-      kind: "ready",
-      title: "You’re all set",
-      message: "It can now ask, search and add notes from anywhere.",
-      actions: ui.button({
-        name: "phone-pairing-done",
-        title: "Done",
-        style: "suggested",
-        isDefault: true,
-        onActivate: () => this.app.nav.leave(this.#opener),
+  /** The code, or what stands in its place. */
+  #code(phone: string): UiNode {
+    const pairing = this.#pairing;
+    const { code, joined } = pairing;
+    if (joined) {
+      return ui.stack(
+        { align: "center" },
+        ui.icon({
+          icon: { symbol: "check", tint: "mint" },
+          size: 64,
+          description: `${joined.name} is connected`,
+        }),
+      );
+    }
+    if (!code?.modules) return withoutCode(this.app, pairing, "phone-pairing-error");
+    return ui.stack(
+      { align: "center" },
+      ui.qr({
+        name: "phone-pairing-qr",
+        modules: code.modules,
+        description: `A code to scan with your ${phone}`,
       }),
-    });
+      expiry(pairing),
+    );
   }
 
-  #code(phone: string): Children {
+  #steps(phone: string): UiNode {
     const app = this.app;
-    const pairing = this.#pairing;
     const store = stores[this.#kind]!;
-    const { code } = pairing;
-    return ui.split(
-      {
-        name: "phone-pairing-content",
-        ratio: 0.5,
-        secondary: code?.modules
-          ? ui.stack(
-              { align: "center" },
-              ui.qr({
-                name: "phone-pairing-qr",
-                modules: code.modules,
-                description: `A code to scan with your ${phone}`,
-              }),
-              expiry(pairing),
-            )
-          : pairingTrouble(app, pairing, "phone-pairing-error") || pairingWait(pairing),
-      },
-      ui.stack(
-        { gap: "loose" },
-        numbered([
-          {
-            text: `Install Omnesis on your ${phone}.`,
-            content: ui.button({
-              name: "phone-pairing-store",
-              title: `Open in ${store.name}`,
-              style: "link",
-              symbol: "external",
-              onActivate: () => app.run(app.call("openUrl", { url: store.url })),
-            }),
-          },
-          this.#repairs
-            ? "Open it and choose Reconnect."
-            : "Open it and choose the option to scan a QR code.",
-          "Point the camera at the code.",
-        ]),
-        ui.text({ tone: "secondary", text: "The code works at home and away." }),
-      ),
+    return ui.stack(
+      { gap: "loose" },
+      numbered([
+        {
+          text: `Install Omnesis on your ${phone}.`,
+          content: ui.button({
+            name: "phone-pairing-store",
+            title: `Open in ${store.name}`,
+            symbol: "external",
+            onActivate: () => app.run(app.call("openUrl", { url: store.url })),
+          }),
+        },
+        this.#repairs
+          ? "Open it and choose Reconnect."
+          : "Open it and choose the option to scan a QR code.",
+        "Point the camera at the code.",
+      ]),
+      ui.text({ tone: "secondary", text: "The code works at home and away, once." }),
     );
   }
 }

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Gallery } from "../src/gallery/gallery.js";
 import { onSettled, TestApplication } from "../src/testing/harness.js";
-import { copyOf, elementOf, readScenes, sceneId, type Scene } from "./scene.js";
+import { copyOf, elementOf, partOf, readScenes, sceneId, type Scene } from "./scene.js";
 
 /** A window with every control, as an application has it. */
 async function drawn(): Promise<TestApplication> {
@@ -69,5 +69,13 @@ describe("recorded scenes", () => {
     writeFileSync(join(folder, "a.jsonl"), lines(scene("1", "a"), scene("2", "a")));
     writeFileSync(join(folder, "notes.txt"), "not a scene");
     expect(readScenes(folder).map(({ id, file }) => `${file}${id}`)).toEqual(["a1", "a2", "b3"]);
+  });
+
+  it("are drawn by the same part, whatever else was recorded", () => {
+    const tests = Array.from({ length: 200 }, (_, index) => ({ file: "a", test: `test ${index}` }));
+    const parts = tests.map((entry) => partOf(entry, 2));
+    expect(new Set(parts)).toEqual(new Set([1, 2]));
+    expect(tests.slice(1).map((entry) => partOf(entry, 2))).toEqual(parts.slice(1));
+    expect(tests.every((entry) => partOf(entry, 1) === 1)).toBe(true);
   });
 });
