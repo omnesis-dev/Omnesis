@@ -131,6 +131,12 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
       const top = `${letter}:\\`,
         library = join(top, "library"),
         directory = join(library, "data");
+      // Windows 11 lets every account modify a new drive; Windows Server does not.
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "icacls.exe"),
+        [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
+        { windowsHide: true, timeout: 10_000 },
+      );
       // Only a folder inside the library counts as private: anyone may add to the top of the drive.
       prepareWindowsPrivateStorageDirectorySync(library);
       prepareWindowsPrivateStorageDirectorySync(directory);
