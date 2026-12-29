@@ -1343,6 +1343,26 @@ test.each(["unprotected", "unavailable"] as const)(
   },
 );
 
+test("a library that does not answer is out of reach, not unencrypted, and opens again by itself", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  f.deps.remoteProtection.mockResolvedValue("silent");
+  const silent = await f.run("status");
+  expect(silent).toMatchObject({
+    phase: "waiting",
+    mode: "joined",
+    message: expect.stringContaining("reconnects by itself"),
+  });
+  expect(silent).not.toHaveProperty("encrypted");
+  expect(silent).not.toHaveProperty("connection");
+  expect(f.transport.close).toHaveBeenCalled();
+  expect(f.deps.stopDaemon).not.toHaveBeenCalled();
+  f.deps.remoteProtection.mockResolvedValue("encrypted");
+  expect(await f.run("status")).toMatchObject({ phase: "ready", encrypted: true });
+});
+
 test("joined collection begins only after authenticated remote protection evidence", async () => {
   const f = fixture("joined");
   f.save("cli");

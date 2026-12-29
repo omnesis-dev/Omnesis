@@ -1075,17 +1075,17 @@ export class DesktopCoordinator {
         `The connection to the library on the other computer was dropped: ${(error as Error).message}`,
       );
       if (desktopInteractiveGrantRejected(error)) return desktopInteractiveRepairState;
-      return {
-        phase: "waiting",
-        mode: "joined",
-        collecting,
-        ...(nearby ? { nearby } : {}),
-        ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
-        message:
-          "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
-      };
+      return this.unreached(pairing, collecting, nearby);
     }
     const protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
+    if (protection === "silent") {
+      // No answer says nothing about how the library is stored. Without proof it stays closed until
+      // the next check; its collector asks for proof of its own.
+      await this.closeTransport();
+      signal.throwIfAborted();
+      log.warn("The library on the other computer did not say how it is stored");
+      return this.unreached(pairing, collecting, nearby);
+    }
     if (protection !== "encrypted") {
       await this.closeTransport();
       await this.deps.stopDaemon(this.profile, signal);
@@ -1132,6 +1132,22 @@ export class DesktopCoordinator {
           ...(pairing.directCandidates ? { directCandidates: pairing.directCandidates } : {}),
         },
       },
+    };
+  }
+  /** The library on the other computer cannot be asked at the moment. */
+  private unreached(
+    pairing: DesktopPairing,
+    collecting: boolean,
+    nearby: DesktopState["nearby"],
+  ): DesktopState {
+    return {
+      phase: "waiting",
+      mode: "joined",
+      collecting,
+      ...(nearby ? { nearby } : {}),
+      ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
+      message:
+        "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
     };
   }
   private currentLifecycleBlock(): Promise<DesktopState | null> {

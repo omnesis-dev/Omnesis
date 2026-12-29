@@ -46,7 +46,7 @@ import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
-import { readDesktopRemoteProtection } from "./remote-protection.js";
+import { askProtection } from "./remote-protection.js";
 import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
@@ -82,7 +82,7 @@ export interface CoordinatorDependencies {
   backgroundHandoff: typeof prepareDesktopBackgroundHandoff;
   /** Native EX owns the fixed snapshot/rollback entry; portable lifecycle checks remain shared. */
   updateDataOperation: typeof runDesktopUpdateDataOperation;
-  remoteProtection: typeof readDesktopRemoteProtection;
+  remoteProtection: typeof askProtection;
   updateBlocked: typeof desktopUpdateBlocked;
   runtimeReplaced: typeof desktopRuntimeReplaced;
   restoreBlocked: typeof desktopRestoreBlocked;
@@ -154,7 +154,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   adoptInstalled: adoptInstalledDesktopRuntime,
   backgroundHandoff: prepareDesktopBackgroundHandoff,
   updateDataOperation: runDesktopUpdateDataOperation,
-  remoteProtection: readDesktopRemoteProtection,
+  remoteProtection: askProtection,
   updateBlocked: desktopUpdateBlocked,
   runtimeReplaced: desktopRuntimeReplaced,
   restoreBlocked: desktopRestoreBlocked,
