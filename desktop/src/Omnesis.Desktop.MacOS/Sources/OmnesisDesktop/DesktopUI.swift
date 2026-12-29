@@ -552,21 +552,35 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
     let destination: () -> Page
     @State private var id = UUID()
     @State private var requested = false
+    @State private var appeared = false
 
     @ViewBuilder func body(content: Content) -> some View {
         if let navigator {
             content.onChange(of: isPresented, initial: true) {
+                let appearing = !appeared
+                appeared = true
                 // Back can reveal the parent one frame before its binding is cleared.
                 guard requested != isPresented else { return }
                 requested = isPresented
-                navigator.present(id: id, binding: $isPresented) {
-                    AnyView(DesktopBoundDestination(id: id, isPresented: $isPresented, page: destination()))
+                guard appearing, !navigator.path.isEmpty else { return present(in: navigator) }
+                // This page was itself opened in this frame, with its own page already asked for. The stack
+                // takes one change of its path per frame, and would drop the second one.
+                let path = navigator.path
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if navigator.path == path { present(in: navigator) } else { isPresented = false }
                 }
             }
         } else {
             content.navigationDestination(isPresented: $isPresented) {
                 destination().desktopPushedPage { isPresented = false }
             }
+        }
+    }
+
+    private func present(in navigator: DesktopLibraryNavigator) {
+        navigator.present(id: id, binding: $isPresented) {
+            AnyView(DesktopBoundDestination(id: id, isPresented: $isPresented, page: destination()))
         }
     }
 }
