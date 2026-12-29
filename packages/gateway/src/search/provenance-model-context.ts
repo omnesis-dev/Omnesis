@@ -44,6 +44,7 @@ export function provenanceModelContext(
   maxChars: number,
   derived = false,
   shared?: SharedReferences,
+  samePicture = false,
 ): Context {
   const context: Context = { facts: [], documents: [], limits: [] };
   const refs = shared?.refs ?? new Map<string, string>();
@@ -80,8 +81,11 @@ export function provenanceModelContext(
   } else {
     const otherCopies = copies.filter((copy) => copy.documentId !== rootId);
     if (otherCopies.length) {
+      const others = otherCopies.map((copy) => reference(copy.documentId)).join(", ");
       fact(
-        `Matching extracted text also appears in ${otherCopies.map((copy) => reference(copy.documentId)).join(", ")}. Byte identity has not been verified.`,
+        samePicture
+          ? `The same picture is also kept as ${others}, where it may be resized or compressed.`
+          : `Matching extracted text also appears in ${others}. Byte identity has not been verified.`,
       );
     }
     for (const copy of copies) {

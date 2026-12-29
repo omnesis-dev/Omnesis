@@ -255,7 +255,7 @@ export type SameEntityEdgeType = typeof SAME_ENTITY_EDGE_TYPE;
  *
  *  - `LinkType` — rows in `document_links` (url, references, contains,
  *    part-of-thread, replies-to, succeeds, accompanies, bookmarks, visited,
- *    calendar-event, shares-phone, duplicate-content, same-resource, cited).
+ *    calendar-event, shares-phone, duplicate-content, same-picture, same-resource, cited).
  *  - `NearDuplicateEdgeType` — symmetric similarity edges in
  *    `near_dup_edges`.
  *  - `PersonRole` — a document↔person edge whose label is the role the
@@ -295,6 +295,7 @@ export const GRAPH_CONTEXT_OPTIONAL_LINK_TYPES = [
   "accompanies",
   "same-resource",
   "duplicate-content",
+  "same-picture",
   NEAR_DUPLICATE_EDGE_TYPE,
   "bookmarks",
   "visited",
@@ -350,7 +351,7 @@ export interface GraphEdgeDescriptor {
   /**
    * Whether the edge carries a meaningful direction. `document_links`
    * rows are stored source→target and render with an arrow; near-dup and
-   * person edges are symmetric. (`duplicate-content` and `same-resource`
+   * person edges are symmetric. (`duplicate-content`, `same-picture` and `same-resource`
    * are semantically symmetric but stored as directed `document_links` rows,
    * so they are reported `directed: true` to match their storage.)
    */
@@ -377,6 +378,7 @@ const LINK_EDGE_PROVENANCE: Record<LinkType, GraphEdgeProvenanceKind> = {
   visited: "source-declared",
   "calendar-event": "source-declared",
   "duplicate-content": "cross-source-derived",
+  "same-picture": "cross-source-derived",
   "same-resource": "cross-source-derived",
   cited: "llm-derived",
 };

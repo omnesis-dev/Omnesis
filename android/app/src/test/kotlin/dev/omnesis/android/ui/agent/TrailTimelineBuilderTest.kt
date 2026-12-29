@@ -32,6 +32,12 @@ class TrailTimelineBuilderTest {
         assertTrue(TrailTimelineFormat.isDuplicateLikeLinkType("same-resource"))
     }
 
+    @Test
+    fun same_picture_has_its_own_words() {
+        assertEquals("same picture as", TrailTimelineFormat.phraseForLinkType("same-picture", "in"))
+        assertTrue(TrailTimelineFormat.isDuplicateLikeLinkType("same-picture"))
+    }
+
     private fun doc(id: String, source: String = "gmail:demo") =
         AgentTrailEventDoc(documentId = id, title = id, sourceId = source)
 

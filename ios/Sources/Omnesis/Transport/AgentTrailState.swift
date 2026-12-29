@@ -245,7 +245,7 @@ public enum AgentTimelineBuilder {
 
 public enum AgentTrailLinkFormat {
     private static let duplicateLikeLinkTypes: Set<String> = [
-        "duplicate-content", "same-resource", "near-duplicate",
+        "duplicate-content", "same-picture", "same-resource", "near-duplicate",
     ]
 
     public static func isDuplicateLike(_ linkType: String) -> Bool {
@@ -261,6 +261,7 @@ public enum AgentTrailLinkFormat {
         case "calendar-event": return "matches event"
         case "url": return "cites"
         case "duplicate-content": return "duplicate of"
+        case "same-picture": return "same picture as"
         case "same-resource": return "another representation of"
         case "near-duplicate": return "near-duplicate of"
         default: return linkType

@@ -34,6 +34,7 @@ const LINK_TYPES = [
   "bookmarks",
   "visited",
   "duplicate-content",
+  "same-picture",
   "same-resource",
   "calendar-event",
   "cited",
@@ -75,6 +76,7 @@ describe("graph edge vocabulary", () => {
     expect(graphEdgeProvenance("accompanies")).toBe("source-declared");
     expect(graphEdgeProvenance("calendar-event")).toBe("source-declared");
     expect(graphEdgeProvenance("duplicate-content")).toBe("cross-source-derived");
+    expect(graphEdgeProvenance("same-picture")).toBe("cross-source-derived");
     expect(graphEdgeProvenance("same-resource")).toBe("cross-source-derived");
     expect(graphEdgeProvenance("cited")).toBe("llm-derived");
   });

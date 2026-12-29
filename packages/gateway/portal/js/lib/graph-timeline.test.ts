@@ -499,6 +499,26 @@ describe("buildTimeline", () => {
     expect(eventB.related[0]).toMatchObject({ documentId: "a", linkType: "duplicate-content" });
   });
 
+  it("a document that keeps the seed's picture says so, whichever side holds the link", () => {
+    for (const [from, to] of [
+      ["doc:a", "doc:b"],
+      ["doc:b", "doc:a"],
+    ]) {
+      const events = tl(
+        g(
+          "a",
+          [doc("a", "2024-01-15T10:00:00Z"), doc("b", "2024-01-20T10:00:00Z")],
+          [edge(from!, to!, "same-picture", true)],
+        ),
+      );
+      const eventB = events.find((e: any) => e.doc.documentId === "b")!;
+      expect(eventB.kind).toBe("duplicate");
+      expect(eventB.related).toHaveLength(1);
+      expect(eventB.related[0]).toMatchObject({ documentId: "a", linkType: "same-picture" });
+    }
+    expect(phraseForLinkType("same-picture")).toBe("same picture as");
+  });
+
   it("same-resource is treated symmetrically and labelled as another representation", () => {
     const events = tl(
       g(

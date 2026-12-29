@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "desktop": "The desktop apps turn any link type into words where they list connections, so this one reads Same picture."
+  }
+}

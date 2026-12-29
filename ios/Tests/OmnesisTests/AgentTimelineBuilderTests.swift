@@ -24,6 +24,14 @@ final class AgentTimelineBuilderTests: XCTestCase {
         XCTAssertTrue(AgentTrailLinkFormat.isDuplicateLike("same-resource"))
     }
 
+    func testSamePictureHasItsOwnWords() {
+        XCTAssertEqual(
+            AgentTrailLinkFormat.phrase(linkType: "same-picture", direction: "in"),
+            "same picture as"
+        )
+        XCTAssertTrue(AgentTrailLinkFormat.isDuplicateLike("same-picture"))
+    }
+
     private func ms(_ iso: String) -> Double {
         ISO8601DateFormatter().date(from: iso).map { $0.timeIntervalSince1970 * 1000 } ?? 0
     }

@@ -163,6 +163,8 @@ import {
   touchDocumentCaptions,
   type DocumentCaptionWrite,
 } from "./data/document-captions.js";
+import { setSamePictureLinks } from "./data/same-picture-links.js";
+import type { SamePictureLinks } from "./same-picture/same-picture-index.js";
 import { deleteSourceItemsStep, type SourceItemsCursor } from "./data/document-items.js";
 import type { PairingGenerationFence } from "./data/pairing-generation-fence.js";
 import { withPairingGenerationFence } from "./data/pairing-generation-fence.js";
@@ -2076,6 +2078,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   ): Promise<void>;
   /** Have the index read the descriptions after `after` again, a page at a time; null once none is left. */
   touchDocumentCaptions(after: string, limit: number): Promise<string | null>;
+  /** Give each document exactly these links to others that keep the same picture. */
+  setSamePictureLinks(entries: readonly SamePictureLinks[]): Promise<void>;
   /** Record a duration snapshot without fabricating token usage or a dollar cost. */
   recordLiveVoiceUsage(input: LiveVoiceUsageSample): Promise<void>;
   /** Append one decision-model answer to the decision ledger (idempotent on id). */
@@ -3347,6 +3351,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     setDocumentCaption: (caption) => call("captions.set", [caption]),
     hideReplacedCaptions: (pictures) => call("captions.hideReplaced", [[...pictures]]),
     touchDocumentCaptions: (after, limit) => call("captions.touch", [after, limit]),
+    setSamePictureLinks: (entries) => call("links.setSamePicture", [[...entries]]),
     recordCognitionDecision: (record) => call("cognition.recordDecision", [record]),
     createOpenLoop: (input, dependencies, now) =>
       call("cognition.openLoopCreate", [input, dependencies, now]),
@@ -4188,6 +4193,7 @@ export function directWriteGate(db: Db): WriteGate {
       recordCognitionSpend(db, day, mechanism, modelId, usage, opts);
     },
     setDocumentCaption: async (caption) => setDocumentCaption(db, caption),
+    setSamePictureLinks: async (entries) => setSamePictureLinks(db, entries),
     hideReplacedCaptions: async (pictures) => hideReplacedCaptions(db, pictures),
     touchDocumentCaptions: async (after, limit) => touchDocumentCaptions(db, after, limit),
     recordCognitionDecision: async (record) => {

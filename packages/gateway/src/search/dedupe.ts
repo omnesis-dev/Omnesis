@@ -115,6 +115,22 @@ export function dedupeByContentHashWith(
 }
 
 /**
+ * Keep the best placed of the results that show the same picture. `links` names,
+ * for each document, the others that keep its picture.
+ */
+export function dropRepeatedPictures(
+  links: ReadonlyMap<string, readonly string[]>,
+  results: readonly SearchResultItem[],
+): SearchResultItem[] {
+  const kept = new Set<string>();
+  return results.filter(({ documentId }) => {
+    if (links.get(documentId)?.some((other) => kept.has(other))) return false;
+    kept.add(documentId);
+    return true;
+  });
+}
+
+/**
  * Drop duplicate-content results, then slice to `limit`.
  *
  * `indexDb` is the read-side handle (`SearchPipelineOptions.indexDb`);

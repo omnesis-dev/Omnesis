@@ -7,3 +7,8 @@ export {
   type PictureRendering,
   type PictureShape,
 } from "./pictures/picture-renderer.js";
+export {
+  loadPicturePixelReader,
+  type PicturePixelReader,
+  type PicturePixels,
+} from "./pictures/picture-pixels.js";

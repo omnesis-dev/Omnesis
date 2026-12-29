@@ -91,6 +91,14 @@ describe("collapseDuplicateClusters", () => {
     expect(out.edges).toEqual([]); // internal cluster edge dropped
   });
 
+  it("merges two documents that keep the same picture", () => {
+    const out = r(
+      graph("a", [doc("a"), doc("b", 1)], [edge("doc:b", "doc:a", "same-picture", true)]),
+    );
+    expect(out.vertices.map((v) => v.id)).toEqual(["doc:a"]);
+    expect(out.edges).toEqual([]);
+  });
+
   it("merges via near-duplicate edges too", () => {
     const g = graph(
       "a",

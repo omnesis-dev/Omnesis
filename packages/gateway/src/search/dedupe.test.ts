@@ -7,7 +7,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, afterEach } from "vitest";
 import { CAPTION_LABEL } from "@omnesis/types";
 import { createIndexDatabase, setIndexedDocument } from "../indexer/db.js";
-import { dedupeByContentHash } from "./dedupe.js";
+import { dedupeByContentHash, dropRepeatedPictures } from "./dedupe.js";
 import { closeTempDb } from "./test-utils.js";
 import type { SearchResultItem } from "./types.js";
 
@@ -152,5 +152,26 @@ describe("dedupeByContentHash", () => {
 
     const deduped = dedupeByContentHash(db, results, 10);
     expect(deduped.map((r) => r.documentId)).toEqual(["doc-1", "doc-2", "doc-3"]);
+  });
+});
+
+describe("dropRepeatedPictures", () => {
+  const kept = (links: Record<string, string[]>, ...ids: string[]) =>
+    dropRepeatedPictures(
+      new Map(Object.entries(links)),
+      ids.map((id, i) => makeResult(id, 1 - i / 10)),
+    ).map((r) => r.documentId);
+
+  test("keeps the best placed of the results that show one picture", () => {
+    const links = { chat: ["photo", "email"], photo: ["chat", "email"], email: ["chat", "photo"] };
+    expect(kept(links, "note", "chat", "photo", "other", "email")).toEqual([
+      "note",
+      "chat",
+      "other",
+    ]);
+  });
+
+  test("a picture whose copy is not among the results stays", () => {
+    expect(kept({ photo: ["chat"] }, "photo", "other")).toEqual(["photo", "other"]);
   });
 });

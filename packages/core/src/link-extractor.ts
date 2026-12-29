@@ -60,6 +60,10 @@ export type LinkType =
   // since detection requires querying the DB. See
   // `domain/LinkGraphService.ts#linkDuplicateContentDocs`.
   | "duplicate-content"
+  // The same picture kept by two documents, such as a photo in a phone's
+  // library and the copy sent in a chat, however it was resized or compressed
+  // on the way. Written by the gateway's comparison of the pictures it keeps.
+  | "same-picture"
   // Two retained representations of the same URL-addressed resource, such
   // as a rendered browser capture and the structured record from the source
   // that owns the URL. Unlike `duplicate-content`, their bytes may differ.

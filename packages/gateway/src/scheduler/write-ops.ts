@@ -509,6 +509,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "captions.set", priority: "background" },
   { name: "captions.hideReplaced", priority: "background" },
   { name: "captions.touch", priority: "background" },
+  { name: "links.setSamePicture", priority: "background" },
   // Loop/observation/notes mutations issued by the Brain's tools mid-run —
   // background like the rest: agent runs never contend with ingest.
   { name: "cognition.openLoopCreate", priority: "background" },

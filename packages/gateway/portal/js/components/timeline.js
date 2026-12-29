@@ -40,7 +40,7 @@ function isFileLike(doc) {
   return FILE_LIKE_DOC_TYPES.has(doc.documentType);
 }
 
-const DUP_LINK_TYPES = new Set(["duplicate-content", "same-resource", "near-duplicate"]);
+const DUP_LINK_TYPES = new Set(["duplicate-content", "same-picture", "same-resource", "near-duplicate"]);
 export function isDuplicateLikeLinkType(linkType) {
   return DUP_LINK_TYPES.has(linkType);
 }
