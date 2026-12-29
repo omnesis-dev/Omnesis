@@ -1,6 +1,6 @@
 {
   "journeys": ["assistants"],
   "notNeeded": {
-    "phones": "\"Keep this page open\" is for a code that is withdrawn when its page closes. A phone does not withdraw it (AgentConnectModel.swift, AgentConnectModel.kt), so its code goes on working after the page is left."
+    "phones": "\"Keep this page open\" is for a code that is withdrawn when its page closes. A phone does not withdraw it (AgentConnectModel.swift, AgentConnectViewModel.kt), so its code goes on working after the page is left."
   }
 }
