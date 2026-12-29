@@ -39,7 +39,7 @@ final class DesktopMissingKeyTests: XCTestCase {
     }
 
     func testALibraryWithoutItsKeyLeadsToTheRecoveryFileAndBack() async throws {
-        let store = try store(mode: "home")
+        let store = try self.store(mode: "home")
         try await DesktopSnapshotRenderer.renderVisibleWindow(
             DesktopRootView().environment(store), name: "library-key-missing", size: Self.size
         ) { view in
@@ -56,7 +56,7 @@ final class DesktopMissingKeyTests: XCTestCase {
     }
 
     func testTheRecoveryPageOffersNoNewKeyAndKeepsARefusedFileInView() async throws {
-        let store = try store(mode: "home")
+        let store = try self.store(mode: "home")
         // A saved key whose check fails without the library's key would otherwise offer a new one.
         store.recoveryStatus = try JSONDecoder().decode(
             DesktopRecoveryStatus.self, from: Data(#"{"available":true,"hasEnvelope":true,"envelopeValid":false}"#.utf8)
@@ -79,7 +79,7 @@ final class DesktopMissingKeyTests: XCTestCase {
     }
 
     func testAMacThatLostTheKeyToItsConnectionCanConnectAgain() async throws {
-        let store = try store(mode: "joined")
+        let store = try self.store(mode: "joined")
         try await DesktopSnapshotRenderer.render(
             DesktopRootView().environment(store), name: "connection-key-missing", size: Self.size
         ) { view in
