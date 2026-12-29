@@ -5,12 +5,13 @@ import { boundedEditDistance } from "../../data/repositories/person-match.js";
 import { isRoutingReference } from "./cue-index.js";
 import {
   common,
+  comparesOptions,
   earlierContext,
   namesBooking,
   proposeOriginals,
   words,
 } from "./orientation-openings.js";
-import { localDay } from "./orientation-clock.js";
+import { bookingDay, localDay } from "./orientation-clock.js";
 import type { OrientationCandidate as Item, OrientationWindow } from "./orientation-types.js";
 
 // This limit includes framing, references and both headings, in UTF-16
@@ -184,6 +185,34 @@ export function renderOrientationBriefs(
     ];
   });
   const ranked = rows.filter((r) => r.entry.kind !== "fact");
+
+  // A distant occurrence can lose every slot to nearer repetitions.
+  // Give its date weight only within an explicitly named series. Other
+  // days can still appear as links without using the three original reads.
+  const named =
+    query.size < 2
+      ? []
+      : ranked.filter((row) => bookingSource(row.entry) && namesBooking(query, row.surface));
+  const requested = named.length > 1 && !comparesOptions(w.query.slice(0, 1024)) && bookingDay(w);
+  const preferred = new Set<(typeof rows)[number]>();
+  const deferred = new Set<(typeof rows)[number]>();
+  if (requested) {
+    const series = named.filter((r) => requested.matches(r.entry.text));
+    const onDay = series.filter((r) => localDay(r.entry.at, w.timeZone) === requested.day);
+    if (
+      series.length > 1 &&
+      onDay.length < series.length &&
+      new Set(series.map((r) => r.entry.text.toLowerCase())).size === 1 &&
+      series.every(
+        ({ entry }) =>
+          entry.until === undefined ||
+          localDay(entry.until - 1, w.timeZone) === localDay(entry.at, w.timeZone),
+      )
+    ) {
+      for (const row of onDay) preferred.add(row);
+      for (const row of series) if (!preferred.has(row)) deferred.add(row);
+    }
+  }
   // Measure how surprising a cue is within this snapshot. A rare word
   // shared with the question can outweigh urgency. Discount filler terms
   // occurring in many of the candidates. No corpus scan or second model.
@@ -310,6 +339,7 @@ export function renderOrientationBriefs(
       candidates.sort(
         (a, b) =>
           b.row.identifiers - a.row.identifiers ||
+          Number(preferred.has(b.row)) - Number(preferred.has(a.row)) ||
           b.value - a.value ||
           a.row.entry.at - b.row.entry.at ||
           a.row.line.join().localeCompare(b.row.line.join()),
@@ -359,7 +389,8 @@ export function renderOrientationBriefs(
   for (const row of [...chosen]) {
     const item = row.entry;
     const source = bookingSource(item);
-    if (!source || (!row.identifiers && !namesBooking(query, row.surface))) continue;
+    if (!source || deferred.has(row) || (!row.identifiers && !namesBooking(query, row.surface)))
+      continue;
     const group = byTime.get(keyFor(item))!;
     if (group.size < 2) continue;
     // Keep distinct statuses visible. An invitation and a confirmed
@@ -404,9 +435,19 @@ export function renderOrientationBriefs(
       else row.line[1] = label;
     }
   }
+  // Another wiki row can point at a different occurrence in this series.
+  // Keep a shared source eligible for its own matching occurrence only.
+  if (deferred.size) {
+    const current = new Set([...preferred].map((p) => p.entry.refs[0]!));
+    for (const row of deferred) {
+      const ref = row.entry.refs[0]!;
+      if (!current.has(ref)) blocked.add(ref.slice(7));
+    }
+  }
   // A competing booking cannot supply either side of an Earlier pair,
   // even through a wiki entry citing the same original.
   const independent = (row: (typeof rows)[number]) =>
+    !deferred.has(row) &&
     !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7)));
   // Earlier context cannot displace a highlight or expand the budget.
   if (chosen.length && chosen.length < 2 * SLOTS) {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
+import { calendarLabels, namesCalendarDate, weekday } from "./calendar-cues.js";
 import type { OrientationWindow, OwnerOrientationRequest } from "./orientation-types.js";
 
 // Interactive turns usually reuse a zone. Bound the cache even when callers
@@ -42,5 +43,68 @@ export function orientationWindow(request: OwnerOrientationRequest): Orientation
     tomorrowStart: today.toExclusiveMs,
     weekStart: week.fromMs,
     weekEnd: week.toExclusiveMs,
+  };
+}
+
+export const todayWord = /^(?:today|aujourd['’]hui|heute|heutige|oggi|hoje|vandaag)$/u;
+export const relativeDay =
+  /^(?:today|tonight|tomorrow|yesterday|aujourd['’]hui|demain|hier|heute|heutige|morgen|gestern|mañana|ayer|oggi|domani|ieri|hoje|amanhã|ontem|vandaag|gisteren)$/u;
+
+/** Recognize one explicit day next to a complete booking title. A weekday
+ * already past in the owner's week could refer to the following week.
+ * Keep the ordinary ranking for that case and for competing date cues. */
+export function bookingDay(w: OrientationWindow) {
+  if (w.query.length >= 1024) return;
+  const q = w.query
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/gu, " ")
+    .replace(/[?!.]+$/u, "")
+    .trimEnd();
+  const labels = calendarLabels(q);
+  const iso = q.match(/(?<![\p{L}\p{N}])\d{4}-\d\d-\d\d(?![\p{L}\p{N}])/gu) ?? [];
+  const relative = (q.match(/[\p{L}]+(?:['’][\p{L}]+)?/gu) ?? [])
+    .map((t) => t.replace(/['’]s$/u, ""))
+    .filter((t) => relativeDay.test(t));
+  if (labels.length + iso.length + relative.length !== 1) return;
+  const label = relative[0] ?? labels[0] ?? iso[0]!;
+  const key = weekday(label);
+  if (key === undefined && labels.length) return;
+  if (q.indexOf(label) !== q.lastIndexOf(label)) return;
+  const [left, right] = q.split(label);
+  if (
+    left === undefined ||
+    right === undefined ||
+    namesCalendarDate(left + " " + right) ||
+    /\b(?:week|last|next|previous|every|or)\b/u.test(q)
+  )
+    return;
+  const today = localDay(w.now, w.timeZone);
+  const monday = localDay(w.weekStart, w.timeZone);
+  let day = label;
+  if (key !== undefined) {
+    day = shiftDay(monday, (Number(key) - Number(weekday("monday")) + 7) % 7);
+    if (day < today) return;
+  } else if (relative.length) {
+    // Leave ambiguous words for morning, evening or place to normal ranking.
+    if (todayWord.test(label)) day = today;
+    else if (/^(?:tomorrow|demain|domani|amanhã)$/u.test(label)) day = shiftDay(today, 1);
+    else if (/^(?:yesterday|gestern|ayer|ieri|ontem|gisteren)$/u.test(label))
+      day = shiftDay(today, -1);
+    else return;
+  } else if (new Date(label + "T00:00:00Z").toJSON()?.slice(0, 10) !== label) return;
+  if (day < monday || day >= localDay(w.weekEnd, w.timeZone)) return;
+  // A mention elsewhere in the question could refer to another subject.
+  // Accept “rehearsal on Friday” and “Friday’s rehearsal”.
+  const before = (" " + left.trimEnd()).replace(/ (?:on|for|this|du|le|am|el|op|di)$/u, "");
+  const after = right.replace(/^['’]s /u, " ");
+  if (right && left && !/(?:^| )(?:on|for|this|le|am|el|op) $/u.test(left)) return;
+  return {
+    day,
+    matches: (text: string) => {
+      const title = text.normalize("NFKC").toLowerCase();
+      return !right ? before.endsWith(" " + title) : after === " " + title;
+    },
   };
 }

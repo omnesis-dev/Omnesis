@@ -182,6 +182,139 @@ it.each(["ZX-421", "zx_421", "ZX/421", "ZX421"])(
   },
 );
 
+describe("a named occurrence of a recurring booking", () => {
+  const monday = Date.parse("2026-10-26T10:00:00Z");
+  const series = [27, 28, 29, 30].map((day) => {
+    const at = Date.parse("2026-10-" + day + "T09:00:00Z");
+    return event({
+      at,
+      until: at + 3600000,
+      text: "Ceramics induction",
+      refs: ["source:kiln" + day],
+    });
+  });
+  const show = (query: string, rows = series, zone = "UTC", at = monday) =>
+    renderOrientationBriefs(rows, { ...view(query, zone, at), proposeExcerpts: true });
+  const ids = (query: string, rows = series) =>
+    show(query, rows).proposals.map((p) => p.documentId);
+
+  it.each([
+    "Which room for ceramics induction on Friday?",
+    "Which room for Friday’s ceramics induction?",
+    "Ceramics induction le vendredi",
+    "À quelle heure est Ceramics induction le vendredi ?",
+    "Ceramics induction am Freitag",
+    "Ceramics induction on 2026-10-30",
+  ])("keeps the requested day ahead of nearer repeats in %s", (query) => {
+    for (const rows of [series, [...series].reverse()]) {
+      const { briefs, proposals, text } = show(query, rows);
+      expect(briefs.week[0]?.refs).toEqual(["source:kiln30"]);
+      expect(briefs.week).toHaveLength(3);
+      expect(proposals.map((p) => p.documentId)).toEqual(["kiln30"]);
+      expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    }
+  });
+  it("uses the owner's Friday even while the UTC label is Thursday", () => {
+    const rows = series.map((row) => {
+      const at = row.at - 10 * 3600000;
+      return { ...row, at, until: at + 600000 };
+    });
+    const question = "Ceramics induction on Friday";
+    expect(show(question, rows, "Asia/Tokyo").proposals.map((p) => p.documentId)).toEqual([
+      "kiln30",
+    ]);
+    // In UTC none of the four appointments is on Friday.
+    expect(show(question, rows, "UTC").proposals).toEqual([]);
+  });
+  it("keeps other days as leads when the named occurrence is missing", () => {
+    for (const query of ["Ceramics induction on Saturday", "Ceramics induction on 2026-10-31"]) {
+      const result = show(query);
+      expect(result.proposals).toEqual([]);
+      expect(result.briefs.week).toHaveLength(3);
+    }
+    // An update pointing at an occurrence from another day cannot give
+    // its original a second way into the opening.
+    const duplicate = event({
+      kind: "update",
+      at: monday - 60000,
+      until: monday,
+      text: "Ceramics induction",
+      refs: ["wiki:notice", "source:kiln27"],
+    });
+    expect(ids("Ceramics induction on Friday", [duplicate, ...series])).toEqual(["kiln30"]);
+  });
+  it("leaves comparisons, separate subjects, unclear and invalid dates alone", () => {
+    const ordinary = ids("Which room for ceramics induction?");
+    expect(ordinary).toEqual(["kiln27", "kiln28", "kiln29"]);
+    for (const query of [
+      "Ceramics induction on Tuesday and Friday",
+      "Ceramics induction on Friday 2026-10-30",
+      "Compare the ceramics induction on Friday",
+      "Ceramics induction next Friday",
+      "Ceramics induction on Friday next week",
+      "Ceramics induction for tomorrow or Friday",
+      "Ceramics induction on 2026-10-62",
+      "Both rooms for ceramics induction on Friday",
+      "Les deux séances de ceramics induction le vendredi",
+      "The two rooms for ceramics induction on Friday",
+      "Friday lunch and ceramics induction",
+      "Which room for induction on Friday?",
+    ])
+      expect(ids(query)).toEqual(ordinary);
+    const saturday = Date.parse("2026-10-31T12:00:00Z");
+    expect(show("Ceramics induction on Tuesday", series, "UTC", saturday).proposals).toEqual(
+      show("Ceramics induction", series, "UTC", saturday).proposals,
+    );
+    expect(
+      show("Ceramics induction on 2026-10-27", series, "UTC", saturday).proposals.map(
+        (p) => p.documentId,
+      ),
+    ).toEqual(["kiln27"]);
+  });
+  it("uses local calendar dates for an adjacent day without changing other occurrences", () => {
+    const when = series[1]!.at;
+    const rows = [...series].reverse();
+    for (const [term, day] of [
+      ["today", "28"],
+      ["tomorrow", "29"],
+      ["yesterday", "27"],
+      ["demain", "29"],
+      ["oggi", "28"],
+    ] as const) {
+      expect(
+        show("Room for ceramics induction " + term + "?", rows, "UTC", when).proposals.map(
+          (p) => p.documentId,
+        ),
+      ).toEqual(["kiln" + day]);
+    }
+    expect(
+      show("Room for tomorrow’s ceramics induction?", rows, "UTC", when).proposals.map(
+        (p) => p.documentId,
+      ),
+    ).toEqual(["kiln29"]);
+  });
+  it("preserves alternatives at the requested time and ignores a series crossing midnight", () => {
+    const query = "Ceramics induction on Friday";
+    const friday = series[3]!;
+    const twin = { ...friday, refs: ["source:twin"] };
+    const result = show(query, [series[0]!, friday, twin]);
+    expect(result.ambiguousBooking).toBe(true);
+    expect(result.proposals.map((p) => p.alternativeId).sort()).toEqual(["kiln30", "twin"]);
+    const span = [{ ...series[0]!, until: series[1]!.at }, ...series.slice(1)];
+    expect(ids(query, span)).toEqual(ids("Ceramics induction", span));
+  });
+  it("keeps both Friday sessions and preserves exact reference priority", () => {
+    const friday = series[3]!;
+    const at = friday.at + 3 * 3600000;
+    const extra = { ...friday, at, until: at + 3600000, refs: ["source:second"] };
+    expect(ids("Ceramics induction on Friday", [...series, extra])).toEqual(["kiln30", "second"]);
+    const ticket = { ...extra, text: "Return card ZX-421", refs: ["source:ticket"] };
+    const result = show("Check ZX-421 for ceramics induction on Friday", [...series, ticket]);
+    expect(result.briefs.week[0]?.refs).toEqual(ticket.refs);
+    expect(result.proposals.map((p) => p.documentId)).toEqual(["ticket", "kiln30"]);
+  });
+});
+
 it("covers a second subject before another nearly identical appointment and its overlap", () => {
   const rows = [
     "Morning orchid trials with Rumi",

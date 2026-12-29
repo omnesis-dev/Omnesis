@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
+import { occurrences } from "../../../brain-life/awareness/occurrences.mts";
 import { focusProbe } from "../../../brain-life/awareness/links-focus.mts";
 import { episodes } from "../../../brain-life/awareness/links-story.mts";
 import {
@@ -77,3 +78,17 @@ it("keeps the two missing notes out of the 64 answerable requests and counts unn
     if (r.paired) expect(r).toMatchObject({ hits: 2, required: 2, primary: true, complete: true });
   }
 });
+
+it("opens only the named local occurrence across calendar changes, keeping missing days empty", async () => {
+  const result = await occurrences();
+  expect(result).toMatchObject({
+    planned: 60,
+    missing: 12,
+    hit: 60,
+    only: 60,
+    otherDates: 0,
+    wrongWhenMissing: 0,
+  });
+  expect(result.max).toBeLessThanOrEqual(1350);
+  expect(await occurrences(true)).toEqual(result);
+}, 30000);

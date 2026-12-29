@@ -3,6 +3,7 @@
 
 import { calendarLabels, normalizeClockLabels } from "./calendar-cues.js";
 import { isRoutingReference, routingTerms } from "./cue-index.js";
+import { relativeDay as relative, todayWord } from "./orientation-clock.js";
 import type { OrientationCandidate } from "./orientation-types.js";
 
 type Row = {
@@ -243,7 +244,6 @@ function appointmentLink(
 // Keep an existing strict subset rule. When both are in today's
 // selection, a literal “today” on the weaker match cannot outweigh
 // actual subject detail. Yesterday and tomorrow still distinguish them.
-const todayWord = /^(?:today|aujourd['’]hui|heute|heutige|oggi|hoje|vandaag)$/u;
 function coversMore(query: Set<string>, other: Row, current: Row, prior?: Row) {
   let adds = false,
     dayOnly = false,
@@ -475,8 +475,6 @@ const weak = new Set(
     " ",
   ),
 );
-const relative =
-  /^(?:today|tonight|tomorrow|yesterday|aujourd['’]hui|demain|hier|heute|heutige|morgen|gestern|mañana|ayer|oggi|domani|ieri|hoje|amanhã|ontem|vandaag|gisteren)$/u;
 
 // A broad request about today's schedule should not cause more reads
 // just because several similarly labelled calendars are connected.
@@ -493,6 +491,10 @@ const comparing =
 // for two answers even when both use the very same subject words.
 const parallel =
   /(?<!\p{L})(which|what|who|where|when|how|quel(?:le)?s?|qui|quoi|où|quand|qué|cuál|quién|cuándo|quale|quali|dove|che|quem|onde|welche[rsmn]?|wer|wann|wie|wat|welk|waar)(?!\p{L}).{3,192}?\s(?:and|und|et|en|y|e)\s+\1(?!\p{L})/iu;
+
+export function comparesOptions(question: string) {
+  return comparing.test(question) || parallel.test(question);
+}
 
 // A compound word can disambiguate a current record in languages where
 // a noun and its modifier are written together. Only an additional cue
@@ -523,7 +525,7 @@ export function proposeOriginals(
   question: string,
   pair?: ReturnType<typeof earlierContext>,
 ) {
-  const compare = comparing.test(question) || parallel.test(question);
+  const compare = comparesOptions(question);
   // A question can name two alternatives without asking for a comparison.
   // A bare disjunction is weaker. Require a second overlapping clue.
   const either = /(?<!\p{L})(?:or|oder|oppure|ou)(?!\p{L})/iu.test(question);

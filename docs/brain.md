@@ -1317,6 +1317,13 @@ confers permission to cite a source.
   The result is selective. A missing event does not prove availability.
   Page and source handles lead to the normal read and citation checks.
 
+For a repeated booking, naming its full title beside a single weekday,
+ISO date or relative day such as tomorrow can bring that occurrence forward.
+The date must fall within the owner's local week. Other days stay as links,
+even if the requested occurrence is missing. A weekday already past in the
+current week, a comparison or multiple dates leave the ordinary ranking
+in place. The date alone cannot qualify an original for opening.
+
 When an older observation helps explain a current item, one **Earlier**
 row can use an otherwise empty slot. It keeps its original local date
 outside both calendar lists. The reader finishes current checks first,
