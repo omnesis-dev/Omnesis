@@ -359,6 +359,128 @@ describe("knowledge coordinator", () => {
     ).toBeUndefined();
   });
 
+  it.each(["stable", "link", "resumed"])(
+    "checks the original reply thread again at offered completion (%s)",
+    async (change) => {
+      source("request", "v1", "May we start?");
+      source("reply", "response", "Yes.");
+      db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+      pendingQuestionRepair(db, now)();
+      db.exec("DELETE FROM document_links");
+      await engine.tick();
+      const batch = batchFor("reply");
+      score = 1;
+      const reads = directKnowledgeSelectionReads(db);
+      engine.deps.selectionReads = reads;
+      const matches = vi.spyOn(reads, "knowledgeMatchChanges");
+      const view = await engine.next(batch.id, batch.runId);
+      const item = view.items.find((i) => i.id === "source:reply")!;
+      const next = change === "resumed" ? new KnowledgeEngine(engine.deps) : engine;
+      const before = matches.mock.calls.length;
+      const settle = writeGate["knowledge.settleFrontier"];
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(async (input, at) => {
+        if (change === "link")
+          db.exec("INSERT INTO document_links VALUES(1,'reply','request','replies-to')");
+        return settle(input, at);
+      });
+      expect(
+        await next.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint),
+      ).toBeUndefined();
+      expect(matches.mock.calls.length - before).toBe(change === "stable" ? 0 : 1);
+      const hints = db
+        .prepare(
+          "SELECT node_id,claim_id,reason FROM knowledge_routing_hints WHERE source_id='reply'",
+        )
+        .all();
+      expect(hints).toEqual(
+        change === "link"
+          ? [{ node_id: "shed", claim_id: "permit", reason: "linked_evidence" }]
+          : [],
+      );
+    },
+  );
+
+  it.each(["delivery", "completion", "writer", "published", "unrelated", "churn"])(
+    "routes an offered correction when a page changes during %s",
+    async (timing) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      source("proposal", "p1", proposal);
+      db.exec("DELETE FROM knowledge_changes");
+      now += 1000;
+      source("HAL482-workshop", "reply", "Cancelled.");
+      await engine.tick();
+      const batch = batchFor("HAL482-workshop");
+      score = 1;
+      const addPage = async (id = "halcyon-workshop") => {
+        await wiki(id, "source:proposal", id.startsWith("other-") ? "Order more chalk." : proposal);
+        db.prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?",
+        ).run(CONTEXTUAL_VERIFIER, id);
+      };
+      const proof = () => readQualifiedKnowledgeSupport(db, "halcyon-workshop").verifiedSupport;
+      const hint = () =>
+        db
+          .prepare(
+            "SELECT node_id,claim_id FROM knowledge_routing_hints WHERE source_id='HAL482-workshop'",
+          )
+          .all();
+      const before = decisions;
+      await engine.next(batch.id, batch.runId, { preflight: true });
+      if (timing === "delivery") await addPage();
+      const view = await engine.next(batch.id, batch.runId);
+      const item = view.items.find((i) => i.source?.id === "HAL482-workshop")!;
+      if (timing === "delivery") expect(proof()).toHaveLength(0);
+      if (timing === "completion") await addPage();
+      const settle = writeGate["knowledge.settleFrontier"];
+      let attempts = 0;
+      const spy = vi
+        .spyOn(writeGate, "knowledge.settleFrontier")
+        .mockImplementation(async (input, at) => {
+          if (input.outcome.nodeId === item.id && input.requiredDiscovery) {
+            attempts++;
+            if (timing === "churn" || (timing === "unrelated" && attempts === 1))
+              await addPage("other-" + attempts);
+            if (attempts === 1 && (timing === "writer" || timing === "published")) {
+              await addPage();
+              if (timing === "published") publishKnowledgeCues(db, prepareKnowledgeCues(db));
+            }
+          }
+          return settle(input, at);
+        });
+      const complete = () =>
+        engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+      const coverage = () =>
+        db
+          .prepare(
+            "SELECT status FROM knowledge_discovery_coverage WHERE subject_id='HAL482-workshop'",
+          )
+          .all();
+      if (timing === "churn") {
+        expect(await complete()).toBe("reroute");
+        expect(attempts).toBe(2);
+        expect(coverage()).toEqual([]);
+        spy.mockRestore();
+        await addPage();
+      }
+      expect(await complete()).toBeUndefined();
+      expect(coverage()).toEqual([{ status: "considered" }, { status: "considered" }]);
+      expect(decisions - before).toBe(1);
+      if (timing === "unrelated") {
+        expect(hint()).toEqual([]);
+        expect(attempts).toBe(2);
+        return;
+      }
+      expect(hint()).toEqual([{ node_id: "halcyon-workshop", claim_id: "fact" }]);
+      expect(proof()).toHaveLength(0);
+      const page = (await engine.next(batch.id, batch.runId)).items.find(
+        (i) => i.id === "halcyon-workshop",
+      );
+      expect(page?.reconciliation).toEqual([
+        { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
+      ]);
+    },
+  );
+
   it.each(["pending", "published", "before match", "unrelated", "churn"])(
     "rechecks a low discovery verdict against current page cues (%s)",
     async (timing) => {

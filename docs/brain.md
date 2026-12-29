@@ -725,6 +725,16 @@ the same score if a concurrent edit made the first lookup unsafe. If the
 index is still changing, the source goes to the agent. A similar check keeps
 members of an organization group available when its lookup is incomplete.
 The writer also compares the bounded reply links used during selection.
+
+The same checks protect a source the agent reviewed. A page can appear after
+the first lookup or even while the agent is reading the reply. On delivery
+the coordinator records any newly required claim reviews. It keeps the lookup
+version for at most eight offers in memory. If the version changes or is
+missing, it matches the source again before recording coverage. A concurrent
+change during that final write gets one local retry with the same decision.
+Repeated changes leave the source open for a fresh read. Weak suggestions
+alone still cannot trigger a mandatory review.
+
 A new link can resolve after a score has already settled. When that link
 connects the gated reply to a supporting original or a current question,
 the gateway moves its next review forward. An ordinary organization pass

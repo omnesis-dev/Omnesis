@@ -163,6 +163,18 @@ type DiscoveryScope = ReturnType<typeof captureDiscoveryScope>;
  */
 export class KnowledgeEngine {
   private ticking = false;
+  // Only the lookup version for the last few offers. No page text or
+  // proposed matches. Eviction or restart costs a fresh reader lookup.
+  private readonly offers = new Map<
+    string,
+    {
+      batchId: string;
+      runId: string;
+      inputFingerprint: string;
+      gate: KnowledgeDiscoveryGate;
+      current: () => boolean;
+    }
+  >();
   private readonly graph: KnowledgeGraph;
   private readonly upkeep: KnowledgeUpkeep;
   private readonly planner: KnowledgeBatchPlanner;
@@ -297,6 +309,7 @@ export class KnowledgeEngine {
     sourceId: string,
     revision: string,
     scope: DiscoveryScope,
+    offeredFingerprint?: string,
   ) {
     let ticket = knowledgeCueTicket(this.deps.db);
     if (ticket === null) {
@@ -310,7 +323,7 @@ export class KnowledgeEngine {
     if (required.length)
       await this.deps.writeGate["knowledge.discoveryTargets"](
         {
-          runFence: { batchId, runId },
+          runFence: { batchId, runId, offeredFingerprint },
           sourceId,
           sourceRevision: revision,
           nodeIds: [...new Set(required.map((m) => m.nodeId))],
@@ -799,7 +812,9 @@ export class KnowledgeEngine {
           )
             continue;
         }
-        let routing: { matches: ReconciliationMatch[]; scope: DiscoveryScope } | undefined;
+        let routing:
+          | { matches: ReconciliationMatch[]; scope: DiscoveryScope; ticket: string | null }
+          | undefined;
         if (item.status !== "offered") {
           const scope = captureDiscoveryScope(this.deps);
           const source = item.nodeId.startsWith("source:")
@@ -1019,16 +1034,19 @@ export class KnowledgeEngine {
             inputFingerprint: item.inputFingerprint,
             excluded,
           });
-        // Preflight consumes the first offer without showing it to the
-        // model. Weak leads are deliberately ephemeral. Recompute them on
-        // delivery and resume, under the current visibility and version.
+        // Preflight consumes a first offer without showing it to the model.
+        // A new page can turn a weak lead into a required repair while the
+        // run waits. Persist those new obligations on delivery and resume.
         if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:")) {
-          const scope = captureDiscoveryScope(this.deps);
-          const matches = await scope.matchChanges(
+          const fresh = await this.routeSource(
+            batchId,
+            runId,
             item.nodeId.slice(7),
             String(item.inputVersions[item.nodeId]),
+            captureDiscoveryScope(this.deps),
+            item.inputFingerprint,
           );
-          routing = { matches, scope };
+          routing = fresh ?? undefined;
         }
         const excerpt = item.nodeId.startsWith("source:")
           ? this.sourceExcerpt(item.nodeId.slice(7))
@@ -1038,18 +1056,39 @@ export class KnowledgeEngine {
           progressed = true;
           continue;
         }
-        const possibleReplies =
+        const observedRoute =
           excerpt &&
           excerpt.sourceRevision === item.inputVersions[item.nodeId] &&
           routing?.scope.current()
-            ? routing.matches
-                .filter(
-                  (m) =>
-                    m.reason === "possible_reply" &&
-                    (m.kind !== "loop" || this.deps.service.tasksEnabled()),
-                )
-                .map(({ nodeId, claimId }) => ({ nodeId, claimId }))
-            : [];
+            ? routing
+            : undefined;
+        if (excerpt) {
+          this.offers.delete(item.nodeId);
+          if (observedRoute && observedRoute.ticket !== null) {
+            if (this.offers.size >= MAX_SOURCE_FRONTIER_ITEMS)
+              this.offers.delete(this.offers.keys().next().value!);
+            this.offers.set(item.nodeId, {
+              batchId,
+              runId,
+              inputFingerprint: item.inputFingerprint,
+              gate: {
+                cueTicket: observedRoute.ticket,
+                tasksEnabled: observedRoute.scope.tasks,
+                replyTickets: observedRoute.scope.replyTickets,
+              },
+              current: observedRoute.scope.current,
+            });
+          }
+        }
+        const possibleReplies = observedRoute
+          ? observedRoute.matches
+              .filter(
+                (m) =>
+                  m.reason === "possible_reply" &&
+                  (m.kind !== "loop" || this.deps.service.tasksEnabled()),
+              )
+              .map(({ nodeId, claimId }) => ({ nodeId, claimId }))
+          : [];
         const pendingClaimIds = pendingMaintenanceClaimIds(this.deps.db, item);
         const hints =
           excerpt || !pendingClaimIds.length
@@ -1347,6 +1386,70 @@ export class KnowledgeEngine {
         },
         this.deps.clock(),
       );
+    // Even an explicit "considered" can otherwise miss a page published
+    // during the turn. Rebuild the children after matching and commit under
+    // the same fence as the cheap gate. Retry once locally, never re-judge.
+    const receipt = this.offers.get(nodeId);
+    if (receipt?.batchId === batchId && receipt.runId === runId) this.offers.delete(nodeId);
+    for (let attempt = 0; attempt < (gated ? 1 : 2); attempt++) {
+      let gate = gated;
+      if (
+        !gate &&
+        attempt === 0 &&
+        receipt?.batchId === batchId &&
+        receipt.runId === runId &&
+        receipt.inputFingerprint === inputFingerprint &&
+        receipt.current() &&
+        receipt.gate.cueTicket === knowledgeCueTicket(this.deps.db)
+      )
+        gate = receipt.gate;
+      if (!gate) {
+        const scope = captureDiscoveryScope(this.deps);
+        const result = await this.routeSource(
+          batchId,
+          runId,
+          sourceId,
+          sourceRevision,
+          scope,
+          inputFingerprint,
+        );
+        if (!result || result.ticket === null || !scope.current()) continue;
+        gate = {
+          cueTicket: result.ticket,
+          tasksEnabled: scope.tasks,
+          replyTickets: scope.replyTickets,
+        };
+      }
+      const outcome = await this.settleDiscovery(item, runId, gate, {
+        gated: !!gated,
+        phases,
+        proposedTargets,
+        retrievalBoundary,
+      });
+      if (outcome !== "reroute") return;
+    }
+    return "reroute";
+  }
+
+  private async settleDiscovery(
+    item: KnowledgeFrontierItem,
+    runId: string,
+    gate: KnowledgeDiscoveryGate,
+    {
+      gated,
+      phases,
+      proposedTargets,
+      retrievalBoundary,
+    }: {
+      gated: boolean;
+      phases: DiscoveryPhase[];
+      proposedTargets: string[];
+      retrievalBoundary?: string;
+    },
+  ): Promise<void | "reroute"> {
+    const { batchId, nodeId, inputFingerprint } = item;
+    const sourceId = nodeId.slice(7);
+    const sourceRevision = String(item.inputVersions[nodeId]);
     const children = gated ? [] : this.children(nodeId, item.depth, { batchId, proposedTargets });
     const cfg = this.deps.getSettings().knowledge;
     const region = children.length
@@ -1369,7 +1472,7 @@ export class KnowledgeEngine {
     try {
       return await this.deps.writeGate["knowledge.settleFrontier"](
         {
-          ...(gated ? { gate: gated } : {}),
+          gate,
           outcome: {
             batchId,
             runId,

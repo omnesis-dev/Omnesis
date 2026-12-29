@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import "./synth-env.js";
-import { afterAll, expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 import {
   prepareKnowledgeCues,
@@ -22,17 +22,36 @@ import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
 
 compressCognitionCadences();
 let bench: BrainBench;
-afterAll(async () => {
+afterEach(async () => {
   await bench?.destroy();
 }, 60_000);
 
-it("reconciles a reply when a matching wiki is published while the worth verdict is in flight", async () => {
+async function verifyReply(timing: "worth verdict" | "source review") {
   const page = "ceramics-workshop";
   const prior = "kiln-request";
   const proposal = "The ceramics workshop booking HLC482 is pending.";
   const answer = "The ceramics workshop booking HLC482 is confirmed.";
   const title = "Notice HLC482";
   let judgments = 0;
+  let publications = 0;
+  function publish() {
+    publications++;
+    bench.withWriteHandle((db) => {
+      saveKnowledgeNode(
+        db,
+        {
+          id: page,
+          kind: "wiki",
+          title: "Ceramics workshop",
+          expectedRevision: 0,
+          markdown: `<claim id="booking" refs="source:${prior}">${proposal}</claim>`,
+          inputVersions: { [`source:${prior}`]: readKnowledgeSourceRevision(db, prior)! },
+        },
+        Date.now(),
+      );
+      publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    });
+  }
   bench = await BrainBench.start({
     experimental: true,
     syncSources: false,
@@ -49,27 +68,14 @@ it("reconciles a reply when a matching wiki is published while the worth verdict
         Object.fromEntries(
           Object.entries(request.questions).map(([key, question]) => {
             if (question.type !== "score") throw new Error(`Unexpected decision ${key}`);
-            const low =
+            const match =
               key === "discovery" &&
               (request.state as { source?: { title?: string } }).source?.title === title;
-            if (low && ++judgments === 1) {
+            const low = match && timing === "worth verdict";
+            if (match && ++judgments === 1 && low) {
               // Force a concurrent save *and* publication between the matching
               // read and gate commit. Checking just the empty queue would fail.
-              bench.withWriteHandle((db) => {
-                saveKnowledgeNode(
-                  db,
-                  {
-                    id: page,
-                    kind: "wiki",
-                    title: "Ceramics workshop",
-                    expectedRevision: 0,
-                    markdown: `<claim id="booking" refs="source:${prior}">${proposal}</claim>`,
-                    inputVersions: { [`source:${prior}`]: readKnowledgeSourceRevision(db, prior)! },
-                  },
-                  Date.now(),
-                );
-                publishKnowledgeCues(db, prepareKnowledgeCues(db));
-              });
+              publish();
             }
             return [key, { type: "score" as const, score: low ? 0 : question.criteria.length - 1 }];
           }),
@@ -79,7 +85,13 @@ it("reconciles a reply when a matching wiki is published while the worth verdict
       dynamic: knowledgePuppet({
         plan(item, context, steps) {
           // Discovery itself never nominates a target.
-          if (item.source) return { calls: [] };
+          if (item.source) {
+            // The agent already received this source before the page existed.
+            // A normal positive verdict must not let completion forget it.
+            if (timing === "source review" && item.source.title === title && publications === 0)
+              publish();
+            return { calls: [] };
+          }
           if (item.id !== page || !item.node) return preserveCurrentOwner(item, context, steps);
           const lead = z
             .array(z.object({ sourceId: z.string(), claimId: z.literal("booking") }))
@@ -143,4 +155,10 @@ it("reconciles a reply when a matching wiki is published while the worth verdict
       .get(id),
   ).toBe("considered");
   expect(judgments).toBe(1);
-}, 180_000);
+  expect(publications).toBe(1);
+}
+it.each(["worth verdict", "source review"] as const)(
+  "reconciles a reply when a matching wiki is published during %s",
+  verifyReply,
+  180_000,
+);

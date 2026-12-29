@@ -173,8 +173,10 @@ The second journey reverses delivery. An isolated reply is screened before its
 parent arrives. Only the later review reads the pair and updates the claim.
 Run it with both an initial reply declaration and one that the collector
 publishes only after the page has been indexed.
-`brain-discovery-race.e2e.test.ts` holds a verdict across publication to check
-that an outdated negative result cannot settle new work.
+`brain-discovery-race.e2e.test.ts` publishes the page first during a low
+worth verdict and then, in a separate journey, while the agent is already
+reading the reply. In both cases the review must reach the new page even
+when the agent supplies no target.
 
 ### The behavior table
 

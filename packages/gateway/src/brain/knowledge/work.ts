@@ -815,7 +815,7 @@ export interface SettleKnowledgeFrontierInput {
   coverage?: readonly KnowledgeCoverageInput[];
   /** Trusted source-completion obligation; checked against coverage in this commit. */
   requiredDiscovery?: { subjectId: string; inputRevision: string };
-  /** Required for negative discovery coverage only. */
+  /** Every source completion is bound to the last discovery lookup. */
   gate?: KnowledgeDiscoveryGate;
   regionNodeIds?: readonly string[];
   /** Trusted engine-only retirement observation, rechecked in the settlement commit. */
@@ -843,7 +843,7 @@ export function settleKnowledgeFrontier(
         );
     }
     if (
-      input.coverage?.some((c) => c.status === "gated") &&
+      (input.requiredDiscovery || input.coverage?.some((c) => c.status === "gated")) &&
       (!input.gate || !discoveryGateCurrent(db, input.gate, [input.outcome.nodeId.slice(7)]))
     )
       return "reroute" as const;
