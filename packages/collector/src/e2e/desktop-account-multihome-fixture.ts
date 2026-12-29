@@ -30,6 +30,7 @@ interface Comparison {
   requestId: string;
   status: string;
   verificationCode: string;
+  companion?: { kind: string };
 }
 
 export async function accountHome(
@@ -182,7 +183,7 @@ export async function connectExactAccountHome(
       }
       if (interaction.kind === "compareCode") {
         expect(offline).toBe(false);
-        let requestId: string | undefined;
+        let request: Comparison | undefined;
         await waitForCondition(
           async () => {
             const pending = (await selected.request("/admin/cloud-pairing/requests")) as {
@@ -192,15 +193,20 @@ export async function connectExactAccountHome(
               (item) => item.status === "pending" && item.verificationCode === interaction.code,
             );
             expect(matches.length).toBeLessThanOrEqual(1);
-            requestId = matches[0]?.requestId;
-            return requestId !== undefined;
+            request = matches[0];
+            return request !== undefined;
           },
           20_000,
           "the selected home's exact role comparison",
         );
         await selected.request("/admin/cloud-pairing/decision", {
           method: "POST",
-          body: { requestId, approve: true },
+          body: {
+            requestId: request!.requestId,
+            approve: true,
+            // An approver that shows the collector beside the app says so.
+            ...(request!.companion ? { companion: true } : {}),
+          },
         });
         comparisons++;
         return "approve";

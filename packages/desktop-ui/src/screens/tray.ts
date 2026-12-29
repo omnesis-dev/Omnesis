@@ -22,6 +22,7 @@ const counts = z.looseObject({
 export class Tray extends Model {
   readonly #app: App;
   readonly #pause: CollectionPause;
+  #problem: { readonly library: Library; readonly text: string } | undefined;
   #counted: { readonly library: Library; readonly items: number } | undefined;
 
   constructor(app: App, record: (error: unknown) => void) {
@@ -61,6 +62,7 @@ export class Tray extends Model {
       open: library !== undefined,
       home: state?.mode !== "joined",
       changingPause: this.#pause.working,
+      problem: this.#problem?.library === library ? this.#problem?.text : undefined,
     };
     if (!library) {
       const none = { needsYou: [], syncing: [], unknown: false, synced: false, items: undefined };
@@ -141,9 +143,15 @@ export class Tray extends Model {
     const { library } = this.#app.session;
     const ids = library?.sources?.filter(({ enabled }) => enabled).map(({ id }) => id) ?? [];
     if (!library) return;
-    for (let at = 0; at < ids.length; at += SYNC_BATCH) {
-      const body = { sourceIds: ids.slice(at, at + SYNC_BATCH) };
-      await library.api.send("POST", "/admin/sync-now", { body });
+    this.#report(library, undefined);
+    try {
+      for (let at = 0; at < ids.length; at += SYNC_BATCH) {
+        const body = { sourceIds: ids.slice(at, at + SYNC_BATCH) };
+        await library.api.send("POST", "/admin/sync-now", { body });
+      }
+    } catch (error) {
+      this.#report(library, "Your sources couldn’t sync");
+      throw error;
     }
     await library.health.refresh();
   }
@@ -152,9 +160,19 @@ export class Tray extends Model {
     const { library, state } = this.#app.session;
     const installation = state?.installationId;
     if (!library || installation === undefined) return;
-    if (this.#pause.isPaused(installation, library.sources ?? []))
-      await this.#pause.resume(installation, library);
-    else await this.#pause.pause(installation, library);
+    this.#report(library, undefined);
+    const paused = this.#pause.isPaused(installation, library.sources ?? []);
+    const refused = await (paused
+      ? this.#pause.resume(installation, library)
+      : this.#pause.pause(installation, library));
+    if (refused > 0)
+      this.#report(library, `Some sources couldn’t be ${paused ? "resumed" : "paused"}`);
+  }
+
+  /** Says in the menu what the last choice could not do, until the next one. */
+  #report(library: Library, text: string | undefined): void {
+    this.#problem = text === undefined ? undefined : { library, text };
+    this.changed();
   }
 
   async #count(): Promise<void> {

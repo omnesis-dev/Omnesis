@@ -169,6 +169,11 @@ export function libraryStartFailure(
         title: `There isn’t enough free space on ${words.thisComputer}`,
         message: "Free up some space. Your library then starts by itself.",
       };
+    case "newer":
+      return {
+        title: "Your library needs a newer version of Omnesis",
+        message: `A newer version of Omnesis has already used this library. Install the latest version on ${words.thisComputer}. Your library stays as it is.`,
+      };
     default:
       return undefined;
   }

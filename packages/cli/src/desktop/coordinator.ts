@@ -122,6 +122,7 @@ const startFailureMessages: Readonly<Record<StartFailure, string>> = {
   settings: "Your library's settings file is damaged. Repair omnesis.json, or restore a backup.",
   forbidden: "Omnesis is not allowed to save in your library's folder. Check its permissions.",
   full: "There is not enough free space to start your library. Free up some space.",
+  newer: "A newer version of Omnesis has used your library. Install the latest version of Omnesis.",
 };
 /** A library the owner stopped from Settings. */
 const desktopStoppedState = (install: DesktopInstall): DesktopState => ({

@@ -209,7 +209,7 @@ export async function desktopDaemonListening(profile: DesktopProfile): Promise<b
 }
 
 const startFailureSchema = z.object({
-  startFailure: z.enum(["settings", "damaged", "forbidden", "full"]),
+  startFailure: z.enum(["settings", "damaged", "forbidden", "full", "newer"]),
 });
 
 /** Undefined when the service knows no reason, does not know the question, or does not run. */

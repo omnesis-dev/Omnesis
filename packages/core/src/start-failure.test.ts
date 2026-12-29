@@ -18,6 +18,7 @@ describe("startFailure", () => {
     [coded("SQLITE_READONLY_DIRECTORY"), "forbidden"],
     [new Error("Could not open the store", { cause: coded("EROFS") }), "forbidden"],
     [Object.assign(new Error("not valid JSON"), { name: "ConfigBootError" }), "settings"],
+    [new Error("Could not open", { cause: new Error("the database's schema version 9") }), "newer"],
   ] as const)("reports %s to a supervisor", (error, reason) => {
     expect(startFailure(error)).toBe(reason);
     expect(startFailureFromExitCode(startFailureExitCode(error))).toBe(reason);
