@@ -12,8 +12,8 @@ import { smokeWindowsRuntime } from "./prepare-runtime.mjs";
 import { SHELL_PROGRAM } from "./publish-shell.mjs";
 
 /**
- * Installs Omnesis for this account, opens it, installs again under the open window, and removes
- * it. It uses the account's own folders, so it wants a disposable one, with a desktop:
+ * Installs Omnesis for this account, opens it, installs again under the open window, quits and
+ * opens it again at once, and removes it. It uses the account's own folders, so it wants a disposable one, with a desktop:
  *
  *   node scripts/desktop/windows/verify-installer.mjs --installer Omnesis-X.Y.Z-windows-x64.exe
  */
@@ -96,6 +96,30 @@ function expectGone(places) {
   if (left.length > 0) throw new Error(`Removing Omnesis left:\n${left.join("\n")}`);
 }
 
+const ended = (child) => new Promise((done) => child.once("exit", done));
+
+/**
+ * An owner who quits and opens the application again at once finds it open, however far its end had
+ * come: before the last moment it starts again by itself, and after it the new start does.
+ */
+async function reopenAtOnce(folder, start) {
+  let lasts = 0;
+  // Milliseconds before the end. The first round starts after it, and measures how long quitting takes.
+  for (const early of [0, 600, 450, 300, 200, 100, 50]) {
+    const running = await openedWindow(folder);
+    const asked = Date.now();
+    const quit = ended(start(["--quit"]));
+    if (early > 0) await wait(Math.max(0, lasts - early));
+    else await quit;
+    start([]);
+    const code = await quit;
+    if (early === 0) lasts = Date.now() - asked;
+    if (code !== 10) throw new Error(`Quitting the open application ended with ${code}`);
+    if ((await openedWindow(folder)) === running) throw new Error("The application did not quit");
+    process.stdout.write(`Opened again ${early} ms before the end of ${lasts} ms\n`);
+  }
+}
+
 export async function verifyInstaller(installer) {
   const { LOCALAPPDATA: local, APPDATA: roaming } = process.env;
   const folder = join(local, "Programs", "Omnesis");
@@ -116,11 +140,16 @@ export async function verifyInstaller(installer) {
     throw new Error("A silent installation opened the application, or left a program running");
 
   // The shortcut starts the application in its own folder.
-  spawn(join(folder, SHELL_PROGRAM), [], {
-    cwd: folder,
-    env: environment,
-    stdio: "ignore",
-  }).unref();
+  const start = (args) => {
+    const child = spawn(join(folder, SHELL_PROGRAM), args, {
+      cwd: folder,
+      env: environment,
+      stdio: "ignore",
+    });
+    child.unref();
+    return child;
+  };
+  start([]);
   const before = await openedWindow(folder);
   // As when the application opens the installer of an update: Windows moves no folder that a
   // running program, such as this installer, works in.
@@ -129,6 +158,7 @@ export async function verifyInstaller(installer) {
   if (after === before) throw new Error("The update did not replace the running application");
   expectGone([`${folder}.previous`]);
   await readRuntimeManifest(join(folder, "runtime"), "windows");
+  await reopenAtOnce(folder, start);
 
   // Whatever the library is, removing the application leaves it.
   const kept = join(library, "kept.txt");
