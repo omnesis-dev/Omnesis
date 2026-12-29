@@ -217,8 +217,8 @@ internal sealed class MainWindow
 
     private void Close()
     {
-        // Omnesis keeps collecting. Starting it again, or its icon beside the clock, shows this window.
-        if (Kit.Layout != WindowLayout.Library)
+        // Omnesis keeps collecting, or finishes what setup began. Starting it again, or its icon beside the clock, shows this window.
+        if (Kit.Layout != WindowLayout.Library && !Kit.KeepsWorking)
         {
             application.Leave(startAgain: false);
             return;

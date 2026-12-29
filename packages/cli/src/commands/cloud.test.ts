@@ -87,6 +87,22 @@ test("owner requests and decisions use the trusted gateway and require the new d
   });
 });
 
+test("a computer that brings its collector is listed and approved as one that also collects", async () => {
+  const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const companion = { kind: "collector", name: "Fictional computer" };
+  gatewayJson.mockResolvedValue({ items: [pending({ kind: "cli", companion })] });
+  await runCommand(cloudCommand, { rawArgs: ["requests"] });
+  expect(output).toHaveBeenLastCalledWith(
+    expect.stringContaining("also collects from that computer"),
+  );
+  await runCommand(cloudCommand, { rawArgs: ["approve", requestId, "--code", "465774"] });
+  expect(gatewayJson).toHaveBeenLastCalledWith("/admin/cloud-pairing/decision", {
+    method: "POST",
+    body: JSON.stringify({ requestId, approve: true, companion: true }),
+  });
+  expect(output).toHaveBeenLastCalledWith(expect.stringContaining("can also collect"));
+});
+
 test("owner approval refuses mismatched, absent, expired and already decided requests without a write", async () => {
   for (const row of [undefined, pending({ status: "approved" }), pending({ expiresAt: 1 })]) {
     gatewayJson.mockResolvedValue({ items: row ? [row] : [] });

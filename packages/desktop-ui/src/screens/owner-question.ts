@@ -64,12 +64,14 @@ export function ownerQuestionCard(app: App, question: OwnerQuestion): Children {
               ui.button({
                 name: "owner-question-later",
                 title: "Not Now",
+                style: "link",
                 disabled: saving,
                 onActivate: () => question.defer(),
               }),
               ui.button({
                 name: "owner-question-choose",
                 title: "Someone Else…",
+                style: "link",
                 disabled: saving,
                 onActivate: choose,
               }),
@@ -136,34 +138,32 @@ export class OwnerChooserScreen extends Screen {
         subtitle: "Choose yourself, or enter an email address or phone number that’s yours.",
       },
       failureText(this.#question),
-      ui.group(
-        {},
-        ui.textRow({
-          name: "owner-typed",
-          label: "Your email address or phone number",
-          value: this.#typed,
-          placeholder: "you@example.com or +1 555 010 0100",
-          ...(this.#typed.trim() && !choice
-            ? { help: "Enter a complete email address or a phone number with its country code." }
-            : {}),
-          disabled: saving,
-          onChange: (text) => this.#type(text),
-          onSubmit: (text) => this.#save(typedOwner(text)),
-          trailing: ui.button({
-            name: "owner-typed-use",
-            title: saving ? "Saving…" : "Use This",
-            style: "suggested",
-            disabled: saving || !choice,
-            onActivate: () => this.#save(choice),
-          }),
+      ui.textRow({
+        name: "owner-typed",
+        label: "Your email address or phone number",
+        value: this.#typed,
+        placeholder: "you@example.com or +1 555 010 0100",
+        ...(this.#typed.trim() && !choice
+          ? { help: "Enter a complete email address or a phone number with its country code." }
+          : {}),
+        disabled: saving,
+        onChange: (text) => this.#type(text),
+        onSubmit: (text) => this.#save(typedOwner(text)),
+        trailing: ui.button({
+          name: "owner-typed-use",
+          title: saving ? "Saving…" : "Use This",
+          style: "suggested",
+          disabled: saving || !choice,
+          onActivate: () => this.#save(choice),
         }),
-      ),
+      }),
       ui.group(
         { title: "Or choose yourself" },
         ui.searchField({
           name: "owner-search",
           value: this.#query,
           placeholder: "Search people",
+          compact: true,
           onChange: (text) => this.#find(text),
         }),
         this.#results(),

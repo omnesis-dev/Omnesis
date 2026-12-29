@@ -140,7 +140,8 @@ describe("updates", () => {
     expect(ui.page.slots.get("corner")).toEqual([ui.get("available-update")]);
     expect(ui.get("available-update").props.message).toBe("Omnesis 1.3.0");
     await ui.act("available-update-action");
-    expect(ui.page.props.title).toBe("Updates");
+    expect(app.nav.place).toBe("settings");
+    expect(ui.get("settings-tabs").props.selected).toBe("updates");
     expect(ui.find("available-update")).toBeUndefined();
     await ui.act("update-primary");
     expect(commands()).toContain("updateApply");
@@ -281,9 +282,57 @@ describe("updates", () => {
         throw new LifecycleError("X", "The new version did not start.");
       },
     });
-    await ui.act("pending-update");
-    await ui.act("update-primary");
+    expect(ui.page.props.title).toBe("Finishing the update");
+    expect(ui.get("setup-pending").props.message).toContain("Omnesis finishes once");
+    await ui.act("pending-update-primary");
     expect(ui.get("runtime-error").props.title).toBe("The new version did not start.");
+  });
+
+  it("finishes an update on the setup page while no library is open", async () => {
+    const { ui, commands } = await open(
+      { phase: "waiting", mode: "home", pending: "update" },
+      undefined,
+      {
+        updateStatus: () => ({ ...idle, phase: "application-replaced" }),
+        updateApplyCurrent: () => new Promise(() => {}),
+      },
+    );
+    expect(ui.page.props.title).toBe("Finish updating Omnesis");
+    await ui.act("pending-update-primary");
+    expect(commands()).toContain("updateApplyCurrent");
+    expect(ui.page.props.title).toBe("Finishing the update…");
+    expect(ui.get("pending-update-progress").kind).toBe("progress");
+    expect(ui.find("pending-update-primary")).toBeUndefined();
+  });
+
+  it("offers to look again when an unfinished update could not be read", async () => {
+    let refuse = true;
+    const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" }, undefined, {
+      updateStatus: () => {
+        if (refuse) throw new LifecycleError("X", "The update service did not answer.");
+        return { ...idle, phase: "application-replaced" };
+      },
+    });
+    expect(ui.page.props.title).toBe("Omnesis couldn’t look for updates");
+    refuse = false;
+    await ui.act("pending-update-retry");
+    expect(ui.page.props.title).toBe("Finish updating Omnesis");
+  });
+
+  it("offers no step on the setup page to an application older than its library", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" }, undefined, {
+      updateStatus: () => ({ ...idle, phase: "application-older" }),
+    });
+    expect(ui.page.props.title).toBe("This Omnesis is older than your library");
+    expect(ui.find("pending-update")).toBeUndefined();
+    expect(ui.get("setup-settings")).toBeDefined();
+  });
+
+  it("leads from setup to the page of updates when no step is left to take there", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" });
+    expect(ui.page.props.title).toBe("Omnesis is finishing an update");
+    await ui.act("pending-update");
+    expect(ui.page.props.title).toBe("Updates");
   });
 
   it("says once that looking for updates failed, with a way to try again", async () => {
@@ -494,6 +543,36 @@ describe("removal", () => {
     expect(ui.page.props.title).toBe("Omnesis is stopped");
   });
 
+  it("keeps the reason in front when a removal fails after it closed the library", async () => {
+    const { app, ui, lifecycle } = await open(home, removalScreen, {
+      removePreview: () => plan(false),
+      remove: () => {
+        throw new Error("The library is busy.");
+      },
+    });
+    await ui.act("removal-confirm");
+    await ui.act("removal-question", "choose", "confirm");
+    lifecycle.state = { phase: "waiting", retired: true };
+    app.session.accept(lifecycle.state);
+    await ui.settle();
+    expect(ui.get("removal-error")).toBeDefined();
+    expect(ui.get("removal-confirm").props.disabled).not.toBe(true);
+  });
+
+  it("goes back to the library when the owner gives up on a removal that failed", async () => {
+    const { ui } = await open(home, removalScreen, {
+      removePreview: () => plan(false),
+      remove: () => {
+        throw new Error("The library is busy.");
+      },
+    });
+    await ui.act("removal-confirm");
+    await ui.act("removal-question", "choose", "confirm");
+    await ui.act("removal-cancel");
+    expect(ui.find("removal-choice")).toBeUndefined();
+    expect(ui.root?.props.layout).toBe("library");
+  });
+
   it("changes nothing when the owner cancels", async () => {
     const { ui, commands } = await open(home, removalScreen);
     await ui.act("removal-cancel");
@@ -505,10 +584,9 @@ describe("removal", () => {
     const { ui } = await open({ ...home, mode: "joined", homeName: "Studio" }, removalScreen, {
       removePreview: (params) => plan(params!.eraseData === true),
     });
-    expect(ui.get("removal-note").props).toMatchObject({
-      title: "Your library stays on the other computer",
-      message: "Both options affect only this computer.",
-    });
+    expect(ui.get("removal-note").props.text).toBe(
+      "Your library stays on the other computer. Both options affect only this computer.",
+    );
     await ui.act("removal-choice", "change", "erase");
     await ui.act("removal-confirm");
     expect(ui.get("removal-question").props).toMatchObject({
@@ -607,11 +685,9 @@ describe("recovery key", () => {
       statusLeads: true,
     });
     await ui.act("recovery-reveal");
-    expect(ui.get("recovery-step-code").props.subtitleSpans).toEqual([
-      { text: "MAPLE-RIVER-0042", code: true },
-    ]);
+    expect(ui.get("recovery-code").props.text).toBe("MAPLE-RIVER-0042");
     await ui.act("recovery-reveal");
-    expect(ui.get("recovery-step-code").props.subtitleSpans).toBeUndefined();
+    expect(ui.find("recovery-code")).toBeUndefined();
     await ui.act("recovery-separate", "change", true);
     expect(ui.get("recovery-step-apart").props.status).toEqual({ kind: "ready" });
   });
@@ -766,7 +842,7 @@ describe("restoring a backup", () => {
     await ui.act("restore-start");
     expect(ui.page.props.title).toBe("Your backup is restored");
     await ui.act("restore-done");
-    expect(ui.page.props.title).toBe("Ask");
+    expect(ui.page.props.title).toBe("Ask Omnesis");
     expect(commands()).not.toContain("restoreImportCancel");
   });
 
@@ -805,6 +881,31 @@ describe("restoring a backup", () => {
     });
     expect(ui.find("connect-account")).toBeUndefined();
     expect(ui.find("restore-finished")).toBeDefined();
+  });
+
+  it("asks for the account before a backup is chosen, and comes back to it", async () => {
+    const accountRequired: LifecycleState = {
+      phase: "accountRequired",
+      mode: "home",
+      encrypted: true,
+      signup: { policy: "open", acmeTermsUrl: "https://example.com/terms" },
+    };
+    const { answers } = backup({ restoreStatus: () => status("idle") });
+    const { ui, app, lifecycle } = await open(accountRequired, restoreScreen, answers);
+    expect(ui.find("restore-sign-in")).toBeDefined();
+    await ui.act("restore-connect-account");
+    expect(ui.page.props.title).toBe("Connect your account to restore your backup");
+    // Nothing is replaced yet, so the owner may turn back.
+    await ui.act("account-restore-back");
+    expect(ui.page.name).toBe("restore");
+    await ui.act("restore-connect-account");
+    await ui.act("account-terms", "change", true);
+    lifecycle.answers.set("connect", () => (lifecycle.state = home));
+    await ui.act("connect-account");
+    await vi.waitFor(() => expect(ui.find("restore-choose")).toBeDefined());
+    app.nav.back();
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Ask Omnesis");
   });
 
   it("connects a restored library only to an existing account while sign-up is closed", async () => {
@@ -877,7 +978,7 @@ describe("restoring a backup", () => {
     expect(app.session.library).toBeDefined();
     app.nav.back();
     await ui.settle();
-    expect(ui.page.props.title).toBe("Ask");
+    expect(ui.page.props.title).toBe("Ask Omnesis");
   });
 
   it("says why the restored library did not start", async () => {
@@ -922,9 +1023,10 @@ describe("restoring a backup", () => {
         return applied;
       },
     });
-    expect(ui.get("restore-applied").props.kind).toBe("attention");
-    expect(ui.get("restore-models").props).toMatchObject({
-      subtitle: expect.stringContaining("connections are kept"),
+    expect(ui.get("restore-applied").props.kind).toBe("paused");
+    expect(ui.get("restore-models").props.text).toContain("connections are kept");
+    expect(ui.get("restore-paused").props.items).toContainEqual({
+      label: "Models",
       value: "Paused",
     });
     lifecycle.state = { phase: "waiting", mode: "home", pending: "restore" };

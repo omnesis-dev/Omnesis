@@ -131,6 +131,8 @@ export const galleryJourneys: readonly Journey[] = [
       await stage.click("gallery-card");
       if (folded) await stage.click("gallery-split", { part: "close" });
       await stage.click("gallery-meter", { part: "files" });
+      await stage.click("gallery-quotation", { part: "link:https://example.com/race" });
+      await stage.click("gallery-quotation", { part: "link:https://example.com" });
       await stage.click("gallery-timeline-item", { part: "activate" });
       await stage.click("gallery-timeline-item", { part: "toggle" });
       await stage.picture("data-end");

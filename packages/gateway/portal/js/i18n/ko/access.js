@@ -112,6 +112,7 @@ export const access = {
   "access.pairingReq.signIn.passkey": "passkey로 로그인함",
   "access.pairingReq.wantsToConnect": "{name}에서 연결을 요청합니다",
   "access.pairingReq.revokedBefore": "이전에 삭제한 기기입니다. 기기를 다시 가지고 있는 경우에만 승인하세요.",
+  "access.pairingReq.alsoCollects": "승인하면 해당 컴퓨터의 소스도 수집할 수 있습니다.",
   "access.pairingReq.showCodeQuestion": "{name}에 이 코드가 표시됩니까?",
   "access.pairingReq.otherGoogleAccount": "연결할 때 사용한 Google 계정이 아닙니다.",
   "access.pairingReq.rememberApple": "이 Apple 계정 기억하기",

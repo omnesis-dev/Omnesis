@@ -208,7 +208,9 @@ describe("a question from outside the page", () => {
     await open();
     askQuestion(app, "Where is the tent?");
     await ui.settle();
-    expect(ui.get("chat-held-question").props.message).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(questions()).toEqual([]);
     expect(ui.get("chat-empty-title").props.title).toContain("Choose an AI model");
     await ui.act("chat-setup-model");
     expect(app.nav.place).toBe("settings");
@@ -237,9 +239,25 @@ describe("a question from outside the page", () => {
     library.on("GET", "/agent/model", { ...testModel, available: false });
     await open();
     await ask("Where is the tent?");
-    expect(ui.get("chat-input").props.value).toBe("");
-    await ui.act("chat-held-edit");
     expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeDefined();
+    await ui.act("chat-input", "change", "Where is the tent, and");
+    expect(ui.find("chat-held-question")).toBeUndefined();
+
+    library.on("GET", "/agent/model", testModel);
+    app.show("ask");
+    await eventually(() => expect(ui.get("chat-empty-title").kind).toBe("landing"));
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(0);
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent, and");
+  });
+
+  it("does not send what was already being written along with it", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    await ui.act("chat-input", "change", "And who plays?");
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?\nAnd who plays?");
     expect(ui.find("chat-held-question")).toBeUndefined();
   });
 });
@@ -346,7 +364,8 @@ describe("an answer being written", () => {
     });
     await ui.settle();
     expect(ui.get("chat-plan").props.title).toBe("Plan · 1 of 2 done");
-    expect(ui.get("chat-research").kind).toBe("group");
+    expect(ui.find("chat-research")).toBeDefined();
+    expect(ui.text()).toContain("Researching");
     expect(ui.text()).toContain("Reading 1 document");
     library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
     await finish();
@@ -502,6 +521,8 @@ describe("a failed answer", () => {
     await begin();
     await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
     expect(ui.get("chat-input").props.disabled).toBe(true);
+    // The failed answer says why; nothing repeats it above the composer.
+    expect(ui.text().match(/too long|no longer fits/g)).toHaveLength(1);
     await ui.act("chat-start-new");
     expect(ui.get("chat-empty-title").kind).toBe("landing");
   });
@@ -559,6 +580,42 @@ describe("the sources of an answer", () => {
     await ui.act("chat-document-late");
     expect(ui.find("chat-document-late")).toBeDefined();
     expect(kinds("page")).toHaveLength(2);
+  });
+
+  it("open the web addresses written in a quotation and its note", async () => {
+    await begin();
+    await say("Here.");
+    cite(
+      "video",
+      {},
+      {
+        quote: "Watch https://example.com/video.",
+        note: "Saved from www.example.org",
+      },
+    );
+    await finish();
+    const quotation = kinds("quotation")[0]!;
+    expect(quotation.props.spans).toEqual([
+      { text: "Watch " },
+      { text: "https://example.com/video", link: "https://example.com/video" },
+      { text: "." },
+    ]);
+    expect(quotation.props.noteSpans).toEqual([
+      { text: "Saved from " },
+      { text: "www.example.org", link: "https://www.example.org" },
+    ]);
+    ui.runtime.receive({
+      type: "event",
+      seq: 99,
+      node: quotation.id,
+      name: "link",
+      value: "https://example.com/video",
+    });
+    await ui.settle();
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "openUrl",
+      params: { url: "https://example.com/video" },
+    });
   });
 
   it("copies an answer and says so", async () => {

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type UiNode } from "../../runtime/element.js";
+import { accountLabel } from "../sources/identity.js";
+import { entriesOf, isEditable, modeOf, type ScopePolicy } from "./filter-policy.js";
 import {
   allowsNewSources,
   appApprovalsOf,
@@ -13,14 +15,11 @@ import {
   type Rule,
   type Rules,
 } from "./rules.js";
-import type { SymbolName } from "../../protocol/shapes.js";
-import type { Access } from "./access.js";
-
-export const capabilitySymbol: { readonly [K in Capability]: SymbolName } = {
-  answer: "answer",
-  direct: "search",
-  notes: "note",
-};
+import { plural } from "./shared.js";
+import type { Fact } from "../../protocol/shapes.js";
+import type { App } from "../../app/app.js";
+import type { Access, LevelSource } from "./access.js";
+import type { FilterPreview } from "./filters.js";
 
 /** How much of the library one capability reaches. */
 export function reach(access: Access, rule: Rule): string {
@@ -65,6 +64,26 @@ export function appApprovalsTerm(rules: Rules): string {
   return show === "link" ? `${where}, with a link` : where;
 }
 
+/** What one account shares, in a few words. */
+export function contentTerm(app: App, policy: ScopePolicy | undefined): string {
+  if (!policy) return "All content";
+  if (!isEditable(policy)) return "Saved filter";
+  const count = plural(app, entriesOf(policy).length, "item");
+  return modeOf(policy) === "only" ? `Only ${count}` : `All except ${count}`;
+}
+
+/** What a filter does to the account it is on. */
+export const sharedTerm = ({ formats }: App, { visible, hidden }: FilterPreview): string =>
+  `${formats.number(visible ?? 0)} shared · ${formats.number(hidden ?? 0)} hidden`;
+
+/** The account behind a source, unless its name already says it all. */
+export function accountOf(app: App, source: LevelSource): string | undefined {
+  const row = app.library.sources?.find(({ id }) => id === source.id);
+  const label = row && accountLabel(app, row);
+  if (source.available) return label;
+  return label ? `${label} · no longer connected` : "No longer connected";
+}
+
 /** What each capability lets out, in the fewest words. */
 const allowedTitle: { readonly [K in Capability]: string } = {
   answer: "Answers",
@@ -73,45 +92,31 @@ const allowedTitle: { readonly [K in Capability]: string } = {
 };
 
 /** What a set of permissions allows: always the three capabilities, one line each, in one order. */
-export function termRows(
-  access: Access,
-  rules: Rules,
-  name: string,
-  onPolicy?: (id: string) => void,
-): UiNode[] {
-  return capabilities.map((capability) => {
-    const rule = rules[capability];
-    const row = {
-      name: `${name}-${capability}`,
-      title: allowedTitle[capability],
-      icon: { symbol: capabilitySymbol[capability] },
-    };
-    if (!rule) return ui.row({ ...row, value: "Blocked" });
-    if (capability === "notes") return ui.row({ ...row, value: "Allowed" });
-    const { release } = rule;
-    const policy = release?.mode === "reviewed" ? release.policyFamilyId : undefined;
-    const reached = reach(access, rule);
-    const after = [
-      reached,
-      // "All sources" already holds for the ones to come.
-      reached === "All sources" ? undefined : newSourcesTerm(rule),
-      capability === "answer" ? watchTerm(rules) : undefined,
-    ].filter(Boolean);
-    return ui.row({
-      ...row,
-      ...(release?.mode === "unreviewed"
-        ? { status: { kind: "attention", label: "No privacy review" } }
-        : {}),
-      ...(policy === undefined
-        ? { subtitle: after.join(" · ") }
-        : {
-            subtitleSpans: [
-              { text: "Reviewed by " },
-              { text: policyName(access, policy), ...(onPolicy ? { link: policy } : {}) },
-              { text: ` · ${after.join(" · ")}` },
-            ],
-          }),
-      ...(onPolicy ? { onLink: onPolicy } : {}),
-    });
+export function termFacts(access: Access, rules: Rules, name: string): UiNode {
+  return ui.facts({
+    name,
+    items: capabilities.map((capability): Fact => {
+      const label = allowedTitle[capability];
+      const rule = rules[capability];
+      if (!rule) return { label, value: "Blocked", status: "off" };
+      if (capability === "notes") return { label, value: "Allowed", status: "ready" };
+      const { release } = rule;
+      const reached = reach(access, rule);
+      const value = [
+        release?.mode === "reviewed" && `Reviewed by ${policyName(access, release.policyFamilyId)}`,
+        release?.mode === "unreviewed" && "No privacy review",
+        reached,
+        // "All sources" already holds for the ones to come.
+        reached !== "All sources" && newSourcesTerm(rule),
+        capability === "answer" && watchTerm(rules),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return { label, value, status: release?.mode === "unreviewed" ? "attention" : "ready" };
+    }),
   });
 }
+
+/** The policy that answers are checked against, if they are. */
+export const reviewingPolicy = ({ answer }: Rules): string | undefined =>
+  answer?.release?.mode === "reviewed" ? answer.release.policyFamilyId : undefined;

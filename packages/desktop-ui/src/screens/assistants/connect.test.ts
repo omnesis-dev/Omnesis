@@ -215,8 +215,8 @@ describe("an assistant that asks to connect", () => {
     expect(ui.get("connection-code").props.text).toBe("KQ7M-0O1I");
     expect(ui.get("assistant-allow").props.disabled).toBe(true);
     expect(decisions()).toEqual([]);
-    await ui.act("assistant-access-sources");
-    expect(ui.page.name).toBe("level-sources");
+    await ui.act("assistant-access-sources-allow-all");
+    expect(ui.get("assistant-allow").props.disabled).toBe(false);
   });
 
   it("puts it on a level as that level was shown", async () => {
@@ -299,11 +299,12 @@ describe("an assistant that asks to connect", () => {
     await openConnectionRequest();
     await ui.act("assistant-deny");
     expect(decisions()).toEqual([{ decision: "deny" }]);
+    expect(ui.get("connection-denied").props.title).toBe(
+      "Connection denied. No access was granted.",
+    );
+    expect(ui.find("assistant-allow")).toBeUndefined();
+    await ui.act("connection-request-done");
     expect(ui.page.name).not.toBe("connection-request");
-    expect(ui.calls.at(-1)).toMatchObject({
-      method: "toast",
-      params: { text: "The assistant was refused. Nothing was shared." },
-    });
   });
 
   it("cannot be allowed for another address, or once it was answered", async () => {
@@ -318,11 +319,11 @@ describe("an assistant that asks to connect", () => {
     await openConnectionRequest();
     await ui.act("connection-access", "change", "level:l2");
     await ui.act("assistant-allow");
-    const states = (): string[] =>
-      (ui.get("assistant-connection-status").props.items as { state: string }[]).map(
-        ({ state }) => state,
-      );
-    expect(states()).toEqual(["done", "active", "pending"]);
+    const shown = () => ui.get("assistant-connection-status").props;
+    expect(shown()).toMatchObject({
+      kind: "working",
+      title: "Permission saved. Finish signing in from your assistant.",
+    });
     const now = Date.now() + 5_000;
     const signIn = { id: "s", status: "active", clientName: "claude-code", createdAt: now };
     const joined = connection("c9", "claude-code", "l2", {
@@ -330,29 +331,56 @@ describe("an assistant that asks to connect", () => {
       credentials: [{ ...signIn, lastUsedAt: now }],
     });
     library.on("GET", "/admin/access", overview({ principals: [joined] }));
-    await vi.waitFor(() => expect(states()).toEqual(["done", "done", "done"]), {
-      timeout: 20_000,
-    });
-    expect(ui.get("assistant-connection-status").props.items).toMatchObject([
-      { title: "Permission saved" },
-      { title: "The assistant signed in" },
-      {
-        title: "It reached your library",
-        detail: expect.stringContaining("confirms a connection, not an answer"),
-      },
-    ]);
+    await vi.waitFor(
+      () =>
+        expect(shown()).toMatchObject({
+          kind: "ready",
+          title: "Connected",
+          message: expect.stringContaining("confirms a connection, not an answer"),
+        }),
+      { timeout: 20_000 },
+    );
     await ui.settle();
   }, 30_000);
+
+  it.each([
+    [
+      "an older library lists the sign-in without its state",
+      () =>
+        overview({
+          principals: [
+            connection("c9", "claude-code", "l2", { credentials: [{ id: "s", createdAt: 1 }] }),
+          ],
+        }),
+    ],
+    [
+      "the library stops answering",
+      () => {
+        throw refusal(500);
+      },
+    ],
+  ])("says that it could not confirm the sign-in when %s", async (_name, answer) => {
+    await openConnectionRequest();
+    await ui.act("connection-access", "change", "level:l2");
+    stopClock();
+    try {
+      await ui.act("assistant-allow");
+      library.on("GET", "/admin/access", answer);
+      await pass(ui, 10_000);
+      expect(ui.get("assistant-connection-status").props).toMatchObject({
+        kind: "info",
+        message: expect.stringContaining("could not confirm whether the assistant signed in"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("says where ChatGPT keeps Omnesis once it may use the library", async () => {
     await openConnectionRequest(found({ clientName: "ChatGPT" }), "ChatGPT");
     await ui.act("connection-access", "change", "level:l2");
     await ui.act("assistant-allow");
-    expect(ui.get("assistant-connection-status").props.items).toMatchObject([
-      { state: "done" },
-      { state: "active" },
-      { title: "Ask it something", detail: expect.stringContaining("mention @Omnesis") },
-    ]);
+    expect(ui.get("assistant-connection-status").props.message).toContain("mention @Omnesis");
     await ui.act("assistant-personal-plugins-link");
     expect(ui.calls.at(-1)).toMatchObject({ method: "openUrl" });
   });
@@ -381,7 +409,9 @@ describe("a security hold", () => {
   it("explains itself, and ends only when the owner says so", async () => {
     const watch = await openHold();
     expect(ui.get("security-hold-summary").props.text).toContain("didn’t create");
-    expect(ui.get("security-hold-details").props.text).toContain(print);
+    await ui.act("security-hold-copy");
+    const copied = ui.calls.find(({ method }) => method === "copyText")?.params;
+    expect((copied as { text: string }).text).toContain(print);
     library.on("POST", `${RELAY}/incidents/ack`, () => void library.on("GET", RELAY, relay()));
     await ui.act("security-hold-resume");
     await ui.act("security-hold-confirm", "choose", "cancel");

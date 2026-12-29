@@ -113,18 +113,10 @@ struct DesktopOnboardingView: View {
         case .account:
             guard let progress = store.accountProgress else { return "" }
             if progress.finished { return "You’re connected" }
-            if collect == true {
-                if progress.role == "collector" { return "Step 2 of 2 · Approve background collection" }
-                if progress.role == "interactive" { return "Step 1 of 2 · Approve library access" }
-            }
             if progress.role == "collector" { return "Approve collection from this Mac" }
             if progress.role == "interactive" { return "Approve access to your library" }
             return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
         case .question:
-            if store.interaction?.kind == "compareCode", collect == true {
-                if store.interaction?.role == "collector" { return "Step 2 of 2 · Check the collection code" }
-                if store.interaction?.role == "interactive" { return "Step 1 of 2 · Check the library access code" }
-            }
             return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery:
@@ -154,8 +146,8 @@ struct DesktopOnboardingView: View {
     private var approvalExplanation: String? {
         guard let progress = store.accountProgress, !progress.finished, collect == true else { return nil }
         switch progress.role {
-        case "interactive": return "This lets you search and manage your library. You’ll approve collection separately next."
-        case "collector": return "Library access approved. Sign in once more so this Mac can sync in the background without administrator access."
+        case "interactive": return "This lets you use your library here, and lets this Mac collect for it."
+        case "collector": return "You can already use your library here. Sign in once more to collect from this Mac."
         default: return nil
         }
     }

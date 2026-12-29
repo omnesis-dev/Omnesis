@@ -154,7 +154,7 @@ class GatewayPairingApprovalController(
             val proof = signer.approval(ceremony)
             currentCoroutineContext().ensureActive()
             if (lock.withLock { generation != operation }) return
-            client.approvePairingWithPasskey(request.requestId, proof, trust)
+            client.approvePairingWithPasskey(request.requestId, proof, trust, companion = request.companion != null)
             currentCoroutineContext().ensureActive()
             removeDecided(operation, request)
         } catch (cancelled: CancellationException) {
@@ -176,7 +176,7 @@ class GatewayPairingApprovalController(
             generation
         }
         try {
-            client.decidePairingApproval(request.requestId, approve, trust)
+            client.decidePairingApproval(request.requestId, approve, trust, companion = approve && request.companion != null)
             currentCoroutineContext().ensureActive()
             removeDecided(operation, request, denied = !approve)
         } catch (cancelled: CancellationException) {

@@ -302,6 +302,8 @@ internal sealed class TableView : GtkView<TableProps>
             text.SetVisible(cell.Text is not null && cell.Link is null);
             text.SetText(cell.Text ?? "");
             text.SetTone(cell.Tone);
+            text.SetClass("heading", cell.Strong == true);
+            linkText?.SetClass("heading", cell.Strong == true);
             LinkButton?.SetVisible(cell.Link is not null);
             linkText?.SetText(cell.Text ?? cell.Link ?? "");
             detail?.SetVisible(cell.Detail is not null);

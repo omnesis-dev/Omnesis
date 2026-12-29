@@ -124,6 +124,7 @@ export const access = {
   "access.pairingReq.signIn.passkey": "вход с passkey",
   "access.pairingReq.wantsToConnect": "{name} хочет подключиться",
   "access.pairingReq.revokedBefore": "Вы уже удаляли это устройство. Одобряйте, только если оно снова у вас.",
+  "access.pairingReq.alsoCollects": "После одобрения оно также сможет собирать источники с того компьютера.",
   "access.pairingReq.showCodeQuestion": "{name} показывает этот код?",
   "access.pairingReq.otherGoogleAccount": "Это не тот аккаунт Google, с которым вы подключались.",
   "access.pairingReq.rememberApple": "Запомнить этот аккаунт Apple",

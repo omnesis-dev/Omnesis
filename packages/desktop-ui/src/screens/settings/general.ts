@@ -84,32 +84,11 @@ export class GeneralPanel extends Panel {
       this.#work.card(),
       this.#maintenance.card(),
       this.#choices.card(),
-      this.#storageWarning(home),
       this.#connected(),
-      this.#library(home),
       this.#computer(home),
-      this.#choices.appearance(),
       home && ui.group({ title: "Protection" }, this.#maintenance.recoveryKey()),
       this.#maintenance.render(this.#portal(home)),
     ];
-  }
-
-  #storageWarning(home: boolean): UiNode | undefined {
-    if (!home || admission(this.#app.session.state?.storageAdmission) !== "blocked") {
-      return undefined;
-    }
-    return ui.statusCard({
-      name: "settings-storage",
-      kind: "paused",
-      title: "Collection paused",
-      message: "Free up space or change your limits to continue.",
-      actions: ui.button({
-        name: "settings-open-storage",
-        title: "Open Storage",
-        style: "suggested",
-        onActivate: this.#openStorage,
-      }),
-    });
   }
 
   /** Only a library whose encryption was verified opens at all. */
@@ -125,47 +104,10 @@ export class GeneralPanel extends Panel {
     });
   }
 
-  #library(home: boolean): UiNode | undefined {
-    const account = accountPage(this.#relay);
-    if (!home && !account) return undefined;
-    const reach = this.#reach();
-    const room = this.#room();
-    return ui.group(
-      { title: "Your library" },
-      home &&
-        ui.row({
-          name: "settings-connection",
-          title: "Access away from home",
-          subtitle: reach.text,
-          icon: { symbol: "globe" },
-          status: reach.status,
-          onActivate: () => this.#app.nav.push(new ConnectionScreen(this.#app)),
-        }),
-      home &&
-        ui.row({
-          name: "settings-room",
-          title: "Room for new information",
-          subtitle: room.text,
-          icon: { symbol: "storage" },
-          status: room.status,
-          onActivate: this.#openStorage,
-        }),
-      account &&
-        ui.row({
-          name: "settings-manage-account",
-          title: "Manage my account",
-          subtitle: "Opens your Omnesis account in your browser.",
-          icon: { symbol: "person" },
-          external: true,
-          onActivate: () => this.#app.run(this.#app.call("openUrl", { url: account })),
-        }),
-    );
-  }
-
   #reach(): Condition {
     if (this.#unanswered) {
       return {
-        status: { kind: "info", label: "Unknown" },
+        status: { kind: "attention", label: "Unknown" },
         text: `Omnesis couldn’t check the connection${this.#relay ? "" : " yet"}.`,
       };
     }
@@ -212,7 +154,7 @@ export class GeneralPanel extends Panel {
         };
       case "unavailable":
         return {
-          status: { kind: "info", label: "Unknown" },
+          status: { kind: "attention", label: "Unknown" },
           text: "Omnesis couldn’t check free space yet.",
         };
     }
@@ -223,7 +165,7 @@ export class GeneralPanel extends Panel {
     const { readiness, words } = this.#app;
     if (readiness.portable === true) {
       return {
-        status: { kind: "info", label: "Can sleep" },
+        status: { kind: "paused", label: "Can sleep" },
         text: `Your library pauses while the lid is closed or ${words.thisComputer} sleeps.`,
       };
     }
@@ -245,16 +187,16 @@ export class GeneralPanel extends Panel {
         };
       case "unknown":
         return {
-          status: { kind: "info", label: "Unknown" },
+          status: { kind: "attention", label: "Unknown" },
           text: "Omnesis couldn’t read the sleep settings. See the steps to check them.",
         };
     }
   }
 
+  /** What this computer does for the library, and what its owner chose for it. */
   #computer(home: boolean): UiNode {
     const { words, session } = this.#app;
     const collects = session.state?.collecting !== false;
-    const awake = this.#awake();
     return ui.group(
       { title: words.ThisComputer },
       this.#choices.startup(
@@ -264,42 +206,91 @@ export class GeneralPanel extends Panel {
             ? "Collection starts when you sign in either way."
             : "Your library stays where it is either way.",
       ),
-      home &&
-        ui.row({
-          name: "settings-awake",
-          title: "Stays awake for your devices",
-          subtitle: awake.text,
-          icon: { symbol: "computer" },
-          status: awake.status,
-          onActivate: () => this.#app.nav.push(keepAwakeScreen(this.#app)),
-        }),
-      !home &&
-        ui.row({
-          name: "settings-collecting",
-          title: `Collects from ${words.thisComputer}`,
-          subtitle: collects
-            ? "Its mail, messages and files are added to your library."
-            : `${words.ThisComputer} only uses your library.`,
-          icon: { symbol: "collection" },
-          value: collects ? "On" : "Off",
-          onActivate: () => openCollecting(this.#app),
-        }),
+      home
+        ? this.#keeping()
+        : ui.row({
+            name: "settings-collecting",
+            title: `Collects from ${words.thisComputer}`,
+            subtitle: collects
+              ? "Adds its mail, messages and files to your library."
+              : `${words.ThisComputer} only uses your library.`,
+            icon: { symbol: "collection" },
+            status: collects ? { kind: "ready", label: "On" } : { kind: "off", label: "Off" },
+            onActivate: () => openCollecting(this.#app),
+          }),
+      this.#account(),
+      this.#choices.appearance(),
     );
+  }
+
+  /** What a computer that keeps the library has to keep up. */
+  #keeping(): Children {
+    const { nav, session } = this.#app;
+    const awake = this.#awake();
+    const room = this.#room();
+    const reach = this.#reach();
+    const full = admission(session.state?.storageAdmission) === "blocked";
+    return [
+      ui.row({
+        name: "settings-awake",
+        title: "Stays awake for your devices",
+        subtitle: awake.text,
+        icon: { symbol: "computer" },
+        status: awake.status,
+        onActivate: () => nav.push(keepAwakeScreen(this.#app)),
+      }),
+      ui.row({
+        name: "settings-room",
+        title: "Room for new information",
+        subtitle: room.text,
+        icon: { symbol: "storage" },
+        status: room.status,
+        // The Storage tab is where to look; the row leads there once something has to be done.
+        ...(full ? { onActivate: this.#openStorage } : {}),
+      }),
+      ui.row({
+        name: "settings-connection",
+        title: "Access away from home",
+        subtitle: reach.text,
+        icon: { symbol: "globe" },
+        status: reach.status,
+        onActivate: () => nav.push(new ConnectionScreen(this.#app)),
+      }),
+    ];
+  }
+
+  #account(): UiNode | undefined {
+    const account = accountPage(this.#relay);
+    if (!account) return undefined;
+    return ui.row({
+      key: "account",
+      title: "Manage my account",
+      subtitle: "Your Omnesis account opens in your browser.",
+      icon: { symbol: "person" },
+      trailing: ui.button({
+        name: "settings-manage-account",
+        title: "Open Account Page",
+        onActivate: () => this.#app.run(this.#app.call("openUrl", { url: account })),
+      }),
+    });
   }
 
   #portal(home: boolean): UiNode {
     const { session } = this.#app;
     return ui.row({
-      name: "settings-open-portal",
-      title: "Open web portal",
+      key: "portal",
+      title: "Web portal",
       subtitle: home
-        ? "Opens your library in your browser, already signed in."
-        : "Opens your library in your browser. You may need to sign in.",
+        ? "Your library in your browser, already signed in."
+        : "Your library in your browser. You may need to sign in.",
       icon: { symbol: "browser" },
-      external: true,
-      busy: this.#work.is("portal"),
-      disabled: session.busy && !this.#work.is("portal"),
-      onActivate: () => this.#openPortal(),
+      trailing: ui.button({
+        name: "settings-open-portal",
+        title: "Open Web Portal",
+        busy: this.#work.is("portal"),
+        disabled: session.busy && !this.#work.is("portal"),
+        onActivate: () => this.#openPortal(),
+      }),
     });
   }
 

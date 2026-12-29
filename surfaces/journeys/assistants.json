@@ -106,7 +106,7 @@
         "linux-windows": [
           "screens/assistants/level*.ts",
           "screens/assistants/filter*.ts",
-          "screens/assistants/sources-page.ts",
+          "screens/assistants/source-list.ts",
           "screens/assistants/rules*.ts"
         ]
       }
@@ -138,12 +138,7 @@
     "activity": {
       "title": "Activity: what assistants asked and received",
       "files": {
-        "portal": [
-          "views/privacy.js",
-          "views/audit/",
-          "views/shared/privacy-vocabulary.js",
-          "components/timeline.js"
-        ],
+        "portal": ["views/privacy.js", "views/audit/", "views/shared/privacy-vocabulary.js"],
         "ios": [
           "Omnesis/UI/AuditTimeline*.swift",
           "Omnesis/UI/Direct*.swift",

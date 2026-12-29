@@ -160,7 +160,7 @@ async function postJson(path, body, signal) {
  * also needs `deviceKey`, the private key of the browser that asked, which signs the challenge.
  */
 export async function approveWithPasskey(
-  { requestId, trustSignIn, deviceKey, signal },
+  { requestId, trustSignIn, companion, deviceKey, signal },
   { prove = gatewayPasskeyProof, sign = signApproval } = {},
 ) {
   const options = await postJson("/devices/account/approval/options", { requestId }, signal);
@@ -174,6 +174,7 @@ export async function approveWithPasskey(
       requestId,
       proof,
       ...(trustSignIn === undefined ? {} : { trustSignIn }),
+      ...(companion ? { companion: true } : {}),
       ...(deviceKey ? { deviceSignature: await sign(deviceKey, requestId, ceremony.challenge) } : {}),
     },
     signal,

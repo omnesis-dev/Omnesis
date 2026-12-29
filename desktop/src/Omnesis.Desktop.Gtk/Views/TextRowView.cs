@@ -47,6 +47,7 @@ internal sealed class TextRowView : GtkView<TextRowProps>
         updating = false;
         current.Label = props.Label;
         current.Placeholder = props.Placeholder;
+        current.Bare = props.Bare == true;
         current.Note.SetVisible(props.Error is not null || props.Help is not null);
         current.Note.SetText(props.Error ?? props.Help ?? "");
         current.Note.SetClass("error", props.Error is not null);
@@ -115,6 +116,9 @@ internal abstract class TextField
     public abstract string Label { set; }
 
     public abstract string? Placeholder { set; }
+
+    /// <summary>The card around the field is its frame, and the label is only spoken.</summary>
+    public virtual bool Bare { get; set; }
 
     public abstract void AddSuffix(Gtk.Widget widget);
 
@@ -290,8 +294,6 @@ internal sealed class ParagraphField : TextField
         row.SetChild(lines);
         row.SetActivatable(false);
         row.SetFocusable(false);
-        // In a card the label is the only text around, so it waits where the writing starts.
-        row.OnMap += (_, _) => ShowLabel();
 
         view.GetBuffer().OnChanged += (_, _) =>
         {
@@ -306,6 +308,23 @@ internal sealed class ParagraphField : TextField
             return true;
         };
         view.AddController(keys);
+
+        // A card that is written on shows it, as a field would.
+        Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
+        focus.OnEnter += (_, _) => (Bare ? Card() : null)?.AddCssClass("omn-writing");
+        focus.OnLeave += (_, _) => Card()?.RemoveCssClass("omn-writing");
+        view.AddController(focus);
+    }
+
+    /// <summary>The card whose surface is that of the field, if it stands on one.</summary>
+    private Gtk.Widget? Card()
+    {
+        for (Gtk.Widget? above = row.GetParent(); above is not null; above = above.GetParent())
+        {
+            if (above.HasCssClass("omn-card-padding")) return above.GetParent();
+        }
+
+        return null;
     }
 
     public override Gtk.Widget Row => row;
@@ -337,15 +356,22 @@ internal sealed class ParagraphField : TextField
         }
     }
 
+    public override bool Bare
+    {
+        get;
+        set
+        {
+            field = value;
+            ShowLabel();
+        }
+    }
+
     public override void AddSuffix(Gtk.Widget widget) => heading.Append(widget);
 
     private void ShowLabel()
     {
-        bool inside = false;
-        for (Gtk.Widget? above = row.GetParent(); above is not null && !inside; above = above.GetParent()) inside = above.HasCssClass("omn-card-padding");
-        bool waits = inside && hint is null;
-        title.SetVisible(!waits);
-        placeholder.SetText(waits ? title.GetText() : hint ?? "");
+        heading.SetVisible(!Bare);
+        placeholder.SetText(hint ?? (Bare ? title.GetText() : ""));
     }
 
     public override void SubmitsItself(bool submits)

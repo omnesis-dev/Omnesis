@@ -3,7 +3,7 @@
 
 import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
@@ -16,6 +16,7 @@ import { DesktopSignupClosed } from "./account-connect.js";
 import type { DesktopRetirement } from "./retirement.js";
 import type { DesktopInstall } from "./bootstrap.js";
 import type { DesktopPairing } from "./enrollment.js";
+import type { PreparedAccountSignIn } from "@omnesis/cloud-relay";
 
 type Dependencies = NonNullable<ConstructorParameters<typeof DesktopCoordinator>[1]>;
 const origin = "https://library.example.test";
@@ -624,6 +625,37 @@ test("joining encrypts separate roles before starting collector and verifies int
   expect(f.deps.verifyTransport).toHaveBeenCalledTimes(2);
 });
 
+test("a library that takes both permissions at once is joined with one sign-in", async () => {
+  const f = fixture();
+  const signIn = { name: "fictional sign-in" } as unknown as PreparedAccountSignIn;
+  f.deps.discover.mockResolvedValue({
+    kind: "homes",
+    homes: [
+      { gatewayId: "00000000-0000-4000-8000-000000000003", publicOrigin: origin, online: true },
+    ],
+    signIn,
+  });
+  f.deps.enroll.mockResolvedValue({ ...pairing("cli"), companion: pairing("collector") });
+  expect(await f.run("connect", { intent: "existing", collect: true })).toMatchObject({
+    phase: "ready",
+    collecting: true,
+    connection: { collectorDeviceId: pairing("collector").deviceId },
+  });
+  expect(f.deps.enroll).toHaveBeenCalledOnce();
+  expect(f.deps.enroll.mock.calls[0]![0]).toMatchObject({
+    role: "interactive",
+    signIn,
+    collector: { deviceKeyFile: join(f.profile.configDir, "cloud-relay", "collector.key") },
+  });
+  expect(f.tokens.get(join(f.profile.configDir, "collector-token"))).toBe(
+    pairing("collector").token,
+  );
+  // Each role keeps its own credential, and neither file holds the other's.
+  const saved = f.deps.savePair.mock.calls.map(([path, value]) => [basename(path), value]);
+  expect(saved).toContainEqual(["cli-device.json", pairing("cli")]);
+  expect(saved).toContainEqual(["collector-device.json", pairing("collector")]);
+});
+
 test("joining only to use the library pairs the app alone and keeps the background service", async () => {
   const f = fixture();
   f.deps.discover.mockResolvedValue({
@@ -638,6 +670,7 @@ test("joining only to use the library pairs the app alone and keeps the backgrou
   expect(state.connection?.collectorDeviceId).toBeUndefined();
   expect(f.deps.prepareInstall.mock.calls[0]![1]).toMatchObject({ mode: "joined", collect: false });
   expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["interactive"]);
+  expect(f.deps.enroll.mock.calls[0]![0]).not.toHaveProperty("collector");
   expect(f.tokens.has(join(f.profile.configDir, "collector-token"))).toBe(false);
   // The service stays up without a collector, for what the app routes through it.
   expect(f.deps.startDaemon).toHaveBeenCalledOnce();
