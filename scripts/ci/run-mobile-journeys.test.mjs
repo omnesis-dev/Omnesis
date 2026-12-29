@@ -31,14 +31,18 @@ afterEach(() => {
  * gateway that ran leaves in its config dir, then fails, so the script exits
  * through its cleanup without a simulator, an emulator or a real gateway.
  */
-function runJourneysWithFailingGateway({ keptProfile, configDirName = "gateway" }) {
+function runJourneysWithFailingGateway({
+  keptProfile = false,
+  configDirName = "gateway",
+  script = (source) => source,
+}) {
   const sandbox = mkdtempSync(join(tmpdir(), "omnesis-journeys-artifacts-"));
   sandboxes.push(sandbox);
   const scripts = join(sandbox, "checkout", "scripts");
   mkdirSync(scripts, { recursive: true });
-  copyFileSync(
-    join(root, "scripts/run-mobile-journeys.sh"),
+  writeFileSync(
     join(scripts, "run-mobile-journeys.sh"),
+    script(readFileSync(join(root, "scripts/run-mobile-journeys.sh"), "utf8")),
   );
   const profileLines = keptProfile
     ? [
@@ -105,6 +109,28 @@ describe("scripts/run-mobile-journeys.sh artifacts", () => {
     expect(readdirSync(join(artifacts, "gateway-logs"))).toContain("gateway.log");
     expect(existsSync(join(artifacts, "gateway-logs/stall-profiles"))).toBe(false);
   });
+});
+
+// macOS's bash 3.2 gives the EXIT trap status 0 when an unset variable stops a script.
+it("fails when it stops with status 0 before the journeys were all run", () => {
+  const { result } = runJourneysWithFailingGateway({
+    script: (source) => source.replace(/^trap 'exit 130' INT TERM$/m, "$&\nexit 0"),
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("stopped before they were all run");
+});
+
+// In a UTF-8 locale, macOS's bash 3.2 reads the first bytes of the character as part of the name.
+it("puts braces around a variable that a character outside ASCII follows, in every script", () => {
+  const scripts = spawnSync("git", ["ls-files", "*.sh"], { cwd: root, encoding: "utf8" });
+  const files = scripts.stdout.trim().split("\n");
+  expect(files).toContain("scripts/run-mobile-journeys.sh");
+  const unbraced = files.flatMap((file) =>
+    (readFileSync(join(root, file), "utf8").match(/\$\w+[^\0-\x7f]/g) ?? []).map(
+      (found) => `${file}: ${found}`,
+    ),
+  );
+  expect(unbraced).toEqual([]);
 });
 
 /** Writes an executable script. */
