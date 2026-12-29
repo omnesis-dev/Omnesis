@@ -44,6 +44,15 @@ describe("the general section", () => {
     expect(ui.get("settings-startup").props.value).toBe(false);
   });
 
+  it("says that opening Omnesis starts the library where the system would not", async () => {
+    const { ui, app } = await tests.open();
+    expect(ui.get("settings-startup").props.subtitle).toContain("either way");
+    ui.results.set("readComputer", { openAtLogin: true, backgroundAtLogin: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(ui.get("settings-startup").props.subtitle).toContain("It also starts your library");
+  });
+
   it("links to the owner’s account pages, also from a computer that joined", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const { ui } = await tests.open("general", joined);

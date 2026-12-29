@@ -12,14 +12,31 @@ final class ShareJourneyTests: XCTestCase {
         let deviceId: String
     }
 
-    private func openComposer(in sender: XCUIApplication, sample: String = "link") -> XCUIElement {
+    private struct StoppedAtFailedStep: Error {}
+
+    /// An async test keeps running after a failed assertion, but XCUITest performs no further
+    /// taps or typing, so each later screen step would fail on something that never happened and
+    /// leave misleading evidence (#2355). A failed screen check ends the test instead.
+    private func require(
+        _ condition: Bool,
+        _ sender: XCUIApplication? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        guard condition else {
+            XCTFail(sender?.debugDescription ?? "", file: file, line: line)
+            throw StoppedAtFailedStep()
+        }
+    }
+
+    private func openComposer(in sender: XCUIApplication, sample: String = "link") throws -> XCUIElement {
         let send = sender.buttons["Share sample " + sample]
-        XCTAssertTrue(send.waitForExistence(timeout: 20))
+        try require(send.waitForExistence(timeout: 20))
         send.tap()
         // A busy simulator can take a long time to open the system chooser. Look for the
         // app only once its cells can be there, so a late chooser is not taken for a missing app.
         let chooser = sender.collectionViews["activityCollectionView"]
-        XCTAssertTrue(chooser.waitForExistence(timeout: 60), sender.debugDescription)
+        try require(chooser.waitForExistence(timeout: 60), sender)
         let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'NotesQA'")).firstMatch
         if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
@@ -31,7 +48,7 @@ final class ShareJourneyTests: XCTestCase {
                 }
             }
         }
-        XCTAssertTrue(choice.waitForExistence(timeout: 15), sender.debugDescription)
+        try require(choice.waitForExistence(timeout: 15), sender)
         let field = sender.descendants(matching: .any)["share.annotation"]
         choice.tap()
         // The system can relayout its activity cells as a preview arrives.
@@ -40,23 +57,23 @@ final class ShareJourneyTests: XCTestCase {
         if !field.waitForExistence(timeout: 5), choice.exists, choice.isHittable, !field.exists {
             choice.tap()
         }
-        XCTAssertTrue(field.waitForExistence(timeout: 20), sender.debugDescription)
-        XCTAssertFalse(sender.buttons["Add context"].exists)
+        try require(field.waitForExistence(timeout: 20), sender)
+        try require(!sender.buttons["Add context"].exists, sender)
         let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
-        XCTAssertFalse(warning.firstMatch.exists, sender.debugDescription)
+        try require(!warning.firstMatch.exists, sender)
         return field
     }
 
-    private func save(in sender: XCUIApplication) {
+    private func save(in sender: XCUIApplication) throws {
         let composer = sender.navigationBars["Save to Omnesis"]
         let save = composer.buttons["Save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5), sender.debugDescription)
+        try require(save.waitForExistence(timeout: 5), sender)
         save.tap()
         // A missed tap must still fail promptly. Never submit the share twice.
-        XCTAssertTrue(save.waitForNonExistence(timeout: 20), sender.debugDescription)
+        try require(save.waitForNonExistence(timeout: 20), sender)
         // Like the live sign-in journey, allow a busy simulator and gateway up to two minutes.
         // The annotation also disappears on “Queued”, so require the whole composer to close.
-        XCTAssertTrue(composer.waitForNonExistence(timeout: 120), sender.debugDescription)
+        try require(composer.waitForNonExistence(timeout: 120), sender)
     }
 
     func testShareFromAnotherApp() async throws {
@@ -89,44 +106,44 @@ final class ShareJourneyTests: XCTestCase {
         let sender = XCUIApplication()
         sender.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         sender.launch()
-        let first = openComposer(in: sender, sample: "text")
-        XCTAssertTrue(sender.descendants(matching: .any)["share.enrichment"].firstMatch.exists, sender.debugDescription)
+        let first = try openComposer(in: sender, sample: "text")
+        try require(sender.descendants(matching: .any)["share.enrichment"].firstMatch.exists, sender)
         first.tap()
         first.typeText("Discarded sketch")
         sender.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(first.waitForNonExistence(timeout: 10))
+        try require(first.waitForNonExistence(timeout: 10), sender)
         XCTAssertEqual(try history().compactMap { $0["id"] as? String }, before)
 
         let annotation = "Sketchbook exercise"
-        let field = openComposer(in: sender)
+        let field = try openComposer(in: sender)
         sender.descendants(matching: .any)["share.enrichment"].firstMatch.tap()
         let linkOnly = sender.buttons["Link only"].firstMatch
-        XCTAssertTrue(linkOnly.waitForExistence(timeout: 5), sender.debugDescription)
+        try require(linkOnly.waitForExistence(timeout: 5), sender)
         linkOnly.tap()
         field.tap()
         field.typeText(annotation)
-        save(in: sender)
+        try save(in: sender)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
         XCTAssertEqual(link["status"] as? String, "ready")
         XCTAssertNil(link["fetchedAt"])
 
-        let document = openComposer(in: sender, sample: "PDF")
+        let document = try openComposer(in: sender, sample: "PDF")
         document.tap()
         document.typeText("Workshop notes")
-        save(in: sender)
+        try save(in: sender)
         let pdf = try await receipt(for: "Workshop notes")
         XCTAssertEqual(pdf["mimeType"] as? String, "application/pdf")
         XCTAssertTrue((pdf["text"] as? String)?.contains("Ultramarinepalette") == true)
         XCTAssertEqual(pdf["hasOriginal"] as? Bool, false)
 
-        let photo = openComposer(in: sender, sample: "image")
-        XCTAssertFalse(sender.buttons["Rotate or redact"].exists)
-        XCTAssertFalse(sender.buttons["Read QR code as text"].exists)
-        XCTAssertFalse(sender.switches["Keep original on gateway"].exists)
+        let photo = try openComposer(in: sender, sample: "image")
+        try require(!sender.buttons["Rotate or redact"].exists, sender)
+        try require(!sender.buttons["Read QR code as text"].exists, sender)
+        try require(!sender.switches["Keep original on gateway"].exists, sender)
         photo.tap()
         photo.typeText("Paint sample")
-        save(in: sender)
+        try save(in: sender)
         let image = try await receipt(for: "Paint sample")
         XCTAssertEqual(image["mimeType"] as? String, "image/jpeg")
         XCTAssertEqual(image["hasOriginal"] as? Bool, false)

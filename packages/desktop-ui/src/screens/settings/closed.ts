@@ -138,6 +138,7 @@ export class ClosedSettingsScreen extends Screen {
         };
       case "error":
         if (state.locked) return { kind: "attention", title: `Unlock ${words.keyStore}` };
+        if (state.keyMissing) return { kind: "attention", title: "Your library’s key is missing" };
         if (needsPairingRepair(state)) {
           return { kind: "attention", title: `Reconnect ${words.thisComputer}` };
         }

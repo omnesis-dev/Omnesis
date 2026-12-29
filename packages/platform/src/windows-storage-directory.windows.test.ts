@@ -135,9 +135,17 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
         prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
       ).toThrow();
     } finally {
-      // Windows looks at a new volume by itself, and holds it for a moment.
+      // Windows looks at a new volume by itself and holds it for a moment. An attempt it refuses
+      // can still take effect, so what counts is that the file is free again.
       await vi.waitFor(
-        () => expect(diskpart(`select vdisk file="${disk}"`, "detach vdisk")).toBeUndefined(),
+        () => {
+          const refused = diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
+          try {
+            rmSync(disk);
+          } catch (cause) {
+            throw new Error(refused ?? "The disk is still attached", { cause });
+          }
+        },
         { timeout: 20_000, interval: 1_000 },
       );
     }

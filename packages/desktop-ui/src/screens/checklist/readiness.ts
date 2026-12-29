@@ -26,7 +26,16 @@ const RETURN_MS = 3_000;
 const ROUTE_MS = 30_000;
 
 /** What can keep this computer from doing its part, the one to put right first at the top. */
-const order = ["power", "storage", "route", "connection", "access", "sources", "devices"] as const;
+const order = [
+  "power",
+  "startup",
+  "storage",
+  "route",
+  "connection",
+  "access",
+  "sources",
+  "devices",
+] as const;
 export type RequirementId = (typeof order)[number];
 const fromLibrary: readonly RequirementId[] = ["access", "sources", "devices"];
 
@@ -40,7 +49,7 @@ export interface Requirement {
 
 /** Something this computer needs that is in place, because the system or the library said so. */
 export interface Assurance {
-  readonly id: RequirementId | "library" | "startup";
+  readonly id: RequirementId | "library";
   readonly title: string;
 }
 
@@ -210,6 +219,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#computer?.openAtLogin;
   }
 
+  /** Whether the owner turned off, in the system's settings, what starts at sign-in by itself. */
+  get backgroundStartOff(): boolean {
+    return this.#computer?.backgroundAtLogin === false;
+  }
+
   /** Whether the system shows the application's notifications. Undefined until it says. */
   get notifies(): boolean | undefined {
     return this.#computer?.notifications;
@@ -243,6 +257,22 @@ export class ChecklistReadiness extends Model implements Readiness {
               detail: `Your library is kept here, so your other devices can’t reach it while ${words.thisComputer} sleeps.`,
             }
           : READY;
+      case "startup":
+        // The application starts it too, so one of the two is enough.
+        if (usesLibraryOnly(state) || !this.backgroundStartOff || this.opensAtLogin === true) {
+          return READY;
+        }
+        return {
+          state: "attention",
+          title: home
+            ? "Your library doesn’t start by itself"
+            : "Collection doesn’t start by itself",
+          detail: `“Omnesis library” is turned off in the list of apps that start when you sign in. After a restart, ${
+            home
+              ? "your other devices can’t reach your library"
+              : `${words.thisComputer} collects nothing`
+          } until you open Omnesis.`,
+        };
       case "storage": {
         const answer = home ? admission(state.storageAdmission) : "ready";
         if (answer === "ready" || answer === "checking") return { state: answer };
@@ -381,6 +411,8 @@ export class ChecklistReadiness extends Model implements Readiness {
     switch (id) {
       case "power":
         return "Checking sleep settings…";
+      case "startup":
+        return "Checking what starts when you sign in…";
       case "storage":
         return "Checking free space…";
       case "route":

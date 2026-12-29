@@ -515,6 +515,11 @@ The application opens at sign-in unless its owner says otherwise. A new library
 turns this on once; afterwards the choice in Settings, or in the system's own
 settings, is left alone. Removing Omnesis turns it off.
 
+What runs in the background has a start of its own. On Windows its owner can turn
+that off too, in the list of apps that start at sign-in, and Omnesis never turns it
+back on. While neither starts, Setup says so and opens that list. On Linux the
+application enables its systemd unit again each time it starts the library.
+
 ### How the applications are exercised
 
 `linux-desktop.yml` and `windows-desktop.yml` run the real applications on
@@ -612,6 +617,7 @@ installer. The scripts do not sign.
 | `Omnesis.exe`                             | The WinUI application with its own .NET                      |
 | `runtime\node.exe`                        | Node, with npm and the two manifests beside it               |
 | `runtime\omnesis.exe`                     | Runs the bundled command line; Node ends when it does        |
+| `runtime\omnesis-background.exe`          | Starts the library at sign-in, listed as "Omnesis library"   |
 | `runtime\omnesis-worker.exe`              | The compiled private-file helper                             |
 | `runtime\node_modules\@omnesis`           | The compiled packages, as folders: an installer has no links |
 

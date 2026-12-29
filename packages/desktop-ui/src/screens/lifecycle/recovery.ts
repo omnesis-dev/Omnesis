@@ -124,29 +124,42 @@ export class RecoveryScreen extends Screen {
       ];
     }
     const valid = status.hasEnvelope && status.envelopeValid;
+    // A new recovery key would hold the library's key, so there is none to create without it.
+    const missing = session.state?.keyMissing === true;
     return [
-      ui.statusCard({
-        name: "recovery-status",
-        kind: valid ? "ready" : "attention",
-        title: valid
-          ? "Your recovery key is saved"
-          : status.hasEnvelope
-            ? "Your recovery key couldn’t be checked"
-            : "No recovery key yet",
-        message: valid
-          ? undefined
-          : status.hasEnvelope
-            ? "Create a new one to be safe."
-            : "It takes a minute and protects your backups.",
-        actions: ui.button({
-          name: "recovery-prepare",
-          title: valid ? "Replace…" : status.hasEnvelope ? "Create New Key" : "Create Recovery Key",
-          style: valid ? "normal" : "suggested",
-          busy: this.#working === "prepare",
-          disabled: session.busy,
-          onActivate: () => void this.#prepare(status.hasEnvelope, valid),
-        }),
-      }),
+      missing
+        ? ui.statusCard({
+            name: "recovery-key-missing",
+            kind: "attention",
+            title: "Your library’s key is missing",
+            message: "Bring it back with the recovery file and code you saved.",
+          })
+        : ui.statusCard({
+            name: "recovery-status",
+            kind: valid ? "ready" : "attention",
+            title: valid
+              ? "Your recovery key is saved"
+              : status.hasEnvelope
+                ? "Your recovery key couldn’t be checked"
+                : "No recovery key yet",
+            message: valid
+              ? undefined
+              : status.hasEnvelope
+                ? "Create a new one to be safe."
+                : "It takes a minute and protects your backups.",
+            actions: ui.button({
+              name: "recovery-prepare",
+              title: valid
+                ? "Replace…"
+                : status.hasEnvelope
+                  ? "Create New Key"
+                  : "Create Recovery Key",
+              style: valid ? "normal" : "suggested",
+              busy: this.#working === "prepare",
+              disabled: session.busy,
+              onActivate: () => void this.#prepare(status.hasEnvelope, valid),
+            }),
+          }),
       ui.group(
         {},
         ui.row({

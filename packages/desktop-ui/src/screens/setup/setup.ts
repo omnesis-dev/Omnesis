@@ -16,6 +16,7 @@ import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
   relaunchButton,
+  recoveryScreen,
   resetOmnesis,
   removalScreen,
   restoreScreen,
@@ -1050,6 +1051,7 @@ class SetupScreen extends Screen {
           this.#change(() => (this.#stillLocked = session.state?.locked === true));
         }),
       };
+    if (state.keyMissing) return this.#keyMissing(state);
     const search = state.searchModel?.state === "needs-download";
     // What just failed here says more than the reason this page was already open.
     const reason =
@@ -1090,6 +1092,41 @@ class SetupScreen extends Screen {
         : state.mode === "joined"
           ? this.#otherLibrary("Use a Different Library…")
           : this.#settings(),
+    };
+  }
+
+  /** Trying again helps only an owner who put the key back; a saved recovery file does it here. */
+  #keyMissing(state: LifecycleState): StepView {
+    const { nav, session, words } = this.#app;
+    const home = state.mode === "home";
+    return {
+      title: home ? "Your library’s key is missing" : `Connect ${words.thisComputer} again`,
+      subtitle: home
+        ? `Your library is still on ${words.thisComputer}, but only its key opens it, and ${words.keyStore} no longer has it.`
+        : `The key to its saved connection is no longer in ${words.keyStore}. Your library is safe on the computer that keeps it.`,
+      body: [
+        this.#inlineFailure(),
+        home &&
+          ui.statusCard({
+            name: "key-missing",
+            kind: "attention",
+            title: "Did you save a recovery key?",
+            message: `Its file and code open your library again. Without them nothing can open it, and you can reset ${words.thisComputer} in Settings to start over.`,
+          }),
+      ],
+      buttons: [
+        home &&
+          this.#primary("key-missing-recover", "Use Your Recovery Key…", () =>
+            nav.push(recoveryScreen(this.#app)),
+          ),
+        ui.button({
+          name: "onboarding-error-retry",
+          title: "Try Again",
+          disabled: session.busy,
+          onActivate: () => void session.command("status"),
+        }),
+      ],
+      leave: home ? this.#settings() : this.#otherLibrary("Connect Again…"),
     };
   }
 

@@ -121,6 +121,8 @@ export interface DesktopState {
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
   /** The library waits for the owner to unlock the keyring that holds its key; see `unlock`. */
   locked?: true;
+  /** The secret store answers and no longer holds the key; only a recovery file brings it back. */
+  keyMissing?: true;
   /** The owner stopped the library on this Mac; it stays stopped until they start it. */
   stopped?: true;
   /**

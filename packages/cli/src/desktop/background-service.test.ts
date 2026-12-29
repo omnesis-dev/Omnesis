@@ -185,6 +185,17 @@ describe("Windows", () => {
       expect(() => windowsLoginCommand(root, { command, args: [] })).toThrow("path");
   });
 
+  it("starts at login through the installed application's own program", () => {
+    const own = String.raw`C:\Omnesis App\runtime\omnesis-background.exe`;
+    expect(
+      windowsLoginCommand(
+        root,
+        { command: String.raw`C:\Omnesis App\runtime\node.exe`, args: ["index.js", "--keep"] },
+        (path) => path === own,
+      ),
+    ).toBe(`"${own}"`);
+  });
+
   it("registers for the signed-in user only and forgets again", async () => {
     let registered = false;
     const exec = vi.fn(async (_command: string, args: readonly string[]) => {

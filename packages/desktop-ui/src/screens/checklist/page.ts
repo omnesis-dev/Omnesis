@@ -237,6 +237,12 @@ export class ChecklistScreen extends Screen {
           title: "Show Steps",
           run: () => app.nav.push(new KeepAwakeScreen(app)),
         };
+      case "startup":
+        return {
+          name: "setup-startup",
+          title: "Turn On…",
+          run: () => app.run(app.call("openSystemSettings", { page: "startup" })),
+        };
       case "storage":
         return {
           name: "setup-review-storage",
