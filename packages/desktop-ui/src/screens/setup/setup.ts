@@ -1115,10 +1115,11 @@ class SetupScreen extends Screen {
           }),
       ],
       buttons: [
-        home &&
-          this.#primary("key-missing-recover", "Use Your Recovery Key…", () =>
-            nav.push(recoveryScreen(this.#app)),
-          ),
+        home
+          ? this.#primary("key-missing-recover", "Use Your Recovery Key…", () =>
+              nav.push(recoveryScreen(this.#app)),
+            )
+          : this.#primary("account-other-library", "Connect Again…", () => this.#useAnother()),
         ui.button({
           name: "onboarding-error-retry",
           title: "Try Again",
@@ -1126,7 +1127,7 @@ class SetupScreen extends Screen {
           onActivate: () => void session.command("status"),
         }),
       ],
-      leave: home ? this.#settings() : this.#otherLibrary("Connect Again…"),
+      leave: this.#settings(),
     };
   }
 

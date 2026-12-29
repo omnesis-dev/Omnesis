@@ -41,7 +41,7 @@ final class DesktopMissingKeyTests: XCTestCase {
     func testALibraryWithoutItsKeyLeadsToTheRecoveryFileAndBack() async throws {
         let store = try self.store(mode: "home")
         try await DesktopSnapshotRenderer.renderVisibleWindow(
-            DesktopRootView().environment(store), name: "library-key-missing", size: Self.size
+            DesktopRootView().environment(store), name: "library-key-missing", size: CGSize(width: 860, height: 600)
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your library’s key is missing", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Did you save a recovery key?", in: view))
@@ -52,6 +52,7 @@ final class DesktopMissingKeyTests: XCTestCase {
             try await self.wait { try self.has("recovery-import-code", in: view) }
             try DesktopAccessibilityDriver.press("recovery-import-cancel", in: view)
             try await self.wait { try !store.presentRecovery && self.has("key-missing-recover", in: view) }
+            try await self.wait { view.window?.title == "Omnesis" }
         }
     }
 
