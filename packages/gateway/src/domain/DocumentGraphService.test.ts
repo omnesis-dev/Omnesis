@@ -376,6 +376,24 @@ describe("buildDocumentGraph", () => {
     expect(g.stats.fanoutCapHits).toBeGreaterThanOrEqual(1);
   });
 
+  test.each(["outbound", "inbound"])(
+    "the %s copies of a picture survive a cap filled by newer documents with the same words",
+    (direction) => {
+      const link = (type: string, other: string) =>
+        direction === "outbound" ? seedLink("a", type, other) : seedLink(other, type, "a");
+      seedDoc("a");
+      seedDoc("photo", "photos:one", "photo", "2024-01-01T00:00:00Z");
+      link("same-picture", "photo");
+      for (let i = 10; i < 30; i++) {
+        seedDoc(`w${i}`, "mail:one", `w${i}`, `2025-06-${i}T00:00:00Z`);
+        link("duplicate-content", `w${i}`);
+      }
+      const g = buildDocumentGraph(db, ["a"], { depth: 1, fanoutCap: 3 });
+      expect(g.vertices.map((v) => v.documentId)).toEqual(["a", "photo", "w29", "w28"]);
+      expect(g.truncated).toBe(true);
+    },
+  );
+
   test("global maxVertices cap stops the walk cleanly", () => {
     // Linear chain longer than the cap.
     const chain = Array.from({ length: 30 }, (_, i) => `n${i}`);

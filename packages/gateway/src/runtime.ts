@@ -184,6 +184,7 @@ import {
 import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
 import { IMAGE_CAPTIONS_SPEND_MECHANISM, CAPTION_TIMEOUT_MS } from "./image-captions/prompt.js";
+import { createCaptionStateClient } from "./image-captions/client.js";
 import { ImageCaptionService } from "./image-captions/service.js";
 import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
 import { ImageSearchService } from "./image-search/service.js";
@@ -2553,6 +2554,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ? new ImageCaptionService({
         db,
         store: previewStore,
+        client: createCaptionStateClient(previewWorkerData),
         writeGate,
         resolveAssigned: () => inferenceRegistry.resolve("image-captioner"),
         shown: imageUnderstanding,
