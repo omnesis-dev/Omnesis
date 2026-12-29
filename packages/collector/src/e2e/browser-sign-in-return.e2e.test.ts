@@ -96,7 +96,7 @@ interface DrivenWindow {
 
 describe.skipIf(!available)("a sign-in brought back by the browser extension", () => {
   const harness = new MultiCollectorHarness({
-    extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1" },
+    extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "0" },
   });
   const client = {
     id: "fictional-files",
@@ -113,7 +113,6 @@ describe.skipIf(!available)("a sign-in brought back by the browser extension", (
 
   beforeAll(async () => {
     await harness.start();
-    await signInAnywhere(true);
     collector = await harness.addCollector({
       name: "study",
       hostableSourceTypes: [SOURCE],
@@ -152,11 +151,6 @@ describe.skipIf(!available)("a sign-in brought back by the browser extension", (
     await first?.goto("about:blank");
   });
 
-  const signInAnywhere = (enabled: boolean) =>
-    harness.json("/admin/lab/signInAnywhere", {
-      method: "PUT",
-      body: JSON.stringify({ enabled }),
-    });
   const worker = async (): Promise<Worker> =>
     browser.context.serviceWorkers()[0] ?? browser.context.waitForEvent("serviceworker");
   const tabUrls = async () =>
@@ -326,31 +320,6 @@ describe.skipIf(!available)("a sign-in brought back by the browser extension", (
     await expect
       .poll(() => [...collector.configuredSources], WAIT)
       .toContain(`${SOURCE}:maya.files@example.com`);
-  }, 120_000);
-
-  test("while the feature is off, the add page asks to paste, with the extension paired", async () => {
-    await signInAnywhere(false);
-    try {
-      const portal = await openPortal();
-      const begun = () => collector.receivedCommands.filter(({ type }) => type === "auth.begin");
-      const before = begun().length;
-      await portal.goto(`${harness.gatewayUrl}/portal/sources/add/${SOURCE}`);
-      await expect.poll(() => begun().length, WAIT).toBe(before + 1);
-      const { flowId } = begun().at(-1)!.payload as { flowId: string };
-      const { url } = await challenge(flowId, deadRedirect);
-      await portal.getByText("It did not come back?").click(WAIT);
-      await portal.locator(".add-source-way", { hasText: "Paste it yourself" }).click();
-      await portal.locator(".add-source-auth-code-form input").waitFor(WAIT);
-      expect(await portal.getByRole("link", { name: "Sign in", exact: true }).count()).toBe(0);
-      const page = await browser.context.newPage();
-      await page.goto(url);
-      await page.click("#approve").catch(() => undefined);
-      await expect.poll(tabUrls, WAIT).toContainEqual(expect.stringContaining(`${deadRedirect}?`));
-      expect((await flow(flowId)).state).toBe("awaiting-user");
-      await harness.json(`/admin/auth-flows/${flowId}/cancel`, { method: "POST" });
-    } finally {
-      await signInAnywhere(true);
-    }
   }, 120_000);
 
   test("declining says so in the tab and in the portal", async () => {

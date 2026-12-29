@@ -399,6 +399,7 @@ import { createStartupShutdown } from "./startup/shutdown.js";
 import { initializeGatewayDatabase, initializeGatewayIndex } from "./startup/storage.js";
 import { telemetryInstallMethod } from "./telemetry/install-method.js";
 import { runtimeInstallationTelemetry } from "./telemetry/service.js";
+import type { StorageResumeSync } from "./storage/resume-sync.js";
 import type { ResolvedAssignment } from "@omnesis/core";
 import type { WatchDefinition } from "@omnesis/watch";
 import type { InferenceHealth } from "./inference/model-health.js";
@@ -1044,6 +1045,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const collectorDescriptors = new CollectorDescriptorCache({
     wsServer: () => wsServerRef.current,
   });
+  let storageResumeSync: StorageResumeSync | undefined;
   const wsEventHandler = new WsEventHandler({
     db,
     writeGate,
@@ -1064,7 +1066,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     commandTimeoutMs: runtime.wsCommandTimeoutMs,
     onDeviceEvent: (conn, event) => wsEventHandler.handleEvent(conn, event),
     onDeviceCommand: (conn, command) => wsEventHandler.handleCommand(conn, command),
-    onDeviceConnected: (conn) => wsEventHandler.handleConnected(conn),
+    onDeviceConnected: (conn) => {
+      wsEventHandler.handleConnected(conn);
+      storageResumeSync?.kick();
+    },
     onDeviceDisconnected: (conn) => wsEventHandler.handleDisconnected(conn),
     onCollectorConnected: (deviceId) =>
       updateCollectorDeclarationPresence(writeGate, deviceId, true),
@@ -3393,6 +3398,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     onStorageService: (service) => {
       storageRuntime.service = service;
     },
+    onStorageResumeSync: (resumeSync) => {
+      storageResumeSync = resumeSync;
+      // Writes can be refused before the first measurement settles.
+      void storageRuntime.whenGrowthAllowed.then(() => resumeSync.kick());
+    },
     refreshStorage: () => storageRuntime.refresh(),
     refreshStorageIfStale: () => storageRuntime.refreshIfStale(),
     getStorageAccountingStatus: () => storageRuntime.accountingStatus(),
@@ -4995,6 +5005,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // is not awaited — it stays queued and is transcribed again after restart.
     await shareService?.dispose();
     voiceNoteService?.dispose();
+    storageResumeSync?.dispose();
     recordingService?.dispose();
     stopVoicePolicy();
     await voiceSeparatorSource.dispose();

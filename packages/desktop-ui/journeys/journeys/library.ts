@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import { library } from "../library.js";
 import { createLevel, deleteLevel } from "./assistants.js";
 import type { Journey } from "../journey.js";
@@ -185,6 +186,32 @@ export const libraryJourneys: readonly Journey[] = [
       await stage.click(note, { part: "delete" });
       await stage.click("notes-confirm-delete", { part: "confirm" });
       await stage.gone(note);
+    },
+  },
+  {
+    id: "shared-items",
+    title: "Find what was shared from a phone with its note, and open it",
+    areas: ["notes"],
+    starts: "library",
+    async run(stage) {
+      const id = randomUUID();
+      const quotation = `The canal path is open again ${Date.now() % 100_000}`;
+      await library.share({
+        id,
+        capturedAt: new Date().toISOString(),
+        capturedTimeZoneId: "UTC",
+        capturedUtcOffsetSeconds: 0,
+        surface: "ios-share",
+        text: "For the weekend walk",
+        items: [{ kind: "text", text: quotation }],
+      });
+      await stage.click("sidebar-place-notes");
+      await stage.see(`notes-note-${id}`, 60_000);
+      await stage.titled(`notes-shared-${id}-`, quotation);
+      await stage.reads("Quotation");
+      await stage.picture("shared");
+      await stage.click(`notes-shared-${id}-0`);
+      await stage.read(/^Details$/u);
     },
   },
   {

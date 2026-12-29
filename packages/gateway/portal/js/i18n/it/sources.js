@@ -25,6 +25,7 @@ export const sources = {
   "sources.pass.wholePdfs": "Tutto viene riletto per i PDF",
   "sources.pass.pdfsKept": "I PDF già recuperati restano.",
   "sources.pass.pdfsUnread": { one: "Non è stato possibile recuperare {failed} PDF.", other: "Non è stato possibile recuperare {failed} PDF." },
+  "sources.pass.pdfsGone": { one: "{gone} PDF non è più disponibile.", other: "{gone} PDF non sono più disponibili." },
   "sources.pass.stopAria": "Interrompi “{content}” per {source}",
   "sources.pass.againAria": "Riprova “{content}” per {source}",
 

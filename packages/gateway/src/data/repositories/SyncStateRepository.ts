@@ -20,6 +20,7 @@ import {
 import { CURSOR_COMPAT_KEYS, CURSOR_COMPAT_SCHEMA_VERSION } from "../migrations.js";
 import type { StoredSyncState } from "../types.js";
 import type { SourceMeta, SourceMetaEntry, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
+import { isStorageRefusalMessage } from "@omnesis/core";
 import { sourceTypeOf } from "@omnesis/types";
 import type { ResyncContent, SyncRemediation } from "@omnesis/types";
 
@@ -525,6 +526,22 @@ export function listSyncStatesForSource(db: Db, sourceId: string): StoredSyncSta
   return db
     .prepare<[string], StoredSyncState>("SELECT * FROM sync_state WHERE source_id = ?")
     .all(sourceId);
+}
+
+/** The cursor rows whose last error is the gateway's refusal to protect its storage. */
+export function listStorageRefusedSyncStates(
+  db: Db,
+): Array<Pick<StoredSyncState, "source_id" | "device_id" | "last_error_device_id">> {
+  return db
+    .prepare<
+      [],
+      Pick<StoredSyncState, "source_id" | "device_id" | "last_error" | "last_error_device_id">
+    >(
+      `SELECT source_id, device_id, last_error, last_error_device_id
+       FROM sync_state WHERE last_error IS NOT NULL ORDER BY source_id, device_id`,
+    )
+    .all()
+    .filter((row) => isStorageRefusalMessage(row.last_error));
 }
 
 /**

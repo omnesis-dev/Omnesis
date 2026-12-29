@@ -32,8 +32,11 @@ import {
   boundSyncIssues,
   createLogger,
   toErrorMessage,
+  isStorageRefusalMessage,
   syncIssueIdentity,
   MAX_SYNC_ISSUES,
+  STORAGE_REFUSED_ERROR_CODE,
+  STORAGE_REFUSED_MESSAGE,
 } from "@omnesis/core";
 import {
   analyticsSchemaUsesDynamicColumns,
@@ -1696,6 +1699,7 @@ export class SourceSyncRunner {
           this.permissionAccess !== undefined &&
           source.permissionRequirements?.some((requirement) => requirement.blocking) &&
           classifySyncError(error) === "permission";
+        const storageRefused = isStorageRefusalMessage(toErrorMessage(error));
         if (!managedPermission || writtenDocuments.size > 0 || pageCount > 0) {
           status.lastSyncAt = new Date().toISOString();
           status.lastSyncStats = {
@@ -1709,9 +1713,12 @@ export class SourceSyncRunner {
           status,
           managedPermission
             ? "Collection access is blocked on this computer"
-            : toErrorMessage(error),
+            : storageRefused
+              ? STORAGE_REFUSED_MESSAGE
+              : toErrorMessage(error),
           log,
           managedPermission ? managedAccessRemediation(source) : syncRemediationOf(error),
+          storageRefused ? STORAGE_REFUSED_ERROR_CODE : undefined,
         );
         this.registry.emitStatusChange({
           event: "sync.error",

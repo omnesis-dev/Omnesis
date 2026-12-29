@@ -3,6 +3,9 @@
 
 package dev.omnesis.android.ui.sources
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -187,6 +190,21 @@ class SourceDetailUiTest {
         compose.onNodeWithText("The PDFs already fetched are kept.").assertExists()
         compose.onNodeWithText("2 PDFs could not be fetched.").assertExists()
         compose.onNodeWithText("pictures already", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun files_gone_for_good_are_told_from_those_that_could_not_be_fetched() {
+        var pass by mutableStateOf(ContentPass("pdfs", "failed", failed = 3, gone = 1))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { ContentPassGroup(reading(pass), enabled = true, outcome = null, onStop = {}, onRetry = {}) }
+        }
+        compose.onNodeWithText("2 PDFs could not be fetched.").assertExists()
+        compose.onNodeWithText("1 PDF is no longer available.").assertExists()
+        compose.runOnIdle { pass = pass.copy(gone = 3) }
+        compose.waitForIdle()
+        compose.onNodeWithText("3 PDFs are no longer available.").assertExists()
+        compose.onNodeWithText("could not be fetched", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertExists()
     }
 
     @Test

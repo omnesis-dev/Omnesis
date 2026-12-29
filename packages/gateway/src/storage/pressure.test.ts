@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { gatewayStoragePolicySchema } from "@omnesis/config";
+import { LogLevel, setLogLevel } from "@omnesis/core";
 import {
   StoragePressureManager,
   resolveStoragePolicy,
@@ -164,4 +165,140 @@ it("preflights bounded growth against quota and independent disk reserves", asyn
   await s.sample({ volumes: [{ id: "one", totalBytes: 10000, availableBytes: 1200 }] });
   expect(() => s.manager.assertCanGrow(201)).toThrow(/would exceed/);
   expect(() => s.manager.assertCanGrow(200)).not.toThrow();
+});
+
+describe("growth transitions", () => {
+  function observed() {
+    const s = setup();
+    const changes: boolean[] = [];
+    s.manager.onGrowthChange((paused) => changes.push(paused));
+    return { ...s, changes };
+  }
+
+  it("says nothing at startup when nothing was blocked", async () => {
+    const s = observed();
+    s.manager.snapshot();
+    await s.sample();
+    s.manager.snapshot();
+    await s.sample({ usageBytes: 900 });
+    expect(s.changes).toEqual([]);
+  });
+
+  it("reports a pause and its end once each, whatever reads the state", async () => {
+    const s = observed();
+    await s.sample();
+    await s.sample({ usageBytes: 1000 });
+    expect(() => s.manager.assertCanGrow()).toThrow();
+    await s.sample({ usageBytes: 990 });
+    expect(s.changes).toEqual([true]);
+    await s.sample({ usageBytes: 900 });
+    s.manager.snapshot();
+    expect(s.changes).toEqual([true, false]);
+    await s.sample({ usageBytes: 1000 });
+    expect(s.changes).toEqual([true, false, true]);
+  });
+
+  it("reports a pause found by the first measurement", async () => {
+    const s = observed();
+    await s.sample({ usageBytes: 1000 });
+    expect(s.changes).toEqual([true]);
+  });
+
+  it("counts lost measurements as a pause, and a change of reason as the same one", async () => {
+    const s = observed();
+    await s.sample();
+    s.advance(120000);
+    s.manager.snapshot();
+    expect(s.changes).toEqual([true]);
+    await s.sample({ usageBytes: 1000 });
+    expect(s.changes).toEqual([true]);
+    await s.sample({ usageBytes: 100 });
+    expect(s.changes).toEqual([true, false]);
+  });
+
+  it("counts a failed first measurement as a pause", async () => {
+    const s = observed();
+    s.measure.mockRejectedValueOnce(new Error("unreadable"));
+    await s.manager.refresh();
+    s.manager.snapshot();
+    await s.sample();
+    expect(s.changes).toEqual([true, false]);
+  });
+});
+
+describe("space to free", () => {
+  const GIB = 1024 ** 3;
+
+  it("counts the recovery margin, and freeing it resumes growth", async () => {
+    const s = setup();
+    s.setPolicy({ maxBytes: null });
+    const total = 1000 * GIB;
+    await s.sample({
+      volumes: [
+        { id: "full", totalBytes: total, availableBytes: 40 * GIB },
+        { id: "roomy", totalBytes: total, availableBytes: 500 * GIB },
+      ],
+    });
+    const [full, roomy] = s.manager.snapshot().volumes;
+    expect(full!.bytesToFree! / GIB).toBeCloseTo(30, 5);
+    expect(roomy).not.toHaveProperty("bytesToFree");
+    await s.sample({
+      volumes: [{ id: "full", totalBytes: total, availableBytes: 69 * GIB }],
+    });
+    expect(s.manager.snapshot().state).toBe("blocked");
+    await s.sample({
+      volumes: [
+        { id: "full", totalBytes: total, availableBytes: 40 * GIB + full!.bytesToFree! + 1024 },
+      ],
+    });
+    expect(s.manager.snapshot().state).toBe("warning");
+    expect(s.manager.snapshot().volumes[0]).not.toHaveProperty("bytesToFree");
+  });
+
+  it("covers the free-space reserve, and says nothing for the size limit alone", async () => {
+    const s = setup();
+    s.setPolicy({ maxBytes: null, minFreeBytes: 1000 });
+    await s.sample({ volumes: [{ id: "one", totalBytes: 10000, availableBytes: 900 }] });
+    expect(s.manager.snapshot().volumes[0]!.bytesToFree).toBe(200);
+    s.setPolicy({ maxBytes: 1000, minFreeBytes: 0 });
+    await s.sample({
+      usageBytes: 1000,
+      volumes: [{ id: "one", totalBytes: 10000, availableBytes: 5000 }],
+    });
+    expect(s.manager.snapshot()).toMatchObject({ state: "blocked", reasons: ["quota"] });
+    expect(s.manager.snapshot().volumes[0]).not.toHaveProperty("bytesToFree");
+  });
+});
+
+it("logs one line per transition, naming the reasons and the figures", async () => {
+  const GIB = 1024 ** 3;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const info = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  setLogLevel(LogLevel.INFO);
+  const lines = () =>
+    [...warn.mock.calls, ...info.mock.calls]
+      .map((args) => args.join(" "))
+      .filter((line) => line.includes("Storage growth"));
+  try {
+    const s = setup();
+    s.setPolicy({ maxBytes: 100 * GIB });
+    const full = { id: "one", totalBytes: 1000 * GIB, availableBytes: 40 * GIB };
+    await s.sample({ usageBytes: 100 * GIB, volumes: [full] });
+    await s.sample({ usageBytes: 101 * GIB });
+    expect(lines()).toEqual([
+      expect.stringContaining(
+        "Storage growth paused (quota, disk-used): gateway uses 100.0 GiB of 100.0 GiB; disk 96.0% used (limit 95%), 40.0 GiB free",
+      ),
+    ]);
+    await s.sample({ usageBytes: 10 * GIB, volumes: [{ ...full, availableBytes: 500 * GIB }] });
+    await s.sample();
+    expect(lines()).toHaveLength(2);
+    expect(lines()[1]).toContain(
+      "Storage growth resumed: gateway uses 10.0 GiB of 100.0 GiB; disk 50.0% used (limit 95%), 500.0 GiB free",
+    );
+  } finally {
+    warn.mockRestore();
+    info.mockRestore();
+    setLogLevel(LogLevel.WARN);
+  }
 });

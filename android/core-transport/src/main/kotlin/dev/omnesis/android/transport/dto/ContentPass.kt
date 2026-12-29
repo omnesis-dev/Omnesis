@@ -34,6 +34,9 @@ object ResyncContentNote {
 
     /** Pictures inside the text of a message can be left out. */
     const val MAY_MISS_INLINE = "may-miss-inline"
+
+    /** Files the app keeps in the cloud alone, not on the computer, cannot be read. */
+    const val MAY_MISS_CLOUD_ONLY = "may-miss-cloud-only"
 }
 
 /** How far reading one kind of content again has come. */
@@ -66,14 +69,19 @@ data class ContentPass(
     val state: String = "",
     val seen: Int = 0,
     val added: Int = 0,
-    /** Items that could not be fetched. */
+    /** Items that could not be fetched, [gone] included. */
     val failed: Int = 0,
+    /** Of [failed], how many no later pass can fetch either. */
+    val gone: Int = 0,
     /** Why it stopped early, in a sentence. A gateway that does not say sends none. */
     val reason: String? = null,
     /** A re-read of the whole source carries it, which goes on to its end. */
     val whole: Boolean = false,
 ) {
     val passState: ContentPassState? get() = ContentPassState.of(state)
+
+    /** Of [failed], how many another pass may still fetch. */
+    val missed: Int get() = (failed - gone).coerceAtLeast(0)
 }
 
 /** One source on `GET /admin/image-search`'s `olderPictures`. */
@@ -85,8 +93,10 @@ data class OlderPictures(
     val state: String = "",
     val seen: Int = 0,
     val added: Int = 0,
-    /** Pictures that could not be fetched. */
+    /** Pictures that could not be fetched, [gone] included. */
     val failed: Int = 0,
+    /** Of [failed], how many no later pass can fetch either. */
+    val gone: Int = 0,
     /** The source is paused, so what is under way goes on only once it is resumed. */
     val paused: Boolean = false,
     /** Why it stopped early, in a sentence. A gateway that does not say sends none. */
@@ -96,6 +106,9 @@ data class OlderPictures(
 ) {
     val passState: ContentPassState? get() = ContentPassState.of(state)
 
+    /** Of [failed], how many another pass may still fetch. */
+    val missed: Int get() = (failed - gone).coerceAtLeast(0)
+
     /** Whether the owner can stop it now. A source read as a whole goes on to its end. */
     val stoppable: Boolean get() = narrow && passState?.underWay == true
 
@@ -103,7 +116,7 @@ data class OlderPictures(
     val startable: Boolean
         get() = when (passState) {
             ContentPassState.OFFERED, ContentPassState.FAILED -> true
-            ContentPassState.DONE -> failed > 0
+            ContentPassState.DONE -> missed > 0
             else -> false
         }
 }

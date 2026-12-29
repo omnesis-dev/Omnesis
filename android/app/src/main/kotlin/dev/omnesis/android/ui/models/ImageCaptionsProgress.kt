@@ -160,7 +160,7 @@ internal fun DescribeAgainDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 /**
  * Asked before any model is given the pictures to describe: who receives them when it is not the
- * gateway's own machine, how many there are already, and whether those are described too.
+ * gateway's own machine, how many there are already and from where, and whether those are described too.
  */
 @Composable
 internal fun DescribeImagesDialog(
@@ -170,6 +170,8 @@ internal fun DescribeImagesDialog(
     describeExisting: Boolean,
     onConfirm: (describeExisting: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /** The names of the sources the existing pictures come from; empty when the gateway does not say. */
+    sources: List<String> = emptyList(),
 ) {
     val c = OmTheme.colors
     var existing by remember { mutableStateOf(describeExisting) }
@@ -203,6 +205,13 @@ internal fun DescribeImagesDialog(
                                 ),
                                 color = c.textPrimary,
                             )
+                            if (sources.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.image_captions_existing_sources, listed(sources)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textSecondary,
+                                )
+                            }
                             Text(stringResource(R.string.image_captions_existing_hint), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                             if (recipient != null) {
                                 Text(stringResource(R.string.image_captions_paid), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)

@@ -62,3 +62,10 @@ export function addSourceContentPasses(db: Db): void {
                       AND d.stream_id = member.device_id)`,
   ).run(now);
 }
+
+/** Count, of the files a pass could not read, those no later pass can read either. */
+export function addContentPassGone(db: Db): void {
+  const columns = db.pragma("table_info(source_content_passes)") as { name: string }[];
+  if (columns.some(({ name }) => name === "gone")) return;
+  db.exec("ALTER TABLE source_content_passes ADD COLUMN gone INTEGER NOT NULL DEFAULT 0");
+}

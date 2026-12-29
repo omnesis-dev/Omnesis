@@ -41,6 +41,7 @@ export function toSyncStatusPayload(change: StatusChangeEvent): WsEventPayload<"
     coverage: change.status.coverage,
     coverageDetail: change.status.coverageDetail,
     errorMessage: change.status.lastError,
+    errorCode: state === "error" ? change.status.errorCode : undefined,
     remediation: change.status.remediation,
     // A successful but unassessed incremental tick is not evidence of recovery.
     issues:

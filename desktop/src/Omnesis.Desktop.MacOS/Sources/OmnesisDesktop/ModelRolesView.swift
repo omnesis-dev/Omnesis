@@ -143,6 +143,7 @@ struct DesktopModelCapabilityPage: View {
                 model: choice.model.isEmpty ? choice.title : choice.model,
                 recipient: choice.onHost ? nil : recipient(choice),
                 existing: model.imageDescriptions?.images ?? 0,
+                sources: (model.imageDescriptions?.sources ?? []).map { store.sourceIdentity($0).name },
                 describeExisting: model.imageDescriptions?.describeExisting ?? true
             ) { describeExisting in
                 model.context?.run { _ in await apply(choice, describeExisting: describeExisting) }

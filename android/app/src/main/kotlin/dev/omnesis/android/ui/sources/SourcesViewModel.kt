@@ -14,6 +14,8 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.sources.SourceChange
 import dev.omnesis.android.sources.SourceChanges
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.OmnesisJson
@@ -55,7 +57,27 @@ data class SourcesOverview(
     val totalIndexErrors: Int? = null,
     /** The gateway's whole on-disk footprint, or its main database from an older gateway. */
     val diskBytes: Long? = null,
+    /** The work on pictures under way, or null while there is none. */
+    val pictures: PictureWork? = null,
 )
+
+/** Reading the pictures for search, or describing them, and how far that is. */
+data class PictureWork(val kind: Kind, val percent: Int) {
+    enum class Kind { READING, DESCRIBING }
+
+    companion object {
+        /** Reading comes first: a picture is found by what it shows before anything is written about it. */
+        fun of(status: StatusSnapshot?): PictureWork? {
+            val search = status?.imageSearch
+            val captions = status?.imageCaptions
+            return when {
+                search?.phase == ImageSearchStatus.Phase.INDEXING -> PictureWork(Kind.READING, search.percent)
+                captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING -> PictureWork(Kind.DESCRIBING, captions.percent)
+                else -> null
+            }
+        }
+    }
+}
 
 /** One rendered source row (all display fields resolved generically via SourceCatalog). */
 data class SourceRowUi(
@@ -377,6 +399,7 @@ class SourcesViewModel @Inject constructor(
             totalIndexed = indexed,
             totalIndexErrors = index?.totalIndexErrors,
             diskBytes = status?.onDiskBytes,
+            pictures = PictureWork.of(status),
         )
         return SourcesContent(
             overview,

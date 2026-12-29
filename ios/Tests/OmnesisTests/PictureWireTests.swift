@@ -214,6 +214,7 @@ final class PictureWireTests: XCTestCase {
         {"sourceId":"imap:c","narrow":true,"state":"waiting","seen":0,"added":0,"failed":3,"paused":true,"note":"may-miss-inline"},
         {"sourceId":"imap:e","narrow":true,"state":"failed","reason":"The server closed the connection."},
         {"sourceId":"imap:d","narrow":true,"state":"offered","note":"may-miss-tuesdays"},
+        {"sourceId":"onedrive:f","narrow":true,"state":"done","failed":5,"gone":3,"note":"may-miss-cloud-only"},
         {"sourceId":"odd","state":"levitating"},{"narrow":true}]}
         """])
         let listed = try await admin(session).olderPictures()
@@ -224,6 +225,7 @@ final class PictureWireTests: XCTestCase {
             OlderPictures(sourceId: "imap:c", narrow: true, state: .waiting, failed: 3, paused: true, note: .mayMissInline),
             OlderPictures(sourceId: "imap:e", narrow: true, state: .failed, reason: "The server closed the connection."),
             OlderPictures(sourceId: "imap:d", narrow: true, state: .offered),
+            OlderPictures(sourceId: "onedrive:f", narrow: true, state: .done, failed: 5, gone: 3, note: .mayMissCloudOnly),
         ])
         let older = try await admin(Session(["/admin/image-search": #"{"state":"ready"}"#])).olderPictures()
         XCTAssertNil(older)
@@ -407,6 +409,12 @@ final class PictureWireTests: XCTestCase {
             "The PDFs already fetched are kept.",
             "2 PDFs could not be fetched.",
         ])
+        let someGone = try XCTUnwrap(passes(#"[{"content":"pdfs","state":"failed","failed":3,"gone":1}]"#).first)
+        XCTAssertEqual(someGone.lines(paused: false).suffix(2), ["2 PDFs could not be fetched.", "1 PDF is no longer available."])
+        let allGone = try XCTUnwrap(passes(#"[{"content":"pictures","state":"failed","failed":4,"gone":4}]"#).first)
+        XCTAssertEqual(allGone.lines(paused: false).suffix(1), ["4 pictures are no longer available."])
+        XCTAssertEqual(allGone.lines(paused: false).count, 2)
+        XCTAssertEqual(allGone.buttonTitle, "Try again", "the pass itself stopped early")
         XCTAssertEqual(failed.buttonTitle, "Try again")
         XCTAssertEqual(failed.buttonLabel(source: "Drive"), "Try “Only PDFs” again for Drive")
         let unexplained = SourceContentPass(content: .pictures, state: .failed)

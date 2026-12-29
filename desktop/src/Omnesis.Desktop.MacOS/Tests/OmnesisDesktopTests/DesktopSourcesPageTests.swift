@@ -25,6 +25,12 @@ final class DesktopSourcesPageTests: XCTestCase {
         let history = DesktopSourceStatus(kind: .off, label: "History only")
         let signingIn = DesktopSourceStatus(kind: .attention, label: "Sign in again")
         XCTAssertEqual(DesktopSourceStatus.summary([ready, ready], reachable: true).label, "All up to date")
+        let pictures = PictureActivity(work: .reading, percent: 55)
+        XCTAssertEqual(
+            DesktopSourceStatus.summary([ready, ready], reachable: true, pictures: pictures),
+            DesktopSourceStatus(kind: .working, label: "Reading pictures 55%")
+        )
+        XCTAssertEqual(DesktopSourceStatus.summary([ready, signingIn], reachable: true, pictures: pictures).kind, .attention)
         XCTAssertEqual(DesktopSourceStatus.summary([ready], reachable: false).kind, .off)
         XCTAssertEqual(DesktopSourceStatus.summary([ready, nil], reachable: true).kind, .off)
         XCTAssertEqual(DesktopSourceStatus.summary([ready, paused, offline], reachable: true).kind, .off)
@@ -292,6 +298,37 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
                 ($0.accessibilityIdentifier() ?? "").hasPrefix("source-fix-")
             }, "Nothing needs the person")
+        }
+    }
+
+    func testTheSummarySaysHowFarPicturesAre() async throws {
+        let documents = #""documents":{"total":200}"#
+        for (extra, name, label) in [
+            (#","imageSearch":{"state":"indexing","images":300,"embedded":190,"failed":9}"#, "reading", "Reading pictures 66%"),
+            (
+                #","imageSearch":{"state":"ready","images":300},"imageCaptions":{"state":"describing","images":300,"described":50,"waiting":50}"#,
+                "describing", "Describing pictures 50%"
+            ),
+            ("", "older-library", "All up to date"),
+        ] {
+            let library = try SourceRenderFixtures.library(
+                sources: "[\(SourceRenderFixtures.source("notes:local", "notes", account: "local"))]", routes: ["/status": "{\(documents)\(extra)}"]
+            )
+            defer { library.close() }
+            let store = await store(library.api)
+            let counts = try await library.api.sourceCounts(sources: store.sources, descriptors: store.descriptors)
+            let statuses = try SourceRenderFixtures.health(messagesNeedAccess: false).filter { $0.sourceId == "notes:local" }
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack {
+                    DesktopSourcesView(
+                        initialHealth: DesktopSourceHealthMonitor(initialStatuses: statuses), initialCounts: counts, observeHealth: false
+                    )
+                }.environment(store),
+                name: "sources-pictures-" + name,
+                size: CGSize(width: 1000, height: 420)
+            ) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(label, in: hosting), name)
+            }
         }
     }
 

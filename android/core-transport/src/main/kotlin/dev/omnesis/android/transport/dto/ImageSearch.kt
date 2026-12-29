@@ -35,6 +35,9 @@ data class ImageSearchStatus(
     /** Results still come from the previous model while the new one catches up. */
     val servingPrevious: Boolean = false,
 ) {
+    /** How many of [images] the model has read or failed on, in whole percent rounded down. */
+    val percent: Int get() = wholePercent(embedded + failed, images)
+
     enum class Phase { OFF, INDEXING, READY, UNAVAILABLE, UNKNOWN }
 
     val phase: Phase
@@ -46,6 +49,10 @@ data class ImageSearchStatus(
             else -> Phase.UNKNOWN
         }
 }
+
+/** [done] of [total] rounded down, so that 100 is only said once everything is done. */
+internal fun wholePercent(done: Int, total: Int): Int =
+    if (total <= 0) 0 else (done * 100L / total).toInt().coerceIn(0, 100)
 
 /** `StatusSnapshot.imageSearch`: an unreadable value decodes as absent, never costing the whole status. */
 object ImageSearchStatusSerializer : KSerializer<ImageSearchStatus?> {

@@ -170,9 +170,10 @@ describe("ContentPassRunner", () => {
       hasMore: false,
       seen: 1,
       failed: 3,
+      gone: 2,
     }));
     await f.run();
-    expect(f.commits).toMatchObject([{ added: 1, failed: 3 }]);
+    expect(f.commits).toMatchObject([{ added: 1, failed: 3, gone: 2 }]);
   });
 
   test("does not pass a page whose copies the gateway could not take, until it has been read enough times", async () => {

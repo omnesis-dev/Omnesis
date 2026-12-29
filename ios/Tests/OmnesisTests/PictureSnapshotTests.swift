@@ -313,7 +313,7 @@ extension PreviewSnapshotTests {
             )
             .environment(store),
             name: "picture-describer-page",
-            size: CGSize(width: 393, height: 2500),
+            size: CGSize(width: 393, height: 2700),
             ignoresSafeArea: true
         )
         for (status, name) in [
@@ -334,11 +334,15 @@ extension PreviewSnapshotTests {
             )
         }
         snapshot(
-            Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work()) }
-                .groupedPage()
-                .environment(store),
+            Form {
+                OlderPicturesSection(
+                    older: PictureWorkPreview.older, work: PictureWorkPreview.work(), imageSearch: PhotoCopiesPreview.remote
+                )
+            }
+            .groupedPage()
+            .environment(store),
             name: "picture-older",
-            size: CGSize(width: 393, height: 1850)
+            size: CGSize(width: 393, height: 2250)
         )
     }
 
@@ -355,6 +359,7 @@ extension PreviewSnapshotTests {
                     ),
                     recipient: recipient,
                     existing: 3410,
+                    sources: ["gmail:maya.reeves@example.org", "whatsapp-messages:example", "gmail:example"],
                     onConfirm: { _ in }
                 ),
                 name: "picture-before-describing-\(recipient == nil ? "local" : "remote")",
@@ -379,6 +384,28 @@ extension PreviewSnapshotTests {
                 name: "picture-resync-\(picked?.rawValue ?? "everything")",
                 size: CGSize(width: 393, height: 820),
                 ignoresSafeArea: true
+            )
+        }
+    }
+
+    func testSourcesSayHowFarPicturesAre() {
+        for (status, name) in [
+            (PreviewMocks.statusSnapshot(imageSearch: PhotoCopiesPreview.indexing), "reading"),
+            (
+                PreviewMocks.statusSnapshot(imageSearch: PhotoCopiesPreview.ready, imageCaptions: PictureWorkPreview.describing),
+                "describing"
+            ),
+            (PreviewMocks.statusSnapshot(imageSearch: PhotoCopiesPreview.ready, imageCaptions: PictureWorkPreview.ready), "done"),
+        ] {
+            snapshot(
+                SourcesView(menuOpen: .constant(false)).environment(AppStore.preview(
+                    sources: PreviewMocks.sources,
+                    statusesBySource: PreviewMocks.syncStatuses,
+                    deviceNames: PreviewMocks.deviceNames,
+                    statusSnapshot: status,
+                    indexStats: PreviewMocks.indexStatsComplete
+                )),
+                name: "picture-sources-\(name)"
             )
         }
     }
@@ -415,7 +442,7 @@ extension PreviewSnapshotTests {
                 )
                 .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
                 name: "picture-search-page-\(name)",
-                size: CGSize(width: 393, height: older?.isEmpty == false ? 2500 : 1100),
+                size: CGSize(width: 393, height: older?.isEmpty == false ? 2700 : 1100),
                 ignoresSafeArea: true
             )
         }

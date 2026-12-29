@@ -37,11 +37,26 @@ interface FusedCandidate {
   temporalRank?: number;
   imageRank?: number;
   imageStrength?: number;
-  /** Raw RRF score (no bonus). */
+  /** What the words of the document are worth: its keyword and vector ranks. */
+  wordScore: number;
+  /** What its picture is worth. */
+  imageScore: number;
+  temporalScore: number;
+  /** Raw RRF score (no bonus), from the three above. */
   rrfScore: number;
   /** Top-rank bonus applied to this candidate (0 below rank 4). */
   rankBonus: number;
 }
+
+/** A candidate no list has ranked yet. */
+const unscored = (candidate: SearchCandidate): FusedCandidate => ({
+  candidate,
+  wordScore: 0,
+  imageScore: 0,
+  temporalScore: 0,
+  rrfScore: 0,
+  rankBonus: 0,
+});
 
 /**
  * Project a candidate into a result item, given its already-computed score and
@@ -85,6 +100,12 @@ function candidateToResult(
  * survives the dedup carries it), and a document only such a list found
  * enters through the chunk that lane chose. An image candidate's `score` is
  * how sure the match is, up to 1, and scales its contribution.
+ *
+ * A document counts for its words or for its picture, whichever is worth more,
+ * never for both. The words of a photo are mostly a description of it, so the
+ * two are one piece of evidence; adding them up would rank every described
+ * photo, however loosely it fits, above the one photo that fits best and has
+ * no description.
  */
 export function rrfFuse(
   bm25Results: SearchCandidate[],
@@ -106,12 +127,10 @@ export function rrfFuse(
   for (const candidate of bm25Results) {
     const key = getKey(candidate);
     const rank = candidate.rank ?? 1;
-    const score = bm25Weight / (k + rank);
     candidateMap.set(key, {
-      candidate,
+      ...unscored(candidate),
       bm25Rank: rank,
-      rrfScore: score,
-      rankBonus: 0,
+      wordScore: bm25Weight / (k + rank),
     });
   }
 
@@ -123,22 +142,15 @@ export function rrfFuse(
     const existing = candidateMap.get(key);
     if (existing) {
       existing.vectorRank = rank;
-      existing.rrfScore += score;
+      existing.wordScore += score;
     } else {
-      candidateMap.set(key, {
-        candidate,
-        vectorRank: rank,
-        rrfScore: score,
-        rankBonus: 0,
-      });
+      candidateMap.set(key, { ...unscored(candidate), vectorRank: rank, wordScore: score });
     }
   }
 
   const addDocumentRanks = (
     ranked: SearchCandidate[],
-    weight: number,
-    field: "temporalRank" | "imageRank",
-    strength: (candidate: SearchCandidate) => number = () => 1,
+    add: (entry: FusedCandidate, match: SearchCandidate, rank: number) => void,
   ) => {
     if (ranked.length === 0) return;
     const entriesByDoc = new Map<string, FusedCandidate[]>();
@@ -147,33 +159,31 @@ export function rrfFuse(
       if (entries) entries.push(entry);
       else entriesByDoc.set(entry.candidate.documentId, [entry]);
     }
-    for (const candidate of ranked) {
-      const rank = candidate.rank ?? 1;
-      const score = (weight * strength(candidate)) / (k + rank);
-      const imageStrength = field === "imageRank" ? strength(candidate) : undefined;
-      const entries = entriesByDoc.get(candidate.documentId);
-      if (entries) {
-        for (const entry of entries) {
-          entry[field] = rank;
-          if (imageStrength !== undefined) entry.imageStrength = imageStrength;
-          entry.rrfScore += score;
-        }
-      } else {
-        candidateMap.set(getKey(candidate), {
-          candidate,
-          [field]: rank,
-          ...(imageStrength !== undefined ? { imageStrength } : {}),
-          rrfScore: score,
-          rankBonus: 0,
-        });
+    for (const match of ranked) {
+      let entries = entriesByDoc.get(match.documentId);
+      if (!entries) {
+        entries = [unscored(match)];
+        candidateMap.set(getKey(match), entries[0]!);
       }
+      for (const entry of entries) add(entry, match, match.rank ?? 1);
     }
   };
-  addDocumentRanks(temporalResults, options.temporalWeight ?? 0, "temporalRank");
-  addDocumentRanks(imageResults, options.imageWeight ?? 0, "imageRank", (match) => match.score);
+  addDocumentRanks(temporalResults, (entry, _match, rank) => {
+    entry.temporalRank = rank;
+    entry.temporalScore = (options.temporalWeight ?? 0) / (k + rank);
+  });
+  addDocumentRanks(imageResults, (entry, match, rank) => {
+    entry.imageRank = rank;
+    entry.imageStrength = match.score;
+    entry.imageScore = ((options.imageWeight ?? 0) * match.score) / (k + rank);
+  });
+
+  const fused = [...candidateMap.values()];
+  for (const entry of fused) {
+    entry.rrfScore = Math.max(entry.wordScore, entry.imageScore) + entry.temporalScore;
+  }
 
   // Sort by RRF score descending
-  const fused = [...candidateMap.values()];
   fused.sort((a, b) => b.rrfScore - a.rrfScore);
 
   // Top-rank bonus — recorded per-candidate so the final

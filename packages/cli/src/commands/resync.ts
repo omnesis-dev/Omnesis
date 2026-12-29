@@ -64,6 +64,7 @@ const MISSING: Readonly<Record<ResyncContentNote, string>> = {
   "whole-source": "",
   "may-miss-expired": " Files the service no longer keeps cannot be read again.",
   "may-miss-inline": " Pictures placed inside the text of a message can be missed.",
+  "may-miss-cloud-only": " Files that are only in the cloud, not on the computer, cannot be read.",
 };
 
 /**

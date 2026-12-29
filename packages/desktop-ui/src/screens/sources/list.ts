@@ -256,6 +256,7 @@ export class SourcesScreen extends Screen {
     const { kind, label } = overallStatus(
       sources.map((source) => this.#status(source)),
       reachable,
+      app.library.imageUnderstanding ? this.#counts.pictures : undefined,
     );
     return ui.stack(
       { direction: "horizontal", gap: "normal", align: "center", wrap: true },

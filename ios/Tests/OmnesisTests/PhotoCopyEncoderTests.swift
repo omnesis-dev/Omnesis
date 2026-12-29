@@ -60,6 +60,18 @@ final class PhotoCopyEncoderTests: XCTestCase {
         XCTAssertLessThanOrEqual(copy.jpeg.count, PhotoCopyEncoder.maximumBytes)
     }
 
+    /// The steps a JPEG's brightness is rounded to say how hard it was compressed,
+    /// whatever the picture. At libjpeg's quality 70 they add up to 2,211.
+    func testACopyIsCompressedAsMuchAsTheOtherSourcesCopies() throws {
+        let copy = try XCTUnwrap(PhotoCopyEncoder.encode(picture(width: 1000, height: 800)))
+        let bytes = [UInt8](copy.jpeg)
+        let marker = try XCTUnwrap(copy.jpeg.range(of: Data([0xFF, 0xDB]))).lowerBound
+        // Marker, two bytes of length, then a table of one-byte steps numbered 0.
+        XCTAssertEqual(bytes[marker + 4], 0)
+        let steps = bytes[(marker + 5) ..< (marker + 69)].reduce(0) { $0 + Int($1) }
+        XCTAssertEqual(Double(steps), 2211, accuracy: 220)
+    }
+
     func testNoExifLocationOrOtherMetadataIsLeft() throws {
         let copy = try XCTUnwrap(PhotoCopyEncoder.encode(picture(width: 1000, height: 800)))
         XCTAssertNil(copy.jpeg.range(of: Data("Exif".utf8)))

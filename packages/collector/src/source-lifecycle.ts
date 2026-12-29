@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { Logger } from "@omnesis/core";
+import type { Logger, WsEventPayload } from "@omnesis/core";
 import type { SyncIssue, SyncIssueAssessment, SyncRemediation } from "@omnesis/types";
 import type {
   SourceFreshness,
@@ -40,6 +40,8 @@ export interface SourceStatus {
   fileWatchActive?: boolean;
   lastSyncAt?: string;
   lastError?: string;
+  /** The wire code of the failure in `lastError`, when it has one. Set by every `toError`; read only in `error`. */
+  errorCode?: WsEventPayload<"sync.status">["errorCode"];
   /**
    * What the operator has to do before `lastError` can clear, when the source
    * raised its failure with one. Set only by `toError`, and dropped by every
@@ -165,10 +167,12 @@ export const SourceLifecycle = {
     message: string,
     log?: Logger,
     remediation?: SyncRemediation,
+    errorCode?: SourceStatus["errorCode"],
   ): void {
     if (log) logTransition(log, status, "error", message);
     status.state = "error";
     status.lastError = message;
+    status.errorCode = errorCode;
     status.remediation = remediation;
     status.progress = undefined;
     status.retryAfterMs = undefined;

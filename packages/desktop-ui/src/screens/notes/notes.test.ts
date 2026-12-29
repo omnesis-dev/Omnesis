@@ -9,6 +9,13 @@ import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { StubLibrary, readyState, refusal, type StubRequest } from "../../testing/library-stub.js";
 import { isUnderWay, utcOffset } from "./notes-model.js";
 import { noteTitle } from "./notes.js";
+import {
+  fetchTitle,
+  hasAnnotation,
+  sharedLink,
+  sharedProgress,
+  type SharedItem,
+} from "./shared-items.js";
 import type { App } from "../../app/app.js";
 
 const note = (id: string, extra: object = {}) => ({
@@ -431,6 +438,171 @@ describe("notes told before", () => {
     const { ui } = await open();
     expect(ui.get("notes-note-n1").props.expanded).toBeUndefined();
     expect(textOf(ui, "n1")).toContain("Blue, two tins\nAdded");
+  });
+});
+
+describe("what came through a phone's share sheet", () => {
+  const plan = {
+    kind: "file",
+    name: "route-plan.pdf",
+    status: "ready",
+    mimeType: "application/pdf",
+    size: 182_000,
+    documentId: "d1",
+  };
+  const story = {
+    kind: "url",
+    name: "example.com",
+    title: "A walk along the canal",
+    url: "https://example.com/story",
+    status: "ready",
+    enrich: "metadata",
+    documentId: "d2",
+  };
+  const shared = (id: string, extra: object = {}) =>
+    note(id, { text: "Shared 2 items", surface: "ios-share", ...extra });
+  const receipt = (items: object[], status = "ready") => ({ status, items });
+
+  it("shows each item below its note, opens it and says where it came from", async () => {
+    library.on("GET", "/notes/history", page([shared("n1"), note("n2")]));
+    library.on("GET", "/notes/share/n1", receipt([plan, story]));
+    library.on("GET", "/documents/d1", refusal(404));
+    const { app, ui } = await open();
+    expect(textOf(ui, "n1")).toMatch(/iPhone share sheet$/);
+    expect(library.to("GET", "/notes/share/n1")[0]!.query.get("summary")).toBe("1");
+    expect(ui.get("notes-shared-n1-0").props).toMatchObject({
+      title: "route-plan.pdf",
+      subtitle: "PDF · 182 kB",
+      icon: { symbol: "document" },
+    });
+    expect(ui.get("notes-shared-n1-0").props.status).toBeUndefined();
+    expect(ui.get("notes-shared-n1-1").props).toMatchObject({
+      title: "A walk along the canal",
+      subtitle: "example.com",
+      icon: { symbol: "link" },
+    });
+    const { nav } = app;
+    const before = nav.top;
+    await ui.act("notes-shared-n1-0");
+    expect(nav.top).not.toBe(before);
+  });
+
+  it("follows the library until every item is settled", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    library.on("GET", "/notes/history", page([shared("n1")]));
+    library.on(
+      "GET",
+      "/notes/share/n1",
+      receipt([{ ...plan, status: "pending", documentId: null }], "pending"),
+    );
+    const { ui } = await open();
+    expect(ui.get("notes-shared-n1-0").props.status).toEqual({
+      kind: "working",
+      label: "Processing…",
+    });
+    // A passing failure does not take away what is already there.
+    library.on("GET", "/notes/share/n1", () => {
+      throw refusal(503);
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ui.get("notes-shared-n1-0").props.title).toBe("route-plan.pdf");
+    library.on("GET", "/notes/share/n1", receipt([plan]));
+    await vi.advanceTimersByTimeAsync(12_000);
+    await ui.settle();
+    expect(ui.get("notes-shared-n1-0").props.status).toBeUndefined();
+    const settled = library.to("GET", "/notes/share/n1").length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(library.to("GET", "/notes/share/n1")).toHaveLength(settled);
+  });
+
+  it("offers to try again when the items could not be loaded", async () => {
+    library.on("GET", "/notes/history", page([shared("n1")]));
+    library.on("GET", "/notes/share/n1", () => {
+      throw refusal(500);
+    });
+    const { ui } = await open();
+    library.on("GET", "/notes/share/n1", receipt([plan]));
+    await ui.act("notes-shared-retry-n1");
+    expect(ui.find("notes-shared-retry-n1")).toBeUndefined();
+    expect(ui.find("notes-shared-n1-0")).toBeDefined();
+  });
+
+  it("opens a link and has the library read all of it", async () => {
+    library.on("GET", "/notes/history", page([shared("n1")]));
+    library.on("GET", "/notes/share/n1", receipt([plan, story]));
+    library.on("POST", "/notes/share/n1/enrich", () => {
+      throw refusal(500);
+    });
+    const { ui } = await open();
+    expect(ui.get("notes-shared-n1-0").props.menu).toBeUndefined();
+    expect(ui.get("notes-shared-n1-1").props.menu).toMatchObject([
+      { title: "Open Link" },
+      { title: expect.stringMatching(/^Fetch\b/) as string },
+    ]);
+    await ui.act("notes-shared-n1-1", "menu", "open");
+    expect(ui.calls).toContainEqual(
+      expect.objectContaining({ method: "openUrl", params: { url: "https://example.com/story" } }),
+    );
+    await ui.act("notes-shared-n1-1", "menu", "fetch");
+    expect(ui.get("notes-shared-n1-1").props.status).toMatchObject({
+      label: "Couldn’t be fetched",
+    });
+    library.on("POST", "/notes/share/n1/enrich", {});
+    library.on(
+      "GET",
+      "/notes/share/n1",
+      receipt([plan, { ...story, enrich: "full", refreshState: "updated" }]),
+    );
+    await ui.act("notes-shared-n1-1", "menu", "fetch");
+    expect(library.to("POST", "/notes/share/n1/enrich").at(-1)!.body).toEqual({
+      index: 1,
+      enrich: "full",
+    });
+    expect(ui.get("notes-shared-n1-1").props.status).toEqual({ kind: "ready", label: "Updated" });
+  });
+
+  it("asks nothing about notes from elsewhere", async () => {
+    library.on("GET", "/notes/history", page([note("n1")]));
+    await open();
+    expect(library.requests.filter(({ path }) => path.startsWith("/notes/share"))).toEqual([]);
+  });
+
+  it("says how far the library is with each item", () => {
+    const item = (extra: object): SharedItem => ({ kind: "file", name: "a.pdf", ...extra });
+    const link = { kind: "url", url: "https://example.com/a" };
+    const cases: [object, string | undefined][] = [
+      [{ status: "pending" }, "Processing…"],
+      [{ ...link, status: "pending" }, "Fetching content…"],
+      [{}, undefined],
+      [{ status: "no-text" }, "No text found"],
+      [{ status: "partial" }, "Some text was unavailable"],
+      [{ status: "unavailable" }, "Text unavailable"],
+      [{ status: "failed" }, "Couldn’t be processed"],
+      [{ ...link, status: "blocked" }, "Private or restricted link"],
+      [{ ...link, status: "ready", refreshState: "failed" }, "Refresh failed · Saved copy kept"],
+      [{ ...link, status: "ready", refreshState: "unchanged" }, "No changes"],
+    ];
+    for (const [extra, label] of cases) expect(sharedProgress(item(extra))?.label).toBe(label);
+    expect(fetchTitle(item({ ...link, status: "ready", enrich: "off" }))).toMatch(/^Enrich/);
+    expect(fetchTitle(item({ ...link, status: "ready", enrich: "full" }))).toMatch(/^Refresh/);
+    expect(fetchTitle(item({ ...link, status: "failed", enrich: "full" }))).toMatch(/^Try/);
+    expect(fetchTitle(item({ ...link, status: "blocked", enrich: "full" }))).toBeUndefined();
+    for (const url of ["file:///private/a", "javascript:alert(1)", "https:", ""]) {
+      expect(sharedLink(item({ kind: "url", url }))).toBeUndefined();
+    }
+  });
+
+  it("knows the words the library puts where nobody wrote any", () => {
+    const from = (text: string, surface = "ios-share") => hasAnnotation({ text, surface });
+    expect([from("Shared item"), from("Shared 3 items", "android-share"), from("")]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect([from("Shared items for the studio"), from("Shared item", "portal")]).toEqual([
+      true,
+      true,
+    ]);
   });
 });
 

@@ -67,7 +67,8 @@ private fun ContentPassRow(
         extra = {
             if (failed) {
                 PassStopped(pass.reason, stringResource(copy.kept))
-                if (pass.failed > 0) PassNote(pluralStringResource(copy.unread, pass.failed, number.format(pass.failed)))
+                if (pass.missed > 0) PassNote(pluralStringResource(copy.unread, pass.missed, number.format(pass.missed)))
+                if (pass.gone > 0) PassNote(pluralStringResource(copy.gone, pass.gone, number.format(pass.gone)))
             } else {
                 val progress = when {
                     detail.paused -> stringResource(R.string.older_pictures_paused)
@@ -98,14 +99,14 @@ private fun PassButton(@StringRes word: Int, spoken: String, enabled: Boolean, o
     }
 }
 
-private class PassCopy(@StringRes val whole: Int, @StringRes val kept: Int, @PluralsRes val unread: Int)
+private class PassCopy(@StringRes val whole: Int, @StringRes val kept: Int, @PluralsRes val unread: Int, @PluralsRes val gone: Int)
 
 private val ResyncContent.passCopy: PassCopy
     get() = when (this) {
         ResyncContent.PICTURES ->
-            PassCopy(R.string.content_pass_whole_pictures, R.string.older_pictures_kept, R.plurals.older_pictures_unreadable)
+            PassCopy(R.string.content_pass_whole_pictures, R.string.older_pictures_kept, R.plurals.older_pictures_unreadable, R.plurals.older_pictures_gone)
         ResyncContent.PDFS ->
-            PassCopy(R.string.content_pass_whole_pdfs, R.string.content_pass_pdfs_kept, R.plurals.content_pass_pdfs_unread)
+            PassCopy(R.string.content_pass_whole_pdfs, R.string.content_pass_pdfs_kept, R.plurals.content_pass_pdfs_unread, R.plurals.content_pass_pdfs_gone)
     }
 
 /** Whether everything in the source is read for [pass]. It goes on to its end, and the gateway refuses to stop it. */

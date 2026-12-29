@@ -153,6 +153,44 @@ describe("the list of sources", () => {
     expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "off"]);
   });
 
+  it("says how far pictures are before it says that all is up to date", async () => {
+    library.imageUnderstanding = true;
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    const status = async (answer: object) => {
+      library.on("GET", "/status", answer);
+      await pass(ui, 15_000);
+      const { text, status: kind } = ui.get("sources-status").props;
+      return [text, kind];
+    };
+    await open();
+    const reading = { state: "indexing", images: 300, embedded: 100, failed: 1 };
+    const describing = { state: "describing", images: 900, described: 40, nothing: 5 };
+    expect(await status({ imageSearch: reading, imageCaptions: describing })).toEqual([
+      "Reading pictures 33%",
+      "working",
+    ]);
+    const ready = { ...reading, state: "ready" };
+    expect(
+      await status({
+        imageSearch: ready,
+        imageCaptions: { ...describing, failed: 5, waiting: 50 },
+      }),
+    ).toEqual(["Describing pictures 50%", "working"]);
+    // An older library counts neither the failed ones nor those that wait.
+    expect(await status({ imageCaptions: describing })).toEqual([
+      "Describing pictures 5%",
+      "working",
+    ]);
+    expect(
+      await status({ imageSearch: ready, imageCaptions: { ...describing, state: "ready" } }),
+    ).toEqual(["All up to date", "ready"]);
+    expect(await status({})).toEqual(["All up to date", "ready"]);
+
+    library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
+    expect(await status({ imageSearch: reading })).toEqual(["1 source needs you", "attention"]);
+  });
+
   it("says the state is the last known one while the library is out of reach", async () => {
     let down = false;
     library.sources = [source("notes")];
@@ -763,6 +801,20 @@ describe("the commands of a source", () => {
     const options = ui.get("source-read-again-choice").props.options as { detail: string }[];
     expect(options[1]!.detail).toMatch(
       /Pictures placed inside the text of a message can be missed\.$/,
+    );
+  });
+
+  it("says when files kept only in the cloud can be missed", async () => {
+    library.sources = [
+      source("notes", {
+        resyncContents: [{ content: "pictures", narrow: true, note: "may-miss-cloud-only" }],
+      }),
+    ];
+    await open();
+    await choose("notes:local", "read-again");
+    const options = ui.get("source-read-again-choice").props.options as { detail: string }[];
+    expect(options[1]!.detail).toMatch(
+      /Files that are only in the cloud, not on the computer, can’t be fetched\.$/,
     );
   });
 

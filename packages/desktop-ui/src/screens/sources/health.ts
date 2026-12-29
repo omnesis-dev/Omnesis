@@ -6,6 +6,7 @@ import { isPlain } from "../../app/failures.js";
 import type { App } from "../../app/app.js";
 import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
 import type { SourceRow } from "../../library/library.js";
+import type { PictureWork } from "../../library/picture-work.js";
 import type { Status } from "../../protocol/shapes.js";
 
 const ACCESS_STATES = ["permission-degraded", "background-access-missing"];
@@ -268,10 +269,14 @@ export function shownStatus(
   return known;
 }
 
-/** One state for every source together, as far as each has reported. */
+/**
+ * One state for every source together, as far as each has reported. With all of them up to date,
+ * the work on their pictures that is still under way.
+ */
 export function overallStatus(
   sources: readonly (Status | undefined)[],
   reachable: boolean,
+  pictures?: PictureWork,
 ): Status {
   if (!reachable) return { kind: "off", label: "Last known status" };
   const known = sources.filter((status) => status !== undefined);
@@ -286,8 +291,11 @@ export function overallStatus(
   if (working) return working;
   const [first] = known;
   if (!first || known.length < sources.length) return { kind: "off", label: "Waiting for updates" };
-  if (known.every(({ kind }) => kind === "ready"))
-    return { kind: "ready", label: "All up to date" };
+  if (known.every(({ kind }) => kind === "ready")) {
+    if (!pictures) return { kind: "ready", label: "All up to date" };
+    const doing = pictures.kind === "reading" ? "Reading pictures" : "Describing pictures";
+    return { kind: "working", label: `${doing} ${pictures.percent}%` };
+  }
   return known.every(({ label }) => label === first.label)
     ? first
     : { kind: "off", label: "Some sources aren’t collecting" };

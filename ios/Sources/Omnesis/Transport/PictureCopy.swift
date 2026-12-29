@@ -43,6 +43,12 @@ public enum PictureCopy {
         String(localized: "Without this, only new pictures are described.")
     }
 
+    /// Said under that switch: where those pictures came from. Nil when `sources`
+    /// names none.
+    public static func existingSources(_ sources: [String]) -> String? {
+        listed(sources).map { String(localized: "They come from \($0).") }
+    }
+
     public static var newPicturesOnly: String {
         String(localized: "Only pictures that arrived after you chose a model are described.")
     }
@@ -151,6 +157,23 @@ public enum PictureCopy {
         """)
     }
 
+    /// Said under that introduction when a service outside the gateway reads the
+    /// pictures, for search, for descriptions, or for both.
+    public static func fetchedAreSent(imageSearch: ImageSearchStatus?, descriptions: ImageCaptionsStatus?) -> String? {
+        let recipients = [
+            imageSearch.flatMap { $0.state == .off ? nil : $0.recipient },
+            descriptions.flatMap { $0.state == .off ? nil : $0.recipient },
+        ].compactMap(\.self)
+        return listed(recipients).map { String(localized: "Fetched pictures are sent to \($0), like new ones.") }
+    }
+
+    /// The names as a list, each once; nil without any.
+    private static func listed(_ names: [String]) -> String? {
+        var seen: Set<String> = []
+        let once = names.filter { seen.insert($0).inserted }
+        return once.isEmpty ? nil : once.formatted(.list(type: .and))
+    }
+
     public static var includeOlder: String {
         String(localized: "Include older pictures")
     }
@@ -182,6 +205,16 @@ public enum PictureCopy {
 
     public static var mayMissInline: String {
         String(localized: "Pictures placed inside the text of a message can be missed.")
+    }
+
+    public static var mayMissCloudOnly: String {
+        String(localized: "Files that are only in the cloud, not on the computer, can't be fetched.")
+    }
+
+    public static func noLongerAvailable(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 picture is no longer available.")
+            : String(localized: "\(count.formatted()) pictures are no longer available.")
     }
 
     public static func couldNotFetch(_ count: Int) -> String {
@@ -257,6 +290,7 @@ public enum PictureCopy {
         case .wholeSource: wholeSource
         case .mayMissExpired: String(localized: "Files the service no longer keeps cannot be fetched.")
         case .mayMissInline: mayMissInline
+        case .mayMissCloudOnly: mayMissCloudOnly
         case nil: nil
         }
         return [reads, nothingDeleted, caution].compactMap(\.self).joined(separator: " ")
@@ -277,14 +311,18 @@ extension OlderPictures {
     /// What to know beside the progress, in the order to say it.
     public var cautions: [String] {
         if state.underway { return narrow ? [] : [PictureCopy.wholeSourceUnderWay] }
-        guard startTitle != nil else { return [] }
-        return [
+        let missed = [
             state == .failed && reason != nil ? PictureCopy.fetchedKept(.pictures) : nil,
-            failed > 0 ? PictureCopy.couldNotFetch(failed) : nil,
+            retryable > 0 ? PictureCopy.couldNotFetch(retryable) : nil,
+            gone > 0 ? PictureCopy.noLongerAvailable(gone) : nil,
+        ]
+        guard startTitle != nil else { return missed.compactMap(\.self) }
+        return (missed + [
             readsWholeSource ? PictureCopy.wholeSource : nil,
             note == .mayMissExpired ? PictureCopy.mayMissExpired : nil,
             note == .mayMissInline ? PictureCopy.mayMissInline : nil,
-        ].compactMap(\.self)
+            note == .mayMissCloudOnly ? PictureCopy.mayMissCloudOnly : nil,
+        ]).compactMap(\.self)
     }
 
     /// How far it has got; nil before it is asked for.
@@ -308,64 +346,12 @@ extension OlderPictures {
     }
 
     /// What its button asks for: fetching, or a second try. Nil while it runs
-    /// and once every picture was fetched.
+    /// and once no picture is left that another try may fetch.
     public var startTitle: String? {
         switch state {
         case .offered: PictureCopy.includeOlder
-        case .done where failed > 0, .failed: PictureCopy.tryAgain
+        case .done where retryable > 0, .failed: PictureCopy.tryAgain
         case .waiting, .running, .done: nil
         }
-    }
-}
-
-extension SourceContentPass {
-    /// What is being read, or was.
-    public var title: String {
-        guard whole, state.underway else { return PictureCopy.only(content) }
-        return switch content {
-        case .pictures: String(localized: "Reading everything again for pictures")
-        case .pdfs: String(localized: "Reading everything again for PDFs")
-        }
-    }
-
-    /// How far it has got, then what to know beside that. `paused` is whether
-    /// the source is.
-    public func lines(paused: Bool) -> [String] {
-        if state == .failed {
-            return [
-                PictureCopy.stoppedEarly(reason),
-                reason == nil ? nil : PictureCopy.fetchedKept(content),
-                failed > 0 ? couldNotFetch : nil,
-            ].compactMap(\.self)
-        }
-        let progress = if paused {
-            PictureCopy.sourcePaused
-        } else if state == .waiting {
-            PictureCopy.waitingToStart
-        } else {
-            String(localized: "\(seen.formatted()) checked, \(added.formatted()) added")
-        }
-        return whole ? [progress, PictureCopy.wholeSourceUnderWay] : [progress]
-    }
-
-    private var couldNotFetch: String {
-        switch content {
-        case .pictures: PictureCopy.couldNotFetch(failed)
-        case .pdfs where failed == 1: String(localized: "1 PDF could not be fetched.")
-        case .pdfs: String(localized: "\(failed.formatted()) PDFs could not be fetched.")
-        }
-    }
-
-    /// What its button says; nil while a source is read as a whole.
-    public var buttonTitle: String? {
-        canStop ? PictureCopy.stop : state == .failed ? PictureCopy.tryAgain : nil
-    }
-
-    /// The button as it is read aloud, away from its row.
-    public func buttonLabel(source: String) -> String {
-        let name = PictureCopy.only(content)
-        return canStop
-            ? String(localized: "Stop “\(name)” for \(source)")
-            : String(localized: "Try “\(name)” again for \(source)")
     }
 }

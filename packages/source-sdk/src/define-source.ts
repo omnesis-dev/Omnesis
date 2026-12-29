@@ -869,7 +869,8 @@ export interface SourceDefinition<
    * can be limited to pictures or PDFs without reading the rest again. `note`
    * tells the owner what such a pass can miss: `may-miss-expired` where the
    * service stops serving old files, `may-miss-inline` where its listing leaves
-   * out pictures placed inside a message. For a content left out here, a source
+   * out pictures placed inside a message, `may-miss-cloud-only` where it finds
+   * only the files kept on the computer. For a content left out here, a source
    * that keeps small copies or reads attachments still offers the scope, and
    * re-reads whole.
    */

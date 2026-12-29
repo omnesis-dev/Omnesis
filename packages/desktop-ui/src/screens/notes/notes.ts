@@ -6,6 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
 import { MAX_NOTE, NotesModel, type NoteEntry, type Submission } from "./notes-model.js";
+import { hasAnnotation, SharedItems } from "./shared-items.js";
 import type { App } from "../../app/app.js";
 import type { Span, Status } from "../../protocol/shapes.js";
 
@@ -27,10 +28,12 @@ const surfaces: Readonly<Record<string, string>> = {
   "ios-widget": "iPhone widget",
   "ios-quick-action": "iPhone quick action",
   "ios-watch": "Apple Watch",
+  "ios-share": "iPhone share sheet",
   "android-app": "Android app",
   "android-widget": "Android widget",
   "android-shortcut": "Android shortcut",
   "android-watch": "Wear OS watch",
+  "android-share": "Android share sheet",
   "macos-app": "Mac app",
   "linux-app": "Linux app",
   "windows-app": "Windows app",
@@ -67,6 +70,7 @@ const elapsed = (since: Date): string => {
 export class NotesScreen extends Screen {
   readonly #app: App;
   readonly #model: NotesModel;
+  readonly #shared: SharedItems;
   readonly #open = new Set<string>();
   #lastRead = 0;
 
@@ -74,7 +78,14 @@ export class NotesScreen extends Screen {
     super();
     this.#app = app;
     this.#model = NotesModel.of(app);
-    this.own(this.#model.subscribe(() => this.changed()));
+    this.#shared = this.adopt(new SharedItems(app));
+    this.#shared.follow(this.#model.notes ?? []);
+    this.own(
+      this.#model.subscribe(() => {
+        this.#shared.follow(this.#model.notes ?? []);
+        this.changed();
+      }),
+    );
     this.own(app.runtime.on("recordingLevel", (level) => this.#model.setLevel(level)));
     this.own(
       app.runtime.on("recordingFailed", (reason) => void this.#model.recordingEnded(reason)),
@@ -320,7 +331,9 @@ export class NotesScreen extends Screen {
       days.map((day) =>
         ui.group(
           { key: day, title: this.#dayTitle(day) },
-          notes.filter((note) => note.day === day).map((note) => this.#note(note)),
+          notes
+            .filter((note) => note.day === day)
+            .map((note) => [this.#note(note), this.#shared.render(note)]),
         ),
       ),
       model.loadingMore && ui.skeleton({ key: "more", shape: "rows", count: 2 }),
@@ -402,7 +415,12 @@ export class NotesScreen extends Screen {
               symbol: "edit",
               disabled: transcribing || model.editing !== undefined,
             },
-            { id: "copy", title: "Copy", symbol: "copy", disabled: !note.text?.trim() },
+            {
+              id: "copy",
+              title: "Copy",
+              symbol: "copy",
+              disabled: !note.text.trim() || !hasAnnotation(note),
+            },
             { id: "delete", title: "Delete…", symbol: "delete", destructive: true },
           ],
       onMenu: (choice) => {

@@ -1734,6 +1734,8 @@
     <string name="device_care_pair_certificate_aside">上面的配对码仍然有效，可用于已信任此证书的浏览器。</string>
     <string name="sources_up_to_date">已是最新</string>
     <string name="sources_indexing">索引中 %1$s%%</string>
+    <string name="sources_reading_pictures">正在读取图片 %1$s%%</string>
+    <string name="sources_describing_pictures">正在描述图片 %1$s%%</string>
     <string name="sources_indexer_off">索引器已关闭</string>
     <plurals name="sources_stat_sources">
         <item quantity="other">数据源</item>
@@ -1921,6 +1923,7 @@
     <string name="image_captions_by_ai">描述由 AI 撰写，可能有误，并且始终会标明。</string>
     <string name="image_captions_existing_toggle">也为现有图片写描述</string>
     <string name="image_captions_existing_hint">不勾选时，只为新图片写描述。</string>
+    <string name="image_captions_existing_sources">它们来自%1$s。</string>
     <string name="image_captions_use">使用此模型</string>
     <string name="older_pictures_title">较早的图片</string>
     <string name="older_pictures_intro">新图片会自动包含在内。之前的图片需要从每个数据源重新获取。</string>
@@ -1929,9 +1932,11 @@
     <string name="older_pictures_whole_source">会重新读取整个数据源，可能需要较长时间。</string>
     <string name="older_pictures_may_miss">服务不再保留的图片无法获取。</string>
     <string name="older_pictures_may_miss_inline">放在邮件正文中的图片可能会被遗漏。</string>
+    <string name="older_pictures_may_miss_cloud">只在云端、不在电脑上的文件无法获取。</string>
     <string name="older_pictures_paused">数据源已暂停。恢复后会继续。</string>
     <string name="resync_content_may_miss">服务不再保留的文件无法获取。</string>
     <string name="older_pictures_nothing_deleted">不会删除任何内容。无法再获取的内容会保留 Omnesis 已读取的部分。</string>
+    <string name="older_pictures_sent">获取的图片会像新图片一样发送给 %1$s。</string>
     <string name="older_pictures_phones">在手机上开启“按画面内容查找照片”后，该手机的照片会自动补齐。</string>
     <string name="older_pictures_waiting">等待开始</string>
     <string name="older_pictures_failed">在完成前停止了。已获取的内容会保留。</string>
@@ -1960,6 +1965,9 @@
     <plurals name="content_pass_pdfs_unread">
         <item quantity="other">有 %1$s 个 PDF 无法获取。</item>
     </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="other">有 %1$s 个 PDF 已不可用。</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="other">也为现有的 %1$s 张图片写描述</item>
     </plurals>
@@ -1982,6 +1990,9 @@
     </plurals>
     <plurals name="older_pictures_unreadable">
         <item quantity="other">有 %1$s 张图片无法获取。</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="other">有 %1$s 张图片已不可用。</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="other">已完成。已添加 %1$s 张图片。</item>

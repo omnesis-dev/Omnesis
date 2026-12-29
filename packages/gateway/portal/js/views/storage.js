@@ -61,6 +61,8 @@ function PressureNotice({ pressure }) {
   return html`<div class="storage-health" role="status">
     <strong>${t(blocked ? "settings.storage.pressure.blocked" : pressure?.state === "warning" ? "settings.storage.pressure.warning" : "settings.storage.pressure.unavailable")}</strong>
     ${pressure?.reasons?.map((reason) => html`<p key=${reason}>${PRESSURE_REASON_KEYS[reason] ? t(PRESSURE_REASON_KEYS[reason]) : reason}</p>`)}
+    ${blocked && pressure.reasons?.includes("quota") && html`<p>${t("settings.storage.pressure.quotaAdvice")}</p>`}
+    ${blocked && pressure.volumes?.map((disk, i) => disk.bytesToFree > 0 && html`<p key=${disk.id}>${pressure.volumes.length > 1 ? t("settings.storage.diskPrefix", { n: i + 1 }) : ""}${t("settings.storage.pressure.diskAdvice", { bytes: storageBytes(disk.bytesToFree) })}</p>`)}
     ${blocked && html`<p>${t("settings.storage.pressure.blockedBody")}</p>`}
   </div>`;
 }

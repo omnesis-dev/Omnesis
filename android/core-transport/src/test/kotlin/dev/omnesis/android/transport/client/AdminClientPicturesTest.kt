@@ -25,12 +25,13 @@ class AdminClientPicturesTest {
     private fun listing(extra: String) = answer("""{"items":[{"id":"mail:a","type":"mail","deviceId":"one"$extra}]}""")
 
     @Test fun the_description_status_carries_who_receives_the_pictures() = runTest {
-        answer("""{"state":"describing","described":4,"images":9,"model":"studio/vision","recipient":"api.northstar.example","describeExisting":false,"waiting":5,"failed":1}""")
+        answer("""{"state":"describing","described":4,"images":9,"model":"studio/vision","recipient":"api.northstar.example","describeExisting":false,"waiting":5,"failed":1,"sources":["mail:a","chat:b"]}""")
         val status = gateway.client.imageCaptions()
         assertEquals("/admin/image-captions", gateway.server.takeRequest().path)
         assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, status.phase)
         assertEquals("api.northstar.example", status.recipient)
         assertFalse(status.describeExisting)
+        assertEquals(listOf("mail:a", "chat:b"), status.sources)
     }
 
     @Test fun pictures_with_nothing_to_say_about_count_as_read() = runTest {
@@ -41,6 +42,7 @@ class AdminClientPicturesTest {
         assertEquals(1f, status.share)
         assertEquals(null, status.model)
         assertEquals(null, status.recipient)
+        assertTrue(status.sources.isEmpty())
     }
 
     @Test fun describing_all_again_is_a_post() = runTest {

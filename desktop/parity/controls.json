@@ -1,6 +1,7 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "notes-shared-retry": "notes-shared-retry-*",
     "older-pictures-action-*": "older-pictures-start-*",
     "available-update-dismiss": "available-update",
     "document-listed-people": "document-people",
@@ -89,10 +90,6 @@
     {
       "reason": "Why an answer failed, what to do about it and the technical text are three lines the Mac driver reads one by one; the shared pages show them as one failed turn.",
       "controls": ["chat-failure-message", "chat-failure-details"]
-    },
-    {
-      "reason": "The shared notes page shows what came through a phone's share sheet in a change of its own.",
-      "controls": ["notes-shared-*", "notes-shared-retry"]
     },
     {
       "reason": "The shared checklist and Add a source lead to reconnecting in a change of their own.",

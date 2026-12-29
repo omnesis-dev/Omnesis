@@ -4,6 +4,12 @@
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
+import {
+  pictureDescriptionStatus,
+  pictureSearchStatus,
+  pictureWork,
+  type PictureWork,
+} from "./picture-work.js";
 
 const notice = z.looseObject({
   kind: z.string(),
@@ -158,6 +164,9 @@ const statusCounts = z.looseObject({
     .looseObject({ total: z.number().nullish(), bySource: counted, unitCountBySource: counted })
     .nullish(),
   analyticsCountByType: counted,
+  /** Both are absent from a library that does no such work, or has it turned off. */
+  imageSearch: pictureSearchStatus.nullish().catch(null),
+  imageCaptions: pictureDescriptionStatus.nullish().catch(null),
   latestActivityBySource: z
     .record(z.string(), z.looseObject({ latestActivityAt: z.string().nullish() }))
     .nullish()
@@ -190,6 +199,11 @@ export class CountsMonitor extends Model {
   /** Every document in the library, whatever its source counts in. */
   get documents(): number | undefined {
     return this.#status?.documents?.total ?? undefined;
+  }
+
+  /** The work on pictures under way, if any. */
+  get pictures(): PictureWork | undefined {
+    return pictureWork(this.#status?.imageSearch, this.#status?.imageCaptions);
   }
 
   /** In the unit the source counts in, when it says which of its records are the items. */

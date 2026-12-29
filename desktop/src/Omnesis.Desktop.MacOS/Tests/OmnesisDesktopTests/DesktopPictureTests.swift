@@ -153,14 +153,16 @@ final class DesktopPictureTests: XCTestCase {
                 model: "vision-chat",
                 recipient: recipient,
                 existing: 3410,
+                sources: ["Example Drive", "Example Chat", "Example Drive"],
                 describeExisting: true
             ) { _ in }
-            try await DrawnPage.draw(sheet, library.store, "picture-describe-question-" + name, width: 460, height: 420) { view in
+            try await DrawnPage.draw(sheet, library.store, "picture-describe-question-" + name, width: 460, height: 460) { view in
                 try DesktopAccessibilityDriver.contains(
                     recipient == nil ? "Use vision-chat for image descriptions?" : "Send small copies of your pictures to ai.example.com?",
                     in: view
                 )
                     && DesktopAccessibilityDriver.contains("Describe the \(3410.formatted()) existing pictures too", in: view)
+                    && DesktopAccessibilityDriver.contains("They come from Example Drive and Example Chat.", in: view)
                     && DesktopAccessibilityDriver.contains("ai.example.com will receive the small copies", in: view) == (recipient != nil)
                     && DesktopAccessibilityDriver.contains(PictureCopy.paidPerPicture, in: view) == (recipient != nil)
             }
@@ -200,6 +202,29 @@ final class DesktopPictureTests: XCTestCase {
             "/admin/sources/\(Self.drive)/resync", "/admin/sources/\(Self.chat)/content-passes/pictures/cancel",
         ])
         XCTAssertEqual(try Self.body(sent.first), ["mode": "in-place", "content": "pictures"] as NSDictionary)
+    }
+
+    func testOlderPicturesNameWhoReceivesThemAndWhatIsGone() async throws {
+        let captions = #"{"state":"ready","model":"studio/vision","recipient":"ai.example.com","described":3410,"images":3410}"#
+        let library = try library(captions: captions, older: """
+        [{"sourceId":"\(Self.drive)","narrow":true,"state":"offered","note":"may-miss-cloud-only"},
+         {"sourceId":"\(Self.chat)","narrow":true,"state":"done","added":7,"failed":3,"gone":3},
+         {"sourceId":"example-notes:maya","narrow":true,"state":"done","added":12,"failed":6,"gone":2}]
+        """)
+        let model = try await loaded(library, assigned: true)
+        for role in [Self.role, DesktopImageSearch.role] {
+            let page = DesktopModelCapabilityPage(role: role, model: model)
+            try await DrawnPage.draw(page, library.store, "picture-older-gone-" + role, height: 1000) { view in
+                @MainActor func offers(_ source: String) -> Bool {
+                    (try? DesktopAccessibilityDriver.element("older-pictures-action-" + source, in: view)) != nil
+                }
+                return try DesktopAccessibilityDriver.contains("Fetched pictures are sent to ai.example.com, like new ones.", in: view)
+                    && DesktopAccessibilityDriver.contains(PictureCopy.mayMissCloudOnly, in: view)
+                    && DesktopAccessibilityDriver.contains("3 pictures are no longer available.", in: view)
+                    && DesktopAccessibilityDriver.contains("4 pictures could not be fetched.", in: view)
+                    && offers("example-notes:maya") && !offers(Self.chat)
+            }
+        }
     }
 
     func testReadingAWholeSourceAsksFirst() async throws {

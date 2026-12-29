@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { STORAGE_REFUSED_MESSAGE } from "@omnesis/core";
 import { describe, test, expect } from "vitest";
 import { SourceId, DeviceId, type SyncRemediation } from "@omnesis/types";
 import {
@@ -485,6 +486,20 @@ describe("deriveDisplayStatus", () => {
     );
     expect(out.state).toBe("rate-limited");
     expect(out.errorMessage).toContain("retrying in");
+  });
+
+  test("a persisted storage refusal quoting the gateway's answer reads as the plain sentence", () => {
+    const out = deriveDisplayStatus(
+      src,
+      undefined,
+      persisted({
+        last_error:
+          'Gateway error 507: {"error":"Storage limit reached.","code":"INSUFFICIENT_STORAGE"}',
+        errored_at: "2026-04-26T11:00:00Z",
+      }),
+      { enabled: true },
+    );
+    expect(out).toMatchObject({ state: "error", errorMessage: STORAGE_REFUSED_MESSAGE });
   });
 
   test("syncing wins over rate-limited — an in-flight retry hides the deferral pill", () => {

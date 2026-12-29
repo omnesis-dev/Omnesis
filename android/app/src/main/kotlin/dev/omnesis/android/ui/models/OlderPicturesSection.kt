@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.models
 
+import android.icu.text.ListFormatter
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +54,8 @@ internal fun OlderPicturesSection(
     onStop: (String) -> Unit,
     /** A model is there to search or describe what is fetched. */
     modelChosen: Boolean = true,
+    /** The outside services that read what is fetched. */
+    recipients: List<String> = emptyList(),
 ) {
     if (older == null) return
     val rows = older.filter { it.passState != null }
@@ -69,9 +73,10 @@ internal fun OlderPicturesSection(
             val said = if (rows.isEmpty()) {
                 listOf(phones)
             } else {
-                listOf(
+                listOfNotNull(
                     stringResource(if (modelChosen) R.string.older_pictures_intro else R.string.older_pictures_intro_no_model),
                     stringResource(R.string.older_pictures_nothing_deleted),
+                    if (recipients.isEmpty()) null else stringResource(R.string.older_pictures_sent, listed(recipients)),
                 )
             }
             said.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
@@ -138,6 +143,11 @@ private fun OlderPicturesRow(
     )
 }
 
+/** [names] the way the reader's language joins a list, each once. */
+@Composable
+internal fun listed(names: List<String>): String =
+    ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(names.distinct())
+
 /** How far the reading has come, or null before it was asked for and when it stopped early. */
 @Composable
 private fun progressOf(row: OlderPictures, state: ContentPassState, number: NumberFormat): String? = when {
@@ -152,9 +162,11 @@ private fun progressOf(row: OlderPictures, state: ContentPassState, number: Numb
 /** What to know before starting. That the whole source is read is said while it is too, with that it cannot be stopped. */
 @Composable
 private fun expectations(row: OlderPictures, state: ContentPassState, number: NumberFormat): List<String> = listOfNotNull(
-    pluralStringResource(R.plurals.older_pictures_unreadable, row.failed, number.format(row.failed)).takeIf { row.startable && row.failed > 0 },
+    pluralStringResource(R.plurals.older_pictures_unreadable, row.missed, number.format(row.missed)).takeIf { !state.underWay && row.missed > 0 },
+    pluralStringResource(R.plurals.older_pictures_gone, row.gone, number.format(row.gone)).takeIf { !state.underWay && row.gone > 0 },
     stringResource(R.string.older_pictures_whole_source).takeIf { !row.narrow && (row.startable || state.underWay) },
     stringResource(R.string.older_pictures_one_go).takeIf { !row.narrow && state.underWay },
     stringResource(R.string.older_pictures_may_miss).takeIf { row.startable && row.note == ResyncContentNote.MAY_MISS_EXPIRED },
     stringResource(R.string.older_pictures_may_miss_inline).takeIf { row.startable && row.note == ResyncContentNote.MAY_MISS_INLINE },
+    stringResource(R.string.older_pictures_may_miss_cloud).takeIf { row.startable && row.note == ResyncContentNote.MAY_MISS_CLOUD_ONLY },
 )

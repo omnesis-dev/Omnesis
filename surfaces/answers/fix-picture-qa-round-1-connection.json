@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "macos": "The library's status and source rows gained the picture counts and the count of items no longer available. The Mac app reads the same fields in SourcePresentation.swift and in the transport it shares with the iPhone app."
+  }
+}

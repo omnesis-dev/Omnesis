@@ -88,6 +88,7 @@ import {
   type SourceModeTransition,
 } from "../../data/repositories/SourceModeTransitionRepository.js";
 import { getSourceMeta, getWipeEpoch, listSyncStatesForSource } from "../../db.js";
+import { listStorageRefusedSyncStates } from "../../data/repositories/SyncStateRepository.js";
 import {
   BadRequestError,
   ConflictError,
@@ -1003,6 +1004,26 @@ export class SourceService {
   }
 
   /**
+   * Sources to sync once the gateway can store data again: enabled ones whose
+   * latest sync it refused to protect its storage, on a device that is online
+   * and not syncing them already.
+   */
+  storageRefusedSources(): string[] {
+    const refused = new Set<string>();
+    for (const row of listStorageRefusedSyncStates(this.deps.db)) {
+      const id = trySourceId(row.source_id);
+      const source = id ? getSource(this.deps.db, id) : null;
+      if (!source?.enabled) continue;
+      const host = tryDeviceId(row.last_error_device_id || row.device_id) ?? source.deviceId;
+      if (!this.deps.wsServer?.isConnected(host)) continue;
+      const reports = this.deps.syncStatus?.listMembers(source.id) ?? [];
+      if (reports.some((report) => report.state === "syncing")) continue;
+      refused.add(source.id);
+    }
+    return [...refused];
+  }
+
+  /**
    * The stream a device's documents belong to: its own for a partitioned
    * source — every device contributes a distinct stream, and a snapshot only
    * reconciles the contributor's own — and the source's one stream otherwise.
@@ -1042,7 +1063,15 @@ export class SourceService {
     content: ResyncContent,
     page: Pick<
       ContentPassCommit,
-      "requestedAt" | "wipeEpoch" | "outcome" | "cursor" | "seen" | "added" | "failed" | "reason"
+      | "requestedAt"
+      | "wipeEpoch"
+      | "outcome"
+      | "cursor"
+      | "seen"
+      | "added"
+      | "failed"
+      | "gone"
+      | "reason"
     >,
     auth: { deviceId: DeviceId | null },
   ): Promise<boolean> {
@@ -2018,6 +2047,7 @@ export class SourceService {
           seen: pass.seen,
           added: pass.added,
           failed: pass.failed,
+          ...(pass.gone ? { gone: pass.gone } : {}),
           ...(pass.reason ? { reason: pass.reason } : {}),
           ...(source.enabled ? {} : { paused: true as const }),
           ...(support.note ? { note: support.note } : {}),

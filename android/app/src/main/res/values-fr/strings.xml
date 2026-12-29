@@ -1748,6 +1748,8 @@
     <string name="device_care_pair_certificate_aside">Le code ci-dessus reste valable pour un navigateur qui fait déjà confiance à ce certificat.</string>
     <string name="sources_up_to_date">À jour</string>
     <string name="sources_indexing">Indexation : %1$s %%</string>
+    <string name="sources_reading_pictures">Lecture des images : %1$s %%</string>
+    <string name="sources_describing_pictures">Description des images : %1$s %%</string>
     <string name="sources_indexer_off">Indexeur arrêté</string>
     <plurals name="sources_stat_sources">
         <item quantity="one">source</item>
@@ -1938,6 +1940,7 @@
     <string name="image_captions_by_ai">Les descriptions sont rédigées par une IA et peuvent être erronées. Elles sont toujours signalées comme telles.</string>
     <string name="image_captions_existing_toggle">Décrire aussi les images existantes</string>
     <string name="image_captions_existing_hint">Sans cette option, seules les nouvelles images sont décrites.</string>
+    <string name="image_captions_existing_sources">Elles viennent de %1$s.</string>
     <string name="image_captions_use">Utiliser ce modèle</string>
     <string name="older_pictures_title">Images plus anciennes</string>
     <string name="older_pictures_intro">Les nouvelles images sont incluses automatiquement. Celles d’avant doivent être récupérées à nouveau depuis chaque source.</string>
@@ -1946,9 +1949,11 @@
     <string name="older_pictures_whole_source">Toute la source est relue. Cela peut être long.</string>
     <string name="older_pictures_may_miss">Les images que le service ne conserve plus ne peuvent pas être récupérées.</string>
     <string name="older_pictures_may_miss_inline">Les images placées dans le texte d’un message peuvent être manquées.</string>
+    <string name="older_pictures_may_miss_cloud">Les fichiers présents uniquement dans le cloud, et non sur l’ordinateur, ne peuvent pas être récupérés.</string>
     <string name="older_pictures_paused">La source est en pause. Cela continuera à la reprise.</string>
     <string name="resync_content_may_miss">Les fichiers que le service ne conserve plus ne peuvent pas être récupérés.</string>
     <string name="older_pictures_nothing_deleted">Rien n’est supprimé. Ce qui ne peut plus être récupéré garde ce qu’Omnesis en a déjà lu.</string>
+    <string name="older_pictures_sent">Les images récupérées sont envoyées à %1$s, comme les nouvelles.</string>
     <string name="older_pictures_phones">Les photos du téléphone se rattrapent d’elles-mêmes une fois « Trouver des photos d’après ce qu’elles montrent » activé sur ce téléphone.</string>
     <string name="older_pictures_waiting">En attente de démarrage</string>
     <string name="older_pictures_failed">Arrêt avant la fin. Ce qui a été récupéré est conservé.</string>
@@ -1977,6 +1982,10 @@
     <plurals name="content_pass_pdfs_unread">
         <item quantity="one">%1$s PDF n’a pas pu être récupéré.</item>
         <item quantity="other">%1$s PDF n’ont pas pu être récupérés.</item>
+    </plurals>
+    <plurals name="content_pass_pdfs_gone">
+        <item quantity="one">%1$s PDF n’est plus disponible.</item>
+        <item quantity="other">%1$s PDF ne sont plus disponibles.</item>
     </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Décrire aussi l’image existante (%1$s)</item>
@@ -2007,6 +2016,10 @@
     <plurals name="older_pictures_unreadable">
         <item quantity="one">%1$s image n’a pas pu être récupérée.</item>
         <item quantity="other">%1$s images n’ont pas pu être récupérées.</item>
+    </plurals>
+    <plurals name="older_pictures_gone">
+        <item quantity="one">%1$s image n’est plus disponible.</item>
+        <item quantity="other">%1$s images ne sont plus disponibles.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Terminé. %1$s image ajoutée.</item>

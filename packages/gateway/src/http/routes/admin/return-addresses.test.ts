@@ -13,7 +13,6 @@ import { SCOPE_ADMIN, SCOPE_READ, SourceType } from "@omnesis/types";
 import { AuthFlowRegistry } from "../../../auth-flows.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
-import { labFlags, setLabFlag } from "../../../lab/store.js";
 import { fixedPublicAddress } from "../../../public-address.js";
 import { createServer } from "../../../server.js";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
@@ -64,10 +63,9 @@ let reported: unknown;
 let authFlows: AuthFlowRegistry;
 
 beforeEach(() => {
-  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
   dbPath = join(tmpdir(), `omnesis-return-addresses-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
-  setLabFlag(db, "signInAnywhere", true);
   configDir = mkdtempSync(join(tmpdir(), "omnesis-return-addresses-"));
   const cli = createDevice(db, { name: "Fictional CLI", kind: "cli" });
   token = createToken(db, cli.id, [SCOPE_ADMIN, SCOPE_READ]).token;
@@ -265,23 +263,14 @@ describe("sign-in from any device", () => {
     });
   });
 
-  test("is off until the owner turns it on", () => {
-    db.prepare("DELETE FROM lab_features").run();
-    expect(labFlags(db).signInAnywhere).toBe(false);
+  test("a client that says nothing about its browser signs in as the collector describes it", async () => {
+    expect(await begun()).not.toHaveProperty("returns");
+    expect(await askedToSignIn()).toMatchObject({ kind: "redirect", via: "loopback" });
   });
 
-  test.each([
-    ["switched off", () => setLabFlag(db, "signInAnywhere", false)],
-    ["on a gateway without experimental features", () => vi.stubEnv("OMNESIS_EXPERIMENTAL", "0")],
-  ])("%s leaves setup and sign-in as the collector describes them", async (_when, turnOff) => {
-    turnOff();
-    expect(await shownSpec()).toEqual(olderSpec);
-    expect(await savedFields()).toEqual(keys);
-    expect(await begun({ returns })).not.toHaveProperty("returns");
-    const challenge = await askedToSignIn();
-    expect(challenge).toMatchObject({ kind: "redirect", via: "loopback" });
-    expect(challenge).not.toHaveProperty("catchable");
-    expect(challenge).not.toHaveProperty("otherWay");
-    expect(challenge).not.toHaveProperty("ways");
+  test.each([0, 1])("does not depend on a stored Lab choice (%i)", async (enabled) => {
+    db.prepare("INSERT INTO lab_features (id, enabled) VALUES ('signInAnywhere', ?)").run(enabled);
+    expect((await shownSpec()).fields.at(-1)?.name).toBe("return_addresses");
+    expect(await begun({ returns })).toHaveProperty("returns");
   });
 });

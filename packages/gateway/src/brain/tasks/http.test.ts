@@ -648,7 +648,6 @@ describe("Tasks Lab boundary", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     expect(status.json.labAvailable).toBe(true);
@@ -670,7 +669,6 @@ describe("Tasks Lab boundary", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     setLabFlag(db, "tasks", true);

@@ -99,4 +99,26 @@ class ImageCaptionsDecodeTest {
         assertTrue(missed.paused)
         assertFalse(row(""""state":"resting","failed":2""").startable)
     }
+
+    @Test fun `pictures gone for good are not worth another try`() {
+        fun row(json: String) = decode<OlderPictures>("""{"sourceId":"a",$json}""")
+        assertEquals("a gateway that does not say knows of none", 2, row(""""state":"done","failed":2""").missed)
+        val some = row(""""state":"done","failed":5,"gone":3""")
+        assertEquals(2, some.missed)
+        assertTrue(some.startable)
+        assertFalse(row(""""state":"done","failed":3,"gone":3""").startable)
+        assertTrue("one that stopped early goes on", row(""""state":"failed","failed":3,"gone":3""").startable)
+        val passes = source(""","contentPasses":[{"content":"pdfs","state":"failed","failed":4,"gone":1},{"content":"pictures","state":"failed","failed":4}]""").contentPasses
+        assertEquals(listOf(3 to 1, 4 to 0), passes.map { it.missed to it.gone })
+    }
+
+    @Test fun `the work on pictures is in whole percent, rounded down`() {
+        val status = decode<StatusSnapshot>(
+            """{"imageSearch":{"state":"indexing","images":1000,"embedded":990,"failed":9},"imageCaptions":{"state":"describing","images":900,"described":1,"nothing":1,"failed":1,"waiting":6}}""",
+        )
+        assertEquals(99, status.imageSearch?.percent)
+        assertEquals(33, status.imageCaptions?.percent)
+        assertEquals("an older gateway leaves out what waits", 50, decode<StatusSnapshot>("""{"imageCaptions":{"state":"describing","images":10,"described":5}}""").imageCaptions?.percent)
+        assertEquals(0, decode<StatusSnapshot>("""{"imageSearch":{"state":"indexing"}}""").imageSearch?.percent)
+    }
 }

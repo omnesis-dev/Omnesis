@@ -233,11 +233,19 @@ export type CodeDeliveryResult =
   | { ok: false; reason: "wrong-state"; state: AuthFlowState }
   | { ok: false; reason: "not-a-question" };
 
+/**
+ * `event` as clients get it: a redirect says that this gateway takes a code the
+ * client caught itself. That is the gateway's to say, whatever the collector's
+ * version.
+ */
+function withCatchable(event: AuthFlowEvent): AuthFlowEvent {
+  if (event.challenge?.kind !== "redirect") return event;
+  return { ...event, challenge: { ...event.challenge, catchable: true } };
+}
+
 export class AuthFlowRegistry {
   private flows = new Map<string, AuthFlow>();
   private subscribers = new Map<string, Set<Subscriber>>();
-  /** Flows of an install that offers signing in from any device. */
-  private readonly fromAnyDevice = new WeakSet<AuthFlow>();
   private readonly ttlMs: number;
   private readonly onExpire?: (flow: AuthFlow) => void | Promise<void>;
 
@@ -246,13 +254,7 @@ export class AuthFlowRegistry {
     this.onExpire = opts?.onExpire;
   }
 
-  start(opts: {
-    sourceType: SourceType;
-    deviceId: DeviceId;
-    accountId?: AccountId;
-    /** Lets the client catch the provider's redirect itself, or try another way back. */
-    fromAnyDevice?: boolean;
-  }): AuthFlow {
+  start(opts: { sourceType: SourceType; deviceId: DeviceId; accountId?: AccountId }): AuthFlow {
     const flow: AuthFlow = {
       id: randomUUID(),
       sourceType: opts.sourceType,
@@ -263,7 +265,6 @@ export class AuthFlowRegistry {
       updatedAt: Date.now(),
     };
     this.flows.set(flow.id, flow);
-    if (opts.fromAnyDevice) this.fromAnyDevice.add(flow);
     return flow;
   }
 
@@ -375,25 +376,6 @@ export class AuthFlowRegistry {
     }
   }
 
-  /**
-   * `event` with what a client may do about a redirect. Only the gateway knows
-   * whether this install offers it, so nothing a collector says about it counts.
-   */
-  private offered(flow: AuthFlow, event: AuthFlowEvent): AuthFlowEvent {
-    if (event.challenge?.kind !== "redirect") return event;
-    const { otherWay, ways, catchable: _catchable, ...challenge } = event.challenge;
-    if (!this.fromAnyDevice.has(flow)) return { ...event, challenge };
-    return {
-      ...event,
-      challenge: {
-        ...challenge,
-        ...(otherWay ? { otherWay } : {}),
-        ...(ways ? { ways } : {}),
-        catchable: true,
-      },
-    };
-  }
-
   // ── subscribe / emit ────────────────────────────────────────────────────
 
   /** Subscribe to events for a flow. Returns an unsubscribe function. */
@@ -423,7 +405,7 @@ export class AuthFlowRegistry {
     const flow = this.get(flowId);
     if (!flow) return null;
     if (flow.state === "completed" || flow.state === "error") return flow;
-    const event = this.offered(flow, reported);
+    const event = withCatchable(reported);
 
     if (event.type === "url" && event.url) {
       flow.authUrl = event.url;

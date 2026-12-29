@@ -59,9 +59,10 @@ export interface ProviderCredentialsWizardStep {
   /** Body — markdown, rendered as plain text in CLI. */
   body: string;
   /**
-   * What this step says instead of `body` on an install that has the user
-   * register every return address, with the tokens of `presentReturnAddresses`.
-   * The gateway shows one or the other; clients never need this.
+   * What this step says instead of `body`, with the tokens of
+   * `presentReturnAddresses`, for a step that has the user register every return
+   * address. The gateway writes it into `body`, so clients never need it; a
+   * gateway that does not know templates shows `body` as it is.
    */
   template?: string;
   /**

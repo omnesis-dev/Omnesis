@@ -1,0 +1,6 @@
+{
+  "journeys": ["settings/storage"],
+  "notNeeded": {
+    "desktop": "The desktop pages already give different advice for the size limit and for a full disk."
+  }
+}

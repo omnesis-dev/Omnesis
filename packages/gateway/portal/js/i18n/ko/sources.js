@@ -22,6 +22,7 @@ export const sources = {
   "sources.pass.wholePdfs": "PDF를 위해 전체를 다시 읽는 중",
   "sources.pass.pdfsKept": "이미 가져온 PDF는 그대로 남습니다.",
   "sources.pass.pdfsUnread": { other: "PDF {failed}개를 가져오지 못했습니다." },
+  "sources.pass.pdfsGone": { other: "PDF {gone}개는 더 이상 받을 수 없습니다." },
   "sources.pass.stopAria": "{source}의 ‘{content}’ 중지",
   "sources.pass.againAria": "{source}의 ‘{content}’ 다시 시도",
   "sources.notices.problem": {

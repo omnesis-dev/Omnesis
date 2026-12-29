@@ -103,7 +103,7 @@ export class ContentPassRunner {
   ): Promise<PassEnd> {
     const { source, signal } = run;
     const key = `${source.id}\u0000${pass.content}\u0000${pass.requestedAt}`;
-    const total = { seen: 0, added: 0, failed: 0 };
+    const total = { seen: 0, added: 0, failed: 0, gone: 0 };
     let cursor: SyncCursor | null = pass.cursor;
     if (cursor === null && pass.content === "pictures") {
       // Every copy is wanted again: the gateway may no longer have those sent before.
@@ -169,6 +169,7 @@ export class ContentPassRunner {
         seen: page.seen,
         added: tried.added.size,
         failed: (page.failed ?? 0) + copies.deferred.length,
+        ...(page.gone ? { gone: page.gone } : {}),
       };
       if (!(await this.gateway.commitContentPass!(source.id, pass.content, progress))) {
         this.report(source, pass, total, "stopped");
@@ -183,6 +184,7 @@ export class ContentPassRunner {
       total.seen += progress.seen;
       total.added += progress.added;
       total.failed += progress.failed;
+      total.gone += progress.gone ?? 0;
       cursor = page.cursor;
       if (!page.hasMore) {
         this.report(source, pass, total, "finished");
@@ -234,11 +236,11 @@ export class ContentPassRunner {
   private report(
     source: RegisteredSource,
     pass: PendingContentPass,
-    total: { seen: number; added: number; failed: number },
+    total: { seen: number; added: number; failed: number; gone: number },
     state: string,
   ): void {
     log.info(
-      `${source.id}: ${pass.content} pass ${state} — ${total.seen} looked at, ${total.added} added, ${total.failed} failed in this sync`,
+      `${source.id}: ${pass.content} pass ${state} — ${total.seen} looked at, ${total.added} added, ${total.failed} failed (${total.gone} of them for good) in this sync`,
     );
   }
 }

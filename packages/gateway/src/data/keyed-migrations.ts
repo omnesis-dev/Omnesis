@@ -48,7 +48,7 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
-import { addSourceContentPasses } from "./migration-source-content-passes.js";
+import { addContentPassGone, addSourceContentPasses } from "./migration-source-content-passes.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
 import { addAnswerAgentAppApprovalsColumn } from "./migration-agent-app-approvals.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
@@ -475,6 +475,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "add the explicit Image Understanding Lab opt-in",
     invalidatesSourceCursors: false,
     up: addImageUnderstandingLabFeature,
+  },
+  {
+    key: "2026-12-29-content-pass-gone",
+    description: "count the files of a content pass that no later pass can read either",
+    invalidatesSourceCursors: false,
+    up: addContentPassGone,
   },
   {
     key: "2026-12-27-knowledge-reconciliation-cues",

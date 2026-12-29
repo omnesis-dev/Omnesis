@@ -47,12 +47,18 @@ export interface StorageMeasurement {
 export type StoragePressureState = "normal" | "warning" | "blocked" | "unknown";
 export type StoragePressureReason = "quota" | "disk-used" | "disk-reserve" | "measurement";
 
+/** A volume as clients see it. `bytesToFree` is present while it keeps growth paused. */
+export interface StorageVolumeStatus extends StorageVolume {
+  /** Bytes to free on this volume before growth resumes, recovery margin included. */
+  bytesToFree?: number;
+}
+
 export interface StoragePressureSnapshot {
   state: StoragePressureState;
   reasons: StoragePressureReason[];
   measuredAt: number | null;
   usageBytes: number | null;
-  volumes: StorageVolume[];
+  volumes: StorageVolumeStatus[];
   policy: StoragePolicy;
   /** A worker must fail closed after this deadline if it stops hearing from the manager. */
   validUntil: number;
@@ -75,6 +81,8 @@ export class StoragePressureManager {
   private inFlight: Promise<void> | null = null;
   private measurementFailed = false;
   private blockedReasons = new Set<StoragePressureReason>();
+  private growthPaused = false;
+  private readonly growthListeners: Array<(paused: boolean) => void> = [];
   private readonly now: () => number;
 
   constructor(private readonly options: StoragePressureOptions) {
@@ -99,7 +107,7 @@ export class StoragePressureManager {
         // An unreadable filesystem is unknown, never zero bytes or infinite capacity.
         if (!this.measurementFailed)
           log.warn(
-            `Storage capacity measurement failed; growth is paused until it recovers: ${error instanceof Error ? error.message : String(error)}`,
+            `Storage capacity measurement failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         this.measurementFailed = true;
       })
@@ -109,7 +117,29 @@ export class StoragePressureManager {
     return this.inFlight;
   }
 
+  /** Called once each time growth pauses, and once each time it resumes. */
+  onGrowthChange(listener: (paused: boolean) => void): void {
+    this.growthListeners.push(listener);
+  }
+
   snapshot(): StoragePressureSnapshot {
+    const pressure = this.evaluate();
+    // Until the first inventory settles nothing is known, which is not a pause.
+    if (this.measurement || this.measurementFailed) this.noteGrowth(pressure);
+    return pressure;
+  }
+
+  private noteGrowth(pressure: StoragePressureSnapshot): void {
+    const paused = pressure.state === "blocked" || pressure.state === "unknown";
+    if (paused === this.growthPaused) return;
+    this.growthPaused = paused;
+    if (paused)
+      log.warn(`Storage growth paused (${pressure.reasons.join(", ")}): ${figures(pressure)}`);
+    else log.info(`Storage growth resumed: ${figures(pressure)}`);
+    for (const listener of this.growthListeners) listener(paused);
+  }
+
+  private evaluate(): StoragePressureSnapshot {
     const policy = this.options.getPolicy();
     const measurement = this.measurement;
     const now = this.now();
@@ -134,18 +164,25 @@ export class StoragePressureManager {
       else if (measurement.usageBytes >= policy.maxBytes * 0.9) warnings.add("quota");
     }
     for (const volume of measurement.volumes) {
-      const usedPercent = (1 - volume.availableBytes / volume.totalBytes) * 100;
-      const diskLimit =
-        policy.maxDiskUsedPercent -
-        (this.blockedReasons.has("disk-used") ? policy.resumeMarginPercent : 0);
-      if (usedPercent >= diskLimit) blocked.add("disk-used");
+      const usedPercent = diskUsedPercent(volume);
+      if (usedPercent >= diskUsedLimit(policy, this.blockedReasons.has("disk-used")))
+        blocked.add("disk-used");
       else if (usedPercent >= policy.maxDiskUsedPercent - 5) warnings.add("disk-used");
-      const reserve = policy.minFreeBytes * (this.blockedReasons.has("disk-reserve") ? 1.1 : 1);
-      if (volume.availableBytes < reserve) blocked.add("disk-reserve");
+      if (volume.availableBytes < diskReserve(policy, this.blockedReasons.has("disk-reserve")))
+        blocked.add("disk-reserve");
       else if (volume.availableBytes < policy.minFreeBytes * 2) warnings.add("disk-reserve");
     }
     this.blockedReasons = blocked;
-    if (blocked.size > 0) return { ...base, state: "blocked", reasons: [...blocked] };
+    if (blocked.size > 0)
+      return {
+        ...base,
+        volumes: base.volumes.map((volume) => {
+          const bytes = bytesToFree(volume, policy, blocked);
+          return bytes > 0 ? { ...volume, bytesToFree: bytes } : volume;
+        }),
+        state: "blocked",
+        reasons: [...blocked],
+      };
     return { ...base, state: warnings.size > 0 ? "warning" : "normal", reasons: [...warnings] };
   }
 
@@ -177,6 +214,44 @@ export class StoragePressureManager {
       );
     }
   }
+}
+
+function diskUsedPercent(volume: StorageVolume): number {
+  return (1 - volume.availableBytes / volume.totalBytes) * 100;
+}
+
+/** The used share that blocks growth; `held` is the lower one that lets it resume. */
+function diskUsedLimit(policy: StoragePolicy, held: boolean): number {
+  return policy.maxDiskUsedPercent - (held ? policy.resumeMarginPercent : 0);
+}
+
+/** The free space growth needs; `held` is the larger one that lets it resume. */
+function diskReserve(policy: StoragePolicy, held: boolean): number {
+  return policy.minFreeBytes * (held ? 1.1 : 1);
+}
+
+function bytesToFree(
+  volume: StorageVolume,
+  policy: StoragePolicy,
+  blocked: ReadonlySet<StoragePressureReason>,
+): number {
+  const needed = Math.max(
+    blocked.has("disk-used") ? volume.totalBytes * (1 - diskUsedLimit(policy, true) / 100) : 0,
+    blocked.has("disk-reserve") ? diskReserve(policy, true) : 0,
+  );
+  return Math.ceil(needed - volume.availableBytes);
+}
+
+/** The measured figures a limit is judged on, for a log line. */
+function figures({ usageBytes, volumes, policy }: StoragePressureSnapshot): string {
+  const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+  if (usageBytes === null) return "nothing measured yet";
+  const limit = policy.maxBytes === null ? "" : ` of ${gib(policy.maxBytes)}`;
+  const disks = volumes.map(
+    (volume) =>
+      `disk ${diskUsedPercent(volume).toFixed(1)}% used (limit ${policy.maxDiskUsedPercent}%), ${gib(volume.availableBytes)} free`,
+  );
+  return [`gateway uses ${gib(usageBytes)}${limit}`, ...disks].join("; ");
 }
 
 function validMeasurement(measurement: StorageMeasurement, now: number): boolean {
