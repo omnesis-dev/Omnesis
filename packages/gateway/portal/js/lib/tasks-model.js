@@ -290,7 +290,8 @@ const SURFACE_LABELS = {
 export function historyEventLabel(event) {
   // A change Omnesis applied on its own names Omnesis in its own label.
   if (event.kind === "auto_applied") {
-    return t(event.change === "complete" ? "agent.tasks.automaticDone" : "agent.tasks.automaticEdit");
+    if (event.change === "complete") return t("agent.tasks.automaticDone");
+    return t(event.change === "strike" ? "agent.tasks.automaticStrike" : "agent.tasks.automaticEdit");
   }
   if (OMNESIS_OWN_EVENTS.has(event.kind)) return EVENT_LABELS[event.kind];
   const kind = EVENT_LABELS[event.kind] ?? event.kind;

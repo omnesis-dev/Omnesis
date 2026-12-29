@@ -305,6 +305,7 @@ export const agent = {
   "agent.tasks.automaticToday": "Cambios de Omnesis hoy ({count})",
   "agent.tasks.latestChanges": "Se muestran los últimos {shown} de {total} cambios.",
   "agent.tasks.automaticDone": "Omnesis marcó la tarea como completada",
+  "agent.tasks.automaticStrike": "Omnesis tachó la tarea",
   "agent.tasks.automaticEdit": "Omnesis actualizó la tarea",
   "agent.tasks.evidenceLink": "Fuente {number}",
   "agent.tasks.historyAria": "Historial de la tarea",

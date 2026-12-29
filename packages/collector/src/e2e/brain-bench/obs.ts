@@ -297,7 +297,7 @@ export interface TaskEventDto {
   conversationId: string | null;
   from: string | null;
   to: string | null;
-  /** For `auto_applied`: `complete` or `edit`. */
+  /** For `auto_applied`: `complete`, `edit` or `strike`. */
   change: string | null;
   /** For `auto_applied`: the documents whose quotes established the change. */
   evidence: string[];

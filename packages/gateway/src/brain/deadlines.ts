@@ -30,6 +30,16 @@ export function deadlineDueDay(deadline: unknown): string | null {
   return null;
 }
 
+/**
+ * The due day of a deadline that names one firm day (`by` or `on_day`), or
+ * null for an estimate, an open-ended deadline or a shape without a type.
+ */
+export function firmDueDay(deadline: unknown): string | null {
+  if (typeof deadline !== "object" || deadline === null) return null;
+  const type = (deadline as Record<string, unknown>)["type"];
+  return type === "by" || type === "on_day" ? deadlineDueDay(deadline) : null;
+}
+
 const BARE_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function dueDayOfString(s: string): string | null {

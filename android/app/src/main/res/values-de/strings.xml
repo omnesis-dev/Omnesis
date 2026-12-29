@@ -2521,5 +2521,6 @@
     <string name="tasks_changes_history">Verlauf</string>
     <string name="tasks_changes_source">Quelle %1$d anzeigen</string>
     <string name="tasks_changes_completed">Von Omnesis als erledigt markiert</string>
+    <string name="tasks_changes_struck">Von Omnesis gestrichen</string>
     <string name="tasks_changes_updated">Von Omnesis aktualisiert</string>
 </resources>

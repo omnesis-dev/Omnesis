@@ -2487,5 +2487,6 @@
     <string name="tasks_changes_history">历史记录</string>
     <string name="tasks_changes_source">查看来源 %1$d</string>
     <string name="tasks_changes_completed">Omnesis 已标为完成</string>
+    <string name="tasks_changes_struck">Omnesis 已划掉</string>
     <string name="tasks_changes_updated">Omnesis 已更新</string>
 </resources>

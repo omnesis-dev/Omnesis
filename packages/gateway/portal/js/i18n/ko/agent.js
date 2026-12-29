@@ -305,6 +305,7 @@ export const agent = {
   "agent.tasks.automaticToday": "오늘 Omnesis가 변경한 내역({count}건)",
   "agent.tasks.latestChanges": "전체 {total}건 중 최근 {shown}건을 표시합니다.",
   "agent.tasks.automaticDone": "Omnesis가 완료로 표시함",
+  "agent.tasks.automaticStrike": "Omnesis가 취소선으로 종료함",
   "agent.tasks.automaticEdit": "Omnesis가 수정함",
   "agent.tasks.evidenceLink": "출처 {number}",
   "agent.tasks.historyAria": "작업 기록",

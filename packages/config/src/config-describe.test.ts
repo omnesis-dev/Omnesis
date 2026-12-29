@@ -140,6 +140,7 @@ const EXPECTED_INVENTORY = [
   "/brain/thresholds/reviewNow [number]",
   "/brain/thresholds/sameTask [number]",
   "/brain/thresholds/taskAdopt [number]",
+  "/brain/thresholds/taskLapsed [number]",
   "/brain/thresholds/taskNoteNew [number]",
   "/brain/thresholds/taskWithhold [number]",
   "/brain/thresholds/wikiRepair [number]",

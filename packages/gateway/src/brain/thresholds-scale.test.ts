@@ -16,7 +16,7 @@ import {
   RECORD_BELONGS_QUESTIONS,
 } from "./record-check/rubric.js";
 import { WIKI_REPAIR_QUESTIONS, WIKI_VALUE_QUESTIONS } from "./record-check/wiki-rubric.js";
-import { NEW_NOTE_QUESTIONS, SAME_TASK_QUESTIONS } from "./tasks/task-checks.js";
+import { LAPSED_QUESTIONS, NEW_NOTE_QUESTIONS, SAME_TASK_QUESTIONS } from "./tasks/task-checks.js";
 import { TIER_QUESTIONS } from "./tasks/task-propose.js";
 import type { DecisionQuestion } from "@omnesis/core";
 
@@ -42,6 +42,7 @@ const COMPARED_WITH: Record<keyof BrainThresholds, readonly Questions[] | "norma
   outcomeDeadline: [OUTCOME_DEADLINE_QUESTIONS],
   sameTask: [SAME_TASK_QUESTIONS],
   taskNoteNew: [NEW_NOTE_QUESTIONS],
+  taskLapsed: [LAPSED_QUESTIONS],
   taskAdopt: [TIER_QUESTIONS],
   taskWithhold: [TIER_QUESTIONS],
 };

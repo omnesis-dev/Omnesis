@@ -1700,10 +1700,12 @@
           who is responsible before suggesting it. Once you accept, Brain can clarify the wording,
           including text you wrote, while preserving the task's intent. It protects your recent
           edits and reopenings for a day. It skips uncertain wording changes and asks about changes
-          of intent or striking a task. It can infer completion when a verifier confirms that the
-          quoted sources establish the whole outcome. Changing or removing a deadline requires
-          explicit verified evidence. Unverified completions and deadlines still need
-          <strong>Confirm</strong> or <strong>Keep</strong>.
+          of intent or striking a task. With a decision model assigned, a task that was only for one
+          day, such as carrying a banner in a parade, is struck once the day has passed, with an
+          <strong>Undo</strong>; one that is merely late, such as an unpaid bill, stays open. It can
+          infer completion when a verifier confirms that the quoted sources establish the whole
+          outcome. Changing or removing a deadline requires explicit verified evidence. Unverified
+          completions and deadlines still need <strong>Confirm</strong> or <strong>Keep</strong>.
         </p>
         <p>
           Expand the count on <strong>Today</strong> to see the latest 100 automatic changes today.
@@ -2082,6 +2084,12 @@
                 <td>0–1</td>
                 <td>1</td>
                 <td>A note on one of your tasks is recorded.</td>
+              </tr>
+              <tr>
+                <td><code>taskLapsed</code></td>
+                <td>0–3</td>
+                <td>2</td>
+                <td>A task whose day has passed is over with that day and is struck.</td>
               </tr>
               <tr>
                 <td><code>taskAdopt</code></td>

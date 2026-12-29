@@ -40,7 +40,8 @@ export type DecisionVerdict = "pass" | "skip" | "unavailable";
  * What a decision was asked for: `worth-gate` judges a run's document before
  * the run, `record-check` a record a run is about to save,
  * `observation-salience` whether an observation belongs in a morning brief,
- * `task-check` a Brain write to one of the user's own tasks, `task-propose`
+ * `task-check` a Brain write to one of the user's own tasks, or whether a
+ * task is over now its day has passed, `task-propose`
  * whether a new Brain suggestion is withheld, suggested or adopted, `mention-worth`
  * whether an email's date mentions are worth recording, `find-route`
  * whether a search needs agent research, and `merge-judge` whether a people
@@ -310,7 +311,6 @@ export function listDecisionsForRun(db: Db, runId: string): CognitionDecisionRec
     .map(fromRow);
 }
 
-/** The latest decisions of one purpose about one Brain record, newest first. */
 /** The newest rows of one purpose across every record, newest first. */
 export function listDecisionsForPurpose(
   db: Db,
@@ -326,6 +326,36 @@ export function listDecisionsForPurpose(
     .map(fromRow);
 }
 
+/**
+ * The newest answered decision of one lane about one record, for exactly the
+ * content, rubric and model asked about. Outages do not count as answers.
+ */
+export function latestAnsweredDecision(
+  db: Db,
+  key: Pick<CognitionDecisionRecord, "purpose" | "lane" | "rubricVersion" | "requestedModelId"> & {
+    recordId: string;
+    contentHash: string;
+  },
+): CognitionDecisionRecord | null {
+  const row = db
+    .prepare<string[], DecisionRow>(
+      `SELECT * FROM cognition_decisions
+        WHERE record_id = ? AND purpose = ? AND lane = ? AND content_hash = ?
+          AND rubric_version = ? AND requested_model_id = ? AND score IS NOT NULL
+        ORDER BY created_at DESC, id LIMIT 1`,
+    )
+    .get(
+      key.recordId,
+      key.purpose,
+      key.lane,
+      key.contentHash,
+      key.rubricVersion,
+      key.requestedModelId,
+    );
+  return row ? fromRow(row) : null;
+}
+
+/** The latest decisions of one purpose about one Brain record, newest first. */
 export function listDecisionsForRecord(
   db: Db,
   purpose: DecisionPurpose,

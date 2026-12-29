@@ -2512,5 +2512,6 @@
     <string name="tasks_changes_history">Cronologia</string>
     <string name="tasks_changes_source">Visualizza fonte %1$d</string>
     <string name="tasks_changes_completed">Segnata come completata da Omnesis</string>
+    <string name="tasks_changes_struck">Barrata da Omnesis</string>
     <string name="tasks_changes_updated">Aggiornata da Omnesis</string>
 </resources>

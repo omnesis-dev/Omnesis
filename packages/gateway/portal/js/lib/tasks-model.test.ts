@@ -180,6 +180,9 @@ describe("row labels", () => {
     expect(historyEventLabel({ kind: "auto_applied", surface: "brain", change: "edit" })).toBe(
       "Updated by Omnesis",
     );
+    expect(historyEventLabel({ kind: "auto_applied", surface: "brain", change: "strike" })).toBe(
+      "Struck by Omnesis",
+    );
     // Its note is the reason, which the label does not restate.
     expect(
       historyNote({ kind: "auto_applied", note: "The receipt says the invoice was paid in full." }),
