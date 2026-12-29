@@ -7,8 +7,9 @@ import UIKit
 
 @MainActor
 final class ShareViewController: UIViewController {
-    /// One notice per save step, so a slow save shows whether the time went to preparing
-    /// the share, to the request, or to closing the composer (#2355).
+    /// One notice per step of opening and saving, so a slow share shows whether the time went
+    /// to starting this process, to reading the shared items, to preparing the share, to the
+    /// request, or to closing the composer (#2355).
     private static let log = Logger(subsystem: "dev.omnesis.ios", category: "share")
     private let draft = ShareDraft()
     private var owner: NotePairingOwner?
@@ -18,6 +19,8 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let age = Self.processAge().map { "\($0) ms" } ?? "an unknown time"
+        Self.log.notice("Open: composer loading \(age, privacy: .public) after this process started")
         draft.close = { [weak self] in self?.finish() }
         draft.save = { [weak self] in self?.save() }
         let host = UIHostingController(rootView: ShareComposer(draft: draft))
@@ -35,12 +38,18 @@ final class ShareViewController: UIViewController {
     }
 
     private func load() async {
+        let started = ContinuousClock.now
+        func elapsed() -> Int {
+            Int(started.duration(to: .now) / .milliseconds(1))
+        }
         guard let access = ShareAccess.current, let credential = try? access.read(),
               let destination = credential.url.host, let preferences = try? access.preferences(),
               let inputs = extensionContext?.inputItems as? [NSExtensionItem] else {
+            Self.log.notice("Open: unavailable after \(elapsed(), privacy: .public) ms")
             draft.phase = .unavailable
             return
         }
+        Self.log.notice("Open: pairing read after \(elapsed(), privacy: .public) ms, reading \(inputs.count, privacy: .public) input(s)")
         owner = credential.shareOwner
         draft.destination = destination
         draft.keepsSmallCopies = access.keepsSmallCopies()
@@ -48,7 +57,9 @@ final class ShareViewController: UIViewController {
             let selected = try await ShareProviderLoader(folder: folder).read(inputs)
             try Task.checkCancellation()
             draft.install(selected, preferences: preferences)
+            Self.log.notice("Open: composer ready after \(elapsed(), privacy: .public) ms")
         } catch {
+            Self.log.notice("Open: items not read after \(elapsed(), privacy: .public) ms")
             draft.phase = .unavailable
             draft.problem = error as? ShareError == .tooLarge
                 ? "Share up to 16 items and 32 MB of files. Trim long clips first."
@@ -117,6 +128,18 @@ final class ShareViewController: UIViewController {
                 }
             }
         }
+    }
+
+    /// Milliseconds since the kernel started this process, so the first notice also says how
+    /// long the system took to launch the extension before its composer began loading.
+    private static func processAge() -> Int? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
+        return Int((Date().timeIntervalSince1970 - started) * 1000)
     }
 
     private func finish() {
