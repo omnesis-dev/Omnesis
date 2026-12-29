@@ -430,19 +430,19 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
           return gateway.gatewayId;
         }
         if (interaction.kind === "compareCode") {
-          let requestId: string | undefined;
+          let held: Awaited<ReturnType<typeof gateway.pendingRequests>>[number] | undefined;
           await waitForCondition(
             async () => {
-              requestId = (await gateway.pendingRequests()).find(
+              held = (await gateway.pendingRequests()).find(
                 (request) =>
                   request.status === "pending" && request.verificationCode === interaction.code,
-              )?.requestId;
-              return requestId !== undefined;
+              );
+              return held !== undefined;
             },
             20_000,
             "the exact joined role's code comparison",
           );
-          await gateway.decide(requestId!, true);
+          await gateway.decide(held!.requestId, true, undefined, held!.companion !== undefined);
           comparisons++;
           return "approve";
         }
