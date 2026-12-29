@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "portal": "They already read what a device collects (forget-impact) and offer to keep or delete it before it is forgotten. The Mac app sent no choice, which the library refuses.",
-    "phones": "They already read what a device collects (forget-impact) and offer to keep or delete it before it is forgotten. The Mac app sent no choice, which the library refuses.",
-    "linux-windows": "They already read what a device collects (forget-impact) and offer to keep or delete it before it is forgotten. The Mac app sent no choice, which the library refuses."
-  }
-}
