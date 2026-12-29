@@ -86,8 +86,12 @@ describe("PictureDesk", () => {
     dir = mkdtempSync(join(tmpdir(), "omnesis-pictures-"));
     ledgerPath = join(dir, "pictures-acme-chat.db");
   });
+  /** Outboxes a test made, closed with their sources' desks. */
+  const outboxes: PreviewOutbox[] = [];
+
   afterEach(() => {
     for (const desk of open.splice(0)) desk.close();
+    for (const outbox of outboxes.splice(0)) outbox.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -105,7 +109,8 @@ describe("PictureDesk", () => {
     expect(pictures.isDescribed("chat/1/att/a")).toBe(true);
     expect(sink.offers.map((offer) => offer.externalId)).toEqual(["chat/1/att/a"]);
     expect((await sink.offers[0]!.render())?.bytes.byteLength).toBe(COPY_BYTES);
-    expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
+    // Windows keeps no POSIX mode bits; there the record has its directory's access rules.
+    if (process.platform !== "win32") expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
   });
 
   test("a photo with text needs no document but still offers its copy", async () => {
@@ -213,11 +218,13 @@ describe("PictureDesk", () => {
       return { made, renders: () => renders };
     };
     // The process dies mid-decode: nothing is closed, and a new one starts.
+    // What a dead process held is let go of only once the test is over.
     for (let i = 0; i < 2; i++) {
       const run = crashing();
       void run.made.consider(picture("mail-1", { fill: 7 }));
       await settle();
       expect(run.renders()).toBe(1);
+      open.push(run.made);
     }
     const { desk: pictures, sink, renderer } = desk();
     expect(await pictures.consider(picture("mail-1", { fill: 7 }))).toBe(true);
@@ -418,6 +425,7 @@ describe("PictureDesk", () => {
       },
       renderer: fakeRenderer(),
     });
+    outboxes.push(outbox);
     const source = {
       sourceId: "acme-chat:maya@example.com",
       providerId: "acme:maya@example.com",
@@ -452,6 +460,27 @@ describe("PictureDesk", () => {
     expect(await pictures.consider(picture("b"))).toBe(false);
   });
 
+  test("a collector that stops mid-decode closes its pictures, and the decode does not count", async () => {
+    const source = {
+      sourceId: "acme-chat:maya@example.com",
+      providerId: "acme:maya@example.com",
+      ledgerPath,
+      saving: true,
+    };
+    for (let i = 0; i < 3; i++) {
+      const outbox = new PreviewOutbox({
+        uploader: { putDocumentPreview: async () => ({ outcome: "stored" }) },
+        renderer: { render: () => new Promise<PictureRendering>(() => {}) },
+      });
+      void outbox.picturesFor(source).consider(picture("a"));
+      await settle();
+      outbox.close();
+    }
+    const { desk: pictures, renderer } = desk();
+    await pictures.consider(picture("a"));
+    expect(renderer.state.renders).toBe(1);
+  });
+
   test("settling a page neither waits for nor counts a copy of an earlier page", async () => {
     let release: () => void = () => {};
     const slow = new Promise<void>((resolve) => (release = resolve));
@@ -463,6 +492,7 @@ describe("PictureDesk", () => {
       renderer: fakeRenderer(),
       retries: 0,
     });
+    outboxes.push(outbox);
     const source = {
       sourceId: "acme-chat:maya@example.com",
       providerId: "acme:maya@example.com",

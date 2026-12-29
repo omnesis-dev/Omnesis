@@ -248,6 +248,16 @@ export class PreviewOutbox implements PreviewPageGate {
     this.desks.delete(sourceId);
   }
 
+  /**
+   * The collector is stopping: close every source's pictures, so a decode cut
+   * short by the stop is not counted against its picture and no record is
+   * left open.
+   */
+  close(): void {
+    for (const desk of this.desks.values()) desk.close();
+    this.desks.clear();
+  }
+
   begin(sourceId: string, sync: { fromStart: boolean }): void {
     this.desks.get(sourceId)?.beginSync(sync.fromStart);
   }
