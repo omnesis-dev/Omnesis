@@ -139,8 +139,7 @@ packaged qualification; pure metadata and owned-process tests do not prove them.
 When a source loses its sign-in, choose **Sign in again** in **Sources** to
 reconnect the existing account on the device that reported the problem.
 
-A provider sign-in opens in the default browser. With **Sign in from any device** on
-in Omnesis Lab, when another computer collects the source and the provider returns to
+A provider sign-in opens in the default browser. When another computer collects the source and the provider returns to
 `http://localhost`, the app listens on that address, on loopback only, passes the answer on to that computer through the
 library and comes forward. It listens from the moment the page opens until the
 sign-in ends, is cancelled or has waited 15 minutes. If another program holds the

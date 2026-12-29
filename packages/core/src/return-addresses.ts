@@ -11,7 +11,7 @@
  * address their provider always used.
  *
  * `presentReturnAddresses` writes the list into the setup steps, on the gateway,
- * which knows its own addresses and whether this install offers the list.
+ * which knows its own addresses.
  * `chooseReturn` picks from the saved list, on the collector.
  */
 
@@ -82,10 +82,9 @@ const code = (value: string) => `\`${value}\``;
 const lines = (values: readonly string[]) => values.map(code).join("\n");
 
 /**
- * `spec` as a client gets it. With `gatewayOrigins`, the steps that have a
- * `template` show it with the return addresses written in, and a field saves
- * them. With `null` the install offers no list, so every step keeps its own
- * text and nothing is saved. Unchanged for a provider that registers none.
+ * `spec` as a client gets it: the steps that have a `template` show it with the
+ * return addresses written in, and a field saves them. Unchanged for a provider
+ * that registers none.
  *
  * Tokens in a template: `{returnAddresses}`, one address per line;
  * `{returnDomains}`, their domains, one per line; `{returnDomain}`, the one
@@ -93,16 +92,10 @@ const lines = (values: readonly string[]) => values.map(code).join("\n");
  */
 export function presentReturnAddresses(
   spec: SerializedProviderCredentialsSpec,
-  gatewayOrigins: readonly string[] | null,
+  gatewayOrigins: readonly string[],
 ): SerializedProviderCredentialsSpec {
   const { returnAddresses, ...shown } = spec;
   if (!returnAddresses) return spec;
-  if (!gatewayOrigins) {
-    const steps = spec.wizard.steps.map(
-      ({ template: _template, choose: _choose, ...step }) => step,
-    );
-    return { ...shown, wizard: { ...spec.wizard, steps } };
-  }
   const origins = [...new Set(gatewayOrigins)].filter(isRegistrableOrigin);
   const addresses = [
     returnAddresses.localhost,

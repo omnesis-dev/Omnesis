@@ -239,7 +239,6 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     };
 

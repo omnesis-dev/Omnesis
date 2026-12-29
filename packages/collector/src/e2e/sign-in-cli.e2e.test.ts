@@ -30,7 +30,6 @@ describe("a sign-in started with the omnesis command", () => {
   beforeAll(async () => {
     harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
-    await signInAnywhere(true);
     collectors = await startFixtureCollectors(harness.gatewayUrl, harness.bootstrapToken);
   }, 120_000);
 
@@ -47,11 +46,6 @@ describe("a sign-in started with the omnesis command", () => {
     await harness?.destroy();
   }, 30_000);
 
-  const signInAnywhere = (enabled: boolean) =>
-    harness.json("/admin/lab/signInAnywhere", {
-      method: "PUT",
-      body: JSON.stringify({ enabled }),
-    });
   const sourceIds = async () =>
     (await harness.json<{ items: Array<{ id: string }> }>("/admin/sources")).items.map(
       ({ id }) => id,
@@ -177,27 +171,6 @@ describe("a sign-in started with the omnesis command", () => {
       await new Promise((done) => holder.close(done));
     }
   });
-
-  atTerminal(
-    "while the feature is off, the command listens on nothing and takes a pasted address",
-    async () => {
-      await signInAnywhere(false);
-      try {
-        const { signIn, type, output, exit } = await startAtTerminal(
-          "paste the address of the browser's last page",
-        );
-        const back = await choose(signIn, "approve");
-        expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
-        await expect(fetch(back)).rejects.toThrow();
-        expect(output()).not.toContain('type "other"');
-        type(`${back}\n`);
-        expect(await exit, output()).toBe(0);
-        expect(await sourceIds()).toContain(ADDED);
-      } finally {
-        await signInAnywhere(true);
-      }
-    },
-  );
 
   atTerminal(
     "typed at a terminal, `other` lists the ways and takes the number of one",

@@ -1159,13 +1159,10 @@ omnesis.example.com {
           and moving them.
         </p>
         <p>
-          If you sign in to Google in a browser on a different machine from the collector, the
-          browser may show a “can’t reach this page” error after you approve access. Google has sent
-          it to a loopback address on the browser's machine. Copy the full address from the address
-          bar, including everything after <code>?</code>, and paste it into the portal's
-          <strong>Or paste the redirect URL / code</strong> box or the CLI's
-          <strong>Paste the full redirect URL or code</strong> prompt. The collector completes the
-          sign-in and keeps the credentials on its own machine.
+          You can sign in to a collector's sources from a browser on any machine; the collector
+          completes the sign-in and keeps the credentials on its own machine. If the browser shows a
+          “can’t reach this page” error after you approve access, see
+          <a href="sources#finishing-a-sign-in">Signing in to a source</a>.
         </p>
 
         <h2 id="phones">Phones</h2>
@@ -1533,6 +1530,17 @@ omnesis.example.com {
           to be your gateway, and never captures the portal at any of them. An address the gateway
           gets while the browser cannot reach it at all is learned the next time it can, and one the
           gateway stops listing remains a fallback for a day.
+        </p>
+        <p id="browser-extension-sign-in">
+          <strong>When you sign in to a source.</strong> When you add a source in the portal and the
+          provider's sign-in ends on a <code>localhost</code> page that does not open on this
+          computer, the extension passes that address to the portal and the tab says how the sign-in
+          ended. It works while this browser is paired, in a portal opened at the gateway address
+          you paired it with or at
+          <a href="#browser-extension-addresses">another one the gateway lists</a>. Opened at any
+          other address, such as an IP address, the portal asks you to paste the address instead.
+          The extension looks only for the sign-in you started, for at most fifteen minutes, and
+          leaves other <code>localhost</code> pages alone.
         </p>
         <p>
           <strong>When the gateway is unreachable.</strong> Pages waiting to upload survive browser

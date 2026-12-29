@@ -2221,7 +2221,6 @@ export function createServer(
     pairingTtlMs: opts?.timings?.pairingTtlMs,
     publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
     ...(signInAddresses ? { signInAddresses } : {}),
-    signInAnywhere: () => labFeatureEnabled(db, "signInAnywhere"),
     imageUnderstanding,
     isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,

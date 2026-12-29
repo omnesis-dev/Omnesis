@@ -40,7 +40,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
   });
@@ -51,7 +50,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     setLabFlag(db, "tasks", false);
@@ -62,7 +60,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: true,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     expect(labFlags(db)).toEqual({
@@ -71,7 +68,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
@@ -82,7 +78,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     expect(labOptIns(db)).toEqual({
@@ -91,7 +86,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
   });
@@ -115,7 +109,6 @@ describe("Omnesis Lab opt-ins", () => {
         watches: false,
         recordings: recorded,
         realtimeCalling: false,
-        signInAnywhere: false,
         imageUnderstanding: false,
       });
       setLabFlag(db, "recordings", !recorded);
@@ -156,7 +149,6 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
     setLabFlag(db, "realtimeCalling", true);
@@ -167,11 +159,10 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: true,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
   });
-  test("upgrade admits sign-in from any device, off, and keeps the other choices", () => {
+  test.each([0, 1])("ignores a stored choice for sign-in from any device (%i)", (enabled) => {
     db.exec(`DROP TABLE lab_features;
       CREATE TABLE lab_features (
         id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling')),
@@ -179,10 +170,11 @@ describe("Omnesis Lab opt-ins", () => {
       ); INSERT INTO lab_features VALUES ('tasks', 1), ('watches', 0);`);
     const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-26-sign-in-anywhere-lab")!;
     migration.up(db);
-    expect(labOptIns(db)).toMatchObject({ tasks: true, watches: false, signInAnywhere: false });
-    setLabFlag(db, "signInAnywhere", true);
+    db.prepare("INSERT INTO lab_features VALUES ('signInAnywhere', ?)").run(enabled);
     migration.up(db);
-    expect(labOptIns(db)).toMatchObject({ tasks: true, watches: false, signInAnywhere: true });
+    expect(labOptIns(db)).toMatchObject({ tasks: true, watches: false });
+    expect(labOptIns(db)).not.toHaveProperty("signInAnywhere");
+    expect(labFlags(db)).not.toHaveProperty("signInAnywhere");
   });
   test("upgrade admits Image Understanding, off, and keeps the other choices", () => {
     db.exec(`DROP TABLE lab_features;
@@ -194,7 +186,6 @@ describe("Omnesis Lab opt-ins", () => {
     migration.up(db);
     expect(labOptIns(db)).toMatchObject({
       tasks: true,
-      signInAnywhere: true,
       imageUnderstanding: false,
     });
     setLabFlag(db, "imageUnderstanding", true);
@@ -312,7 +303,6 @@ describe("Omnesis Lab opt-ins", () => {
       ["watches", false],
       ["recordings", false],
       ["realtimeCalling", false],
-      ["signInAnywhere", false],
       ["imageUnderstanding", false],
     ]);
     for (const feature of state.features) {
@@ -357,35 +347,36 @@ describe("Lab HTTP boundary", () => {
     ).toBe(403);
     expect(labOptIns(db).tasks).toBe(false);
   });
-  test.each([
-    ["realtimeCalling", "Real-time calling"],
-    ["signInAnywhere", "Sign in from any device"],
-  ])("%s can be independently enabled and disabled through the Lab API", async (id, name) => {
-    const app = appFor();
-    for (const enabled of [true, false]) {
-      const response = await app.request(`/admin/lab/${id}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
-      expect(response.status).toBe(200);
-      const snapshot = await response.json();
-      expect(snapshot.features.find((feature: { id: string }) => feature.id === id)).toMatchObject({
-        name,
-        enabled,
-      });
-      expect(labFlags(db)).toEqual({
-        brain: false,
-        tasks: false,
-        watches: false,
-        recordings: false,
-        realtimeCalling: false,
-        signInAnywhere: false,
-        imageUnderstanding: false,
-        [id]: enabled,
-      });
-    }
-  });
+  test.each([["realtimeCalling", "Real-time calling"]])(
+    "%s can be independently enabled and disabled through the Lab API",
+    async (id, name) => {
+      const app = appFor();
+      for (const enabled of [true, false]) {
+        const response = await app.request(`/admin/lab/${id}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled }),
+        });
+        expect(response.status).toBe(200);
+        const snapshot = await response.json();
+        expect(
+          snapshot.features.find((feature: { id: string }) => feature.id === id),
+        ).toMatchObject({
+          name,
+          enabled,
+        });
+        expect(labFlags(db)).toEqual({
+          brain: false,
+          tasks: false,
+          watches: false,
+          recordings: false,
+          realtimeCalling: false,
+          imageUnderstanding: false,
+          [id]: enabled,
+        });
+      }
+    },
+  );
   test("strict validation rejects malformed writes and unknown features", async () => {
     const app = appFor();
     for (const body of [{ enabled: "yes" }, { enabled: true, extra: 1 }, {}])
@@ -420,7 +411,6 @@ describe("Lab HTTP boundary", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
-      signInAnywhere: false,
       imageUnderstanding: false,
     });
   });

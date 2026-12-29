@@ -7,6 +7,8 @@ import type Database from "better-sqlite3";
 export type { LabFeatureId } from "./catalog.js";
 import type { LabFeatureId } from "./catalog.js";
 export type LabFlags = Record<LabFeatureId, boolean>;
+/** Ids the table admits for features that are no longer experiments; nothing reads their rows. */
+type RetiredLabFeatureId = "sourceFilters" | "signInAnywhere";
 
 export function createLabTable(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS lab_features (
@@ -36,7 +38,7 @@ export function addImageUnderstandingLabFeature(db: Database.Database): void {
  * writable columns and dependent objects preserves schema another keyed
  * migration may already have installed. No table references lab_features.
  */
-function addLabFeatureId(db: Database.Database, id: LabFeatureId | "sourceFilters"): void {
+function addLabFeatureId(db: Database.Database, id: LabFeatureId | RetiredLabFeatureId): void {
   const table = db
     .prepare<[], { sql: string }>(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lab_features'",
@@ -110,7 +112,7 @@ export function addRecordingsLabFeature(db: Database.Database): void {
 /** Insert once: subsequent restarts must preserve explicit opt-outs. */
 export function initializeLabFlags(
   db: Database.Database,
-  flags: Partial<LabFlags & { sourceFilters: boolean }>,
+  flags: Partial<Record<LabFeatureId | RetiredLabFeatureId, boolean>>,
 ): void {
   const insert = db.prepare("INSERT OR IGNORE INTO lab_features (id, enabled) VALUES (?, ?)");
   db.transaction(() => {
@@ -131,7 +133,6 @@ export function labOptIns(db: Database.Database): LabFlags {
     watches: false,
     recordings: false,
     realtimeCalling: false,
-    signInAnywhere: false,
     imageUnderstanding: false,
   };
   for (const row of db
@@ -160,7 +161,6 @@ export function labFlags(db: Database.Database): LabFlags {
     watches: enabled && flags.watches,
     recordings: enabled && flags.recordings,
     realtimeCalling: enabled && flags.realtimeCalling,
-    signInAnywhere: enabled && flags.signInAnywhere,
     imageUnderstanding: enabled && flags.imageUnderstanding,
   };
 }
