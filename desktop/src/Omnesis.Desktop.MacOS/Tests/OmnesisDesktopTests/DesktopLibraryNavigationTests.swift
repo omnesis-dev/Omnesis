@@ -171,6 +171,60 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         XCTAssertEqual(navigator.path.count, 2)
     }
 
+    func testAPageAndTheOneThatOpenedItCloseTogether() {
+        let navigator = DesktopLibraryNavigator()
+        let shown = Binding<Bool>.constant(true)
+        let under = DesktopLibraryRoute.place(DesktopPlacePage(id: "a-source") { AnyView(EmptyView()) })
+        navigator.present(id: "setup", binding: shown) { AnyView(EmptyView()) }
+        XCTAssertFalse(navigator.closeWithOpener(id: "setup"), "Nothing on the path opened it")
+        navigator.path = [under]
+        navigator.present(id: "catalog", binding: shown) { AnyView(EmptyView()) }
+        navigator.present(id: "setup", binding: shown) { AnyView(EmptyView()) }
+        XCTAssertFalse(navigator.closeWithOpener(id: "another"))
+        XCTAssertEqual(navigator.path.count, 3)
+        XCTAssertTrue(navigator.closeWithOpener(id: "setup"))
+        XCTAssertEqual(navigator.path, [under])
+    }
+
+    private struct Remade: View {
+        @Bindable var selection: DesktopSourceCatalogSelection
+        let navigator: DesktopLibraryNavigator
+        var generation = 0
+
+        var body: some View {
+            DesktopLibraryStack(navigator: navigator) {
+                Text("Sources").desktopPage(item: $selection.chosen, key: selection.setupPage) { Text($0.descriptor.name) }
+                    .id(generation)
+            }
+        }
+    }
+
+    func testAPageThatIsDrawnAnewDoesNotOpenItsPageTwice() async throws {
+        let selection = DesktopSourceCatalogSelection()
+        let navigator = DesktopLibraryNavigator()
+        let store = DesktopStore.preview()
+        let host = NSHostingView(rootView: Remade(selection: selection, navigator: navigator).environment(store))
+        host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        watched = window
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let all = try JSONDecoder().decode([DesktopDescriptor].self, from: Data(SourceRenderFixtures.descriptorsJSON().utf8))
+        selection.chosen = try .init(descriptor: XCTUnwrap(all.first), added: [])
+        try await wait("the page") { navigator.path.count == 1 }
+        host.rootView = Remade(selection: selection, navigator: navigator, generation: 1).environment(store)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(navigator.path.count, 1)
+        XCTAssertNotNil(selection.chosen)
+        selection.chosen = nil
+        try await wait("the page to close") { navigator.path.isEmpty }
+    }
+
     func testBoundPagesAndDocumentsShareThePathAndRestoreBindingsOnBack() throws {
         let source = DesktopLibraryRoute.place(DesktopPlacePage(id: "a-source") { AnyView(EmptyView()) })
         let review = DesktopLibraryRoute.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil))

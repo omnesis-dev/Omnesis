@@ -111,14 +111,14 @@ struct DesktopSourcesView: View {
         } content: {
             content
         }
-        .desktopPage(item: $store.sourceCatalog) { selection in
+        .desktopPage(item: $store.sourceCatalog, key: "source-catalog") { selection in
             DesktopAddSourcePage(selection: selection, health: health, live: live).environment(store)
         }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
-        .desktopPage(item: $store.startingSource) { descriptor in
+        .desktopPage(item: $store.startingSource, key: "starting-source") { descriptor in
             if let api = store.api {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
             }
