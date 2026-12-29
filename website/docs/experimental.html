@@ -2093,7 +2093,9 @@
           decision model selects an immediate, hourly or six-hour maintenance tier; thresholds and
           delays are configurable under <code>brain.knowledge</code>. Related changes can share a
           batch. Disjoint project regions remain separate, while the root overview is refreshed as a
-          shared aggregate.
+          shared aggregate. When several updates arrive together, Brain reserves room for recently
+          changed pages alongside long-running priorities. A recent page edit can still describe an
+          older event.
         </p>
         <p>
           A short reply can settle a question on a page that never cited it. Before setting a

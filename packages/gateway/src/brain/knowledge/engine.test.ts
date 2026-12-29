@@ -35,6 +35,9 @@ import { createBriefsStorageTables } from "../storage/schema.js";
 import { claimDueCognitionRuns } from "../storage/run-queue.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { writerHandlers } from "../../scheduler/writer-handlers.js";
+import { createRootChangeIndex } from "./root-changes.js";
+import { rootHintScope, rootInputs } from "./root-inputs.js";
+import { recoverRootNavigation } from "./navigation-recovery.js";
 import { makeOutcomeAssessment, recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { installKnowledgeOwnerTriggers } from "./owner-triggers.js";
@@ -2699,6 +2702,208 @@ describe("knowledge coordinator", () => {
         now,
       );
     }
+    it.each([
+      "source removed",
+      "record removed",
+      "other stream",
+      "ancestor removed",
+      "source excluded",
+    ] as const)(
+      "omits passages still on disk when the parent is out of scope (%s)",
+      async (step) => {
+        source();
+        await wiki();
+        await wiki("digest", "wiki:project#claim:fact");
+        page("still-readable");
+        if (step === "source removed")
+          db.exec(
+            "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
+          );
+        if (step === "record removed" || step === "other stream") {
+          db.exec(`ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'sample';
+            ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'ref';
+            ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'blue';
+            CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT)`);
+          db.prepare("INSERT INTO removed_documents VALUES('sample','fictional','ref',?)").run(
+            step === "other stream" ? "red" : "blue",
+          );
+        }
+        if (step === "source excluded") settings = { ...settings, excludedSources: ["fictional"] };
+        if (step === "ancestor removed")
+          db.prepare(
+            "INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('project',?)",
+          ).run(now);
+        const view = rootInputs(db, 8, true, settings.excludedSources);
+        expect(view.map((node) => node.id).sort()).toEqual(
+          step === "other stream" ? ["digest", "project", "still-readable"] : ["still-readable"],
+        );
+        expect(view.every((hint) => !hint.orientationIncomplete)).toBe(true);
+      },
+    );
+    it("splits a burst across current pages and active tasks before importance fills the rest", () => {
+      history(48, "older material");
+      page("new-topic");
+      history(20, "new tasks", "loop");
+      db.prepare(
+        `INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,'1',? FROM knowledge_nodes WHERE kind='loop'`,
+      ).run(now);
+      const { statements, stop } = recordStatements(db);
+      const view = rootInputs(db, 16, true, []);
+      stop();
+      expect(view[0]).toMatchObject({ id: "new-topic", recentChange: true });
+      expect(view).toHaveLength(16);
+      expect(view.filter((n) => n.kind === "loop").length).toBeGreaterThan(0);
+      const plan = [...statements]
+        .filter(([s]) => s.includes("INDEXED BY knowledge_root_importance"))
+        .flatMap(([s, params]) => queryPlan(db, s, params));
+      expect(
+        plan.some((s) => s.includes("SEARCH") && s.includes("knowledge_root_importance")),
+      ).toBe(true);
+      expect(plan.some((s) => s.includes("TEMP B-TREE") || s.startsWith("SCAN "))).toBe(false);
+    });
+    it("keeps the most recent distinct publications across upgrade, repeated changes and erasure", () => {
+      db.exec("DROP TRIGGER knowledge_root_track; DROP TABLE knowledge_root_changes");
+      history(85, "background");
+      db.prepare(
+        `INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,'1',? FROM knowledge_nodes WHERE kind='wiki' ORDER BY rowid`,
+      ).run(now);
+      for (let i = 0; i < 80; i++)
+        db.prepare(
+          "INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES('node_changed','wiki-active-0','1',?)",
+        ).run(now);
+      createRootChangeIndex(db);
+      const recent = () =>
+        db
+          .prepare<[], { id: string }>(
+            "SELECT node_id AS id FROM knowledge_root_changes ORDER BY seq DESC",
+          )
+          .all()
+          .map((r) => r.id);
+      const before = recent();
+      expect(before).toHaveLength(64);
+      expect(before.slice(0, 2)).toEqual(["wiki-active-0", "wiki-active-84"]);
+      createRootChangeIndex(db);
+      expect(recent()).toEqual(before);
+      db.exec("DELETE FROM knowledge_changes");
+      for (let i = 0; i < 90; i++) page("tower-" + i);
+      page("tower-12", 1);
+      expect(recent()).toHaveLength(64);
+      expect(recent().slice(0, 2)).toEqual(["tower-12", "tower-89"]);
+      db.exec("DELETE FROM knowledge_nodes WHERE id='wiki-active-0' OR id='tower-12'");
+      expect(recent()).toHaveLength(63);
+      expect(recent()).not.toContain("tower-12");
+    });
+    it("keeps one fresh directory pointer ahead of a long list of historic titles", async () => {
+      const batch = await waiting();
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        {
+          ...item,
+          node: { ...item.node!, markdown: "A".repeat(10000) },
+          recoverableNavigation: {
+            candidates: Array.from({ length: 32 }, (_, i) => ({
+              id: "past-" + i,
+              title: "x".repeat(200),
+              revision: 1,
+            })),
+            incomplete: false,
+          },
+        },
+        4096,
+        true,
+      )!;
+      expect(compact.orientation?.map((n) => n.id)).toEqual(["kiln"]);
+      expect(compact.recoverableNavigation?.incomplete).toBe(true);
+      expect(JSON.stringify(compact).length).toBeLessThanOrEqual(4096);
+    });
+    it("discards a low relevance verdict when a page was published during the decision", async () => {
+      page("overview", 0, "root");
+      page("kiln");
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      const batch = batchFor("overview");
+      const judge = engine.deps.decisions.getDecision!()!;
+      const decide = judge.decide.bind(judge);
+      score = 0;
+      const observed = vi.spyOn(judge, "decide").mockImplementationOnce(async (...args) => {
+        const staleVerdict = await decide(...args);
+        page("published");
+        score = 1;
+        return staleVerdict;
+      });
+      const first = await engine.next(batch.id, batch.runId);
+      const view = first.continuation ? await engine.next(batch.id, batch.runId) : first;
+      expect(observed).toHaveBeenCalled();
+      expect(view.items[0]?.inputVersions).toMatchObject({ "orientation:published": 1 });
+    });
+
+    it("recovers prior navigation using today's scope even between a filter change and a page repair", async () => {
+      const sample = (revision: number, body: string) =>
+        saveKnowledgeNode(
+          db,
+          {
+            id: "overview",
+            kind: "root",
+            title: "Context",
+            markdown: body,
+            expectedRevision: revision,
+            inputVersions: {},
+          },
+          now,
+        );
+      source();
+      await wiki();
+      sample(0, "Old context. [A guide](wiki:project)");
+      sample(1, "Now without links.");
+      const recover = (denied: string[]) =>
+        recoverRootNavigation(db, "overview", 8, rootHintScope(db, true, denied));
+      expect(recover([])?.candidates.map((x) => x.id)).toEqual(["project"]);
+      expect(recover(["fictional"])).toBeUndefined();
+      db.exec(
+        "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
+      );
+      expect(recover([])).toBeUndefined();
+    });
+    it("clips title and body between full characters, including the last short pointer", async () => {
+      const batch = await waiting();
+      const longTitle = "p".repeat(119) + "🌾" + "w".repeat(78) + "🍃";
+      const longBody = "a".repeat(159) + "🌱" + "b".repeat(1038) + "🍃";
+      db.prepare("UPDATE knowledge_nodes SET title=?, plain_text=? WHERE id='kiln'").run(
+        longTitle,
+        longBody,
+      );
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        { ...item, node: { ...item.node!, markdown: "A".repeat(10000) } },
+        4096,
+        true,
+      )!;
+      for (const x of [item, compact]) {
+        expect(x.orientation![0]!.contentTruncated).toBe(true);
+        expect(JSON.stringify(x.orientation)).not.toMatch(/\\ud[89ab][a-f0-9]{2}/iu);
+      }
+    });
+    it("checks the byte budget before inspecting an original's later fields", async () => {
+      source();
+      await wiki();
+      page("still-read");
+      db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+      db.prepare("UPDATE documents SET content=?,metadata='invalid' WHERE id='input'").run(
+        "f".repeat(2 * 1024 * 1024),
+      );
+      expect(rootInputs(db, 16, true, [])).toMatchObject([
+        { id: "still-read", orientationIncomplete: true },
+      ]);
+    });
+    it("marks a partial summary even if only the cost limit prevented a complete view", () => {
+      history(128, "some text");
+      const hints = rootInputs(db, 256, true, []);
+      expect(hints).toHaveLength(64);
+      expect(hints.every((n) => n.orientationIncomplete)).toBe(true);
+    });
     async function waiting() {
       page("kiln");
       await engine.tick();
@@ -2715,6 +2920,168 @@ describe("knowledge coordinator", () => {
       db
         .prepare("SELECT tier,due_at FROM knowledge_work WHERE status='pending' AND reason='root'")
         .all();
+    it.each(["publication", "edit", "erasure"] as const)(
+      "refreshes both pointers and versions across the offer write (%s)",
+      async (step) => {
+        const batch = await waiting();
+        const offer = writeGate["knowledge.frontierOutcome"];
+        vi.spyOn(writeGate, "knowledge.frontierOutcome").mockImplementationOnce(async (...args) => {
+          const output = await offer(...args);
+          if (step === "publication") page("stage");
+          if (step === "edit") page("kiln", 1);
+          if (step === "erasure")
+            db.prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('kiln',?)").run(
+              now,
+            );
+          return output;
+        });
+        const view = await engine.next(batch.id, batch.runId);
+        const input = view.items[0]!;
+        if (step === "erasure") {
+          expect(JSON.stringify(view)).not.toContain("kiln");
+          return;
+        }
+        const ids = input.orientation!.map((row) => row.id);
+        const expected =
+          step === "edit"
+            ? { "orientation:kiln": 2 }
+            : { "orientation:kiln": 1, "orientation:stage": 1 };
+        expect(input.inputVersions).toMatchObject(expected);
+        expect(ids).toHaveLength(Object.keys(expected).length);
+        for (const row of input.orientation!)
+          expect(input.inputVersions["orientation:" + row.id]).toBe(row.meaningRevision);
+      },
+    );
+
+    it("lets one current low-ranked item through the smallest frontier and hides a task-linked observation", async () => {
+      const batch = await waiting();
+      settings.knowledge.maxFrontierNodes = 1;
+      settings.knowledge.maxFrontierChars = 4096;
+      history(48, "Old material");
+      page("stage");
+      const id = "notice-stage";
+      const item = createOpenLoop(
+        db,
+        {
+          id: "hidden-job",
+          createdByRun: "fixture",
+          title: "Task only",
+          confidence: 1,
+          importance: 1,
+        },
+        now,
+      );
+      createObservation(
+        db,
+        {
+          id,
+          createdByRun: "fixture",
+          summary: "An observation attached to a task.",
+          citations: [],
+        },
+        now,
+      );
+      db.prepare(
+        "INSERT OR IGNORE INTO observation_related_loops(observation_id,loop_id) VALUES(?,?)",
+      ).run(id, item.id);
+      convertKnowledgeOwner(db, "observation", id, now);
+      setLabFlag(db, "tasks", false);
+      const first = await engine.next(batch.id, batch.runId);
+      const view = first.continuation ? await engine.next(batch.id, batch.runId) : first;
+      expect(view.items[0]?.orientation?.map((row) => row.id)).toEqual(["stage"]);
+      expect(JSON.stringify(view).length).toBeLessThanOrEqual(4096);
+    });
+
+    function history(
+      count: number,
+      body: string,
+      kind: "wiki" | "loop" = "wiki",
+      state = "active",
+    ) {
+      const add =
+        db.prepare(`INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+      VALUES(?,?,'Old plan',?,?,1,1,'historical','current',json_object('importance',0.95,'activity',?), '{}',?,?)`);
+      for (let i = 0; i < count; i++)
+        add.run([kind, state, i].join("-"), kind, body, body, state, now - 1, now);
+    }
+
+    it.each(["long pages", "disabled tasks", "archived pages", "ordinary pages"] as const)(
+      "carries a publication and a later correction to the first review past %s",
+      async (crowd) => {
+        const batch = await waiting();
+        if (crowd === "disabled tasks") setLabFlag(db, "tasks", false);
+        history(
+          48,
+          crowd === "long pages" ? "Useful older material. ".repeat(100) : "Older material.",
+          crowd === "disabled tasks" ? "loop" : "wiki",
+          crowd === "archived pages" ? "historical" : "active",
+        );
+        page("workbench");
+        page("kiln", 1);
+        await engine.tick();
+        expect(queued()).toEqual([]);
+        expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+        const before = decisions;
+        score = 0;
+        const view = await engine.next(batch.id, batch.runId, { preflight: true });
+        const item = view.items[0]!;
+        expect(item).toMatchObject({ id: batch.root, maintenanceGoal: "root_orientation" });
+        expect(item.orientation).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: "workbench", meaningRevision: 1 }),
+            expect.objectContaining({
+              id: "kiln",
+              meaningRevision: 2,
+              plainText: "Workshop plan 2.",
+            }),
+          ]),
+        );
+        expect(item.inputVersions).toMatchObject({
+          "orientation:workbench": 1,
+          "orientation:kiln": 2,
+        });
+        expect(JSON.stringify(view).length).toBeLessThanOrEqual(
+          settings.knowledge.maxFrontierChars,
+        );
+        expect(item.orientation!.length).toBeLessThanOrEqual(settings.knowledge.maxFrontierNodes);
+        if (crowd === "archived pages" || crowd === "disabled tasks")
+          expect(item.orientation).toHaveLength(2);
+        expect(decisions).toBe(before);
+      },
+    );
+    it("keeps complete current handles even when the root needs a separate editing read", async () => {
+      const batch = await waiting();
+      page("workbench");
+      page("kiln", 1);
+      await engine.tick();
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        { ...item, node: { ...item.node!, markdown: "A".repeat(10000) } },
+        4096,
+        true,
+      )!;
+      expect(compact.inputVersionsOmitted).toBe(true);
+      expect(compact.orientation?.map((n) => n.id).sort()).toEqual(["kiln", "workbench"]);
+      expect(compact.fetchRequired?.kind).toBe("root");
+      expect(JSON.stringify(compact).length).toBeLessThanOrEqual(4096);
+    });
+
+    it("drops withdrawn, denied, and erased changes before showing the revised orientation", async () => {
+      const batch = await waiting();
+      for (const id of ["erased", "withdrawn", "still-visible"]) page(id);
+      db.prepare(
+        "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='withdrawn'",
+      ).run();
+      db.prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('erased',?)").run(
+        now,
+      );
+      const view = await engine.next(batch.id, batch.runId);
+      expect(view.items[0]!.orientation?.map((n) => n.id).sort()).toEqual([
+        "kiln",
+        "still-visible",
+      ]);
+      expect(JSON.stringify(view)).not.toMatch(/erased|withdrawn/u);
+    });
 
     it("refreshes the pending orientation with later publications and edits in one review", async () => {
       const batch = await waiting();

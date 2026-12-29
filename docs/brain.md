@@ -1594,6 +1594,27 @@ Publishing a new wiki schedules populated-root orientation at the configured
 `soon` delay; ordinary page edits use the routine delay. Multiple publications
 coalesce without moving an already scheduled refresh later.
 
+A review checks both the recent changes and the long-running priorities.
+The change journal normally drains before this review starts. Two small
+lists therefore keep the last 64 distinct wiki IDs and 64 other record IDs
+with the sequence and meaning revision of each change. The lists contain
+no prose. They follow publication order, including imports of older material.
+They do not establish when events happened. The first upgrade also reads
+pending changes. Deleting a node removes its entry.
+
+Up to half the available places, rounded up, go first to recent changes.
+Wiki pages and other records alternate. The remaining places go by importance
+and last update, with spare places available to either group. Each review
+considers at most 64 hints within `knowledge.maxFrontierNodes`, checks at most
+64 dependencies per candidate and 2,048 across the selection, and supplies
+one short passage per chosen item. Before checking revisions it limits
+individual originals to 1 MiB and distinct originals to 8 MiB together.
+The reader checks current scope, pending removals and dependent records.
+It marks a limited selection incomplete so the impact decision cannot
+silently dismiss it. A crowded offer preserves the pending claims first,
+then a current pointer ahead of historical links. The agent still needs
+its directory and evidence reads before changing the overview.
+
 ## Bootstrap and upgrade
 
 Source maintenance frontiers expose `completionRequirements.requiredPhases` for

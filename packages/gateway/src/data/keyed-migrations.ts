@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { createRootChangeIndex } from "../brain/knowledge/root-changes.js";
 import {
   createOrientationDeadlineIndex,
   createOrientationPageIndex,
@@ -570,6 +571,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Seek active scheduled and asserted dates before sampling owner highlights",
     invalidatesSourceCursors: false,
     up: createOrientationSlotIndex,
+  },
+  {
+    key: "2026-12-29-knowledge-root-changes",
+    description: "Keep recent changes visible when multiple updates share one overview review",
+    invalidatesSourceCursors: false,
+    up: createRootChangeIndex,
   },
 ];
 

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { originalVisibilityClause } from "./storage-source-fence.js";
+import { originalSizeSql, originalVisibilityClause } from "./storage-source-fence.js";
 import type { QualifiedKnowledgeSupport } from "./qualified-support.js";
 import type Database from "better-sqlite3";
 
@@ -14,26 +14,8 @@ const MAX_VIEW_BYTES = 512 * 1024;
 const MAX_VIEW_READS = 64;
 
 export function orientationSourceBudget(db: Database.Database, check: () => void) {
-  // Older, minimal stores can lack metadata, titles and source dates. Use
-  // only known columns. SQLite reads byte counts from the record header.
-  const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-      .all()
-      .map((r) => r.name),
-  );
-  if (!columns.has("content")) return () => false;
-  const size = [
-    "content",
-    "content_hash",
-    "title",
-    "metadata",
-    "source_created_at",
-    "source_updated_at",
-  ]
-    .filter((name) => columns.has(name))
-    .map((name) => `coalesce(octet_length(${name}),0)`)
-    .join("+");
+  const size = originalSizeSql(db);
+  if (!size) return () => false;
   // The overview can reach an original through other pages, bypassing the
   // brief's direct source shortlist. Check before charging or reading it.
   const lookup = db.prepare<[string], { bytes: number }>(

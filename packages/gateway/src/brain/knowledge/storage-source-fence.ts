@@ -21,6 +21,23 @@ export function originalVisibilityClause(db: Database.Database) {
     : "";
 }
 
+/** Sum fixed columns from the original's SQLite header. Alias documents to d. */
+export function originalSizeSql(db: Database.Database) {
+  // Older, minimal stores can lack metadata, titles and source dates. Use
+  // only known columns. SQLite reads byte counts from the record header.
+  const columns = new Set(
+    db
+      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+      .all()
+      .map((r) => r.name),
+  );
+  if (!columns.has("content")) return null;
+  return ["content", "content_hash", "title", "metadata", "source_created_at", "source_updated_at"]
+    .filter((name) => columns.has(name))
+    .map((name) => `coalesce(octet_length(d.${name}),0)`)
+    .join("+");
+}
+
 /**
  * How a cited document stands as knowledge evidence. Generated corpus mirrors
  * are never evidence; deleted documents and pending source removals are

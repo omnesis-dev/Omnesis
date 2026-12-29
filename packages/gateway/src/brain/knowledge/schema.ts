@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createRootChangeIndex } from "./root-changes.js";
 import { createKnowledgeCueIndex } from "./cue-index.js";
 import { migrateKnowledgeSourceRevisions } from "./source-revision.js";
 import { installKnowledgeReconciliationTriggers } from "./reconciliation.js";
@@ -183,4 +184,5 @@ export function createKnowledgeTables(db: Database.Database): void {
       DELETE FROM knowledge_outcome_assessments WHERE owner_id IN (SELECT owner_id FROM knowledge_outcome_assessment_sources WHERE document_id=OLD.id);
     END;`);
   installKnowledgeReconciliationTriggers(db);
+  createRootChangeIndex(db);
 }

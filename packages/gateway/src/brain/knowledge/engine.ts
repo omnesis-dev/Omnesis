@@ -6,6 +6,7 @@ import { taskDocumentHidden } from "../../lab/document-policy.js";
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { unreadablePendingClaimIds } from "./unreadable-support.js";
+import { rootHintScope, rootInputs, type OrientationHint } from "./root-inputs.js";
 import { knowledgeNodeView, type KnowledgeNodeView } from "./node-view.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { WIKI_CURATION_TASK, WIKI_LOG_CURATION_TASK } from "./wiki-authoring.js";
@@ -142,7 +143,7 @@ export interface KnowledgeFrontierView {
     };
     candidates?: ReturnType<typeof organizationCandidatesForSource>;
     node?: KnowledgeNodeView | null;
-    orientation?: ReturnType<KnowledgeService["list"]>;
+    orientation?: OrientationHint[];
     recoverableNavigation?: RecoverableNavigation;
     review?: boolean;
     /** Roots always reassess current orientation, even during claim-triggered repair. */
@@ -370,6 +371,7 @@ export class KnowledgeEngine {
     dependencies?: readonly KnowledgeDependency[],
   ) {
     const arrivals: string[] = [];
+    let orientation: OrientationHint[] | undefined;
     const versions: Record<string, string | number> = {};
     if (id.startsWith("source:")) {
       const source = this.source(id.slice(7));
@@ -436,9 +438,11 @@ export class KnowledgeEngine {
           }
       }
 
-      if (node.kind === "root")
-        for (const candidate of this.orientation())
+      if (node.kind === "root") {
+        orientation = this.orientation();
+        for (const candidate of orientation)
           versions[`orientation:${candidate.id}`] = candidate.meaningRevision;
+      }
       const blockers =
         node.kind === "loop" && Array.isArray(node.canonicalFields.blockedBy)
           ? node.canonicalFields.blockedBy
@@ -464,6 +468,7 @@ export class KnowledgeEngine {
     }
     return {
       isDiscoveryTarget: arrivals.length > 0,
+      orientation,
       arrivals,
       input: {
         nodeId: id,
@@ -481,32 +486,14 @@ export class KnowledgeEngine {
       .get();
     return root && this.orientation().some((node) => node.plainText.trim()) ? root.id : null;
   }
-  private orientation(): Array<
-    ReturnType<KnowledgeService["list"]>[number] & {
-      contentTruncated: boolean;
-      orientationIncomplete: boolean;
-    }
-  > {
-    const ids = this.deps.db
-      .prepare<[number], { id: string }>(
-        "SELECT id FROM knowledge_nodes WHERE kind!='root' ORDER BY COALESCE(json_extract(metadata_json,'$.importance'),0) DESC,updated_at DESC,id LIMIT ?",
-      )
-      .all(this.deps.getSettings().knowledge.maxFrontierNodes + 1);
-    const limit = this.deps.getSettings().knowledge.maxFrontierNodes;
-    return ids.slice(0, limit).flatMap(({ id }) => {
-      const node = this.deps.service.fetch(id);
-      if (!node) return [];
-      const { claims: _claims, ...summary } = node;
-      return [
-        {
-          ...summary,
-          contentTruncated: node.plainText.length > 1200,
-          orientationIncomplete: ids.length > limit,
-          markdown: node.plainText.slice(0, 1200),
-          plainText: node.plainText.slice(0, 1200),
-        },
-      ];
-    });
+  private orientation() {
+    const cfg = this.deps.getSettings();
+    return rootInputs(
+      this.deps.db,
+      cfg.knowledge.maxFrontierNodes,
+      this.deps.service.tasksEnabled(),
+      cfg.excludedSources,
+    );
   }
   diagnostics() {
     return {
@@ -763,6 +750,10 @@ export class KnowledgeEngine {
           progressed = true;
           continue;
         }
+        const rootMoved = () =>
+          current.orientation &&
+          this.frontier(item.nodeId, item.depth, batchId)?.inputFingerprint !==
+            item.inputFingerprint;
         const currentNode = item.nodeId.startsWith("source:")
           ? null
           : getKnowledgeNode(this.deps.db, item.nodeId);
@@ -835,7 +826,7 @@ export class KnowledgeEngine {
             .get(batchId, item.nodeId.startsWith("source:") ? item.nodeId.slice(7) : item.nodeId);
           // Only a selection in this exact readable snapshot bypasses the gate.
           const isDiscoveryTarget = current.isDiscoveryTarget;
-          const rootOrientation = node?.kind === "root" ? this.orientation() : undefined;
+          const rootOrientation = current.orientation;
           const isInitialRoot =
             !!rootOrientation &&
             !node!.plainText.trim() &&
@@ -926,7 +917,7 @@ export class KnowledgeEngine {
             : undefined;
           // Selection awaits the reader. Rebuild the input under a new
           // visibility policy before dispatching any decision request.
-          if (!scope.current()) {
+          if (!scope.current() || (judged && rootMoved())) {
             progressed = true;
             continue;
           }
@@ -953,7 +944,7 @@ export class KnowledgeEngine {
               );
           // A policy change during judgement can reveal a target without
           // changing either the incoming source or the published page cues.
-          if (judged && !scope.current()) {
+          if (judged && (!scope.current() || rootMoved())) {
             progressed = true;
             continue;
           }
@@ -1094,6 +1085,16 @@ export class KnowledgeEngine {
           excerpt || !pendingClaimIds.length
             ? []
             : this.reconciliationHints(batchId, item.nodeId, item.inputVersions, pendingClaimIds);
+        // The outcome and claim exemptions above crossed writer turns.
+        // Never pair a freshly rendered directory with the earlier version
+        // map. An erasure must also remove its id from the offer itself.
+        const rootRead = current.orientation
+          ? this.readFrontier(item.nodeId, item.depth, batchId)
+          : undefined;
+        if (current.orientation && rootRead?.input.inputFingerprint !== item.inputFingerprint) {
+          progressed = true;
+          continue;
+        }
         const candidate: KnowledgeFrontierView["items"][number] = {
           id: item.nodeId,
           pendingClaimIds,
@@ -1120,8 +1121,8 @@ export class KnowledgeEngine {
                 ),
               }
             : { node: this.nodeView(item.nodeId) }),
-          ...(this.roots().has(item.nodeId)
-            ? { orientation: this.orientation(), maintenanceGoal: "root_orientation" as const }
+          ...(rootRead?.orientation
+            ? { orientation: rootRead.orientation, maintenanceGoal: "root_orientation" as const }
             : {}),
           review: !!this.deps.db
             .prepare(
@@ -1140,6 +1141,11 @@ export class KnowledgeEngine {
             this.deps.db,
             item.nodeId,
             cfg.maxFrontierNodes,
+            rootHintScope(
+              this.deps.db,
+              this.deps.service.tasksEnabled(),
+              this.deps.getSettings().excludedSources,
+            ),
           );
           if (candidate.recoverableNavigation)
             candidate.maintenanceTask = ROOT_NAVIGATION_RECOVERY_TASK;

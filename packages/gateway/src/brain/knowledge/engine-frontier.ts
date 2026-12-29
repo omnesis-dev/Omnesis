@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { hintText } from "./root-inputs.js";
 import type { KnowledgeFrontierView } from "./engine.js";
 // Eight complete reads plus individual settlements leave room for synthesis and repair
 // within the background tool budget. This caps presentation, not batch membership.
@@ -161,8 +162,8 @@ export function fitKnowledgeFrontierItem(
     ...(item.recoverableNavigation
       ? {
           recoverableNavigation: {
-            ...item.recoverableNavigation,
-            candidates: [...item.recoverableNavigation.candidates],
+            incomplete: true,
+            candidates: [],
           },
         }
       : {}),
@@ -189,14 +190,52 @@ export function fitKnowledgeFrontierItem(
   // even these leads, the source and pending claim ids take precedence.
   if (compact.possibleReplies && JSON.stringify(compact).length > remaining)
     delete compact.possibleReplies;
-  while (
-    compact.recoverableNavigation?.candidates.length &&
-    JSON.stringify(compact).length > remaining
-  ) {
-    compact.recoverableNavigation.candidates.pop();
-    compact.recoverableNavigation.incomplete = true;
+  const fitted = fitPending(compact, remaining);
+  if (!fitted) return null;
+  // Pending claim IDs come first. Reserve the next place for a current
+  // pointer, then admit prior links before filling with more changes.
+  const past = item.recoverableNavigation;
+  const limited = { ...fitted, orientation: [] as NonNullable<Item["orientation"]> };
+  let left = remaining - JSON.stringify(limited).length;
+  const short = (hint: NonNullable<Item["orientation"]>[number]) => ({
+    ...hint,
+    title: hintText(hint.title, 120),
+    plainText: hintText(hint.plainText, 160),
+    contentTruncated:
+      hint.contentTruncated || hint.title.length > 120 || hint.plainText.length > 160,
+    orientationIncomplete: true,
+  });
+  const hints = (item.orientation ?? []).map(short);
+  const add = (row: (typeof hints)[number]) => {
+    const cost = JSON.stringify(row).length + Number(limited.orientation.length > 0);
+    if (cost > left) return false;
+    limited.orientation.push(row);
+    left -= cost;
+    return true;
+  };
+  const firstHint = hints.findIndex(add);
+  if (firstHint < 0) left = remaining - JSON.stringify(fitted).length;
+  if (past && fitted.recoverableNavigation) {
+    for (const row of past.candidates) {
+      const cost =
+        JSON.stringify(row).length + Number(fitted.recoverableNavigation.candidates.length > 0);
+      if (cost > left) break;
+      fitted.recoverableNavigation.candidates.push(row);
+      left -= cost;
+    }
+    // "false" needs one character more than "true".
+    if (
+      !past.incomplete &&
+      left > 0 &&
+      fitted.recoverableNavigation.candidates.length === past.candidates.length
+    ) {
+      fitted.recoverableNavigation.incomplete = false;
+      left--;
+    }
   }
-  return fitPending(compact, remaining);
+  if (firstHint < 0) return fitted;
+  for (const hint of hints.slice(firstHint + 1)) add(hint);
+  return limited;
 }
 
 /** Decision debt stays durable when only a bounded prefix can be presented. */
