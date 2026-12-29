@@ -19,6 +19,7 @@
       "lib/cloud-inference.js",
       "lib/decision-models.js",
       "lib/image-search.js",
+      "lib/model-pending.js",
       "lib/model-format.js",
       "components/backend-option-card.js",
       "components/capability-icon.js",

@@ -86,6 +86,19 @@ describe("TranscribeService", () => {
     expect(await svc.transcribe(enc("hi"), "audio/ogg")).toBeNull();
   });
 
+  test("counts the clips of sources until each is answered, and nothing else", async () => {
+    const svc = new TranscribeService({ resolveAssignment: () => disabled });
+    const stopped = AbortSignal.abort();
+    const work = [
+      svc.transcribeOutcome(enc("a"), "audio/ogg", { fromSource: true }),
+      svc.transcribeOutcome(enc("b"), "audio/ogg", { fromSource: true, signal: stopped }),
+      svc.transcribeOutcome(enc("c"), "audio/ogg"),
+    ];
+    expect(svc.sourceClipsInHand()).toBe(2);
+    await Promise.all(work);
+    expect(svc.sourceClipsInHand()).toBe(0);
+  });
+
   test("an http assignment transcribes through its backend", async () => {
     const svc = new TranscribeService({
       resolveAssignment: () => httpAssignment,

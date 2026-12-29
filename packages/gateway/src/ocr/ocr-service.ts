@@ -176,6 +176,7 @@ export class OcrService {
   /** Backend-call semaphore: in-flight recognitions and parked waiters. */
   private active = 0;
   private waiters: Array<() => void> = [];
+  private inHand = 0;
 
   constructor(opts: { resolveAssignment: () => ResolvedAssignment; deps?: OcrServiceDeps }) {
     this.resolveAssignment = opts.resolveAssignment;
@@ -211,6 +212,11 @@ export class OcrService {
     } finally {
       this.loading = null;
     }
+  }
+
+  /** Files whose caller is waiting for their text, queued or being read. */
+  filesInHand(): number {
+    return this.inHand;
   }
 
   /**
@@ -250,11 +256,14 @@ export class OcrService {
       resolved.kind === "local"
         ? this.serialize(() => this.runRecognize(resolved, image, mimeType, call))
         : this.runRecognize(resolved, image, mimeType, call);
+    this.inHand++;
     try {
       return await untilAborted(work, signal);
     } catch (err) {
       if (deadline.aborted) throw new OcrTimeoutError(timeoutMs);
       throw err;
+    } finally {
+      this.inHand--;
     }
   }
 

@@ -157,7 +157,7 @@ export const picturesJourneys: readonly Journey[] = [
       await stage.read(/^Your pictures are found by their text only$/u);
       await stage.click(model);
       await stage.click(question, { part: "confirm" });
-      await stage.read(/^0 of 3 pictures searchable$/u);
+      await stage.read(/^3 pictures waiting$/u);
       await stage.picture("reading");
       await holdEmbedding(false);
       await stage.read(/^3 pictures searchable$/u);
@@ -179,7 +179,7 @@ export const picturesJourneys: readonly Journey[] = [
       await stage.read(/^Describe the 3 existing pictures too$/u);
       await stage.picture("question");
       await stage.click("image-descriptions-use");
-      await stage.read(/^1 of 3 pictures described$/u);
+      await stage.read(/^2 pictures waiting$/u);
       await stage.picture("describing");
       await describe();
       await stage.read(/The model could not describe 1 picture\./u, GIVING_UP_MS);
@@ -198,7 +198,7 @@ export const picturesJourneys: readonly Journey[] = [
       await stage.read(/^3 pictures described$/u);
       await stage.click("image-descriptions-again");
       await stage.click(question, { part: "confirm" });
-      await stage.read(/^Describing again: 1 of 3 done$/u);
+      await stage.read(/^2 pictures waiting$/u);
       await stage.read(
         /Each picture keeps its earlier description until the new one is written\./u,
       );

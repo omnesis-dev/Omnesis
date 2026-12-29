@@ -108,6 +108,11 @@ struct DesktopImageSearchSection: View {
         }
     }
 
+    /// The pictures waiting for the model, when there are any.
+    private var waiting: ModelPending? {
+        model.pending.pending(DesktopImageSearch.role).flatMap { $0.hasWork ? $0 : nil }
+    }
+
     @ViewBuilder
     private func state(_ search: DesktopImageSearch) -> some View {
         switch search.status.state {
@@ -123,25 +128,27 @@ struct DesktopImageSearchSection: View {
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("image-search-guide")
             }
             .accessibilityIdentifier("image-search-state")
+            if let waiting { DesktopModelPendingCard(pending: waiting) }
         case .unavailable:
-            DesktopStatusCard(
-                kind: .attention,
-                title: "Pictures can’t be found by what they show right now",
-                message: search.status.reason ?? "The chosen model isn’t responding."
-            )
-            .accessibilityIdentifier("image-search-state")
+            let title = "Pictures can’t be found by what they show right now"
+            let reason = search.status.reason ?? "The chosen model isn’t responding."
+            if let waiting {
+                DesktopModelPendingCard(pending: waiting, problem: (title, reason))
+            } else {
+                DesktopStatusCard(kind: .attention, title: title, message: reason).accessibilityIdentifier("image-search-state")
+            }
         case .indexing, .ready:
             let indexing = search.status.state == .indexing
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                DesktopStatusCard(kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes) {
-                    Button("Read All Pictures Again") { confirmAgain = true }
-                        .buttonStyle(DesktopButtonStyle()).disabled(working != nil)
-                        .accessibilityIdentifier("image-search-reembed")
-                }
-                .accessibilityIdentifier("image-search-state")
-                if indexing, search.status.images > 0 {
-                    ProgressView(value: Double(min(search.status.embedded, search.status.images)), total: Double(search.status.images))
-                        .accessibilityLabel(search.progress ?? "")
+                if let waiting {
+                    DesktopModelPendingCard(pending: waiting, notes: search.notes) { again }
+                } else {
+                    DesktopStatusCard(kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes) { again }
+                        .accessibilityIdentifier("image-search-state")
+                    if indexing, search.status.images > 0 {
+                        ProgressView(value: Double(min(search.status.embedded, search.status.images)), total: Double(search.status.images))
+                            .accessibilityLabel(search.progress ?? "")
+                    }
                 }
             }
             .confirmationDialog("Read all pictures again?", isPresented: $confirmAgain, titleVisibility: .visible) {
@@ -154,6 +161,12 @@ struct DesktopImageSearchSection: View {
                     + "they show. Text search is unaffected." + (search.status.recipient == nil ? "" : " " + PictureCopy.paidPerPicture))
             }
         }
+    }
+
+    private var again: some View {
+        Button("Read All Pictures Again") { confirmAgain = true }
+            .buttonStyle(DesktopButtonStyle()).disabled(working != nil)
+            .accessibilityIdentifier("image-search-reembed")
     }
 
     private func copies(_ search: DesktopImageSearch) -> some View {

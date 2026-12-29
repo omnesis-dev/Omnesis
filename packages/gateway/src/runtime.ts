@@ -3621,6 +3621,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    resolveModel: (role) => {
+      const model = inferenceRegistry.resolve(role);
+      return role === "transcriber"
+        ? withTranscriberReadiness(model, transcribeService.readiness())
+        : model;
+    },
     getNativeRuntimes: () => appleRuntimes(),
     getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>

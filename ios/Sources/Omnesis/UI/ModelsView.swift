@@ -9,6 +9,12 @@ private struct ModelsPollingLifetime: Hashable {
     let client: ObjectIdentifier?
 }
 
+private struct ModelPendingLifetime: Hashable {
+    let active: Bool
+    let client: ObjectIdentifier?
+    let supported: Bool
+}
+
 /// Settings → Models, with what the portal's Models tab does
 /// (`packages/gateway/portal/js/views/models.js`). One row per capability says
 /// which model serves it and whether it works, and opens what configures it:
@@ -30,6 +36,7 @@ struct ModelsView: View {
     @State private var loadError: Error?
     @State private var overviewRefreshGate = ModelOverviewRefreshGate()
     @State private var pictureWork: PictureWork?
+    @State private var pendingFeed = ModelPendingFeed()
 
     /// Preview-only flag: when true, `.task` never reaches the gateway, so a
     /// seeded snapshot renders deterministically. Always false in production.
@@ -80,6 +87,26 @@ struct ModelsView: View {
                     refresh: { await refreshOverview() }
                 )
             }
+            .task(id: ModelPendingLifetime(
+                active: scenePhase == .active,
+                client: store.admin.map(ObjectIdentifier.init),
+                supported: store.statusSnapshot?.capabilities.supportsModelPending == true
+            )) {
+                guard !isPreview, scenePhase == .active else { return }
+                let client = store.admin
+                await pendingFeed.follow(
+                    source: client.map(ObjectIdentifier.init),
+                    capabilities: store.statusSnapshot?.capabilities
+                ) { try await client?.modelPending() ?? [] }
+            }
+            .task(id: pictureStates) { await pendingFeed.note(pictureStates) }
+    }
+
+    private var pictureStates: ModelPendingFeed.PictureStates {
+        ModelPendingFeed.PictureStates(
+            search: store.statusSnapshot?.imageSearch,
+            descriptions: pictureWork?.descriptions ?? store.statusSnapshot?.imageCaptions
+        )
     }
 
     @ViewBuilder
@@ -103,6 +130,7 @@ struct ModelsView: View {
                 imageSearch: store.statusSnapshot?.imageSearch,
                 imageDescriptions: store.statusSnapshot?.imageCaptions,
                 pictureWork: pictureWork,
+                pending: pendingFeed.roles,
                 onAssign: { try await assign(role: $0, option: $1, describesExisting: $2) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
@@ -146,6 +174,7 @@ struct ModelsView: View {
         }
         await load()
         await store.refreshGatewayStats()
+        await pendingFeed.refresh()
         return "\(option.label) assigned."
     }
 
@@ -155,6 +184,7 @@ struct ModelsView: View {
         try await client.assignCapability(role: role, assignment: nil)
         await load()
         await store.refreshGatewayStats()
+        await pendingFeed.refresh()
         return "Cleared."
     }
 

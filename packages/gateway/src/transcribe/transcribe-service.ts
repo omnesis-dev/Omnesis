@@ -80,6 +80,8 @@ export interface TranscribeOptions {
   priority?: TranscriptionPriority;
   /** Ask the backend for timed segments (see `TranscribeCapability`). */
   segments?: boolean;
+  /** A clip a source sent, whose own queue only its collector knows. */
+  fromSource?: boolean;
 }
 
 export type TranscriptionPriority = "interactive" | "background";
@@ -249,6 +251,7 @@ export class TranscribeService {
     background: [],
   };
   private running = false;
+  private sourceClips = 0;
   /** Result of probing the assigned transcription runtime; null until the probe settles. */
   private runtime: TranscriberReadiness | null = null;
   /** Which runtime `runtime` describes: Whisper, a native runtime, or the HTTP decoder. */
@@ -410,6 +413,11 @@ export class TranscribeService {
     void this.probing.catch(() => {});
   }
 
+  /** Clips sources have sent and are waiting for, the one being transcribed included. */
+  sourceClipsInHand(): number {
+    return this.sourceClips;
+  }
+
   /** Best-effort transcription for callers that own their retry policy. */
   async transcribe(
     audio: Uint8Array,
@@ -435,7 +443,9 @@ export class TranscribeService {
     // capability (kills its worker subprocess); doing that resolution inside the
     // fence guarantees no earlier-queued transcription is still running on the
     // old worker when it's torn down.
-    return this.serialize(requestOpts?.priority ?? "interactive", async () => {
+    const fromSource = opts?.fromSource ? 1 : 0;
+    this.sourceClips += fromSource;
+    return this.serialize<TranscriptionOutcome>(requestOpts.priority ?? "interactive", async () => {
       // A caller that gave up while this waited in the queue gets nothing from
       // running it; skipping it keeps the transcriber free for work someone
       // still wants.
@@ -510,6 +520,8 @@ export class TranscribeService {
         );
         return { kind: "failed" };
       }
+    }).finally(() => {
+      this.sourceClips -= fromSource;
     });
   }
 

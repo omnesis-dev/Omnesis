@@ -2060,6 +2060,8 @@ export const setBriefItemReaction = (conversationId, day, observationId, body) =
 // --- Model management ---
 
 export const getModelsOverview = () => request("GET", "/admin/models");
+/** The work waiting for each model that enriches the library. */
+export const getModelsPending = () => request("GET", "/admin/models/pending");
 /** Image search: its state, how much is embedded, and the kept copies by source. */
 export const getImageSearch = () => request("GET", "/admin/image-search");
 /** Forget what the image model made of every kept copy and embed them all again. */

@@ -694,3 +694,52 @@ data class ModelHealthWarning(
     val category: String,
     val message: String,
 )
+
+/** `GET /admin/models/pending`: the work waiting for each model that enriches data. */
+@Serializable
+data class ModelPendingReport(
+    @Serializable(with = LenientModelPendingListSerializer::class)
+    val roles: List<ModelPending> = emptyList(),
+)
+
+/** One model role's waiting work. The gateway leaves out a role it does nothing for. */
+@Serializable
+data class ModelPending(
+    val role: String,
+    /** How many [unit]s wait. */
+    val pending: Int,
+    /** `off` (no model chosen), `idle`, `working` or `paused`; see [phase]. */
+    val state: String = "",
+    /** What is counted: `document`, `picture`, `recording` or `file`; see [counted]. */
+    val unit: String = "",
+    /** How many there are in all, waiting or done. Absent where the gateway cannot know. */
+    val total: Int? = null,
+) {
+    enum class Phase { OFF, IDLE, WORKING, PAUSED }
+
+    enum class Counted { DOCUMENT, PICTURE, RECORDING, FILE, ITEM }
+
+    /** Work under way or held up needs something waiting; without it, and in a state this build does not know, the role is idle. */
+    val phase: Phase
+        get() = when {
+            state == "off" -> Phase.OFF
+            state == "working" && pending > 0 -> Phase.WORKING
+            state == "paused" && pending > 0 -> Phase.PAUSED
+            else -> Phase.IDLE
+        }
+
+    val counted: Counted
+        get() = when (unit) {
+            "document" -> Counted.DOCUMENT
+            "picture" -> Counted.PICTURE
+            "recording" -> Counted.RECORDING
+            "file" -> Counted.FILE
+            else -> Counted.ITEM
+        }
+
+    /** Of [total], how many no longer wait; null without a total. */
+    val done: Int?
+        get() = total?.takeIf { it > 0 }?.let { (it - pending.coerceAtLeast(0)).coerceAtLeast(0) }
+}
+
+object LenientModelPendingListSerializer : LenientListSerializer<ModelPending>(ModelPending.serializer())

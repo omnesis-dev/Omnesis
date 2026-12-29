@@ -20,6 +20,7 @@ import { CAPTION_ROLE, descriptionProgress } from "./ai-descriptions.js";
 import { IMAGE_ROLE, imageProgress } from "./ai-images.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
+import { waitingLine } from "./ai-pending.js";
 import { InstructionsScreen } from "./instructions.js";
 import { Panel, unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
@@ -35,11 +36,17 @@ export class AiPanel extends Panel {
   readonly #ai: AiSettings;
   readonly #work = this.adopt(new Work());
 
-  constructor(app: App, ai: AiSettings) {
+  /** `visible`: whether this tab is in front. */
+  constructor(app: App, ai: AiSettings, visible: () => boolean) {
     super();
     this.#app = app;
     this.#ai = ai;
     this.own(ai.subscribe(() => this.changed()));
+    this.own(ai.pending.follow(visible));
+  }
+
+  override shown(): void {
+    void this.#ai.pending.load();
   }
 
   render(): Children {
@@ -164,6 +171,8 @@ export class AiPanel extends Panel {
       name: `model-capability-${capability.role}`,
       title: words.title,
       subtitle:
+        // How far a model’s own setup is matters more than what waits for it.
+        (!settingUp && waitingLine(this.#app, this.#ai.pending.of(capability.role))) ||
         (capability.role === IMAGE_ROLE && imageProgress(this.#app, this.#ai.images.state)) ||
         (capability.role === CAPTION_ROLE &&
           descriptionProgress(this.#app, this.#ai.descriptions.state)) ||

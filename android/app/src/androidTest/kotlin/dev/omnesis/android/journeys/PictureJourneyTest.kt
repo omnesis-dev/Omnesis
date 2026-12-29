@@ -62,11 +62,12 @@ class PictureJourneyTest : JourneyTest() {
         shows("Send small copies of your pictures to ${stage.recipient}?")
         inDialog("Cancel")
         goes("Send small copies of your pictures to")
-        assertFalse("a cancelled model is in use", onScreen(hasText("0 of 3 pictures searchable", substring = true)))
+        assertFalse("a cancelled model is in use", onScreen(hasText("0 of 3 done")))
 
         tapNode(useTyped)
         inDialog("Send copies and use")
-        shows("0 of 3 pictures searchable")
+        showsAll("3 pictures waiting")
+        shows("0 of 3 done")
         stage.holdEmbedding(false)
         showsAll("3 pictures searchable on your gateway, from all sources")
     }
@@ -81,7 +82,8 @@ class PictureJourneyTest : JourneyTest() {
         waitFor(hasTestTag("models.imageCaptions.existing") and isOn(), "the pictures already kept are left out unless asked for")
         inDialog("Use this model")
 
-        shows("1 of 3 pictures described")
+        showsAll("2 pictures waiting")
+        shows("1 of 3 done")
         stage.describe()
         shows("The model could not describe 1 picture.", timeoutMs = 60_000)
         showsAll("2 pictures described")
@@ -94,10 +96,11 @@ class PictureJourneyTest : JourneyTest() {
         shows("Describe all pictures again?")
         inDialog("Cancel")
         goes("Describe all pictures again?")
-        assertFalse("Cancel described everything again", onScreen(hasText("Describing again", substring = true)))
+        assertFalse("Cancel described everything again", onScreen(hasText("pictures waiting", substring = true)))
         tapNode(hasText("Describe all again"))
         inDialog("Describe again")
-        shows("Describing again: 1 of 3 done")
+        showsAll("2 pictures waiting")
+        shows("1 of 3 done")
         shows("Each picture keeps its earlier description until the new one is written.")
         stage.describe()
         showsAll("3 pictures described")
@@ -224,7 +227,7 @@ class PictureJourneyTest : JourneyTest() {
     private fun shows(text: String, timeoutMs: Long = STEP_TIMEOUT_MS) =
         waitFor(hasText(text, substring = true), "“$text” never appeared", timeoutMs)
 
-    /** The headline once nothing is left to do: "3 pictures described", never "1 of 3 pictures described". */
+    /** The whole headline: "3 pictures waiting", never "3 pictures waiting for a model". */
     private fun showsAll(headline: String) = waitFor(hasText(headline), "“$headline” never appeared", STEP_TIMEOUT_MS)
 
     private fun goes(text: String) =

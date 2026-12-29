@@ -70,6 +70,14 @@ describe("OcrService", () => {
     expect(await svc.recognize(enc("x"), "image/png")).toBeNull();
   });
 
+  test("a file is in hand until its caller has an answer", async () => {
+    const svc = new OcrService({ resolveAssignment: () => disabled });
+    const reads = [svc.recognize(enc("a"), "image/png"), svc.recognize(enc("b"), "image/png")];
+    expect(svc.filesInHand()).toBe(2);
+    await Promise.all(reads);
+    expect(svc.filesInHand()).toBe(0);
+  });
+
   test("OCR is not wired to Anthropic", async () => {
     const svc = new OcrService({
       resolveAssignment: () => ({

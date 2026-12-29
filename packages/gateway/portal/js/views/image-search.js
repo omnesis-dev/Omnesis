@@ -13,6 +13,8 @@ import { sourceAccountLabel, sourceFullLabel, sourceIcon, sourceLabel } from "..
 import { imageSearchProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
 import { formatByteSize, formatNumber } from "../lib/locale-format.js";
+import { isWaiting } from "../lib/model-pending.js";
+import { ModelProgressBar, WaitingWork } from "./model-pending.js";
 import { OlderPictures } from "./older-pictures.js";
 
 const SETUP_DOCS_URL = "https://omnesis.dev/docs/experimental#image-search";
@@ -36,35 +38,31 @@ function Explanation() {
   </div>`;
 }
 
-function ProgressBar({ status }) {
-  const percent = status.images > 0 ? Math.min(100, (status.embedded / status.images) * 100) : 0;
-  return html`<div
-    class="image-search-bar"
-    role="progressbar"
-    aria-label=${t("settings.models.image.title")}
-    aria-valuemin="0"
-    aria-valuemax=${status.images}
-    aria-valuenow=${status.embedded}
-  ><span style=${`width: ${percent}%`}></span></div>`;
-}
-
-/** The state of the assigned model: its progress, or why it cannot run. */
-function Status({ status, assignmentReason, busy, onReembed }) {
+/**
+ * The state of the assigned model: the work waiting for it (`pending`) or its
+ * progress, and why it cannot run.
+ */
+function Status({ status, pending, assignmentReason, busy, onReembed }) {
   const { state } = status;
   if (state === "unavailable") {
     // The card above already gives the assignment's own reason.
-    return status.reason && status.reason !== assignmentReason
-      ? html`<div class="cap-detail-warn" role="status">${status.reason}</div>`
-      : null;
+    const reason = status.reason && status.reason !== assignmentReason ? status.reason : null;
+    return html`
+      ${reason ? html`<div class="cap-detail-warn" role="status">${reason}</div>` : null}
+      ${isWaiting(pending) ? html`<div class="image-search-status"><${WaitingWork} entry=${pending} title=${t("settings.models.image.title")} /></div>` : null}
+    `;
   }
+  const reembed = status.images > 0
+    ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onReembed}>${t("settings.models.image.reembed")}</button>`
+    : null;
   return html`<div class="image-search-status">
-    <div class="image-search-line">
-      <strong role="status">${imageSearchProgressText(status)}</strong>
-      ${status.images > 0
-        ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onReembed}>${t("settings.models.image.reembed")}</button>`
-        : null}
-    </div>
-    ${state === "indexing" ? html`<${ProgressBar} status=${status} />` : null}
+    ${isWaiting(pending)
+      ? html`<${WaitingWork} entry=${pending} title=${t("settings.models.image.title")}>${reembed}<//>`
+      : html`<div class="image-search-line">
+            <strong role="status">${imageSearchProgressText(status)}</strong>
+            ${reembed}
+          </div>
+          ${state === "indexing" ? html`<${ModelProgressBar} label=${t("settings.models.image.title")} done=${status.embedded} total=${status.images} />` : null}`}
     ${status.servingPrevious ? html`<p>${t("settings.models.image.servingPrevious")}</p>` : null}
     ${status.failed > 0 ? html`<p>${t("settings.models.image.failed", { count: status.failed, images: formatNumber(status.failed) })}</p>` : null}
     ${status.remote ? html`<p>${t("settings.models.image.remoteNote", { recipient: status.recipient ?? status.model, model: status.model })}</p>` : null}
@@ -124,7 +122,7 @@ function usePushedSources() {
  * `keepsDescriptions` says the gateway writes descriptions, which outlive the
  * copies they came from; `describes` that a model is chosen for them.
  */
-export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false, describes = false, imageCaptions = null }) {
+export function ImageSearchSection({ imageSearch, pending = null, assignmentReason = null, keepsDescriptions = false, describes = false, imageCaptions = null }) {
   const { status, failed, refresh } = imageSearch;
   const [asking, setAsking] = useState(null); // null | { kind: "reembed" } | { kind: "delete", source }
   const [busy, setBusy] = useState(false);
@@ -169,7 +167,7 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null, keeps
   return html`<div class="image-search" ref=${page} tabindex="-1">
     ${status.state === "off"
       ? html`<${Explanation} />`
-      : html`<${Status} status=${status} assignmentReason=${assignmentReason} busy=${busy} onReembed=${() => setAsking({ kind: "reembed" })} />`}
+      : html`<${Status} status=${status} pending=${pending} assignmentReason=${assignmentReason} busy=${busy} onReembed=${() => setAsking({ kind: "reembed" })} />`}
     ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
     <${Copies} status=${status} busy=${busy} headingRef=${copiesHeading} onDelete=${(source) => setAsking({ kind: "delete", source })} />
     <${OlderPictures} imageSearch=${imageSearch} imageCaptions=${imageCaptions?.status} modelChosen=${status.state !== "off" || describes} />

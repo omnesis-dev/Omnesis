@@ -185,6 +185,10 @@ data class StatusSnapshot(
     val sourceSettings: Boolean
         get() = speaks(SOURCE_SETTINGS, SOURCE_SETTINGS_VERSION)
 
+    /** The gateway counts the work waiting for each model (`GET /admin/models/pending`). An older one lacks the route. */
+    val modelPending: Boolean
+        get() = speaks("modelPending", 1)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false

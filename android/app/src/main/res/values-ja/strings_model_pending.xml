@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- How much work waits for each model that enriches data. -->
+<resources>
+    <plurals name="model_pending_documents">
+        <item quantity="other">%1$s件のドキュメントが処理待ち</item>
+    </plurals>
+    <plurals name="model_pending_pictures">
+        <item quantity="other">%1$s枚の画像が処理待ち</item>
+    </plurals>
+    <plurals name="model_pending_recordings">
+        <item quantity="other">%1$s件の録音が処理待ち</item>
+    </plurals>
+    <plurals name="model_pending_files">
+        <item quantity="other">%1$s件のファイルが処理待ち</item>
+    </plurals>
+    <plurals name="model_pending_items">
+        <item quantity="other">%1$s件の項目が処理待ち</item>
+    </plurals>
+    <plurals name="model_pending_documents_no_model">
+        <item quantity="other">%1$s件のドキュメントがモデルを待っています</item>
+    </plurals>
+    <plurals name="model_pending_pictures_no_model">
+        <item quantity="other">%1$s枚の画像がモデルを待っています</item>
+    </plurals>
+    <plurals name="model_pending_recordings_no_model">
+        <item quantity="other">%1$s件の録音がモデルを待っています</item>
+    </plurals>
+    <plurals name="model_pending_files_no_model">
+        <item quantity="other">%1$s件のファイルがモデルを待っています</item>
+    </plurals>
+    <plurals name="model_pending_items_no_model">
+        <item quantity="other">%1$s件の項目がモデルを待っています</item>
+    </plurals>
+    <string name="model_pending_done">%2$s件中%1$s件が完了</string>
+    <string name="model_pending_nothing">処理待ちはありません</string>
+    <string name="model_pending_paused">モデルが再び利用可能になると、処理が続行されます。</string>
+    <string name="model_pending_ocr_note">ファイルは各ソースの同期中に読み取られます。ソースがまだ到達していない項目のファイルは数に含まれません。</string>
+</resources>

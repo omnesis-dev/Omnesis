@@ -415,13 +415,13 @@ internal fun WebLink(label: String, url: String) {
 }
 
 @Composable
-internal fun ShareBar(share: Float, color: Color = OmTheme.colors.accent) {
+internal fun ShareBar(share: Float, color: Color = OmTheme.colors.accent, modifier: Modifier = Modifier) {
     LinearProgressIndicator(
         progress = { share.coerceIn(0f, 1f) },
         color = color,
         trackColor = OmTheme.colors.borderLight,
         drawStopIndicator = {},
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     )
 }
 

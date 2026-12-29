@@ -29,6 +29,7 @@ import {
 import { AiServicesScreen, openService, ServerScreen } from "./ai-services.js";
 import { askToDescribe, CAPTION_ROLE } from "./ai-descriptions.js";
 import { CHARGES, IMAGE_ROLE } from "./ai-images.js";
+import { pendingCard } from "./ai-pending.js";
 import { privateExplanation, privateMark, serviceIcon } from "./ai-marks.js";
 import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
 import { unavailable, Work } from "./shared.js";
@@ -44,6 +45,10 @@ import type {
 } from "./ai-schema.js";
 
 const FILTER_FROM = 8;
+
+/** What the number of waiting files leaves out: they are read as part of each sync. */
+const READ_WHILE_SYNCING =
+  "Files are read while each source syncs. Files in items a source has not reached yet are not counted.";
 
 /** Services offered before the owner asks for all of them. */
 const OFFERED = 3;
@@ -74,10 +79,12 @@ export class CapabilityScreen extends Screen {
     this.#role = role;
     this.#service = service;
     this.own(ai.subscribe(() => this.changed()));
+    this.own(ai.pending.follow(() => app.nav.top === this));
   }
 
   override shown(): void {
     void this.#ai.load();
+    void this.#ai.pending.load();
   }
 
   render(): UiNode {
@@ -97,18 +104,24 @@ export class CapabilityScreen extends Screen {
     const follows = followsAgent(capability, overview);
     const chosen = follows ? undefined : current;
     const selected = selectService(services, this.#service, this.#role, overview);
+    const pending = this.#ai.pending.of(this.#role);
+    // The cards about pictures say themselves what waits, once a model is chosen.
+    const pictures = this.#role === IMAGE_ROLE || this.#role === CAPTION_ROLE;
     const describes = (this.#ai.descriptions.state?.state ?? "off") !== "off";
     return ui.page(
       { title: words.title, subtitle: words.detail, icon: { symbol: words.symbol } },
       this.#work.card(),
       this.#current(capability, overview, current),
+      (!pictures || pending?.state === "off") &&
+        pendingCard(this.#app, pending, this.#role === "ocr" ? READ_WHILE_SYNCING : undefined),
       this.#role === IMAGE_ROLE &&
         this.#ai.images.render(
           overview.capabilities.some(({ role }) => role === CAPTION_ROLE),
           this.#ai.descriptions.state,
+          pending,
         ),
       this.#role === CAPTION_ROLE && [
-        this.#ai.descriptions.render(),
+        this.#ai.descriptions.render(pending),
         // Until a model describes pictures, fetching older ones is offered with image search.
         describes && this.#ai.images.older(this.#ai.descriptions.state),
       ],

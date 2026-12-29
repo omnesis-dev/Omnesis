@@ -119,6 +119,7 @@ struct DesktopModelsView: View {
         .desktopSettingsKeepsCurrent(every: { model.refreshInterval }, id: model.context?.id) {
             if loadModels { await model.load() }
         }
+        .desktopKeepsModelPendingCurrent(model)
         .onChange(of: store.imageUnderstanding) { _, on in
             // The library lists the work with pictures only while the owner has it on.
             if !on, case .capability(let role) = route, DesktopImageDescriptions.readsPictures(role) { route = nil }
@@ -208,12 +209,13 @@ struct DesktopModelsView: View {
         }
     }
 
-    /// How far a model that works through the kept pictures has got.
+    /// The work waiting for a model, or how far one that works through the kept pictures has got.
     private func progress(_ role: String) -> String? {
+        if let waiting = model.pending.pending(role)?.listLine { return waiting }
         switch role {
-        case DesktopImageSearch.role: model.imageSearch?.progress
-        case DesktopImageDescriptions.role: DesktopImageDescriptions.progress(model.imageDescriptions)
-        default: nil
+        case DesktopImageSearch.role: return model.imageSearch?.progress
+        case DesktopImageDescriptions.role: return DesktopImageDescriptions.progress(model.imageDescriptions)
+        default: return nil
         }
     }
 
