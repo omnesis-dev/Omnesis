@@ -1086,6 +1086,7 @@ final class DesktopStore {
             automaticStartupTask = nil
             startupInstallation = nil
             automaticStartup.bindInstallation(nil)
+            automaticStartup.removalFinished()
             removalOutcome = outcome
             removalPlan = nil
             configuredConnection = nil
