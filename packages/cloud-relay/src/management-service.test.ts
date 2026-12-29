@@ -126,6 +126,22 @@ function fixture(overrides: Partial<CloudRelayManagerOptions> = {}) {
   };
   return { options, close, renew, stop, register, discover, prepare };
 }
+/**
+ * Resolves once shutdown enters the physical public-route probe join. Disable persists the
+ * settings before it stops, a real file write that can outlast `vi.waitFor`'s one-second deadline
+ * on a busy runner; waiting for the join itself is bounded only by the test's own timeout.
+ */
+function probeJoinEntered(): Promise<void> {
+  const originalJoin = PublicRouteProbe.prototype.join;
+  return new Promise((resolve) => {
+    vi.spyOn(PublicRouteProbe.prototype, "join").mockImplementation(function (
+      this: PublicRouteProbe,
+    ) {
+      resolve();
+      return originalJoin.call(this);
+    });
+  });
+}
 async function idle() {
   // Launch installs this promise before returning and clears it in finally.
   // Join the actual operation under the test deadline. Polling status gave
@@ -3980,17 +3996,7 @@ test("disabling joins a noncooperative periodic route probe and cannot overlap a
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     // Keep native persistence's watchdog frozen until shutdown reaches the physical probe join.
-    let enteredJoin!: () => void;
-    const joining = new Promise<void>((resolve) => {
-      enteredJoin = resolve;
-    });
-    const originalJoin = PublicRouteProbe.prototype.join;
-    vi.spyOn(PublicRouteProbe.prototype, "join").mockImplementation(function (
-      this: PublicRouteProbe,
-    ) {
-      enteredJoin();
-      return originalJoin.call(this);
-    });
+    const joining = probeJoinEntered();
     const stopped = manager.disable().then(() => {
       settled = true;
     });
@@ -4036,10 +4042,10 @@ test("a periodic probe's owned cleanup failure is joined during disable and perm
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     // Observe the real join so rejection cannot race ahead of shutdown's physical wait.
-    const joinProbe = vi.spyOn(PublicRouteProbe.prototype, "join");
+    const joining = probeJoinEntered();
     const disabling = manager.disable();
     const rejected = expect(disabling).rejects.toBeDefined();
-    await vi.waitFor(() => expect(joinProbe).toHaveBeenCalledOnce());
+    await joining;
     rejectProbe(failure);
     await rejected;
     expect(manager.cleanupFailure()).toBe(failure);
@@ -4122,9 +4128,10 @@ test("an ordinary periodic probe rejection joins cleanly and allows a fresh gene
     setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
-    const joinProbe = vi.spyOn(PublicRouteProbe.prototype, "join"),
+    // Reject only once shutdown waits on the physical probe, so the join is what absorbs it.
+    const joining = probeJoinEntered(),
       disabling = manager.disable();
-    await vi.waitFor(() => expect(joinProbe).toHaveBeenCalledOnce());
+    await joining;
     rejectProbe(failure);
     await disabling;
     expect(manager.cleanupFailure()).toBeUndefined();

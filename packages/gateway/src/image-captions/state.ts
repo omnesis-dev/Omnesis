@@ -21,15 +21,17 @@ type Db = Database.Database;
 /**
  * - `unsorted`: not known yet whether its document is a picture
  * - `other`: a picture of something else, such as a page of a document
+ * - `withheld`: a picture of a source whose pictures the owner keeps from the model
  * - `waiting`: a picture with no description
  * - `again`: described before, and the owner asked for another
  * - `described`, `nothing` (the model had nothing to say), `failed`: done
  */
 export type CaptionStateName =
-  "unsorted" | "other" | "waiting" | "again" | "described" | "nothing" | "failed";
+  "unsorted" | "other" | "withheld" | "waiting" | "again" | "described" | "nothing" | "failed";
 
 export interface PictureToDescribe {
   documentId: string;
+  sourceId: string;
   etag: string;
   /** Asked for again although it had been done. */
   again: boolean;
@@ -122,14 +124,29 @@ export class CaptionState {
   constructor(private readonly db: Db) {}
 
   /** Pictures not sorted yet, newest first, with the exact picture each has now. */
-  unsorted(limit: number): Array<{ documentId: string; etag: string }> {
+  unsorted(limit: number): Array<{ documentId: string; sourceId: string; etag: string }> {
     return this.db
-      .prepare<[number], { documentId: string; etag: string }>(
-        `SELECT d.document_id AS documentId, p.etag
+      .prepare<[number], { documentId: string; sourceId: string; etag: string }>(
+        `SELECT d.document_id AS documentId, p.source_id AS sourceId, p.etag
            FROM image_descriptions d JOIN document_previews p USING (document_id)
           WHERE d.state = 'unsorted' ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
       )
       .all(limit);
+  }
+
+  /**
+   * Sort a source's pictures again after the owner allowed or stopped its
+   * pictures being described, leaving those that are done as they are.
+   */
+  sortAgain(sourceId: string, describes: boolean): void {
+    const states = describes ? "'withheld'" : "'waiting', 'again', 'failed'";
+    this.db
+      .prepare(
+        `UPDATE image_descriptions SET state = 'unsorted'
+          WHERE state IN (${states})
+            AND document_id IN (SELECT document_id FROM document_previews WHERE source_id = ?)`,
+      )
+      .run(sourceId);
   }
 
   /** Put pictures in the state they were found to be in; one replaced meanwhile is left alone. */
@@ -156,7 +173,7 @@ export class CaptionState {
   private queued(state: "waiting" | "again", limit: number): PictureToDescribe[] {
     return this.db
       .prepare<[string, number], Omit<PictureToDescribe, "again">>(
-        `SELECT d.document_id AS documentId, p.etag, d.attempts
+        `SELECT d.document_id AS documentId, p.source_id AS sourceId, p.etag, d.attempts
            FROM image_descriptions d JOIN document_previews p USING (document_id)
           WHERE d.state = ? ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
       )
@@ -167,7 +184,7 @@ export class CaptionState {
   private arrived(limit: number, since: string): PictureToDescribe[] {
     return this.db
       .prepare<[string, number], Omit<PictureToDescribe, "again">>(
-        `SELECT d.document_id AS documentId, p.etag, d.attempts
+        `SELECT d.document_id AS documentId, p.source_id AS sourceId, p.etag, d.attempts
            FROM (SELECT document_id, attempts, captured_at
                    FROM image_descriptions INDEXED BY image_descriptions_arrival
                   WHERE state = 'waiting' AND arrived_at >= ?
@@ -286,7 +303,7 @@ export class CaptionState {
       this.db
         .prepare(
           `SELECT 1 FROM document_previews p JOIN image_descriptions d USING (document_id)
-            WHERE p.source_id = ? AND d.state NOT IN ('unsorted', 'other') LIMIT 1`,
+            WHERE p.source_id = ? AND d.state NOT IN ('unsorted', 'other', 'withheld') LIMIT 1`,
         )
         .get(sourceId) !== undefined
     );

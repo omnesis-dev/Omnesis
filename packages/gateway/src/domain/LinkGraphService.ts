@@ -354,6 +354,7 @@ export function resolveLink(
     case "bookmarks":
     case "visited":
     case "duplicate-content":
+    case "same-picture":
     case "same-resource":
     case "cited":
       return null;
@@ -584,8 +585,8 @@ export interface LinkReconcileBatch {
    * Ids of links that can never resolve, for the writer to delete: unresolved
    * `url` links the cursor scan visited whose target neither matches a
    * `source_url` now nor any registered url-id pattern later, and
-   * `duplicate-content` edges whose other copy was deleted. Empty on most
-   * ticks once the historical backlog is drained — new such url links are
+   * `duplicate-content` and `same-picture` edges whose other copy was deleted.
+   * Empty on most ticks once the historical backlog is drained — new such url links are
    * dropped at extraction by `urlTargetCouldResolve`.
    */
   deletableLinkIds: number[];
@@ -690,6 +691,7 @@ function resolveRowsToResolutions(
     bookmarks: true,
     visited: true,
     "duplicate-content": true,
+    "same-picture": true,
     "same-resource": true,
     "calendar-event": true,
     "shares-phone": true,
@@ -1028,21 +1030,22 @@ export function computeLinkResolutions(
     deletableLinkIds.push(urlRows[i].id);
   }
 
-  // A `duplicate-content` edge whose other copy was deleted. The edge names
-  // that copy by document id, so nothing can ever resolve it again, and no
-  // owner re-derives it: it is recomputed only when the document that holds it
-  // is re-extracted, which for an unchanged file is never. Left alone, deleting
-  // one copy of a file strands an edge on every other copy — removing a whole
+  // A `duplicate-content` or `same-picture` edge whose other copy was deleted.
+  // The edge names that copy by document id, so nothing can ever resolve it
+  // again, and no owner re-derives it: it is recomputed only when the document
+  // that holds it is re-extracted, or its picture replaced, which for an
+  // unchanged file is never. Left alone, deleting one copy of a file strands an
+  // edge on every other copy — removing a whole
   // source stranded hundreds on a sibling. Declared edges are re-diffed by
-  // their source each sync and `same-resource` has its own repair, so this is
-  // the one fixed-target type nothing else cleans up. `resolved_at` set with no
+  // their source each sync and `same-resource` has its own repair, so these
+  // are the fixed-target types nothing else cleans up. `resolved_at` set with no
   // target is what "its target was deleted" looks like: the edge was written
   // resolved. Served by the (target_doc_id, link_type) index, on this read
   // handle; the writer deletes by id, re-checking the target is still NULL.
   const strandedDuplicates = db
     .prepare<[number], { id: number }>(
       `SELECT id FROM document_links
-        WHERE target_doc_id IS NULL AND link_type = 'duplicate-content'
+        WHERE target_doc_id IS NULL AND link_type IN ('duplicate-content', 'same-picture')
           AND resolved_at IS NOT NULL
         LIMIT ?`,
     )

@@ -53,6 +53,35 @@ final class LaunchSessionDraftTests: XCTestCase {
         coordinator.updateComposerDraft(text, for: key)
     }
 
+    func testAnAutomaticReturnToAMissingConversationOpensABlankOne() async {
+        LaunchSessionStub.responses["sessions"] = (404, #"{"error":"no conversation stored-example"}"#)
+
+        await coordinator.resumeConversation(id: "stored-example", automatic: true)
+
+        XCTAssertNil(coordinator.fatalError)
+        XCTAssertNil(coordinator.sessionId)
+        XCTAssertFalse(coordinator.transcriptLoading)
+        XCTAssertTrue(coordinator.canComposeMessage)
+    }
+
+    func testAMissingConversationThePersonOpenedSaysSo() async {
+        LaunchSessionStub.responses["sessions"] = (404, #"{"error":"no conversation stored-example"}"#)
+
+        await coordinator.resumeConversation(id: "stored-example")
+
+        XCTAssertEqual(coordinator.fatalError as? GatewayClient.Error, .notFound)
+        XCTAssertEqual(coordinator.sessionId, "stored-example")
+    }
+
+    func testAnAutomaticReturnThatFailsOtherwiseKeepsItsError() async {
+        LaunchSessionStub.responses["sessions"] = (500, #"{"error":"down"}"#)
+
+        await coordinator.resumeConversation(id: "stored-example", automatic: true)
+
+        XCTAssertNotNil(coordinator.fatalError)
+        XCTAssertEqual(coordinator.sessionId, "stored-example")
+    }
+
     func testLaunchSessionKeepsWordsTypedBeforeItArrived() async {
         LaunchSessionStub.responses["sessions"] = (200, #"{"sessionId":"launch-example","model":"m","backend":"b"}"#)
         LaunchSessionStub.beforeResponse = { request in

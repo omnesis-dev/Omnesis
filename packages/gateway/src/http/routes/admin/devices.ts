@@ -36,12 +36,18 @@ import {
   revokePairingBody,
   setApnsTokenBody,
 } from "../../schemas/index.js";
-import { PairingQrService, relayPairingAddress } from "../../services/PairingQrService.js";
+import {
+  PairingQrService,
+  relayPairingAddress,
+  type BrowserAddressTrust,
+} from "../../services/PairingQrService.js";
 import { PairingService } from "../../services/PairingService.js";
 import { isStaleDeviceRevocationImpactError } from "../../../access/agent-device-authorization.js";
 import { deviceVersionState } from "../../../device-version.js";
 import { FleetUpdateService } from "../../services/FleetUpdateService.js";
-import { browserExtensionTrust } from "../../../tls-lifecycle/browser-trust.js";
+import { browserExtensionTrust, withTrustedOrigins } from "../../../tls-lifecycle/browser-trust.js";
+import { ServeAddress } from "../../../remote-access/serve-address.js";
+import { createServedByGatewayCheck } from "../../../access/served-by-gateway.js";
 import { devicesJoinedWithSignIn } from "../../../data/repositories/DeviceRepository.js";
 import { requireStepUp } from "../../step-up.js";
 import { log, type AdminRoutesDeps } from "./internals.js";
@@ -179,6 +185,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     pushRegistrationService,
     sourceService,
   } = deps;
+  const serveAddress = deps.hostTailscale ? new ServeAddress(deps.hostTailscale) : undefined;
   const pairingQrService = new PairingQrService({
     strictPinOrigins: () => {
       const address = deps.publicBaseUrl?.();
@@ -203,8 +210,43 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     inContainer: deps.inContainer,
     hostNetwork: deps.hostNetwork,
     tailnetAddress: deps.tailnetPairingAddress,
+    serveOrigin: serveAddress ? () => serveAddress.current() : undefined,
     preferRelay: deps.pairingPrefersRelay,
   });
+  const declaredOrigins = () =>
+    typeof systemTrustPairingOrigins === "function"
+      ? systemTrustPairingOrigins()
+      : (systemTrustPairingOrigins ?? []);
+  const servedByGateway = createServedByGatewayCheck({
+    fingerprint: () => deps.tlsLifecycle?.snapshot().served.fingerprintSha256 ?? undefined,
+    listenPort: deps.gatewayPort,
+  });
+  /**
+   * What Chrome makes of the gateway's own certificate, for a browser code's
+   * verdict and its addresses alike; undefined without TLS wiring. An address
+   * the owner declared as trusted may still lead straight to that certificate,
+   * so where Chrome refuses it the declared ones are asked what they present.
+   */
+  const browserTrust = async () => {
+    const snapshot = deps.tlsLifecycle?.snapshot();
+    if (!snapshot) return undefined;
+    const own = browserExtensionTrust(snapshot, { inContainer: deps.inContainer === true });
+    const origins = own.reason
+      ? declaredOrigins().flatMap((url) => (URL.canParse(url) ? [new URL(url).origin] : []))
+      : [];
+    const served = await servedByGateway(origins);
+    const trust: BrowserAddressTrust = {
+      // A Tailscale certificate names one host; at any other address Chrome refuses it too.
+      ownRefused: own.reason !== null || own.status === "trusted",
+      misdeclared: new Set(
+        origins.filter((origin) => {
+          const met = served.get(origin);
+          return met?.servedByGateway && !met.publiclyTrusted;
+        }),
+      ),
+    };
+    return { own, trust };
+  };
   // Production shares the instance whose WS lifecycle records reconnects;
   // narrow route tests may omit it and receive the equivalent stateless view.
   const fleetUpdate =
@@ -636,7 +678,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   // Returns a JSON-encoded string ready for QR rendering.
   app.post("/admin/devices/pair-qr", scope.admin(), validateJson(pairQrBody), async (c) => {
     const input = c.req.valid("json");
-    const qrPayload = pairingQrService.encode(input, await pairingQrService.relayAddress());
+    const qrPayload = pairingQrService.encode(input, await pairingQrService.liveAddresses());
     return c.json({ qrPayload });
   });
 
@@ -650,10 +692,16 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     validateJson(pairAddressesBody),
     async (c) => {
       const requestUrl = new URL(c.req.url);
+      const { pairingCode } = c.req.valid("json");
+      const browser =
+        deps.pairingService.pendingPairingKind(pairingCode) === "browser"
+          ? await browserTrust()
+          : undefined;
       const plan = await pairingQrService.pairingAddresses({
-        pairingCode: c.req.valid("json").pairingCode,
+        pairingCode,
         requestHost: requestUrl.hostname,
         requestPort: requestUrl.port,
+        ...(browser ? { browser: browser.trust } : {}),
       });
       return c.json(plan);
     },
@@ -771,16 +819,18 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       log.info(
         `Pairing code issued: ${name || "(unnamed)"} (${kind}) scopes=[${scopes.join(",")}]`,
       );
-      // The extension cannot pin a certificate or click through a warning, so a
-      // browser code says whether Chrome will trust the one served now. The
-      // code is still issued: a browser may trust an authority Omnesis cannot see.
-      const tlsSnapshot = kind === "browser" ? deps.tlsLifecycle?.snapshot() : undefined;
-      if (tlsSnapshot) {
+      // The code is issued whatever the verdict: a browser may trust an
+      // authority Omnesis cannot see.
+      const browser = kind === "browser" ? await browserTrust() : undefined;
+      if (browser) {
+        const { origin, hostname, port } = new URL(c.req.url);
+        const trusted = await pairingQrService.browserTrustedOrigins(
+          { requestHost: hostname, requestPort: port },
+          browser.trust,
+        );
         return c.json({
           ...pending,
-          browserCertificate: browserExtensionTrust(tlsSnapshot, {
-            inContainer: deps.inContainer === true,
-          }),
+          browserCertificate: withTrustedOrigins(browser.own, trusted, origin),
         });
       }
       return c.json(pending);

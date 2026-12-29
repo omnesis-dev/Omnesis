@@ -22,6 +22,8 @@ final class DesktopAISettingsModel: Identifiable {
     private(set) var imageSearch: DesktopImageSearch?
     /// Describing pictures in words; nil until read, and from a library without it.
     private(set) var imageDescriptions: ImageCaptionsStatus?
+    /// The work waiting for each model; empty from a library that does not report it.
+    let pending = ModelPendingFeed()
     /// One sentence when the library could not be read; the last good overview stays shown.
     private(set) var loadProblem: String?
     private var generation = UUID()
@@ -150,6 +152,7 @@ final class DesktopAISettingsModel: Identifiable {
                 credentials = keys
             }
             await loadPictures()
+            await pending.refresh()
         } catch {
             DesktopSettingsError.record(error, "Reading AI settings after a change failed")
         }

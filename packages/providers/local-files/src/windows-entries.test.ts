@@ -111,7 +111,7 @@ describe("what Windows marks on a file or folder", () => {
     hidden.add(path);
     const next = await instance.sync(first.cursor);
     expect(next.presentExternalIds).toHaveLength(1);
-    expect((next.cursor as LocalFilesSyncCursor).fileMap[path]).toBeUndefined();
+    expect((next.cursor as LocalFilesSyncCursor).fileMap[path]?.missing).toBeDefined();
   });
 
   test("a file that is only in the cloud is never opened, and appears once downloaded", async () => {

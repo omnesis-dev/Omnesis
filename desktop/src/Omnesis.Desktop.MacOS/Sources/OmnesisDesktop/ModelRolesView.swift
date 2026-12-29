@@ -88,6 +88,9 @@ struct DesktopModelCapabilityPage: View {
             if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) { current }
             if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
             if role == DesktopImageDescriptions.role { DesktopImageDescriptionsSection(model: model) }
+            if !DesktopImageDescriptions.readsPictures(role), let pending = model.pending.pending(role) {
+                DesktopModelPendingCard(pending: pending)
+            }
             if DesktopImageDescriptions.offersOlderPictures(role, descriptions: model.imageDescriptions) { DesktopOlderPicturesSection(model: model) }
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
@@ -131,6 +134,7 @@ struct DesktopModelCapabilityPage: View {
                   !Task.isCancelled, response.capability == role else { return }
             recent = response.entries
         }
+        .desktopKeepsModelPendingCurrent(model)
         .onChange(of: selected?.id) { query = "" }
         .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
         .confirmationDialog("Use the Agent model for this task?", isPresented: $confirmDefault, titleVisibility: .visible) {

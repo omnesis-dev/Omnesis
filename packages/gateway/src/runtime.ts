@@ -14,7 +14,12 @@ import {
   publicGatewayOrigin,
   GatewayCloudRelayManagement,
 } from "@omnesis/cloud-relay";
-import { CONFIG_DEFAULTS, DEFAULT_PUSH_WAKE_RETRY_SETTINGS, scaffoldDotEnv } from "@omnesis/config";
+import {
+  CONFIG_DEFAULTS,
+  DEFAULT_PUSH_WAKE_RETRY_SETTINGS,
+  resolveSourceSettings,
+  scaffoldDotEnv,
+} from "@omnesis/config";
 import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import {
   GATEWAY_SHUTDOWN_BUDGET_MS,
@@ -184,6 +189,8 @@ import { ImageCaptionService } from "./image-captions/service.js";
 import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
 import { ImageSearchService } from "./image-search/service.js";
 import { createImageIndexClient } from "./image-search/image-index-client.js";
+import { createSamePictureClient } from "./same-picture/client.js";
+import { SamePictureService } from "./same-picture/service.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
@@ -2271,11 +2278,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     `TLS enabled (${tlsBundle.source}); cert SHA-256 fingerprint=${tlsBundle.fingerprintSha256}`,
   );
   if (tlsBundle.source === "auto-generated") {
-    // Self-signed: the portal shows a one-time browser warning, and the
-    // browser-capture extension can't connect at all. Nudge the operator
-    // toward the in-place retrofit rather than enforcing anything.
+    // Self-signed: at the gateway's own port the portal shows a one-time
+    // browser warning and the browser-capture extension can't connect. An
+    // address published some other way has its own certificate, so this names
+    // the retrofit without claiming it is needed.
     log.info(
-      "Serving a self-signed certificate — run `omnesis tls provision` to mint a browser-trusted cert (Tailscale or mkcert) and silence the portal warning.",
+      "Serving a self-signed certificate on the gateway's own port, where browsers show a warning. Nothing to do if you open Omnesis at another address, such as its Omnesis address or one Tailscale publishes; otherwise `omnesis tls provision` gets a certificate browsers trust (Tailscale or mkcert).",
     );
   }
 
@@ -2504,17 +2512,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
   });
 
+  const previewWorkerData = {
+    path: previewDbPath,
+    backgroundWorkerNice: runtime.backgroundWorkerNice,
+    ...(storageEncryption.previewDbKeyHex ? { keyHex: storageEncryption.previewDbKeyHex } : {}),
+  };
   // Image search: embeds the kept previews and finds those a query describes.
   const imageSearch = previewStore
     ? new ImageSearchService({
         store: previewStore,
-        client: createImageIndexClient({
-          path: previewDbPath,
-          backgroundWorkerNice: runtime.backgroundWorkerNice,
-          ...(storageEncryption.previewDbKeyHex
-            ? { keyHex: storageEncryption.previewDbKeyHex }
-            : {}),
-        }),
+        client: createImageIndexClient(previewWorkerData),
         resolveAssigned: () => inferenceRegistry.resolve("image-embedder"),
         resolveValue: (value) => inferenceRegistry.resolveValue("image-embedder", value),
         getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
@@ -2523,6 +2530,18 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       })
     : undefined;
   if (imageSearch) searchPipeline.setImageSearch(imageSearch);
+
+  // Links documents that keep the same picture.
+  const samePictures = previewStore
+    ? new SamePictureService({
+        store: previewStore,
+        client: createSamePictureClient(previewWorkerData),
+        writeGate,
+        picturesAmong: (ids) => ioGate.listPictureDocumentsAmong(ids),
+        enabled: imageUnderstanding,
+        assertDiskSpace: () => storagePressure.assertCanGrow(),
+      })
+    : undefined;
 
   // Image descriptions: has the assigned model describe the kept pictures.
   const loadImageCaptioner = (
@@ -2557,6 +2576,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
         describeExisting: () =>
           configStore.get().inference?.imageCaptions?.describeExisting ?? true,
+        describes: (sourceId) =>
+          resolveSourceSettings(configStore.get(), sourceId).describePictures !== false,
         assertDiskSpace: () => storagePressure.assertCanGrow(),
       })
     : undefined;
@@ -3323,6 +3344,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   storagePressureHandle = storagePressure;
   imageSearch?.start();
   imageCaptions?.start();
+  samePictures?.start();
   // The first capacity measurement runs alongside the rest of startup; the
   // listener waits for it, within a bound, before opening (see below).
   void storageRuntime.start();
@@ -3381,6 +3403,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     previewStore,
     ...(imageSearch ? { imageSearch } : {}),
     ...(imageCaptions ? { imageCaptions } : {}),
+    ...(samePictures ? { samePictures } : {}),
     localMcp: () => localMcp.state(),
     portalSignals,
     onDoctorCleanupOwner: (owner) => {
@@ -3613,6 +3636,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    resolveModel: (role) => {
+      const model = inferenceRegistry.resolve(role);
+      return role === "transcriber"
+        ? withTranscriberReadiness(model, transcribeService.readiness())
+        : model;
+    },
     getNativeRuntimes: () => appleRuntimes(),
     getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>
@@ -4777,7 +4806,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
     displayName: "Watch firing follow-up",
     description:
-      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one sent to an app that did not ask about it within 30 minutes. A firing waiting for an app that checks for them itself is not one.",
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one sent to an app that did not ask about it within 30 minutes. A firing waiting for an app that checks for them itself is not one; an app that stopped checking is told about once.",
     category: "watches",
     tracker: new StatelessTracker(),
   });
@@ -5164,6 +5193,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         `searchWorkerPool.dispose threw: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
+    try {
+      // Before the writer it hands its links to.
+      await samePictures?.close();
+    } catch (err) {
+      log.error(`samePictures.close threw: ${err instanceof Error ? err.message : String(err)}`);
+    }
     try {
       // Before the writer it hands its descriptions to.
       await imageCaptions?.close();

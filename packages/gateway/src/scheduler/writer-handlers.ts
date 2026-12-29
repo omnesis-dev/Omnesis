@@ -151,6 +151,7 @@ import {
   touchDocumentCaptions,
   type DocumentCaptionWrite,
 } from "../data/document-captions.js";
+import { setSamePictureLinks } from "../data/same-picture-links.js";
 import { deleteSourceItemsStep } from "../data/document-items.js";
 import {
   preparePendingSourcePage,
@@ -786,6 +787,7 @@ import {
   type FilterValueWork,
 } from "../access/filter-values.js";
 import { advanceTranscriptionVocabularyRebuild } from "../transcribe/vocabulary/rebuild.js";
+import type { SamePictureLinks } from "../same-picture/same-picture-index.js";
 import type { ElectedSelf, SelfChoice } from "../domain/SelfIdentity.js";
 import type { DeviceForgetOptions } from "../data/repositories/DeviceRetirementRepository.js";
 import type { VoiceWindow } from "../recordings/voices/voices.js";
@@ -1850,6 +1852,8 @@ export const writerHandlers = {
     setDocumentCaption(db, caption),
   "captions.touch": (db: Db, after: string, limit: number): string | null =>
     touchDocumentCaptions(db, after, limit),
+  "links.setSamePicture": (db: Db, entries: SamePictureLinks[]): void =>
+    setSamePictureLinks(db, entries),
   "captions.hideReplaced": (db: Db, pictures: Array<{ documentId: string; etag: string }>): void =>
     hideReplacedCaptions(db, pictures),
   // Open-loop / brief / notes mutations (the Brain's tool layer).

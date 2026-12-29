@@ -17,6 +17,8 @@ struct ModelsContent: View {
     /// How far describing pictures has got (nil from a gateway without it).
     var imageDescriptions: ImageCaptionsStatus?
     var pictureWork: PictureWork?
+    /// The work waiting for each model (empty from a gateway that does not say).
+    var pending: [ModelPending] = []
     /// Assign a model to a role, and for one that describes pictures say
     /// whether it also describes those already kept; returns the banner text
     /// or throws.
@@ -101,6 +103,7 @@ struct ModelsContent: View {
                 imageSearch: imageSearch,
                 imageDescriptions: imageDescriptions,
                 pictureWork: PictureModelSections.serves(cap.role) ? pictureWork : nil,
+                pending: pending(for: cap),
                 currentlyConfigured: cap.defaultsToAgent
                     ? !cap.followsAgent(in: overview)
                     : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
@@ -139,8 +142,14 @@ struct ModelsContent: View {
             + overview.capabilities.filter { $0.section == "cognition" }
     }
 
-    /// How far a model that works through the kept pictures has got.
+    private func pending(for cap: CapabilityMeta) -> ModelPending? {
+        pending.first { $0.role == cap.role }
+    }
+
+    /// The work waiting for a model, or how far one that works through the
+    /// kept pictures has got.
     private func progress(of cap: CapabilityMeta) -> String? {
+        if let waiting = pending(for: cap)?.listLine { return waiting }
         switch cap.role {
         case ImageSearchProgressRows.role:
             guard let imageSearch, imageSearch.state == .indexing || imageSearch.state == .ready else { return nil }

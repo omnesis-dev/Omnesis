@@ -208,7 +208,7 @@ object AgentTimelineBuilder {
 
 object TrailTimelineFormat {
     private val duplicateLikeLinkTypes =
-        setOf("duplicate-content", "same-resource", "near-duplicate")
+        setOf("duplicate-content", "same-picture", "same-resource", "near-duplicate")
 
     fun isDuplicateLikeLinkType(linkType: String): Boolean =
         linkType in duplicateLikeLinkTypes
@@ -242,6 +242,7 @@ object TrailTimelineFormat {
             "calendar-event" -> "matches event"
             "url" -> "cites"
             "duplicate-content" -> "duplicate of"
+            "same-picture" -> "same picture as"
             "same-resource" -> "another representation of"
             "near-duplicate" -> "near-duplicate of"
             else -> linkType

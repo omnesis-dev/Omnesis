@@ -6086,16 +6086,16 @@ describe("references resolved through declared link keys", () => {
   });
 });
 
-describe("duplicate-content edges whose other copy is deleted", () => {
+describe("copy edges whose other copy is deleted", () => {
   const now = "2026-01-10T09:00:00.000Z";
 
-  function duplicateEdge(fromId: string, toId: string): void {
+  function duplicateEdge(fromId: string, toId: string, type = "duplicate-content"): void {
     db.prepare(
       `INSERT INTO document_links
          (source_doc_id, link_type, raw_target, normalized_target, target_doc_id, resolved_at,
           created_at, provenance_kind, provenance_origin, provenance_version, declared_at)
-       VALUES (?, 'duplicate-content', ?, ?, ?, ?, ?, 'cross-source-derived', 'test', NULL, ?)`,
-    ).run(fromId, "hash-shared", toId, toId, now, now, now);
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'cross-source-derived', 'test', NULL, ?)`,
+    ).run(fromId, type, "hash-shared", toId, toId, now, now, now);
   }
 
   function edgesFrom(docId: string, type: string): Array<{ target: string | null }> {
@@ -6110,25 +6110,28 @@ describe("duplicate-content edges whose other copy is deleted", () => {
     upsertLinkResolutions(db, computeLinkResolutions(db, 500));
   }
 
-  test("an edge stranded by deleting its other copy is removed on the next reconcile", () => {
-    // The edge names its target by document id, so nothing can resolve it
-    // again, and nothing re-derives it while the surviving copy is unchanged.
-    // Removing a source that held one copy of many files stranded an edge on
-    // every other copy.
-    upsertDocuments(db, [
-      makeDoc({ externalId: "copy-a", title: "Quarterly plan.pdf" }),
-      makeDoc({ externalId: "copy-b", title: "Quarterly plan.pdf" }),
-    ]);
-    const a = getDocId(db, "copy-a");
-    const b = getDocId(db, "copy-b");
-    duplicateEdge(a, b);
+  test.each(["duplicate-content", "same-picture"])(
+    "a %s edge stranded by deleting its other copy is removed on the next reconcile",
+    (type) => {
+      // The edge names its target by document id, so nothing can resolve it
+      // again, and nothing re-derives it while the surviving copy is unchanged.
+      // Removing a source that held one copy of many files stranded an edge on
+      // every other copy.
+      upsertDocuments(db, [
+        makeDoc({ externalId: "copy-a", title: "Quarterly plan.pdf" }),
+        makeDoc({ externalId: "copy-b", title: "Quarterly plan.pdf" }),
+      ]);
+      const a = getDocId(db, "copy-a");
+      const b = getDocId(db, "copy-b");
+      duplicateEdge(a, b, type);
 
-    db.prepare("DELETE FROM documents WHERE id = ?").run(b);
-    expect(edgesFrom(a, "duplicate-content")).toEqual([{ target: null }]);
+      db.prepare("DELETE FROM documents WHERE id = ?").run(b);
+      expect(edgesFrom(a, type)).toEqual([{ target: null }]);
 
-    reconcile();
-    expect(edgesFrom(a, "duplicate-content")).toEqual([]);
-  });
+      reconcile();
+      expect(edgesFrom(a, type)).toEqual([]);
+    },
+  );
 
   test("in the same pass, an edge whose other copy still exists is left alone", () => {
     // Stranding one edge makes the pass run the prune; the live edge beside it

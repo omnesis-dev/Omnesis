@@ -100,6 +100,8 @@ let store: DocumentPreviewStore;
 let model: FakeModel;
 let assigned: ResolvedAssignment;
 let describeExisting: boolean;
+/** Sources whose pictures the owner keeps from the model. */
+let withheld: Set<string>;
 let service: ImageCaptionService;
 let gate: WriteGate;
 let diskFull: boolean;
@@ -114,6 +116,7 @@ beforeEach(() => {
   model = new FakeModel();
   assigned = LOCAL;
   describeExisting = true;
+  withheld = new Set();
   diskFull = false;
 });
 
@@ -137,6 +140,7 @@ function begin(): void {
     assignmentValue: () => (assigned.kind === "disabled" ? null : "local/vision-1"),
     load: () => model,
     describeExisting: () => describeExisting,
+    describes: (sourceId) => !withheld.has(sourceId),
     shown: () => labFeatureEnabled(db, "imageUnderstanding"),
     assertDiskSpace: () => {
       if (diskFull) throw new InsufficientStorageError("Storage limit reached.");
@@ -276,6 +280,42 @@ describe("describing", () => {
       false,
       false,
     ]);
+  });
+
+  test("sends no picture of a source whose owner keeps them from the model", async () => {
+    withheld.add("camera:one");
+    const first = picture("one", 1);
+    begin();
+    await settled();
+    expect(service.status()).toMatchObject({ images: 0, waiting: 0 });
+
+    withheld.clear();
+    service.configChanged();
+    await vi.waitFor(() => expect(textOf(first)).toBe("Scene 1 by vision-1."));
+
+    // Kept from it again: what is written stays, also when all are asked for again.
+    withheld.add("camera:one");
+    service.configChanged();
+    const second = picture("two", 2);
+    service.redescribe();
+    await settled();
+    expect(service.details()).toMatchObject({ images: 1, described: 1, again: 0 });
+    expect(textOf(first)).toBe("Scene 1 by vision-1.");
+    expect(textOf(second)).toBeUndefined();
+    expect(model.shown).toEqual([1]);
+  });
+
+  test("stops sending a source's pictures the moment its owner says so", async () => {
+    let open!: () => void;
+    model.gate = new Promise((resolve) => (open = resolve));
+    for (let day = 1; day <= 5; day++) picture(`p${day}`, day, day);
+    begin();
+    await vi.waitFor(() => expect(model.active).toBe(2));
+    withheld.add("camera:one");
+    open();
+    await settled();
+    expect(model.calls).toHaveLength(2);
+    expect(service.status()).toMatchObject({ images: 2, described: 2 });
   });
 
   test("counts the pictures before a model is chosen", async () => {

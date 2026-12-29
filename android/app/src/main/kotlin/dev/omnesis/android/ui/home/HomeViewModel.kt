@@ -575,7 +575,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun resumeConversation(id: String) = coordinator.resumeConversation(id)
+    fun resumeConversation(id: String, automatic: Boolean = false) = coordinator.resumeConversation(id, automatic)
 
     fun deleteConversation(id: String) = coordinator.deleteConversation(id)
 

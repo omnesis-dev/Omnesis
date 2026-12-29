@@ -42,23 +42,29 @@ const NODE_TAR_8_ONLY = [
   // Allocation before decompression checks and buffering after EOF require
   // archive parsing; the Node-API-only path documented below never starts it.
   "GHSA-9239-v992-p74f",
+  // Quadratic splitPrefix() runs only when Header.encode() writes an entry,
+  // that is when create() or delete() packs or re-packs an archive. cmake-js
+  // calls only tar.extract() and never creates or rewrites an archive.
+  "GHSA-5vw7-xqq4-x9hg",
 ];
 const NODE_TAR_8_ONLY_REASON =
   "node-tar mis-handles a hostile archive (symlink and linkpath escapes, PAX " +
   "header differentials, resource exhaustion), and only tar 8 fixes it. No " +
-  "production path lists or extracts an archive with the root tar copy. Omnesis never " +
+  "production path lists, extracts, creates or rewrites an archive with the root tar " +
+  "copy. Omnesis never " +
   "imports tar; its one production importer is cmake-js under " +
   "node-llama-cpp, whose downloadTgz extracts Node or Electron headers from " +
   "nodejs.org or the Electron mirror (or the NVM_NODEJS_ORG_MIRROR / " +
   "ELECTRON_MIRROR the operator sets) only for a project that is not " +
   "Node-API. node-llama-cpp builds llama.cpp from source with cmake-js in its " +
   "llama/ directory, whose package.json declares binary.napi_versions, so " +
-  "cmake-js skips the header download and never calls tar.extract(). " +
+  "cmake-js skips the header download and never calls tar.extract(), the " +
+  "only tar function cmake-js uses. " +
   "node-llama-cpp fetches CMake through `npm exec xpm`, outside this tree. " +
   "tar 8 replaces the stream API cmake-js pipes into (extract() returns a " +
   "promise), so overriding to it would break source builds. The root " +
   "override pins the newest 7.x. Revisit when cmake-js supports tar 8, or " +
-  "if a production path starts extracting an archive with it.";
+  "if a production path starts extracting or writing an archive with it.";
 
 /**
  * Reviewed, accepted advisories keyed by GHSA id. Keep this list SHORT and each

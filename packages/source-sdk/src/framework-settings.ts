@@ -20,7 +20,7 @@
  */
 
 import { maxAgeRegex } from "@omnesis/config";
-import { keepsPictureCopies } from "./resync-contents.js";
+import { keepsPictureCopies, pictureCopiesAreOptIn } from "./resync-contents.js";
 import { isPushOrAnalyticsOnly } from "./source-descriptor.js";
 import type { AnalyticsTableSchema } from "./structured-source.js";
 import type { SettingSpec } from "./config-schema.js";
@@ -82,6 +82,14 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     change: "resync",
   },
   {
+    name: "describePictures",
+    kind: "boolean",
+    label: "Describe pictures",
+    help: "Sends each small copy to the Image descriptions model, while one is set, which writes what the picture shows. Off, no picture of this source goes to that model. Pictures are still found by what they show, and descriptions the source itself provides are still read.",
+    default: true,
+    change: "next-sync",
+  },
+  {
     name: "attachmentTypes",
     kind: "list",
     of: { kind: "string", label: "Type" },
@@ -119,6 +127,13 @@ const PICTURE_COPIES_TEXT = {
   help: "Lets pictures show in results and, with an Image search model, be found by what they show. Turning it off stops new copies. Delete saved ones in Settings → Models → Image search.",
 };
 
+/** How it reads for a source that keeps none until the owner asks. */
+const OPT_IN_PICTURE_COPIES_TEXT = {
+  label: PICTURE_COPIES_TEXT.label,
+  help: "Off unless you turn it on. Omnesis then keeps a small copy of each picture in this source, so pictures show in results and, with an Image search model, are found by what they show. Turning it off stops new copies. Delete saved ones in Settings → Models → Image search.",
+  default: false,
+};
+
 export const FRAMEWORK_SETTING_NAMES: ReadonlySet<string> = new Set(
   FRAMEWORK_SETTINGS.map((setting) => setting.name),
 );
@@ -128,7 +143,7 @@ export interface FrameworkSettingsSubject {
   pushBased?: boolean;
   analyticsSchemas?: AnalyticsTableSchema[];
   documentPreviews?: boolean;
-  pictureCopies?: boolean;
+  pictureCopies?: boolean | "opt-in";
   /** Absent when the descriptor comes from a collector that predates it. */
   readsAttachments?: boolean;
   /** False for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
@@ -157,7 +172,8 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
  *   synced, so only a source whose items it never skips has none;
  * - attachment settings only reach a source that reads attachments;
  * - previews only reach a source that makes them, which more sources do while
- *   the Image Understanding experiment is on.
+ *   the Image Understanding experiment is on, and only then can their
+ *   pictures be described.
  *
  * A descriptor that does not say whether its source reads attachments came
  * from a collector that predates the declaration; the attachment settings
@@ -180,6 +196,8 @@ export function frameworkSettingsFor(
         return descriptor.maxAgeApplies !== false;
       case "documentPreviews":
         return keepsPictureCopies(descriptor, imageUnderstanding);
+      case "describePictures":
+        return imageUnderstanding && keepsPictureCopies(descriptor, true);
       default:
         return ATTACHMENT_SETTINGS.has(setting.name) && readsAttachments;
     }
@@ -187,7 +205,10 @@ export function frameworkSettingsFor(
     if (setting.name === "syncInterval" && descriptor.defaultSyncInterval)
       return { ...setting, default: descriptor.defaultSyncInterval } as FrameworkSettingSpec;
     if (setting.name === "documentPreviews" && imageUnderstanding)
-      return { ...setting, ...PICTURE_COPIES_TEXT };
+      return {
+        ...setting,
+        ...(pictureCopiesAreOptIn(descriptor) ? OPT_IN_PICTURE_COPIES_TEXT : PICTURE_COPIES_TEXT),
+      } as FrameworkSettingSpec;
     return setting;
   });
 }

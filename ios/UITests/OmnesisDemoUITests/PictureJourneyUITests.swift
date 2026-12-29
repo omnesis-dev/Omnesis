@@ -45,7 +45,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
         press(useThisModel, "Use this model")
         XCTAssertTrue(question.waitForExistence(timeout: 30), "the second press asked nothing")
         question.buttons["Send copies and use"].tap()
-        expect("0 of 3 pictures searchable")
+        expect("3 pictures waiting")
+        expect("0 of 3 done")
         try stage.holdEmbedding(false)
         expectAll("3 pictures searchable on your gateway, from all sources")
     }
@@ -61,7 +62,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
         XCTAssertEqual(existing.value as? String, "1", "they are left out unless asked for")
         useThisModel.tap()
 
-        expect("1 of 3 pictures described")
+        expect("2 pictures waiting")
+        expect("1 of 3 done")
         try stage.describe()
         expect("The model could not describe 1 picture.", within: 60)
         expectAll("2 pictures described")
@@ -77,10 +79,11 @@ final class PictureJourneyUITests: JourneyUITestCase {
         XCTAssertTrue(question.waitForExistence(timeout: 10), "describing everything again asked nothing")
         question.buttons["Cancel"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 10), "Cancel left the question up")
-        XCTAssertFalse(element(containing: "Describing again").exists, "Cancel described everything again")
+        XCTAssertFalse(element(containing: "pictures waiting").exists, "Cancel described everything again")
         press(again, "Describe all again")
         question.buttons["Describe again"].tap()
-        expect("Describing again: 1 of 3 done")
+        expect("2 pictures waiting")
+        expect("1 of 3 done")
         expect("Each picture keeps its earlier description until the new one is written.")
         try stage.describe()
         expectAll("3 pictures described")
@@ -173,6 +176,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10), "the page of a cleared model stayed open")
         choose("image-embedder")
         press(app.buttons["Clear assignment"], "Clear assignment")
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 30), "image search stayed on")
+        choose("image-embedder")
         expect("6 small copies kept. Choose a model to search them.")
     }
 
@@ -228,7 +233,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         XCTAssertTrue(shown.waitForExistence(timeout: timeout / 2), "“\(text)” is nowhere on the page", file: file, line: line)
     }
 
-    /// The headline once nothing is left to do: "3 pictures described", never "1 of 3 pictures described".
+    /// The headline once nothing is left to do: "3 pictures described", never "13 pictures described".
     private func expectAll(_ headline: String, file: StaticString = #filePath, line: UInt = #line) {
         let shown = app.staticTexts[headline]
         if !shown.waitForExistence(timeout: 15) { reach(shown) }

@@ -177,9 +177,10 @@ function servedPorts(config: ServeConfig, dnsName: string, gatewayPort: number):
       const onlyGateway =
         handlers.length > 0 &&
         handlers.every(([path, h]) => path === "/" && forwardsToGateway(h.Proxy, gatewayPort));
-      // A foreground serve ends with its terminal, so it never counts as this gateway's
-      // address, but it still holds the port while it runs.
-      if (onlyGateway && !foreground) {
+      // A foreground serve ends with its terminal, and a plain HTTP one has no certificate,
+      // so neither counts as this gateway's address, but both hold their port.
+      const plainHttp = serve.TCP?.[String(port)]?.HTTP === true;
+      if (onlyGateway && !foreground && !plainHttp) {
         gateway.set(port, gateway.get(port) === true || serve.AllowFunnel?.[hostPort] === true);
       } else if (handlers.length > 0) {
         const root = handlers.find(([path]) => path === "/")?.[1] ?? handlers[0]?.[1];

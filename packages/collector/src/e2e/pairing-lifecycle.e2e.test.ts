@@ -22,9 +22,12 @@
  * The gateway boots the way a Docker install starts one: told the host's names
  * in OMNESIS_TLS_EXTRA_NAMES, on a certificate minted before one of them was
  * added. Phones are offered the names that certificate covers, and only those.
+ *
+ * A stand-in `tailscale` command on the gateway's PATH answers from files, so
+ * a test can publish the gateway at a Tailscale address and take it away.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
@@ -41,6 +44,45 @@ const PARTITIONED = "activity-synth:operator@example.com";
 
 /** The host names a Docker install hands its gateway; the last is not in its certificate. */
 const HOST_NAMES = ["pairing-host", "192.168.1.20", "uncovered-host"];
+
+const SERVE_NAME = "studio.example-tailnet.ts.net";
+const SERVE_ORIGIN = `https://${SERVE_NAME}:8443`;
+
+/** A `tailscale` command that prints `status.json` and `serve.json` from its directory. */
+class FakeTailscale {
+  readonly dir = mkdtempSync(join(tmpdir(), "omnesis-pairing-tailscale-"));
+
+  constructor() {
+    const command = join(this.dir, "tailscale");
+    writeFileSync(
+      command,
+      `#!/bin/sh\ncase "$1" in\n  status) cat "${this.dir}/status.json" ;;\n  serve) cat "${this.dir}/serve.json" ;;\n  *) exit 1 ;;\nesac\n`,
+    );
+    chmodSync(command, 0o755);
+    writeFileSync(
+      join(this.dir, "status.json"),
+      JSON.stringify({ BackendState: "Running", Self: { DNSName: `${SERVE_NAME}.` } }),
+    );
+    this.serve(null);
+  }
+
+  /** Forward the Tailscale address to a port on this computer, or nowhere. */
+  serve(port: number | null): void {
+    const web = {
+      [`${SERVE_NAME}:8443`]: {
+        Handlers: { "/": { Proxy: `https+insecure://localhost:${port}` } },
+      },
+    };
+    writeFileSync(
+      join(this.dir, "serve.json"),
+      JSON.stringify(port === null ? {} : { TCP: { 8443: { HTTPS: true } }, Web: web }),
+    );
+  }
+
+  remove(): void {
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
 
 /** A self-signed pair in `configDir/tls` that covers every host name but the last. */
 function mintCertificateBeforeLastName(configDir: string): void {
@@ -119,6 +161,7 @@ async function asDevice<T>(
 
 describe("pairing lifecycle: revoke, repair, re-pair", () => {
   let harness: MultiCollectorHarness;
+  const tailscale = new FakeTailscale();
   let workstation: PairedCollector;
   let laptop: PairedCollector;
 
@@ -163,7 +206,10 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
 
   beforeAll(async () => {
     harness = new MultiCollectorHarness({
-      extraGatewayEnv: { OMNESIS_TLS_EXTRA_NAMES: HOST_NAMES.join(",") },
+      extraGatewayEnv: {
+        OMNESIS_TLS_EXTRA_NAMES: HOST_NAMES.join(","),
+        PATH: `${tailscale.dir}:${process.env.PATH}`,
+      },
     });
     mintCertificateBeforeLastName(harness.gatewayConfigDir);
     writeFileSync(
@@ -216,6 +262,7 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
 
   afterAll(async () => {
     await harness.destroy();
+    tailscale.remove();
   }, 20_000);
 
   test("the installer-proven origin produces a renewal-safe system-trust QR", async () => {
@@ -312,6 +359,85 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
     expect(JSON.parse(qr.qrPayload)).toMatchObject({
       v: 3,
       gatewayUrl: `https://192.168.1.20:${port}`,
+    });
+  });
+
+  describe("published by Tailscale on the gateway's computer", () => {
+    type Plan = {
+      recommendedUrl: string | null;
+      addresses: Array<{ gatewayUrl: string; host: string; usable: boolean }>;
+      awayFromHome: unknown;
+    };
+    type Minted = {
+      pairingCode: string;
+      browserCertificate?: { status: string; title: string | null; gatewayUrl: string | null };
+    };
+    const mint = (kind: string) =>
+      harness.json<Minted>("/admin/devices/pair", {
+        method: "POST",
+        body: JSON.stringify({ kind }),
+      });
+    const planFor = (pairingCode: string) =>
+      harness.json<Plan>("/admin/devices/pair-addresses", {
+        method: "POST",
+        body: JSON.stringify({ pairingCode }),
+      });
+
+    beforeAll(() => tailscale.serve(harness.gatewayPort));
+    afterAll(() => tailscale.serve(null));
+
+    test.each(["ios", "android"])(
+      "%s is offered that address once, makes a QR code for it and pairs with the code",
+      async (kind) => {
+        const { pairingCode } = await mint(kind);
+        const plan = await planFor(pairingCode);
+        expect(plan.addresses.filter((a) => a.host === SERVE_NAME)).toEqual([
+          expect.objectContaining({ gatewayUrl: SERVE_ORIGIN, usable: true, systemTrust: true }),
+        ]);
+        expect(plan.awayFromHome).toBeNull();
+        expect(plan.addresses.find((a) => a.host === "192.168.1.20")?.usable).toBe(true);
+
+        const { qrPayload } = await harness.json<{ qrPayload: string }>("/admin/devices/pair-qr", {
+          method: "POST",
+          body: JSON.stringify({ pairingCode, gatewayUrl: SERVE_ORIGIN, trustMode: "auto" }),
+        });
+        const scanned = JSON.parse(qrPayload) as { pairingCode: string };
+        expect(scanned).toEqual({
+          v: 4,
+          gatewayUrl: SERVE_ORIGIN,
+          pairingCode,
+          tls: { mode: "system" },
+          tailnet: true,
+        });
+        const paired = await harness.json<{ device: { id: string }; token: string }>(
+          "/devices/pair",
+          {
+            method: "POST",
+            body: JSON.stringify({ pairingCode: scanned.pairingCode }),
+          },
+        );
+        expect(paired.token).toEqual(expect.any(String));
+        const row = await device(paired.device.id);
+        expect(row).toMatchObject({ kind });
+        expect(row?.revokedAt).toBeNull();
+      },
+    );
+
+    test("a browser code names a trusted address instead of warning", async () => {
+      const { pairingCode, browserCertificate } = await mint("browser");
+      expect(browserCertificate?.status).toBe("unknown");
+      expect(browserCertificate?.title).not.toContain("cannot connect");
+      expect(browserCertificate?.gatewayUrl).toBe((await planFor(pairingCode)).recommendedUrl);
+    });
+
+    test("forwarding to another program, the address is not offered", async () => {
+      tailscale.serve(harness.gatewayPort + 1);
+      try {
+        const { addresses } = await planFor((await mint("ios")).pairingCode);
+        expect(addresses.map((a) => a.gatewayUrl)).not.toContain(SERVE_ORIGIN);
+      } finally {
+        tailscale.serve(harness.gatewayPort);
+      }
     });
   });
 

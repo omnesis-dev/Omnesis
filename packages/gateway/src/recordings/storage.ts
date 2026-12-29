@@ -832,6 +832,16 @@ export function insertRecordingChunk(db: Db, c: NewRecordingChunk): InsertRecord
   return "stored";
 }
 
+/** How many chunks of recorded conversations wait on the transcriber. */
+export function countPendingRecordingChunks(db: Db): number {
+  return (
+    db
+      .prepare<[], number>("SELECT COUNT(*) FROM recording_chunks WHERE status = 'pending'")
+      .pluck()
+      .get() ?? 0
+  );
+}
+
 /** The earliest-due chunks waiting on the transcriber, without their audio. */
 export function listDueRecordingChunks(db: Db, nowIso: string, limit: number): RecordingChunk[] {
   return db

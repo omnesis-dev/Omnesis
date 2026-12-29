@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { boundSyncIssues, syncIssueIdentity } from "@omnesis/core";
+import { TRANSCRIPTION_AWAITING_ISSUE, boundSyncIssues, syncIssueIdentity } from "@omnesis/core";
 import { sourceSyncIssuesCodec } from "../json-columns.js";
 import type { SyncIssue, SyncIssueAssessment, SyncIssueStatus } from "@omnesis/types";
 import type { Db } from "../types.js";
@@ -15,6 +15,27 @@ export function listSourceSyncIssues(db: Db, sourceId: string): Map<string, Sync
       .all(sourceId)
       .map((row) => [row.device_id, sourceSyncIssuesCodec.parse(row.issues_json)]),
   );
+}
+
+/**
+ * How many recordings the sources last said they have not had transcribed.
+ * Hosts of one source mostly hold the same ones, so a source counts once, by
+ * the host that waits for the most.
+ */
+export function countSourceClipsAwaitingTranscription(db: Db): number {
+  const bySource = new Map<string, number>();
+  for (const row of db
+    .prepare<[], { source_id: string; issues_json: string }>(
+      "SELECT source_id, issues_json FROM source_sync_issues",
+    )
+    .all()) {
+    const waiting = sourceSyncIssuesCodec
+      .parse(row.issues_json)
+      .filter((issue) => issue.code === TRANSCRIPTION_AWAITING_ISSUE)
+      .reduce((total, issue) => total + (issue.count ?? 0), 0);
+    bySource.set(row.source_id, Math.max(bySource.get(row.source_id) ?? 0, waiting));
+  }
+  return [...bySource.values()].reduce((total, waiting) => total + waiting, 0);
 }
 
 const identity = syncIssueIdentity;

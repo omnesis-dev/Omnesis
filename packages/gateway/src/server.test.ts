@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
   SCOPE_ADMIN,
@@ -23,6 +23,7 @@ import {
   SOURCE_CONTRACT_WIRE_RANGE,
   resolveSourceMaxAge,
 } from "@omnesis/core";
+import { HostTailscaleService } from "./remote-access/host-tailscale.js";
 import { setLabFlag } from "./lab/store.js";
 
 import { computeSnapshotAbsencePlan, getSyncState, getWipeEpoch } from "./db.js";
@@ -546,6 +547,7 @@ describe("health endpoint", () => {
         ownerActions: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
         documentItems: { min: 1, max: 1 },
+        modelPending: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -578,6 +580,7 @@ describe("health endpoint", () => {
         watchTaskConfirm: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
         documentItems: { min: 1, max: 1 },
+        modelPending: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -4217,6 +4220,11 @@ describe("device management endpoints", () => {
 
   test("/admin/devices/pair-addresses offers a bridged container's host addresses, never its own", async () => {
     const pairingCode = await mintPairingCode("ios");
+    // The test host's own Tailscale may publish something at this port.
+    const tailscale = vi
+      .spyOn(HostTailscaleService.prototype, "status")
+      .mockResolvedValue({ state: "missing", reason: "not installed" });
+    onTestFinished(() => tailscale.mockRestore());
     const customApp = createServer(db, undefined, {
       tlsFingerprintSha256: "a".repeat(64),
       inContainer: true,
@@ -9886,6 +9894,7 @@ describe("GET /status", () => {
       ownerActions: { min: 1, max: 1 },
       sourceSettings: { min: 1, max: 1 },
       documentItems: { min: 1, max: 1 },
+      modelPending: { min: 1, max: 1 },
     });
   });
 

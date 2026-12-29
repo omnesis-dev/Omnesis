@@ -36,6 +36,7 @@ import dev.omnesis.android.transport.dto.CatalogEntry
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
+import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.SystemInfo
@@ -83,6 +84,8 @@ fun ModelPickerContent(
     imageSearch: ImageSearchStatus? = null,
     pictures: PictureModelsUi = PictureModelsUi(),
     pictureActions: PictureModelActions = PictureModelActions(),
+    /** What waits for this capability's model; null when the gateway does not say. */
+    pending: ModelPending? = null,
     previewSelectedBackend: String? = null,
     previewSearch: String = "",
 ) {
@@ -135,13 +138,17 @@ fun ModelPickerContent(
                     onSaveBehavior,
                     onBudgetBehavior,
                 )
-                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch, offersOlder = !pictures.older.isNullOrEmpty())
-                val captions = pictures.captions.takeIf { cap.role == IMAGE_CAPTIONER_ROLE }
+                val search = imageSearch?.takeIf { cap.role == IMAGE_EMBEDDER_ROLE && it.phase != ImageSearchStatus.Phase.UNKNOWN }
+                val captions = pictures.captions?.takeIf { cap.role == IMAGE_CAPTIONER_ROLE && it.phase != ImageCaptionsStatus.Phase.UNKNOWN }
+                // The pages about pictures say what waits among the rest of their status.
+                if (pending != null && search == null && captions == null) ModelPendingSection(pending, modelRoleTitle(cap))
+                search?.let { ImageSearchProgress(it, offersOlder = !pictures.older.isNullOrEmpty(), pending = pending) }
                 captions?.let {
                     ImageCaptionsProgress(
                         it, pictures.changingCaptions,
                         pictureActions.redescribe, pictureActions.retryFailed, pictureActions.describeExisting,
                         error = pictures.captionsError,
+                        pending = pending,
                     )
                 }
                 if (cap.role == IMAGE_EMBEDDER_ROLE || (cap.role == IMAGE_CAPTIONER_ROLE && currentlyConfigured)) {

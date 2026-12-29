@@ -979,6 +979,7 @@ export {
   TRANSCRIBE_REPORT_UNREADABLE_HEADER,
   TRANSCRIBER_UNAVAILABLE,
   transcriptionPlaceholderNote,
+  TRANSCRIPTION_AWAITING_ISSUE,
   transcriptionSyncIssues,
 } from "./transcription.js";
 export type {

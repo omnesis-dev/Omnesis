@@ -23,9 +23,11 @@ import {
   missingHostedWriteScopes,
   SCOPE_ADMIN,
   SourceId,
+  sourceTypeOf,
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { pictureCopiesAreOptIn, settingsKeepPictureCopies } from "@omnesis/source-sdk";
 import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
 import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
@@ -106,6 +108,7 @@ import { CognitionQueryService } from "./http/services/CognitionQueryService.js"
 import { cognitionTranscriptsDir } from "./brain/transcripts.js";
 import { mountPushRoutes } from "./http/routes/push.js";
 import { type EventBus } from "./events.js";
+import { mountModelPendingRoute } from "./models/pending.js";
 import { registerModelRoutes } from "./models/routes.js";
 import { registerDecisionRoutes } from "./models/decision-routes.js";
 import { CaptureRoutingService } from "./dictation/capture-routing.js";
@@ -290,6 +293,7 @@ import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { PreviewLookup } from "./previews/attach.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
 import type { ImageCaptionService } from "./image-captions/service.js";
+import type { SamePictureService } from "./same-picture/service.js";
 import type { ImageSearchService } from "./image-search/service.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
@@ -389,6 +393,8 @@ export function createServer(
     imageSearch?: ImageSearchService;
     /** Image descriptions over the same store; absent with it. */
     imageCaptions?: ImageCaptionService;
+    /** Links between documents that keep the same picture; absent with it. */
+    samePictures?: SamePictureService;
     /**
      * Optional background-jobs registry.
      */
@@ -714,6 +720,10 @@ export function createServer(
      * transcribe source audio (e.g. WhatsApp voice notes) during sync.
      */
     transcribeService?: import("./transcribe/index.js").TranscribeService;
+    /** The model a capability is given, and whether it can run now. */
+    resolveModel?: (
+      role: import("@omnesis/core").CapabilityRole,
+    ) => import("@omnesis/core").ResolvedAssignment;
     transcriptionVocabularyService?: import("./transcribe/vocabulary/service.js").TranscriptionVocabularyService;
     /**
      * OCR service. When provided, mounts `POST /inference/ocr` (gated behind
@@ -1676,8 +1686,14 @@ export function createServer(
   // What a source synced while it kept no small copies has none, so a source
   // that keeps them again is offered its pictures again.
   opts?.configStore?.onChange((before, after) => {
-    const keepsNone = (config: OmnesisConfig, id: string) =>
-      resolveSourceSettings(config, id).documentPreviews === false;
+    const described = [...collectorDescriptors.allLastReported().values()].flat();
+    const keepsNone = (config: OmnesisConfig, id: string) => {
+      const type = sourceTypeOf(id);
+      return !settingsKeepPictureCopies(
+        resolveSourceSettings(config, id),
+        described.some((d) => d.id === type && pictureCopiesAreOptIn(d)),
+      );
+    };
     return sourceService.offerPicturesAgain(
       statusCache.listSources
         .map((source) => String(source.id))
@@ -1760,6 +1776,7 @@ export function createServer(
     if (id === "imageUnderstanding" && imageUnderstanding() !== imageUnderstandingApplied) {
       opts?.imageSearch?.configChanged();
       opts?.imageCaptions?.configChanged();
+      opts?.samePictures?.configChanged();
       const applied = imageUnderstanding();
       await sourceService.imageUnderstandingSwitched();
       imageUnderstandingApplied = applied;
@@ -1911,6 +1928,20 @@ export function createServer(
       getLocalModelSetup: opts.getLocalModelSetup,
     });
   }
+
+  mountModelPendingRoute(app, {
+    db,
+    ...(opts?.indexDb ? { indexDb: opts.indexDb } : {}),
+    getConfig: () => opts?.configStore?.get() ?? opts?.config ?? {},
+    resolveModel: (role) => opts?.resolveModel?.(role) ?? { role, kind: "disabled" },
+    ...(opts?.indexerReadiness ? { indexerReadiness: opts.indexerReadiness } : {}),
+    imageSearch: () => (imageUnderstanding() ? opts?.imageSearch?.status() : undefined),
+    imageCaptions: () => (imageUnderstanding() ? opts?.imageCaptions?.status() : undefined),
+    ...(opts?.transcribeService
+      ? { sourceClipsInHand: () => opts.transcribeService!.sourceClipsInHand() }
+      : {}),
+    ...(opts?.ocrService ? { ocrFilesInHand: () => opts.ocrService!.filesInHand() } : {}),
+  });
 
   if (opts?.decisionRoutes) registerDecisionRoutes(app, opts.decisionRoutes);
 
@@ -2249,6 +2280,7 @@ export function createServer(
           tailnetPairingAddress: tailnetAddress,
         }
       : {}),
+    ...(hostTailscale ? { hostTailscale } : {}),
     advertisedPairingHost: opts?.advertisedPairingHost,
     certificateRenewsAt: opts?.certificateRenewsAt,
     pairingHostNames: opts?.pairingHostNames,

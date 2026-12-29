@@ -7,17 +7,20 @@ import dev.omnesis.android.transport.DocumentPreviewCache
 import dev.omnesis.android.transport.DocumentPreviewLoader
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.AdminClient
+import dev.omnesis.android.transport.client.GatewayClient
 import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.cancelContentPass
 import dev.omnesis.android.transport.client.describeImagesWith
 import dev.omnesis.android.transport.client.imageCaptions
+import dev.omnesis.android.transport.client.modelPending
 import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.retryFailedDescriptions
 import dev.omnesis.android.transport.dto.ContentPassState
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.transport.dto.OlderPictures
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncContentNote
@@ -128,6 +131,15 @@ class PicturesLiveE2ETest {
             admin.assignCapability(IMAGE_CAPTIONER_ROLE, null)
         }
         assertEquals(ImageCaptionsStatus.Phase.OFF, admin.imageCaptions().phase)
+    }
+
+    @Test
+    fun theWorkWaitingForEachModelIsCounted() = runBlocking<Unit> {
+        assertTrue("the gateway advertises modelPending", GatewayClient(live.http).status().modelPending)
+        val roles = admin.modelPending().associateBy { it.role }
+        assertEquals(setOf("embedder", "image-embedder", IMAGE_CAPTIONER_ROLE, "transcriber", "ocr"), roles.keys)
+        assertEquals(ModelPending.Phase.OFF, roles.getValue(IMAGE_CAPTIONER_ROLE).phase)
+        assertEquals(ModelPending.Counted.PICTURE, roles.getValue(IMAGE_CAPTIONER_ROLE).counted)
     }
 
     private suspend fun allDescribed(): ImageCaptionsStatus =

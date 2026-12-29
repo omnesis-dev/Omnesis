@@ -962,8 +962,6 @@ export async function listDevices(signal) {
  */
 export const whoami = () => request("GET", "/whoami");
 
-export const getNetworkIdentities = () => request("GET", "/admin/network-identities");
-
 /**
  * A proposed operator identity inferred from a synced account, surfaced when no
  * canonical self exists yet. `{ candidate: { email, sourceId } | null }`.
@@ -2062,6 +2060,8 @@ export const setBriefItemReaction = (conversationId, day, observationId, body) =
 // --- Model management ---
 
 export const getModelsOverview = () => request("GET", "/admin/models");
+/** The work waiting for each model that enriches the library. */
+export const getModelsPending = () => request("GET", "/admin/models/pending");
 /** Image search: its state, how much is embedded, and the kept copies by source. */
 export const getImageSearch = () => request("GET", "/admin/image-search");
 /** Forget what the image model made of every kept copy and embed them all again. */

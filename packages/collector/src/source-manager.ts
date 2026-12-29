@@ -553,7 +553,7 @@ export class SourceManager {
     this.imageUnderstanding = on;
     const affected = [...this.registeredSourceKeys].filter((key) => {
       const { sourceType } = parseSourceKey(key);
-      return this._descriptors.some((d) => d.id === sourceType && d.pictureCopies === true);
+      return this._descriptors.some((d) => d.id === sourceType && d.pictureCopies);
     });
     if (affected.length === 0) return;
     await this.reconciler.rebuild(affected, `Image Understanding switched ${on ? "on" : "off"}`);

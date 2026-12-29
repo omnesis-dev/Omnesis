@@ -10,6 +10,7 @@ import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { CHARGES } from "./ai-images.js";
 import { listed } from "./ai-older-pictures.js";
+import { pendingText, waitingWork, type PendingWork } from "./ai-pending.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -93,12 +94,13 @@ export class ImageDescriptions extends Model {
     }
   }
 
-  render(): Children {
+  /** `pending`: what waits for the model, from a library that says so for every model. */
+  render(pending: PendingWork | undefined): Children {
     const state = this.#state;
     if (!state) return undefined;
     return [
       this.#work.card("image-descriptions-problem"),
-      state.state === "off" ? this.#off(state) : this.#progress(state),
+      state.state === "off" ? this.#off(state) : this.#progress(state, pending),
     ];
   }
 
@@ -125,7 +127,7 @@ export class ImageDescriptions extends Model {
     );
   }
 
-  #progress(state: State): UiNode {
+  #progress(state: State, pending: PendingWork | undefined): UiNode {
     if (state.state === "unavailable") {
       return ui.statusCard(
         {
@@ -136,6 +138,7 @@ export class ImageDescriptions extends Model {
             state.described > 0 ? ` ${pictures(this.#app, state.described)} described.` : ""
           }${state.again > 0 ? ` ${EARLIER_SERVE}` : ""}`,
         },
+        pendingText(this.#app, pending),
         ui.text({
           key: "reason",
           name: "image-descriptions-reason",
@@ -146,9 +149,11 @@ export class ImageDescriptions extends Model {
       );
     }
     const describing = state.state === "describing";
+    const waiting = waitingWork(this.#app, pending);
     const { done, total } = describingProgress(state);
     const newOnly = state.describeExisting === false;
     const notes = [
+      waiting?.note,
       state.again > 0 && EARLIER_SERVE,
       state.images === 0 && "New pictures get one as they sync.",
       newOnly && "Only pictures that arrived after you chose a model are described.",
@@ -163,8 +168,8 @@ export class ImageDescriptions extends Model {
     return ui.statusCard(
       {
         name: "image-descriptions-state",
-        kind: describing ? "working" : "ready",
-        title: descriptionProgress(this.#app, state)!,
+        kind: waiting?.kind ?? (describing ? "working" : "ready"),
+        title: waiting?.title ?? descriptionProgress(this.#app, state)!,
         message: notes.join(" "),
         actions: [
           newOnly &&
@@ -197,7 +202,9 @@ export class ImageDescriptions extends Model {
             }),
         ],
       },
-      describing && total > 0 && ui.progress({ value: Math.min(1, done / total) }),
+      waiting
+        ? waiting.progress
+        : describing && total > 0 && ui.progress({ value: Math.min(1, done / total) }),
     );
   }
 

@@ -3,7 +3,11 @@
 
 /** What a resync of a source can be limited to, and how the passes it started stand. */
 
-import { readResyncContents, resyncContentsOf } from "@omnesis/source-sdk";
+import {
+  readResyncContents,
+  resyncContentsOf,
+  settingsKeepPictureCopies,
+} from "@omnesis/source-sdk";
 import {
   RESYNC_CONTENTS,
   type ContentPassState,
@@ -62,8 +66,9 @@ function deviceResyncContents(
 /**
  * What a resync reaching `devices` can be limited to. A content is read alone
  * only when every one of them can, since a request is one or the other. A
- * content its settings switch off is not offered: the pass would find nothing
- * it may keep.
+ * content its settings switch off, or have not switched on where the source
+ * leaves that to the owner, is not offered: the pass would find nothing it may
+ * keep.
  */
 export function sourceResyncContents(
   type: SourceType,
@@ -75,14 +80,17 @@ export function sourceResyncContents(
     deviceResyncContents(device, type, descriptorsOf(device.id)),
   );
   return RESYNC_CONTENTS.flatMap((content): ResyncContentSupport[] => {
-    const switchedOff =
-      content === "pictures"
-        ? config?.documentPreviews === false
-        : config?.extractAttachments === false;
-    if (switchedOff) return [];
     const support = perDevice.flatMap(
       (contents) => contents.find((entry) => entry.content === content) ?? [],
     );
+    const switchedOff =
+      content === "pictures"
+        ? !settingsKeepPictureCopies(
+            config,
+            support.some((entry) => entry.optIn),
+          )
+        : config?.extractAttachments === false;
+    if (switchedOff) return [];
     if (support.length === 0) return [];
     if (support.length < devices.length || support.some((entry) => !entry.narrow))
       return [{ content, narrow: false, note: "whole-source" }];

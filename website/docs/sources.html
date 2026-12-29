@@ -1619,7 +1619,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   One document per photo or video in a self-hosted Immich library — when and where
                   it was taken, the people Immich recognised and you named, its albums, description
-                  and camera — with a link back to the asset. Never the images. See
+                  and camera — with a link back to the asset. See
                   <a href="#immich">Immich</a>.
                 </td>
               </tr>
@@ -1700,9 +1700,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           </li>
           <li>
             <strong>Deletion, folder by folder.</strong> A file removed from disk leaves the index
-            only once a scan has read its folder from end to end. A folder that could not be read —
-            an unmounted drive, a changed permission — is left alone until it can be, and the other
-            folders are unaffected. Remove the source to purge everything at once.
+            once two scans, at least ten minutes apart, have read its folder from end to end without
+            finding it. The source syncs hourly, and when it sees a file change, so that is usually
+            within an hour or two. Until then the source's page counts the files on their way out,
+            and one that returns keeps its document. A folder that could not be read — an unmounted
+            drive, a changed permission — is left alone until it can be, and the other folders are
+            unaffected.
+          </li>
+          <li>
+            <strong>A folder that looks empty.</strong> A folder with nothing left in it, or whose
+            files were on a disk that is no longer there, may only be a disconnected drive. Its
+            files stay in search for at least a day by default (<a href="operating"
+              ><code>gateway.snapshotAbsence</code></a
+            >), longer when there are thousands, and the source's page says so. Remove the source to
+            purge everything at once.
           </li>
           <li>
             <strong>A file that will not open.</strong> A file or folder closed to your account, or
@@ -1714,9 +1725,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <h3 id="immich">Immich</h3>
         <p>
           Immich indexes one Immich user's photo and video library from a server you run, version
-          3.0 or later. It reads text and metadata only: the capture time and place, the people
-          Immich recognised by face and you named, album names, descriptions, favorites and the
-          camera. Photos and videos themselves never leave the Immich server.
+          3.0 or later. It reads text and metadata: the capture time and place, the people Immich
+          recognised by face and you named, album names, descriptions saved in Immich, favorites and
+          the camera. The photos and videos themselves stay on the Immich server.
         </p>
         <ol>
           <li>

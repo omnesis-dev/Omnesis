@@ -918,6 +918,32 @@ class AgentCoordinatorNavTest {
         assertFalse("the composer stays disabled under a fatal error", coord.state.value.canCompose)
     }
 
+    @Test
+    fun an_automatic_return_to_a_missing_conversation_opens_a_blank_one() {
+        server.dispatcher = routing(session = MockResponse().setResponseCode(404).setBody("""{"error":"no conversation"}"""))
+        val coord = coordinator()
+        coord.attachForTesting(client(), eventSource(), AgentCoordinator.UiState(hasClient = true, sessionId = "s_other"))
+
+        coord.resumeConversation("s_target", automatic = true)
+
+        assertTrue("the blank conversation takes over", await { coord.state.value.sessionId == null })
+        assertNull(coord.state.value.fatalError)
+        assertFalse(coord.state.value.transcriptLoading)
+        assertTrue(coord.state.value.canCompose)
+    }
+
+    @Test
+    fun a_missing_conversation_the_person_opened_says_so() {
+        server.dispatcher = routing(session = MockResponse().setResponseCode(404).setBody("""{"error":"no conversation"}"""))
+        val coord = coordinator()
+        coord.attachForTesting(client(), eventSource(), AgentCoordinator.UiState(hasClient = true, sessionId = "s_other"))
+
+        coord.resumeConversation("s_target")
+
+        assertTrue(await { coord.state.value.fatalError != null })
+        assertEquals("s_target", coord.state.value.sessionId)
+    }
+
     /** One stored page, in the shape `GET /agent/conversations/:id/messages` returns. */
     private fun storedTranscript(text: String) = MockResponse().setBody(
         """{"messages":[{"role":"assistant","parts":[{"kind":"text","text":"$text"}]}],""" +

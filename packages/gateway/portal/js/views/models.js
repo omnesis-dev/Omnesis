@@ -62,7 +62,9 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
 import { localizeCapabilities } from "../lib/capability-text.js";
+import { PENDING_ROLES, pendingCardText, useModelPending } from "../lib/model-pending.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
+import { ModelPendingSection } from "./model-pending.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
@@ -197,7 +199,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
           ? html`<span class="cap-card-state cap-card-setup">${setupText}</span>`
           : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
         ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
-        ${enabled && progress ? html`<span class="cap-card-behavior">${progress}</span>` : null}
+        ${progress ? html`<span class="cap-card-behavior">${progress}</span>` : null}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
@@ -205,7 +207,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
 }
 
 /** `children` sits at the start of the row that ends with the way to the backends. */
-export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = null, onConfigureBackends, children }) {
+export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = null, pending = {}, onConfigureBackends, children }) {
   const capabilities = overview.capabilities ?? [];
   const assignments = overview.inference.assignments;
   const displays = overview.assignmentDisplays ?? {};
@@ -213,6 +215,11 @@ export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = n
   const controls = overview.modelControls ?? {};
 
   const open = (slug) => navigate(`/portal/settings/models/${slug}`);
+  const doneText = (role) => {
+    if (!isEnabled(assignments[role])) return null;
+    if (role === IMAGE_ROLE) return imageSearchProgressText(imageSearch);
+    return role === CAPTION_ROLE ? imageCaptionsProgressText(imageCaptions) : null;
+  };
   const card = (cap) => html`<${CapabilityCard}
     key=${cap.role}
     cap=${cap}
@@ -223,9 +230,7 @@ export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = n
     behaviorSummary=${hasBehaviorControls(cap.role, assignments[cap.role])
       ? modelBehaviorSummary(settings[cap.role], controls[settings[cap.role]?.assignment]) : null}
     setupText=${localSetupText(overview.localSetup?.[cap.role], overview.activeDownloads)}
-    progress=${cap.role === IMAGE_ROLE
-      ? imageSearchProgressText(imageSearch)
-      : cap.role === CAPTION_ROLE ? imageCaptionsProgressText(imageCaptions) : null}
+    progress=${pendingCardText(pending[cap.role]) ?? doneText(cap.role)}
     providerName=${offersImageModels(overview) && assignments[cap.role]?.kind === "http" ? httpModelSource(overview, assignments[cap.role], displays[cap.role]).name : null}
     onOpen=${() => open(cap.role)}
   />`;
@@ -671,7 +676,7 @@ function DecisionActiveStatus({ assignment, checks, onVerify }) {
   `;
 }
 
-export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, decisionChecks, onOpenPicker, onUseNative, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
+export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, pending, decisionChecks, onOpenPicker, onUseNative, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
   const cap = capabilityFor(overview, role);
   const assignment = overview.inference.assignments[role];
   const display = overview.assignmentDisplays?.[role];
@@ -732,6 +737,8 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
         ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
       </div>
 
+      ${isImageRole(role) ? null : html`<${ModelPendingSection} entry=${pending?.[role]} title=${cap?.title ?? role} />`}
+
       <div class="cap-detail-actions">
         <button class="btn-primary" onClick=${onOpenPicker}>${t("settings.models.cap.chooseModel")}</button>
         ${suggested ? html`<button class="btn-secondary" onClick=${() => onUseNative(suggested)}>${t("settings.modelCfg.native.use", { name: suggested.name })}</button>` : null}
@@ -747,6 +754,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
       ${role === IMAGE_ROLE && imageSearch
         ? html`<${ImageSearchSection}
             imageSearch=${imageSearch}
+            pending=${pending?.[role]}
             assignmentReason=${assignment?.reason}
             keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
             imageCaptions=${imageCaptions}
@@ -754,7 +762,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
           />`
         : null}
       ${role === CAPTION_ROLE && imageCaptions
-        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} assignmentReason=${assignment?.reason} />`
+        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} pending=${pending?.[role]} assignmentReason=${assignment?.reason} />`
         : null}
       ${role === "embedder"
         ? html`<div class="cap-detail-hint">${t("settings.models.cap.embedderHint")}</div>`
@@ -996,6 +1004,11 @@ export function ModelsView({ section, onModelsRefresh }) {
     validRoles.includes(CAPTION_ROLE) && (view === "grid" || role === CAPTION_ROLE || role === IMAGE_ROLE),
     // A picture that arrives gets a description next.
     `${assignmentKey(overview, CAPTION_ROLE)} ${imageSearch.status?.images}`,
+  );
+  const pending = useModelPending(
+    view === "grid" ? validRoles.some((r) => PENDING_ROLES.includes(r)) : PENDING_ROLES.includes(role),
+    // Pictures start and finish waiting when their own status changes.
+    [...PENDING_ROLES.map((r) => assignmentKey(overview, r)), imageSearch.status?.state, imageCaptions.status?.state].join(" "),
   );
   const visibleCodexRuntimeUpdate =
     codexRuntimeUpdate?.operation?.id === dismissedCodexOperation
@@ -1797,6 +1810,7 @@ export function ModelsView({ section, onModelsRefresh }) {
             overview=${overview}
             imageSearch=${imageSearch.status}
             imageCaptions=${imageCaptions.status}
+            pending=${pending}
             onConfigureBackends=${() => navigate("/portal/settings/models/backends")}
           >
             <div class="models-cloud-control">
@@ -1844,6 +1858,7 @@ export function ModelsView({ section, onModelsRefresh }) {
             overview=${overview}
             imageSearch=${imageSearch}
             imageCaptions=${imageCaptions}
+            pending=${pending}
             onOpenPicker=${() => setShowPicker(true)}
             onUseNative=${pickNative}
             onAddBackend=${() => setShowAddBackend(true)}

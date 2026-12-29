@@ -144,6 +144,12 @@ export interface PairingQrServiceOptions {
    */
   tailnetAddress?: () => TailnetPairingAddress | null;
   /**
+   * The origin Tailscale on this computer forwards to the gateway, read on
+   * every request. Tailscale presents a publicly trusted certificate there,
+   * at that port alone, whatever certificate the gateway serves itself.
+   */
+  serveOrigin?: () => Promise<string | null>;
+  /**
    * The owner put the Omnesis relay ahead of Tailscale (Settings, Remote
    * access): a phone is offered the relay's address before the gateway's
    * tailnet address. Read on every request. It comes only from the owner's
@@ -183,6 +189,33 @@ const CONTAINER_NAME = {
   reason:
     "The gateway announces this name only on the Docker container's own network, so a phone can't find it. Use one of this computer's addresses instead.",
 };
+
+/** Why a browser is not given an address where it meets the gateway's own, refused certificate. */
+const BROWSER_REFUSES_REASON =
+  "Chrome refuses the gateway's own certificate at this address. Use the gateway's trusted address instead.";
+
+/** What a browser extension, which can neither pin a certificate nor accept a warning, can use. */
+export interface BrowserAddressTrust {
+  /** Chrome refuses the gateway's own certificate at every address that is not publicly trusted. */
+  ownRefused: boolean;
+  /** Origins the owner declared trusted that turn out to present the gateway's own certificate. */
+  misdeclared?: ReadonlySet<string>;
+}
+
+/** The address a request reached the gateway by. */
+export interface RequestAddress {
+  requestHost: string;
+  requestPort: string;
+}
+
+/** The gateway's addresses that come and go while it runs, as one request reads them. */
+export interface LiveAddresses {
+  relay: RelayPairingAddress | null;
+  /** Where Tailscale on this computer publishes the gateway. */
+  serve: string | null;
+}
+
+const NO_LIVE_ADDRESSES: LiveAddresses = { relay: null, serve: null };
 
 /**
  * Where phones reach this gateway, as one request sees it: the host's
@@ -247,15 +280,22 @@ export class PairingQrService {
 
   /**
    * Whether phones verify the gateway at an origin through platform trust, read live.
-   * A ready Omnesis address is served with a publicly trusted certificate.
+   * A ready Omnesis address is served with a publicly trusted certificate, and
+   * so is the one Tailscale on this computer publishes.
    */
-  private trustCheck(relayOrigin: string | null): (origin: string, host: string) => boolean {
-    const origins = this.allowlistedOrigins();
+  private trustCheck(
+    { relay, serve }: LiveAddresses,
+    misdeclared?: ReadonlySet<string>,
+  ): (origin: string, host: string) => boolean {
+    const origins = new Set(
+      [...this.allowlistedOrigins()].filter((origin) => !misdeclared?.has(origin)),
+    );
+    if (relay?.ready) origins.add(relay.origin);
+    if (serve) origins.add(serve);
     const hosts = new Set((this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost));
     const tailnet = this.tailnetAddress();
     const tailnetOrigin = tailnet?.trusted ? tailnet.origin : null;
-    return (origin, host) =>
-      origins.has(origin) || hosts.has(host) || origin === relayOrigin || origin === tailnetOrigin;
+    return (origin, host) => origins.has(origin) || hosts.has(host) || origin === tailnetOrigin;
   }
 
   /** The gateway's own tailnet address for this request, its origin canonical, or null. */
@@ -274,11 +314,26 @@ export class PairingQrService {
    * The gateway's Omnesis address for one request, its origin canonical; null
    * when it has none (it never connected to the relay) or its status cannot be read.
    */
-  async relayAddress(): Promise<RelayPairingAddress | null> {
+  private async relayAddress(): Promise<RelayPairingAddress | null> {
     if (!this.options.relayAddress) return null;
     try {
       const relay = await this.options.relayAddress();
       return relay ? { origin: canonicalOrigin(relay.origin), ready: relay.ready } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The addresses that come and go, read together for one request; one that cannot be read is null. */
+  async liveAddresses(): Promise<LiveAddresses> {
+    const [relay, serve] = await Promise.all([this.relayAddress(), this.serveOrigin()]);
+    return { relay, serve };
+  }
+
+  private async serveOrigin(): Promise<string | null> {
+    try {
+      const origin = await this.options.serveOrigin?.();
+      return origin ? canonicalOrigin(origin) : null;
     } catch {
       return null;
     }
@@ -291,28 +346,37 @@ export class PairingQrService {
    */
   private judgeContext(
     platform: PairingPlatform | null,
-    relay: RelayPairingAddress | null = null,
+    live: LiveAddresses,
+    misdeclared?: ReadonlySet<string>,
   ): PairingAddressContext {
     const renewsAt = this.options.certificateRenewsAt?.() ?? null;
     return {
       platform,
-      isSystemTrusted: this.trustCheck(relay?.ready ? relay.origin : null),
-      trustedTailnetName: this.trustedTailnetName(),
+      isSystemTrusted: this.trustCheck(live, misdeclared),
+      trustedTailnetHost: this.trustedTailnetHost(live.serve),
       pinnedUntil: renewsAt
         ? renewsAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
         : null,
     };
   }
 
-  /** A Tailscale name phones verify through platform trust, when there is one. */
-  private trustedTailnetName(): string | null {
+  /**
+   * A Tailscale name phones verify through platform trust, when there is one,
+   * with the port where only that port is trusted.
+   */
+  private trustedTailnetHost(serve: string | null): string | null {
     const tailnet = this.tailnetAddress();
-    const hosts = [
-      ...(tailnet?.trusted ? [pairingHost(new URL(tailnet.origin))] : []),
-      ...(this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost),
-      ...[...this.allowlistedOrigins()].map((origin) => pairingHost(new URL(origin))),
-    ];
-    return hosts.find(isTailnetName) ?? null;
+    const covered = (this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost);
+    const origins = [
+      ...(tailnet?.trusted ? [tailnet.origin] : []),
+      ...this.allowlistedOrigins(),
+      ...(serve ? [serve] : []),
+    ].map((origin) => new URL(origin));
+    return (
+      covered.find(isTailnetName) ??
+      origins.find((url) => isTailnetName(pairingHost(url)))?.host ??
+      null
+    );
   }
 
   /** The host's network identities, those backed by platform trust first. */
@@ -437,16 +501,49 @@ export class PairingQrService {
    * ready (`relayAddress`), in place of any candidate with the same origin.
    * While it is not ready, a caller that reached the gateway by it does not
    * add it; an origin the operator allowlisted is left as it was.
+   *
+   * Every device's list carries the address Tailscale on this computer
+   * publishes. A host is listed once: where it is publicly trusted at one
+   * port, the gateway's own certificate at another port adds nothing.
+   *
+   * For a browser code, `browser` says whether Chrome refuses the gateway's
+   * own certificate. If so, and an address is publicly trusted, the others are
+   * listed as refused; with none, all stay, under the code's own warning. The
+   * address the caller uses leads when it is a trusted one.
    */
-  async pairingAddresses(input: {
-    pairingCode: string;
-    requestHost: string;
-    requestPort: string;
-  }): Promise<PairingAddressPlan> {
+  async pairingAddresses(
+    input: { pairingCode: string; browser?: BrowserAddressTrust } & RequestAddress,
+  ): Promise<PairingAddressPlan> {
     const platform = this.platformFor(input.pairingCode);
-    const relay = await this.relayAddress();
-    const context = this.judgeContext(platform, relay);
-    const discovered = await this.options.discoverIdentities();
+    const [live, discovered] = await Promise.all([
+      this.liveAddresses(),
+      this.options.discoverIdentities(),
+    ]);
+    return this.plan(platform, live, discovered, input, input.browser);
+  }
+
+  /**
+   * The gateway's addresses a browser trusts, in the order `pairingAddresses`
+   * offers them for a browser code. It reads no network interface, so making
+   * the code does not wait on that.
+   */
+  async browserTrustedOrigins(
+    input: RequestAddress,
+    browser: BrowserAddressTrust,
+  ): Promise<string[]> {
+    const { addresses } = this.plan(null, await this.liveAddresses(), [], input, browser);
+    return addresses.filter(isPubliclyTrusted).map((a) => a.gatewayUrl);
+  }
+
+  private plan(
+    platform: PairingPlatform | null,
+    live: LiveAddresses,
+    discovered: NetworkIdentity[],
+    input: RequestAddress,
+    browser?: BrowserAddressTrust,
+  ): PairingAddressPlan {
+    const { relay, serve } = live;
+    const context = this.judgeContext(platform, live, browser?.misdeclared);
     const view = this.networkView(discovered, input.requestPort);
     const { identities, hostNames, container } = view;
     const labelFor = (host: string, otherwise: string) => {
@@ -462,6 +559,9 @@ export class PairingQrService {
     if (tailnet) candidates.set(tailnet.origin, "Tailscale (this gateway's own device)");
     for (const origin of this.allowlistedOrigins()) {
       candidates.set(origin, labelFor(new URL(origin).hostname, "Public address"));
+    }
+    if (serve && !candidates.has(serve)) {
+      candidates.set(serve, IDENTITY_LABELS["tailscale-magicdns"]);
     }
     const hostCandidates = (): void => {
       for (const host of hostNames) {
@@ -503,14 +603,24 @@ export class PairingQrService {
     if (!requestedHostIsOwnLocalName && !requestedFromDocker && !candidates.has(requested)) {
       candidates.set(requested, labelFor(input.requestHost, "The address you're using now"));
     }
-    const offersRelay = relay !== null && relay.ready && platform !== null;
+    // A name the gateway's own certificate covers is trusted even when discovery missed it.
+    for (const host of this.options.publiclyTrustedHosts?.() ?? []) {
+      const url = originAt(host, view.port);
+      if (!candidates.has(url)) {
+        candidates.set(url, labelFor(host, HOST_NAME_LABELS[classifyPairingHost(host)]));
+      }
+    }
+    const offersRelay = relay !== null && relay.ready && (platform !== null || !!browser);
     if (
       relay &&
-      platform !== null &&
+      (platform !== null || browser) &&
       (offersRelay || !this.allowlistedOrigins().has(relay.origin))
     ) {
       candidates.delete(relay.origin);
     }
+    // A browser is already known to reach the address its owner has open.
+    const leads = (option: PairingAddressOption) =>
+      browser !== undefined && option.gatewayUrl === requested && isPubliclyTrusted(option);
 
     const judged = [...candidates].flatMap(([gatewayUrl, label], index) => {
       const verdict = judgePairingAddress(gatewayUrl, context);
@@ -521,7 +631,7 @@ export class PairingQrService {
         label,
         ...verdict,
       };
-      return [{ option, rank: pairingReachRank(verdict), index }];
+      return [{ option, rank: leads(option) ? -1 : pairingReachRank(verdict), index }];
     });
     for (const refused of container?.refused ?? []) {
       const gatewayUrl = originAt(refused.host, view.port);
@@ -540,10 +650,15 @@ export class PairingQrService {
     }
     if (relay && offersRelay) {
       const option = relayPairingAddressOption(relay.origin);
-      judged.push({ option, rank: pairingReachRank(option), index: judged.length });
+      judged.push({
+        option,
+        rank: leads(option) ? -1 : pairingReachRank(option),
+        index: judged.length,
+      });
     }
     judged.sort((a, b) => a.rank - b.rank || a.index - b.index);
-    const addresses = judged.map((j) => j.option);
+    const listed = eachHostOnce(judged.map((j) => j.option));
+    const addresses = browser?.ownRefused ? refuseUntrusted(listed) : listed;
     // The owner's order is between the relay and the gateway's own tailnet address only:
     // relay first moves the relay just ahead of that address, and every other address
     // keeps its place.
@@ -551,7 +666,8 @@ export class PairingQrService {
       const tailnetUrl = new URL(tailnet.origin).origin;
       const at = addresses.findIndex((a) => a.usable && a.gatewayUrl === tailnetUrl);
       const relayAt = addresses.findIndex((a) => a.kind === "relay");
-      if (at >= 0 && relayAt > at) addresses.splice(at, 0, ...addresses.splice(relayAt, 1));
+      if (at >= 0 && relayAt > at && !leads(addresses[at]!))
+        addresses.splice(at, 0, ...addresses.splice(relayAt, 1));
     }
     const reachesBeyondHome = addresses.some(
       (a) => a.usable && (a.reach === "tailnet" || a.reach === "anywhere"),
@@ -577,9 +693,9 @@ export class PairingQrService {
   }
 
   /**
-   * Encode the QR payload for one address. `relay` is the gateway's Omnesis
-   * address as `relayAddress()` read it for this request; the route passes it,
-   * and without it no address is treated as that one.
+   * Encode the QR payload for one address. `live` is what `liveAddresses()`
+   * read for this request; the route passes it, and without it no address is
+   * treated as the Omnesis one or as published by Tailscale on this computer.
    */
   encode(
     input: {
@@ -587,14 +703,14 @@ export class PairingQrService {
       gatewayUrl: string;
       trustMode?: PairingQrTrustMode;
     },
-    relay: RelayPairingAddress | null = null,
+    live: LiveAddresses = NO_LIVE_ADDRESSES,
   ): string {
-    const payload = this.encodePayload(input, relay);
-    const tailnet = this.tailnetAddress();
+    const payload = this.encodePayload(input, live);
+    const onTailnet = [this.tailnetAddress()?.origin, live.serve];
     // The mark tells the phone this address is on the owner's tailnet, so a
     // failure to reach it can be explained as Tailscale not being connected.
     return JSON.stringify(
-      tailnet && sameOrigin(tailnet.origin, input.gatewayUrl)
+      onTailnet.some((origin) => origin && sameOrigin(origin, input.gatewayUrl))
         ? { ...payload, tailnet: true }
         : payload,
     );
@@ -606,16 +722,17 @@ export class PairingQrService {
       gatewayUrl: string;
       trustMode?: PairingQrTrustMode;
     },
-    relay: RelayPairingAddress | null,
+    live: LiveAddresses,
   ): object {
     const platform = this.platformFor(input.pairingCode);
+    const { relay } = live;
     const isRelay = relay !== null && sameOrigin(relay.origin, input.gatewayUrl);
     if (isRelay && !relay.ready && !this.allowlistedOrigins().has(relay.origin)) {
       throw new BadRequestError(
         "The gateway's Omnesis address can't be used right now. Turn on remote access, or pair with another address.",
       );
     }
-    const verdict = judgePairingAddress(input.gatewayUrl, this.judgeContext(platform, relay));
+    const verdict = judgePairingAddress(input.gatewayUrl, this.judgeContext(platform, live));
     if (!verdict.usable) throw new BadRequestError(verdict.reason);
 
     // Relay pairing retains its verified key even when the origin also passes WebPKI.
@@ -706,6 +823,42 @@ export class PairingQrService {
     }
     return pairingPlatformForKind(kind);
   }
+}
+
+/** Whether any client verifies the gateway at this address without pinning its certificate. */
+function isPubliclyTrusted(option: PairingAddressOption): boolean {
+  return option.usable && (option.systemTrust || option.kind === "relay");
+}
+
+/**
+ * The list, best first, with a host that is publicly trusted at one address
+ * left out at its others, and a refused host named once.
+ */
+function eachHostOnce(options: PairingAddressOption[]): PairingAddressOption[] {
+  const trusted = new Set<string>();
+  const refused = new Set<string>();
+  return options.filter((option) => {
+    if (trusted.has(option.host)) return false;
+    if (isPubliclyTrusted(option)) trusted.add(option.host);
+    if (option.usable) return true;
+    if (refused.has(option.host)) return false;
+    refused.add(option.host);
+    return true;
+  });
+}
+
+/** The list for a browser that refuses the gateway's own certificate, while any address is trusted. */
+function refuseUntrusted(options: PairingAddressOption[]): PairingAddressOption[] {
+  const trusted = options.filter(isPubliclyTrusted);
+  if (trusted.length === 0) return options;
+  const others = options
+    .filter((option) => !isPubliclyTrusted(option))
+    .map((option): PairingAddressOption => {
+      const { gatewayUrl, host, label } = option;
+      const reason = option.usable ? BROWSER_REFUSES_REASON : option.reason;
+      return { gatewayUrl, host, label, usable: false, reason };
+    });
+  return [...trusted, ...others];
 }
 
 /**

@@ -50,6 +50,7 @@ function followUpReason(reason) {
     case "gave_up": return t("access.audit.watches.followGaveUp");
     case "unhandled": return t("access.audit.watches.followUnhandled");
     case "session_closed": return t("access.audit.watches.followSessionClosed");
+    case "polling_stopped": return t("access.audit.watches.followPollingStopped");
     default: return null;
   }
 }

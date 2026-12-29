@@ -76,6 +76,10 @@
 .image-search-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 200ms; }
 @media (prefers-reduced-motion: reduce) { .image-search-bar span { transition: none; } }
 
+.model-pending > strong { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.model-pending p { margin: 0; }
+.model-pending-done { font-variant-numeric: tabular-nums; }
+
 .image-search-copies ul { margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--border-light); }
 .image-search-copies li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-light); font-size: 13px; }
 .image-search-source { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; }

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- How much work waits for each model that enriches data. -->
+<resources>
+    <plurals name="model_pending_documents">
+        <item quantity="one">%1$s документ ждёт обработки</item>
+        <item quantity="few">%1$s документа ждут обработки</item>
+        <item quantity="many">%1$s документов ждут обработки</item>
+        <item quantity="other">%1$s документа ждут обработки</item>
+    </plurals>
+    <plurals name="model_pending_pictures">
+        <item quantity="one">%1$s изображение ждёт обработки</item>
+        <item quantity="few">%1$s изображения ждут обработки</item>
+        <item quantity="many">%1$s изображений ждут обработки</item>
+        <item quantity="other">%1$s изображения ждут обработки</item>
+    </plurals>
+    <plurals name="model_pending_recordings">
+        <item quantity="one">%1$s запись ждёт обработки</item>
+        <item quantity="few">%1$s записи ждут обработки</item>
+        <item quantity="many">%1$s записей ждут обработки</item>
+        <item quantity="other">%1$s записи ждут обработки</item>
+    </plurals>
+    <plurals name="model_pending_files">
+        <item quantity="one">%1$s файл ждёт обработки</item>
+        <item quantity="few">%1$s файла ждут обработки</item>
+        <item quantity="many">%1$s файлов ждут обработки</item>
+        <item quantity="other">%1$s файла ждут обработки</item>
+    </plurals>
+    <plurals name="model_pending_items">
+        <item quantity="one">%1$s элемент ждёт обработки</item>
+        <item quantity="few">%1$s элемента ждут обработки</item>
+        <item quantity="many">%1$s элементов ждут обработки</item>
+        <item quantity="other">%1$s элемента ждут обработки</item>
+    </plurals>
+    <plurals name="model_pending_documents_no_model">
+        <item quantity="one">%1$s документ ждёт модели</item>
+        <item quantity="few">%1$s документа ждут модели</item>
+        <item quantity="many">%1$s документов ждут модели</item>
+        <item quantity="other">%1$s документа ждут модели</item>
+    </plurals>
+    <plurals name="model_pending_pictures_no_model">
+        <item quantity="one">%1$s изображение ждёт модели</item>
+        <item quantity="few">%1$s изображения ждут модели</item>
+        <item quantity="many">%1$s изображений ждут модели</item>
+        <item quantity="other">%1$s изображения ждут модели</item>
+    </plurals>
+    <plurals name="model_pending_recordings_no_model">
+        <item quantity="one">%1$s запись ждёт модели</item>
+        <item quantity="few">%1$s записи ждут модели</item>
+        <item quantity="many">%1$s записей ждут модели</item>
+        <item quantity="other">%1$s записи ждут модели</item>
+    </plurals>
+    <plurals name="model_pending_files_no_model">
+        <item quantity="one">%1$s файл ждёт модели</item>
+        <item quantity="few">%1$s файла ждут модели</item>
+        <item quantity="many">%1$s файлов ждут модели</item>
+        <item quantity="other">%1$s файла ждут модели</item>
+    </plurals>
+    <plurals name="model_pending_items_no_model">
+        <item quantity="one">%1$s элемент ждёт модели</item>
+        <item quantity="few">%1$s элемента ждут модели</item>
+        <item quantity="many">%1$s элементов ждут модели</item>
+        <item quantity="other">%1$s элемента ждут модели</item>
+    </plurals>
+    <string name="model_pending_done">Готово: %1$s из %2$s</string>
+    <string name="model_pending_nothing">Ничего не ждёт обработки</string>
+    <string name="model_pending_paused">Работа продолжится, когда модель снова станет доступна.</string>
+    <string name="model_pending_ocr_note">Файлы читаются во время синхронизации каждого источника. Файлы в элементах, до которых источник ещё не дошёл, не учитываются.</string>
+</resources>

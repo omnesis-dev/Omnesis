@@ -67,7 +67,7 @@ import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
-import { createMcpEventPollTable } from "./migration-mcp-event-polls.js";
+import { addEventPollStoppedTold, createMcpEventPollTable } from "./migration-mcp-event-polls.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
 import { addSourceVersionDeclarations } from "./migration-source-version-declarations.js";
@@ -485,6 +485,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "count the files of a content pass that no later pass can read either",
     invalidatesSourceCursors: false,
     up: addContentPassGone,
+  },
+  {
+    key: "2026-12-29-event-poll-stopped-told",
+    description: "remember when the owner was told that an app stopped checking its watches",
+    invalidatesSourceCursors: false,
+    up: addEventPollStoppedTold,
   },
   {
     key: "2026-12-27-knowledge-reconciliation-cues",

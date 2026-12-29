@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "android": "The Android app already drops the reason for waiting when a run of copies starts, and sets it again only when the run stops for one."
-  }
-}

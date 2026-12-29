@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { BROWSER_EXTENSION_DOCS_URL, browserExtensionTrust } from "./browser-trust.js";
+import {
+  BROWSER_EXTENSION_DOCS_URL,
+  browserExtensionTrust,
+  withTrustedOrigins,
+} from "./browser-trust.js";
 import type { TlsLifecycleSnapshot, TlsOwnership } from "@omnesis/core";
 
 type Served = TlsLifecycleSnapshot["served"];
@@ -73,6 +77,7 @@ describe("browserExtensionTrust", () => {
   test("a Tailscale certificate is trusted and needs no message", () => {
     expect(browserExtensionTrust(snapshot("tailscale"), native)).toEqual({
       status: "trusted",
+      gatewayUrl: null,
       certificate: "tailscale",
       reason: null,
       names: ["gateway.example.com"],
@@ -161,5 +166,72 @@ describe("browserExtensionTrust", () => {
     expect(
       browserExtensionTrust(snapshot("tailscale", {}, ["omnesis.example.com"]), native).status,
     ).toBe("trusted");
+  });
+});
+
+describe("withTrustedOrigins", () => {
+  const served = "https://gateway.example.ts.net:8443";
+  const local = "https://localhost:7600";
+  const selfSigned = browserExtensionTrust(
+    snapshot("self-signed", { selfSigned: true, names: ["localhost"] }),
+    native,
+  );
+
+  test("a client at a trusted address gets no warning, and that address to enter", () => {
+    expect(withTrustedOrigins(selfSigned, [served], served)).toMatchObject({
+      status: "trusted",
+      reason: null,
+      names: ["gateway.example.ts.net"],
+      title: null,
+      message: null,
+      remedy: null,
+      gatewayUrl: served,
+    });
+  });
+
+  test.each([local, "https://gateway.example.ts.net:7600", "https://gateway.example.ts.net"])(
+    "a client at %s is told the trusted address to enter",
+    (origin) => {
+      const verdict = withTrustedOrigins(selfSigned, [served], origin);
+      expect(verdict).toMatchObject({
+        status: "unknown",
+        reason: "self-signed",
+        gatewayUrl: served,
+      });
+      expect(verdict.message).toContain(`\`${served}\``);
+      expect(verdict).toMatchObject({ remedy: null, docsUrl: null });
+      expect(verdict.message).toContain("connected to your Tailscale network");
+      const words = `${verdict.title} ${verdict.message}`;
+      expect(words).not.toMatch(/cannot connect|tls provision|installer/u);
+    },
+  );
+
+  test("with several trusted addresses, only the best is named", () => {
+    const relay = "https://gw-fictional.relay.example.net";
+    const verdict = withTrustedOrigins(selfSigned, [relay, served], local);
+    expect(verdict.gatewayUrl).toBe(relay);
+    expect(verdict.message).toContain(relay);
+    expect(verdict.message).not.toContain(served);
+    // It opens anywhere, so Tailscale has no part in it.
+    expect(verdict.message).not.toContain("Tailscale");
+  });
+
+  test("no trusted address leaves the gateway's own verdict", () => {
+    expect(withTrustedOrigins(selfSigned, [], served)).toBe(selfSigned);
+    expect(selfSigned.gatewayUrl).toBeNull();
+  });
+
+  test("a publicly trusted certificate keeps its verdict and names the address it covers", () => {
+    const own = browserExtensionTrust(snapshot("tailscale"), native);
+    expect(withTrustedOrigins(own, [served], local)).toEqual({ ...own, gatewayUrl: served });
+  });
+
+  test("an mkcert gateway is pointed at the address Chrome trusts without its root", () => {
+    const mkcert = browserExtensionTrust(snapshot("mkcert"), native);
+    expect(withTrustedOrigins(mkcert, [served], local)).toMatchObject({
+      status: "unknown",
+      gatewayUrl: served,
+    });
+    expect(withTrustedOrigins(mkcert, [served], served).status).toBe("trusted");
   });
 });

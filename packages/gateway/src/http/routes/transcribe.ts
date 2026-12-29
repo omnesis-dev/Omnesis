@@ -119,7 +119,9 @@ export function mountTranscribeRoutes(app: RouteApp, deps: TranscribeRoutesDeps)
         signal: c.req.raw.signal,
         // A collector's source audio waits behind anything someone is dictating
         // right now; a capture from the apps or a watch is that dictation.
-        priority: path === "/inference/transcribe" ? "background" : "interactive",
+        ...(path === "/inference/transcribe"
+          ? { priority: "background", fromSource: true }
+          : { priority: "interactive" }),
       });
       switch (outcome.kind) {
         case "unavailable":

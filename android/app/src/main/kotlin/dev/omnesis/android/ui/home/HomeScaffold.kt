@@ -365,7 +365,7 @@ fun HomeScaffold(
             val destination = vm.foregroundDestination()
             when (destination) {
                 is AppForegroundDestination.Conversation ->
-                    vm.resumeConversation(destination.id)
+                    vm.resumeConversation(destination.id, automatic = true)
                 AppForegroundDestination.FreshConversation -> vm.newConversation()
                 AppForegroundDestination.PreserveCurrent -> Unit
             }

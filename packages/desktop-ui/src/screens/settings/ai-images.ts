@@ -13,6 +13,7 @@ import {
   olderPictures,
   OlderPictures,
 } from "./ai-older-pictures.js";
+import { pendingText, waitingWork, type PendingWork } from "./ai-pending.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -127,13 +128,18 @@ export class ImageSearch extends Model {
   /**
    * `keepsDescriptions`: the library writes descriptions, which outlive the copies they came from.
    * `descriptions`: how the model that writes them is doing.
+   * `pending`: what waits for the model, from a library that says so for every model.
    */
-  render(keepsDescriptions: boolean, descriptions: PictureModel | undefined): Children {
+  render(
+    keepsDescriptions: boolean,
+    descriptions: PictureModel | undefined,
+    pending: PendingWork | undefined,
+  ): Children {
     const state = this.#state;
     if (!state) return undefined;
     return [
       this.#work.card("image-search-problem"),
-      state.state === "off" ? this.#off() : this.#progress(state),
+      state.state === "off" ? this.#off() : this.#progress(state, pending),
       this.#copies(state, keepsDescriptions),
       this.older(descriptions),
       !state.olderPictures &&
@@ -168,7 +174,7 @@ export class ImageSearch extends Model {
     );
   }
 
-  #progress(state: ImageSearchState): UiNode {
+  #progress(state: ImageSearchState, pending: PendingWork | undefined): UiNode {
     const again = ui.button({
       name: "image-search-reembed",
       title: "Read All Pictures Again",
@@ -177,15 +183,20 @@ export class ImageSearch extends Model {
       onActivate: () => void this.#readAgain(),
     });
     if (state.state === "unavailable") {
-      return ui.statusCard({
-        name: "image-search-state",
-        kind: "attention",
-        title: "Pictures can’t be found by what they show right now",
-        message: state.reason ?? "The chosen model isn’t responding.",
-      });
+      return ui.statusCard(
+        {
+          name: "image-search-state",
+          kind: "attention",
+          title: "Pictures can’t be found by what they show right now",
+          message: state.reason ?? "The chosen model isn’t responding.",
+        },
+        pendingText(this.#app, pending),
+      );
     }
     const indexing = state.state === "indexing";
+    const waiting = waitingWork(this.#app, pending);
     const notes = [
+      waiting?.note,
       indexing && state.servingPrevious
         ? "Search keeps using the previous model until then."
         : undefined,
@@ -204,14 +215,16 @@ export class ImageSearch extends Model {
     return ui.statusCard(
       {
         name: "image-search-state",
-        kind: indexing ? "working" : "ready",
-        title: imageProgress(this.#app, state)!,
+        kind: waiting?.kind ?? (indexing ? "working" : "ready"),
+        title: waiting?.title ?? imageProgress(this.#app, state)!,
         ...(notes.length > 0 ? { message: notes.join(" ") } : {}),
         ...(state.images > 0 ? { actions: again } : {}),
       },
-      indexing &&
-        state.images > 0 &&
-        ui.progress({ value: Math.min(1, state.embedded / state.images) }),
+      waiting
+        ? waiting.progress
+        : indexing &&
+            state.images > 0 &&
+            ui.progress({ value: Math.min(1, state.embedded / state.images) }),
     );
   }
 

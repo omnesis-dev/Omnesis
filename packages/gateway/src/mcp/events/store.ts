@@ -16,6 +16,7 @@ import {
   type HostWatchAgent,
 } from "../../subscriptions/host-watch-agent.js";
 import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
+import { pruneEventPolls } from "../../subscriptions/store-stopped-polling.js";
 import { ANSWER_DECIDED_EVENT } from "./answer-decided.js";
 import { WATCH_LIFECYCLE_EVENT, watchLifecycleEventData } from "./lifecycle.js";
 import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
@@ -1231,12 +1232,10 @@ export function pruneMcpEvents(db: Db, input: { now: number; limit: number }): n
             WHERE revoked_at IS NOT NULL AND revoked_at < ? LIMIT ?)`,
       )
       .run(input.now - 7 * 24 * 60 * 60_000, input.limit).changes;
-    removed += db
-      .prepare(
-        `DELETE FROM mcp_event_polls WHERE id IN (
-           SELECT id FROM mcp_event_polls WHERE last_polled_at < ? LIMIT ?)`,
-      )
-      .run(input.now - MCP_EVENT_RETENTION_MS, input.limit).changes;
+    removed += pruneEventPolls(db, {
+      before: input.now - MCP_EVENT_RETENTION_MS,
+      limit: input.limit,
+    });
     return removed;
   })();
 }

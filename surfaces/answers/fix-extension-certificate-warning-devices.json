@@ -1,0 +1,8 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "ios": "The apps already show the address the gateway recommends for a code, and the gateway's own words above it, so they follow the gateway without a change.",
+    "android": "The apps already show the address the gateway recommends for a code, and the gateway's own words above it, so they follow the gateway without a change.",
+    "macos": "The Mac app pairs a browser at the Omnesis address, which Chrome trusts."
+  }
+}

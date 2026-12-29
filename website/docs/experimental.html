@@ -637,9 +637,12 @@
           Google Drive, IMAP, Maildir, Outlook mail, OneDrive, Telegram and WhatsApp. A copy is a
           JPEG of at most 768 pixels on its longer side, without location or camera data, and is
           deleted with its document. <strong>Keep small image copies</strong> in a source's settings
-          turns this off for that source. A picture attached to a message or an email gets a
-          document of its own even when it holds no text. The gateway also keeps a small copy of a
-          picture shared from the share sheet of a phone, and still discards the original.
+          turns this off for that source. <a href="sources#immich">Immich</a> can keep them too, but
+          starts with the setting off, because it would copy a whole photo library, videos as one
+          still; its API key then also needs the <code>asset.view</code> permission. A picture
+          attached to a message or an email gets a document of its own even when it holds no text.
+          The gateway also keeps a small copy of a picture shared from the share sheet of a phone,
+          and still discards the original.
         </p>
         <p>
           The copies are kept in <code>previews.db</code>, with the vectors image search makes from
@@ -689,6 +692,24 @@
           document: results, recent lists, linked and similar documents, the timeline, and the
           sources of an answer. The browser extension's <a href="#browser-extension-find">Find</a>
           shows it beside a result.
+        </p>
+
+        <h3 id="same-picture">The same picture in several places</h3>
+        <p>
+          A photo taken on a phone, the copy sent in a chat and the one attached to an email are
+          recognised as one picture, although the copies were made smaller and compressed again on
+          the way. A search shows the picture once, in its best place. The documents are linked as
+          <em>same picture as</em> in the timeline and the graph, so the agent, when it finds the
+          photo, also sees the messages it was sent in and the people there.
+        </p>
+        <p>
+          This needs no model: the gateway compares the small copies it keeps with one another, on
+          its own machine and in the background, so it covers only pictures with a kept copy. A
+          picture that was cropped, drawn on, recoloured or stretched counts as another picture, and
+          so do two pages of a scan. Two shots taken within the same second can be too alike to tell
+          apart and are then linked. A picture found in more than 12 places, such as a logo in email
+          signatures, is not linked. Turning Image Understanding off removes the links; turning it
+          on again brings them back.
         </p>
 
         <h3 id="image-search-model">Image search model</h3>
@@ -758,11 +779,11 @@
         </p>
         <p>
           The gateway reads the small copies it keeps, never the originals, newest first and in the
-          background. The Image search page shows how many are searchable, how much disk each
-          source's copies take, and lets you delete a source's copies. Because the copies are kept,
-          changing the model needs nothing from your phone or your sources: the gateway reads every
-          copy again, and searches keep using the previous model until the new one has finished. The
-          top of
+          background. The Image search page shows how many wait to be read, how many are searchable
+          and how much disk each source's copies take, and lets you delete a source's copies.
+          Because the copies are kept, changing the model needs nothing from your phone or your
+          sources: the gateway reads every copy again, and searches keep using the previous model
+          until the new one has finished. The top of
           <strong>Sources</strong> shows the progress too, also while a new model is being prepared.
           <strong>Read all pictures again</strong> repeats the pass with the same model. Clearing
           the assignment stops image search and keeps both the copies and what was already read.
@@ -977,6 +998,14 @@
           recipient before you confirm. A paid service charges for every picture.
         </p>
         <p>
+          <strong>Describe pictures</strong> in a source's settings
+          (<code>sources.&lt;id&gt;.describePictures</code>, on by default) keeps that source's
+          pictures from the model. They are still copied and found by what they show, and the
+          descriptions already written stay. Words a source provides itself are read either way:
+          Immich writes no descriptions of photos, but one that you or another program saved there
+          is part of the photo's text.
+        </p>
+        <p>
           A description is kept when you change the model, clear the assignment or delete the small
           copies. Only new pictures go to the new model, unless you choose
           <strong>Describe all again</strong>; each picture then keeps its earlier description until
@@ -997,11 +1026,11 @@
         </p>
         <p>
           iMessage, Gmail, Google Drive, IMAP, Outlook mail, OneDrive, Maildir, Telegram and
-          WhatsApp read either kind alone; Local files reads PDFs alone. Any other source that comes
-          across such files, or a device running an older version, reads everything again in place,
-          and the command says so; such a reading cannot be stopped, only paused with the source.
-          The source's page says how far a reading is, and why one stopped early. Some old files
-          cannot be reached:
+          WhatsApp read either kind alone; Local files reads PDFs alone, and Immich pictures. Any
+          other source that comes across such files, or a device running an older version, reads
+          everything again in place, and the command says so; such a reading cannot be stopped, only
+          paused with the source. The source's page says how far a reading is, and why one stopped
+          early. Some old files cannot be reached:
         </p>
         <ul>
           <li>
@@ -1029,7 +1058,12 @@
           When <code>describe</code> comes back true, the picture holds no readable text and
           deserves a document of its own: emit one that says what the picture is, who sent it and
           when, under the id its text would have had. <code>withDescribedPictures</code> joins those
-          documents with the ones holding text. The copies are what
+          documents with the ones holding text. A source whose items are the pictures, such as a
+          photo library, declares <code>pictureCopies: "opt-in"</code> instead: the owner has to
+          turn the copies on, and until then the source has no <code>host.previews</code>. Once it
+          has, it fetches each picture itself, makes the copy with
+          <code>host.renderPicture(bytes, mimeType)</code> and offers it through
+          <code>host.previews</code>. The copies are what
           <a href="#image-search">image search</a> reads, and what
           <a href="#image-descriptions">image descriptions</a> are written from, so a source needs
           nothing more for its pictures to be found.
@@ -4449,8 +4483,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           and once about each firing that had no route, could not be delivered, waited 10 minutes
           for a push stream that stayed closed, or that no agent asked about within 30 minutes. A
           firing that waits for an app that <a href="#watch-polling">checks for them itself</a> is
-          not notified, however long the app takes. The notification says only that a watch needs a
-          look, never what it saw.
+          not notified, however long the app takes. When a watch fires and its app has not checked
+          for more than a day, Omnesis notifies you once that the app stopped checking, naming its
+          connection, and stays quiet about its firings until it checks again. A notification never
+          says what a watch saw.
         </p>
         <h3 id="watch-claude-code">Watches in Claude Code</h3>
         <p>

@@ -14,12 +14,19 @@ struct PictureModelSections: View {
     var imageSearch: ImageSearchStatus?
     var descriptions: ImageCaptionsStatus?
     var work: PictureWork?
+    /// The work waiting for the model (nil from a gateway that does not say).
+    var pending: ModelPending?
 
     @State private var confirmsAgain = false
 
     /// Whether `role` works on the small copies the gateway keeps.
     static func serves(_ role: String) -> Bool {
         role == ImageSearchProgressRows.role || role == describerRole
+    }
+
+    /// Whether the page of `role` says how far the model has got on them.
+    static func shows(role: String, imageSearch: ImageSearchStatus?, descriptions: ImageCaptionsStatus?) -> Bool {
+        role == ImageSearchProgressRows.role ? imageSearch != nil : role == describerRole && descriptions != nil
     }
 
     /// Whether the page of `role` offers the pictures from before copies were
@@ -30,7 +37,10 @@ struct PictureModelSections: View {
 
     var body: some View {
         if role == ImageSearchProgressRows.role, let imageSearch {
-            Section { ImageSearchProgressRows(status: imageSearch, listsOlderPictures: work?.older != nil) }.groupedRows()
+            Section {
+                ImageSearchProgressRows(status: imageSearch, listsOlderPictures: work?.older != nil, pending: pending)
+            }
+            .groupedRows()
         }
         if role == Self.describerRole, let descriptions = work?.descriptions ?? descriptions {
             describing(descriptions)
@@ -41,6 +51,7 @@ struct PictureModelSections: View {
         Section {
             ImageDescriptionProgressRows(
                 status: status,
+                pending: pending,
                 retrying: work?.startingDescriptions ?? false,
                 onRetryFailed: work.map { work in { Task { await work.retryFailed() } } }
             )
@@ -81,23 +92,31 @@ struct PictureModelSections: View {
 @available(iOS 17.0, *)
 struct ImageDescriptionProgressRows: View {
     let status: ImageCaptionsStatus
+    var pending: ModelPending?
     var retrying = false
     /// Try the pictures the model failed on again.
     var onRetryFailed: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(status.summary)
-                .font(.body)
-                .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)
-            if status.state == .describing {
-                ProgressView(value: status.fraction)
-                    .tint(Theme.accent)
-                    .accessibilityHidden(true)
+            PictureProgressRows(
+                pending: pending,
+                counts: status.state == .describing || status.state == .ready,
+                saysItContinues: status.state == .unavailable
+            ) {
+                Text(status.summary)
+                    .font(.body)
+                    .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)
+                if status.state == .describing {
+                    ProgressView(value: status.fraction)
+                        .tint(Theme.accent)
+                        .accessibilityHidden(true)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 if status.state == .unavailable {
-                    if status.images > 0 { Text(PictureCopy.described(status.described)) }
+                    // The waiting work already counts what is done.
+                    if status.images > 0, pending?.progress == nil { Text(PictureCopy.described(status.described)) }
                     if let reason = status.reason { Text(reason) }
                 }
                 if status.again > 0 { Text(PictureCopy.againKeeps) }

@@ -10,6 +10,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `shared-pictures.e2e.test.ts` (pictures shared from the iPhone and Android share sheets, with an image search and an image description model: a picture with no words in it is found by what it shows, only its small copy reaches the models and stays on the gateway, it survives a restart, and it goes with its note).
 
+- `same-picture-links.e2e.test.ts` (two sources on one collector and no model: a photo and its smaller, compressed copy are linked, a search shows the picture once, the document graph leads from one to the other, the links go when Image Understanding is turned off and return when it is turned on, and they survive a restart and follow a deletion).
+
 - `ocr.e2e.test.ts` (replay and loopback vision backends. JPEG and generic PNG uploads through the mobile share route yield searchable text. The gateway removes staged bytes and refuses original downloads after success, empty OCR or backend rejection, even with a stale retention flag).
 
 - `golden-corpus.e2e.test.ts` (snapshot-based ranking/people/search regression net over the LIKE-based `/documents/search`).
@@ -153,6 +155,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 - `storage-resume.e2e.test.ts` (on `MultiCollectorHarness`, the real Maildir provider behind a real collector whose interval never comes round, beside a pseudo-collector that quotes the gateway's 507 answer instead of sending the error code: both refusals read as one plain sentence, the end of the pause makes each source sync once unprompted and the refused message lands, and a refusal that outlives a gateway restart is caught up when its offline collector returns).
 
 - `maildir-lifecycle.e2e.test.ts` (the real Maildir provider behind a real collector's `SourceManager`, `SyncEngine` and command channel on `MultiCollectorHarness`: added through the portal's resolve-and-add path against a Maildir tree on disk, then delivered to, starred, relabelled, archived, deleted from, made unreadable, restarted and resynced — the pattern for driving a local-file source end to end without the synthetic twin).
+- `local-files-deletions.e2e.test.ts` (the real Local Files provider behind a real collector on `MultiCollectorHarness`, with the gateway's default day-long absence wait: 1,170 files deleted at once are announced as a note at the first scan and gone from the records and search at the second, across a collector restart; a file that returns keeps its record; a folder left completely empty, as by an unmounted drive, deletes nothing and says so; a file restored after its record was deleted is indexed again).
 
 - `browser-safari-capture.e2e.test.ts` (the Safari build's background under Node on `SyntheticE2EHarness`, with a stand-in for the iPhone app's extension handler: a paired `ios` device mints a `write:web` token that can neither read nor administer, a page read in Safari lands as a document and a `page_visits` row labelled with the phone, the first push registers `web` to the iPhone and its resync is refused, a pause and an exclusion from the Safari popup are the gateway's settings, a desktop browser reading the same page updates the one document, and unpairing in the app leaves nothing queued).
 

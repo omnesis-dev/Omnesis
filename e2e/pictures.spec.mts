@@ -198,7 +198,8 @@ test("image search is chosen with the keyboard alone, and shows its progress", a
   await page.keyboard.press("Enter");
 
   // On this machine: nothing leaves it, so nothing is asked.
-  await expect(page.getByText("0 of 3 pictures searchable")).toBeVisible();
+  await expect(page.getByText("3 pictures waiting", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 of 3 done", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByRole("progressbar", { name: "Image search" })).toBeVisible();
   await keep(page, "image-search-progress");
@@ -257,7 +258,8 @@ test("descriptions are asked about, count up, and the one that failed is tried a
   await keep(page, "descriptions-local-question");
   await question.getByRole("button", { name: "Use this model" }).click();
 
-  await expect(page.getByText("1 of 3 pictures described")).toBeVisible();
+  await expect(page.getByText("2 pictures waiting", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 of 3 done", { exact: true })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Image descriptions" })).toHaveAttribute(
     "aria-valuenow",
     "1",
@@ -298,7 +300,8 @@ test("all pictures are described again, by a model on another machine", async ({
   await expect(again).toBeFocused();
   await again.click();
   await question.getByRole("button", { name: "Describe again" }).click();
-  await expect(page.getByText("Describing again: 1 of 3 done")).toBeVisible();
+  await expect(page.getByText("2 pictures waiting", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 of 3 done", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Each picture keeps its earlier description until the new one is written."),
   ).toBeVisible();

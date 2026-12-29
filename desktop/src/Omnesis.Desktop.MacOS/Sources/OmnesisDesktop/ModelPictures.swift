@@ -30,10 +30,11 @@ enum DesktopImageDescriptions {
     }
 
     /// How many were described before the model stopped answering, then why it did.
-    static func unavailable(_ status: ImageCaptionsStatus) -> String {
+    /// `counts` is whether to say how many are described, which waiting work says already.
+    static func unavailable(_ status: ImageCaptionsStatus, counts: Bool = true) -> String {
         [
             "Your library will try again by itself.",
-            status.images > 0 ? PictureCopy.described(status.described) + "." : nil,
+            counts && status.images > 0 ? PictureCopy.described(status.described) + "." : nil,
             status.reason,
         ].compactMap(\.self).joined(separator: "\n")
     }
@@ -61,11 +62,12 @@ struct DesktopImageDescriptionsSection: View {
     @State private var problem: String?
 
     var body: some View {
+        if model.imageDescriptions?.state == .off, let waiting { DesktopModelPendingCard(pending: waiting) }
         if let status = model.imageDescriptions, status.state != .off {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 if let problem { DesktopInlineNotice(tone: .error, text: problem) }
                 state(status)
-                if status.state == .describing, status.images > 0 {
+                if waiting == nil, status.state == .describing, status.images > 0 {
                     ProgressView(value: status.fraction)
                         .accessibilityLabel(status.summary)
                 }
@@ -82,25 +84,38 @@ struct DesktopImageDescriptionsSection: View {
         }
     }
 
+    /// The pictures waiting for the model, when there are any.
+    private var waiting: ModelPending? {
+        model.pending.pending(DesktopImageDescriptions.role).flatMap { $0.hasWork ? $0 : nil }
+    }
+
     @ViewBuilder
     private func state(_ status: ImageCaptionsStatus) -> some View {
         if status.state == .unavailable {
-            DesktopStatusCard(
-                kind: .attention, title: "Pictures can’t be described right now", message: DesktopImageDescriptions.unavailable(status)
-            )
-            .accessibilityIdentifier("image-descriptions-state")
+            let title = "Pictures can’t be described right now"
+            let reason = DesktopImageDescriptions.unavailable(status, counts: waiting?.progress == nil)
+            if let waiting {
+                DesktopModelPendingCard(pending: waiting, problem: (title, reason), saysItContinues: true)
+            } else {
+                DesktopStatusCard(kind: .attention, title: title, message: reason).accessibilityIdentifier("image-descriptions-state")
+            }
+        } else if let waiting {
+            DesktopModelPendingCard(pending: waiting, notes: DesktopImageDescriptions.notes(status)) { again(status) }
         } else {
             DesktopStatusCard(
                 kind: status.state == .describing ? .working : .ready, title: status.summary,
                 message: DesktopImageDescriptions.notes(status)
-            ) {
-                if status.canDescribeAgain {
-                    Button(PictureCopy.describeAgain) { confirmAgain = true }
-                        .buttonStyle(DesktopButtonStyle()).disabled(working)
-                        .accessibilityIdentifier("image-descriptions-again")
-                }
-            }
-            .accessibilityIdentifier("image-descriptions-state")
+            ) { again(status) }
+                .accessibilityIdentifier("image-descriptions-state")
+        }
+    }
+
+    @ViewBuilder
+    private func again(_ status: ImageCaptionsStatus) -> some View {
+        if status.canDescribeAgain {
+            Button(PictureCopy.describeAgain) { confirmAgain = true }
+                .buttonStyle(DesktopButtonStyle()).disabled(working)
+                .accessibilityIdentifier("image-descriptions-again")
         }
     }
 

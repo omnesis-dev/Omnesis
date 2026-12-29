@@ -14,6 +14,9 @@ import type { Db } from "./types.js";
  *   keeper that polled recently is a route for its watches' firings: they
  *   wait in the event log for its next poll.
  *
+ * `stopped_told_at`, which {@link addEventPollStoppedTold} adds, is when the
+ * owner was told the keeper had stopped polling.
+ *
  * Idempotent, and skipped until the access tables exist; schema setup runs it
  * on a fresh database too.
  */
@@ -36,4 +39,11 @@ export function createMcpEventPollTable(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_mcp_event_polls_grant
       ON mcp_event_polls(access_grant_id, last_polled_at);
   `);
+}
+
+/** Remember when the owner was told that a keeper stopped polling. */
+export function addEventPollStoppedTold(db: Db): void {
+  const columns = db.pragma("table_info(mcp_event_polls)") as { name: string }[];
+  if (columns.length === 0 || columns.some(({ name }) => name === "stopped_told_at")) return;
+  db.exec("ALTER TABLE mcp_event_polls ADD COLUMN stopped_told_at INTEGER");
 }
