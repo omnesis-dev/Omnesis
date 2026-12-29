@@ -19,13 +19,14 @@ afterEach(() => {
 function watch(seconds, ...command) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-hang-watch-"));
   dirs.push(dir);
+  command = command.map((part) => part.replaceAll("$DIR", dir));
   const folder = join(dir, "hang");
   const started = Date.now();
   const result = spawnSync("bash", [SCRIPT, String(seconds), folder, ...command], {
     encoding: "utf8",
     timeout: 60_000,
   });
-  return { ...result, folder, seconds: (Date.now() - started) / 1000 };
+  return { ...result, dir, folder, seconds: (Date.now() - started) / 1000 };
 }
 
 describe.skipIf(process.platform !== "linux")("hang-watch.sh", () => {
@@ -37,11 +38,11 @@ describe.skipIf(process.platform !== "linux")("hang-watch.sh", () => {
 
   test("records a hung command's processes and Node stacks, then ends it", () => {
     // A runner waiting on an application that never answers, with a child of its own.
-    const { status, stdout, folder, seconds } = watch(
+    const { status, stdout, dir, folder, seconds } = watch(
       2,
       process.execPath,
       "-e",
-      "require('node:child_process').spawn('sleep', ['300'], { stdio: 'inherit' }); setInterval(() => {}, 1000)",
+      "const { pid } = require('node:child_process').spawn('sleep', ['300'], { stdio: 'inherit' }); require('node:fs').writeFileSync('$DIR/child', String(pid)); setInterval(() => {}, 1000)",
     );
     expect(status).toBe(124);
     expect(stdout).toContain("is still running after 2s");
@@ -51,8 +52,9 @@ describe.skipIf(process.platform !== "linux")("hang-watch.sh", () => {
     expect(reports).toHaveLength(1);
     const report = JSON.parse(readFileSync(join(folder, reports[0]), "utf8"));
     expect(report.javascriptStack).toBeDefined();
-    // Ending the command's group reaches what it started.
-    expect(spawnSync("pgrep", ["-f", "^sleep 300$"]).status).toBe(1);
+    // Ending the command's group reaches what it started (a zombie awaiting its reaper is gone too).
+    const stat = `/proc/${readFileSync(join(dir, "child"), "utf8")}/stat`;
+    expect(existsSync(stat) && !/\) Z /u.test(readFileSync(stat, "utf8"))).toBe(false);
     expect(existsSync(join(folder, "screen.png"))).toBe(false);
   });
 });
