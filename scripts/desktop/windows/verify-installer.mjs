@@ -96,7 +96,13 @@ function expectGone(places) {
   if (left.length > 0) throw new Error(`Removing Omnesis left:\n${left.join("\n")}`);
 }
 
-const ended = (child) => new Promise((done) => child.once("exit", done));
+/** The exit code of a program `start` detached; this process stays for it. */
+const ended = (child) =>
+  new Promise((done, failed) => {
+    child.ref();
+    child.once("exit", done);
+    child.once("error", failed);
+  });
 
 /**
  * An owner who quits and opens the application again at once finds it open, however far its end had
