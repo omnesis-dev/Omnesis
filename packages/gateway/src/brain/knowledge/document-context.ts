@@ -46,11 +46,16 @@ export function readKnowledgeNodeDocumentContext(
 const PROVENANCE_LIMIT = 32;
 const NAVIGATION_LIMIT = 16;
 
+// Deliberate reads can reach history. A malformed legacy node must neither
+// supply a route nor interrupt lookup of unrelated pages.
+export const unwithdrawnNodeSql = `CASE WHEN json_valid(n.fields_json) AND json_valid(n.metadata_json)
+  THEN json_extract(n.fields_json,'$.withdrawn') IS NOT 1 END`;
+
 /** Resolve only a readable, current corpus projection; never fall back to raw canonical text. */
 function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string | null {
   const node = db
     .prepare<[string], { kind: string }>(
-      "SELECT kind FROM knowledge_nodes WHERE id=? AND json_extract(fields_json,'$.withdrawn') IS NOT 1",
+      `SELECT kind FROM knowledge_nodes n WHERE id=? AND ${unwithdrawnNodeSql}`,
     )
     .get(nodeId);
   // An authorized direct read has its own gate. Its nested links can point
@@ -77,7 +82,7 @@ export function knowledgePageRefForDocument(db: Db, documentId: string): string 
     return null;
   const node = db
     .prepare<[string, string, string], { id: string }>(
-      "SELECT n.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.id=? AND d.provider_id=? AND d.source_id=? AND n.kind IN ('wiki','root') AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 LIMIT 1",
+      `SELECT n.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.id=? AND d.provider_id=? AND d.source_id=? AND n.kind IN ('wiki','root') AND ${unwithdrawnNodeSql} LIMIT 1`,
     )
     .get(documentId, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
   return node ? `wiki:${node.id}` : null;
@@ -98,7 +103,7 @@ export function resolveKnowledgeDocumentAlias(db: Db, id: string): string | null
         `SELECT id FROM documents WHERE rowid=(
           SELECT d.rowid FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id
           WHERE d.provider_id=? AND d.source_id=? AND n.id=? AND n.kind IN ('wiki','root')
-            AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 LIMIT 1)`,
+            AND ${unwithdrawnNodeSql} LIMIT 1)`,
       )
       .get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, id.slice(5))?.id ?? null
   );

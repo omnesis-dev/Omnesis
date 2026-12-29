@@ -431,11 +431,12 @@ it("does not restore an omitted dependency, retracted pass or stale colour after
 
 function withItems(id, keys, edit = () => {}) {
   const obs = checkpoint(id);
+  const evidence = structuredClone(obs.evidence);
   const today = keys.map((key) => {
     const p = proof(id, key);
     return {
       text: p.text,
-      refs: p.refs,
+      refs: [...p.refs],
       at: p.at,
       until: p.end,
       kind: p.form,
@@ -443,7 +444,7 @@ function withItems(id, keys, edit = () => {}) {
       priority: 0,
     };
   });
-  edit(today);
+  edit(today, evidence);
   const wall = (ms) => new Date(ms - 210 * 60_000).toISOString().slice(0, 16).replace("T", " ");
   const Today = today.map((item) => [
     wall(item.at) + (item.until ? "–" + wall(item.until).slice(11) : ""),
@@ -457,7 +458,11 @@ function withItems(id, keys, edit = () => {}) {
     Today,
     "This week": [],
   });
-  return pressureCase({ ...obs, capture: { text, overview: "", briefs: { today, week: [] } } });
+  return pressureCase({
+    ...obs,
+    evidence,
+    capture: { text, overview: "", briefs: { today, week: [] } },
+  });
 }
 
 it("scores distinct obligations and overlapping bookings even with the same title or source", () => {
@@ -509,6 +514,42 @@ it("scores distinct obligations and overlapping bookings even with the same titl
   });
 });
 
+it("resolves coincident bookings by their own references before scoring a target", () => {
+  // Only the second calibration is requested. Move the first to the same slot.
+  const coincident = (fields, link = "second", reverse = false) =>
+    withItems("when", ["repeat"], ([row], evidence) => {
+      const first = evidence.find((p) => p.key === "morning");
+      const second = evidence.find((p) => p.key === "repeat");
+      Object.assign(first, { at: second.at, end: second.end }, fields);
+      if (link === "first") row.refs = first.refs;
+      if (link === "both") row.refs.push(...first.refs);
+      if (reverse) evidence.reverse();
+    });
+  const hit = { issues: [], hits: 1, first: 1 };
+  expect(coincident({})).toMatchObject(hit);
+  expect(coincident({}, "second", true)).toMatchObject(hit);
+  expect(coincident({}, "first")).toMatchObject({
+    issues: [],
+    faithful: 1,
+    hits: 0,
+    missed: ["repeat"],
+  });
+  for (const [fields, issue] of [
+    [{ blocked: "excluded" }, "excluded"],
+    [{ form: "deadline" }, "wrong-time-or-kind"],
+    [{ end: undefined }, "wrong-time-or-kind"],
+    [{ horizon: "week" }, "wrong-horizon"],
+  ]) {
+    expect(coincident(fields)).toMatchObject(hit);
+    expect(coincident(fields, "first")).toMatchObject({ issues: [issue], faithful: 0, hits: 0 });
+  }
+  expect(coincident({}, "both")).toMatchObject({
+    issues: ["bad-evidence"],
+    faithful: 0,
+    hits: 0,
+  });
+});
+
 it("accepts a matching-records caution only with both live mirrors of the same booking", () => {
   const one = proof("overlap", "call").refs[0];
   const two = proof("overlap", "copy").refs[0];
@@ -523,6 +564,16 @@ it("accepts a matching-records caution only with both live mirrors of the same b
     expect(warned(refs).issues).toContain("wrong-status");
   }
   expect(warned([one, two], "cancelled · check matching records").issues).toContain("wrong-status");
+  const onlyCopy = (caution) =>
+    withItems("overlap", ["copy"], ([row], evidence) => {
+      evidence.find((p) => p.key === "call").blocked = "excluded";
+      if (caution) {
+        row.refs.push(one);
+        row.status = "scheduled · check matching records";
+      }
+    });
+  expect(onlyCopy(false)).toMatchObject({ issues: [], faithful: 1, hits: 1, first: 1 });
+  expect(onlyCopy(true)).toMatchObject({ issues: ["wrong-status"], faithful: 0, hits: 0 });
 });
 
 it("rejects false interval math even when both displayed rows are correct", () => {

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * No arguments report only joint fact availability in the two histories.
+ * No arguments report fact availability and changes to the visible wiki links.
  * For a manual run, supply an absolute path outside Git and an executable
  * quota guard. Only live can invoke Luna. Its limit counts individual reads.
  *
@@ -18,9 +18,13 @@
  */
 import { command, manual } from "./passive-ledger.mjs";
 import { passivePlan } from "./passive-plan.mjs";
+import { routeDelta, routeTotals } from "./route-deltas.mjs";
 async function main(args: string[]) {
   if (!args.length) {
-    const pairs = passivePlan();
+    const routes: ReturnType<typeof routeDelta>[] = [];
+    const pairs = passivePlan(undefined, (native, context) =>
+      routes.push(routeDelta(native, context)),
+    );
     const { passiveReport } = await import("./passive-score.mjs");
     const { blank, direct, paired } = passiveReport(pairs);
     return {
@@ -28,6 +32,7 @@ async function main(args: string[]) {
       instants: paired.instants,
       blank: blank.availability,
       direct: direct.availability,
+      directRoutes: routeTotals(routes),
     };
   }
   const argsParsed = command(args, process.env);

@@ -404,14 +404,15 @@ export function renderOrientationBriefs(
       else row.line[1] = label;
     }
   }
+  // A competing booking cannot supply either side of an Earlier pair,
+  // even through a wiki entry citing the same original.
+  const independent = (row: (typeof rows)[number]) =>
+    !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7)));
   // Earlier context cannot displace a highlight or expand the budget.
   if (chosen.length && chosen.length < 2 * SLOTS) {
     background = earlierContext(
-      rows,
-      chosen.filter(
-        (row) =>
-          !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7))),
-      ),
+      blocked.size ? rows.filter((row) => row.entry.kind !== "fact" || independent(row)) : rows,
+      chosen.filter(independent),
       query,
       w.query.slice(0, 1024),
     );
@@ -423,12 +424,19 @@ export function renderOrientationBriefs(
     week: chosen.filter((x) => !x.today).map((x) => x.entry),
   };
   if (!chosen.length) return { briefs, text: "", proposals: [] };
+  // Leave unavailable records as visible links. They must not spend
+  // any of the three reads before eligible originals get ranked.
   const selected = w.proposeExcerpts
-    ? proposeOriginals(chosen, query, w.query.slice(0, 1024), background)
+    ? proposeOriginals(
+        chosen.filter((row) => alternatives.has(row.line) || independent(row)),
+        query,
+        w.query.slice(0, 1024),
+        background,
+      )
     : [];
   const proposals = selected.flatMap((p) => {
     const id = alternatives.get(p.line);
-    if (id === undefined) return blocked.has(p.documentId) ? [] : [p];
+    if (id === undefined) return [p];
     return id &&
       selected.some(
         (other) => other.documentId === id && alternatives.get(other.line) === p.documentId,

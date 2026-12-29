@@ -1287,6 +1287,8 @@ recent pages, and two highlights lists when there is evidence to display.
 An empty initial overview takes no space in the prompt.
 Use the overview to recognize people and subjects before searching. The
 directory avoids repeating linked titles and fits in 1,800 characters.
+It samples recent pages after excluding withdrawn and historical pages.
+Naming a historical page can still bring up its link.
 On enabled turns it places exact title and reference-number matches first
 and lists each route as a title and handle. An update already showing both
 in Today or This week needs no second listing. The saved space stays empty.
@@ -1429,7 +1431,8 @@ including a complete Markdown heading. The whole body must fit, including
 line breaks, the location and any final qualification.
 Two distinct scheduled records can have the same heading and time.
 If their statuses differ, each keeps its own status and neither opens
-automatically. A wiki update cannot independently open either version.
+automatically. Neither version can supply an Earlier fact or open through
+a wiki update. These links leave the three reads available for other records.
 For a named pair with the same status and a spare slot, the reader
 can show both short bodies together. It shows identical text once.
 If one read fails, either body is too long or the group cannot fit,

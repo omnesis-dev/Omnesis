@@ -3,7 +3,8 @@
 
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-documents-source-external-index.js";
 import { knowledgeCueLookup, routingTerms, isRoutingReference } from "./cue-index.js";
-import { resolveKnowledgeDocumentAlias } from "./document-context.js";
+import { resolveKnowledgeDocumentAlias, unwithdrawnNodeSql } from "./document-context.js";
+import { availableWiki } from "./orientation-index.js";
 import { knowledgeDocumentsReadable } from "./retrieval-fence.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import type { OrientationCandidate } from "./orientation-types.js";
@@ -37,7 +38,7 @@ function projectedPages(
     return [];
   return db
     .prepare<[number, string, string, number], { documentId: string; id: string; title: string }>(
-      "SELECT d.id AS documentId, n.id, substr(n.title,1,?) AS title FROM knowledge_nodes n CROSS JOIN documents d ON d.external_id=n.id AND d.provider_id=? AND d.source_id=? WHERE n.kind='wiki' AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 ORDER BY n.updated_at DESC, n.id LIMIT ?",
+      `SELECT d.id AS documentId, n.id, substr(n.title,1,?) AS title FROM knowledge_nodes n CROSS JOIN documents d ON d.external_id=n.id AND d.provider_id=? AND d.source_id=? WHERE n.kind='wiki' AND ${unwithdrawnNodeSql} ORDER BY n.updated_at DESC, n.id LIMIT ?`,
     )
     .all(TITLE_LIMIT, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, limit)
     .map((row) => ({
@@ -73,22 +74,27 @@ const MIN_NAME_LENGTH = 4;
 const hintProjection = `(SELECT d.id FROM documents d INDEXED BY ${DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX}
   WHERE d.source_id=? AND d.external_id=n.id AND d.provider_id=? LIMIT 1)`;
 
-// Read at most two windows from the recency index. A withdrawn or not
-// yet mirrored wiki uses a scan slot, but no projected title slot. The
-// cue lookup can still reach older pages outside this window.
-function* recentTitles(db: Database.Database, check?: () => void, limit = NAMED_PAGE_SCAN_LIMIT) {
+// Sample the automatic directory from the same eligible index as highlights.
+// Named lookup can reach history. Bound both walks before checking mirrors.
+function* recentTitles(db: Database.Database, purpose: "directory" | "named", check?: () => void) {
   if (
     !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
   )
     return;
+  const directory = purpose === "directory";
+  const limit = directory ? 32 : NAMED_PAGE_SCAN_LIMIT;
+  const scan = directory
+    ? `knowledge_brief_pages WHERE ${availableWiki}`
+    : "knowledge_wiki_recency WHERE n.kind='wiki'";
+  const projection = directory
+    ? hintProjection
+    : `CASE WHEN ${unwithdrawnNodeSql} THEN ${hintProjection} END`;
   const rows = db.prepare<
     [number, string, string, number],
     { id: string; title: string; documentId: string | null }
   >(`
-    SELECT n.id, substr(n.title,1,?) AS title,
-      CASE WHEN json_extract(n.fields_json,'$.withdrawn') IS NOT 1 THEN ${hintProjection} END AS documentId
-    FROM knowledge_nodes n INDEXED BY knowledge_wiki_recency
-    WHERE n.kind='wiki' ORDER BY n.updated_at DESC, n.id LIMIT ?`);
+    SELECT n.id, substr(n.title,1,?) AS title,${projection} AS documentId
+    FROM knowledge_nodes n INDEXED BY ${scan} ORDER BY n.updated_at DESC, n.id LIMIT ?`);
   let remaining = limit;
   for (const row of rows.iterate(
     TITLE_LIMIT,
@@ -112,7 +118,7 @@ function* recentTitles(db: Database.Database, check?: () => void, limit = NAMED_
  * Batch recent pages, since the root and both briefs often point to them. */
 export function ownerRouteLookup(db: Database.Database, check?: () => void) {
   const results = new Map<string, boolean>();
-  const rows = check ? [...recentTitles(db, check, 32)] : [];
+  const rows = check ? [...recentTitles(db, "directory", check)] : [];
   const readable = knowledgeDocumentsReadable(db, rows, "page-hint");
   const available: MaintainedPage[] = [];
   for (const [index, { page, documentId }] of rows.entries()) {
@@ -214,7 +220,7 @@ export function pagesNamedIn(
   const text = fold(message);
   if (text.trim().length < MIN_NAME_LENGTH) return [];
   const matches: Array<{ page: MaintainedPage; documentId: string; length: number }> = [];
-  for (const { page, documentId } of recentTitles(db, check)) {
+  for (const { page, documentId } of recentTitles(db, "named", check)) {
     const named = pageNames(page.title).find((name) => text.includes(name));
     if (named) matches.push({ page, documentId, length: named.length });
   }
@@ -312,7 +318,7 @@ export function suggestedPages(
     WITH matches AS MATERIALIZED (
       SELECT n.id,substr(n.title,1,?) AS title,${hintProjection} AS documentId,wanted.key AS ordinal
       FROM json_each(?) wanted CROSS JOIN knowledge_nodes n ON n.id=wanted.value
-      WHERE n.kind='wiki' AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1
+      WHERE n.kind='wiki' AND ${unwithdrawnNodeSql}
         AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)
     )
     SELECT id,title,documentId FROM matches WHERE documentId IS NOT NULL ORDER BY ordinal`,

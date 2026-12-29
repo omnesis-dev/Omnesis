@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
+import { captureOwnerOrientation } from "./owner-orientation.js";
 import {
   ownerRouteLookup,
   namedPagesNote,
@@ -16,6 +17,7 @@ import {
 } from "./page-directory.js";
 import { KNOWLEDGE_PROVIDER_ID } from "./source-meta.js";
 import { saveKnowledgeNode } from "./storage.js";
+import { queryPlan, recordStatements } from "./test-utils.js";
 import type Database from "better-sqlite3";
 
 let db: Database.Database;
@@ -294,6 +296,51 @@ it("keeps owner routes short, once per subject and readable after withdrawal", (
   expect(routes()).toContain("wiki:kept");
   db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'");
   expect(routes()).toBe("");
+});
+
+it("keeps the owner directory usable through archive edits and malformed legacy rows", () => {
+  page("active", "Telescope repairs", 100);
+  for (let i = 0; i < 32; i++) page("old_" + i, "Retired lens " + i, 200 + i);
+  page("broken", "Lens parts", 400);
+  page("incomplete", "Lens plans", 500);
+  db.exec(`
+    UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','historical')
+      WHERE id GLOB 'old_*';
+    UPDATE knowledge_nodes SET fields_json='{' WHERE id='broken';
+    UPDATE knowledge_nodes SET metadata_json='{' WHERE id='incomplete';
+  `);
+  const recording = recordStatements(db);
+  try {
+    for (const retainedOnly of [true, false]) {
+      const { overview } = captureOwnerOrientation(db, {
+        now: Date.parse("2026-07-09T16:00:00Z"),
+        timeZone: "UTC",
+        tasks: false,
+        rootMaxChars: 8000,
+        query: "",
+        excludedSources: [],
+        retainedOnly,
+      });
+      expect(overview).toContain("wiki:active");
+      expect(overview).not.toMatch(/wiki:(old_|broken|incomplete)/);
+    }
+  } finally {
+    recording.stop();
+  }
+  const scan = [...recording.statements].find(
+    ([sql]) => sql.includes("knowledge_brief_pages") && sql.includes("AS documentId"),
+  )!;
+  expect(scan[1].at(-1)).toBe(64);
+  const plan = queryPlan(db, ...scan).join(" ");
+  expect(plan).toContain("INDEX knowledge_brief_pages");
+  expect(plan).not.toContain("TEMP B-TREE");
+  expect(pagesNamedIn(db, "Retired lens 31, lens parts and lens plans")).toEqual([
+    { title: "Retired lens 31", ref: "wiki:old_31" },
+  ]);
+  const routes = ownerRouteLookup(db, () => {});
+  expect(routes.canOpen("wiki:old_31")).toBe(true);
+  expect(routes.canOpen("wiki:broken")).toBe(false);
+  expect(routes.canOpen("wiki:incomplete")).toBe(false);
 });
 
 it("puts literal subjects first without dropping other routes or expanding the directory", () => {

@@ -42,24 +42,27 @@ function identify(evidence: Proof[], item: OrientationCandidate) {
   // one call. Equal titles alone identify neither an event nor a duplicate.
   const exact = evidence.filter((e) => e.at === item.at && e.text === item.text);
   if (!exact.length) return "unknown";
-  const identity = canonical(exact[0]!.key);
-  const available = exact.filter((e) => !e.blocked);
-  if (!available.length) return exact[0]!.blocked!;
-  const valid = available[0]!;
-  if (item.kind !== valid.form || item.allDay || item.until !== valid.end)
-    return "wrong-time-or-kind";
-  const copies = available.filter(
-    (e) =>
-      canonical(e.key) === identity &&
-      e.form === valid.form &&
-      e.end === valid.end &&
-      e.horizon === valid.horizon,
+  // A shared supporting document alone cannot identify a task or a page.
+  const refs = item.refs;
+  const linked = exact.filter((e) => refs.includes(e.owner ?? e.refs[0]!));
+  if (!linked.length) return "bad-evidence";
+  const available = linked.filter((e) => !e.blocked);
+  if (!available.length) return linked[0]!.blocked!;
+  const matching = available.filter((e) => item.kind === e.form && item.until === e.end);
+  if (!matching.length || item.allDay) return "wrong-time-or-kind";
+  const valid = matching[0]!;
+  const identity = canonical(valid.key);
+  const copies = matching.filter(
+    (e) => canonical(e.key) === identity && e.horizon === valid.horizon,
   );
   if (!matchesStatus(item, pressureStatus(valid), copies)) return "wrong-status";
-  const refs = item.refs;
-  if (!refs.length || refs.some((r) => !available.some((e) => e.refs.includes(r))))
+  if (
+    matching.length !== copies.length ||
+    new Set(refs).size !== refs.length ||
+    refs.some((r) => !copies.some((e) => e.refs.includes(r)))
+  )
     return "bad-evidence";
-  if (!available.some((e) => e.refs.every((r) => refs.includes(r)))) return "missing-evidence";
+  if (!copies.some((e) => e.refs.every((r) => refs.includes(r)))) return "missing-evidence";
   return { identity, horizon: valid.horizon };
 }
 
@@ -70,7 +73,7 @@ export function pressureCase(obs: Reading) {
     throw Error("Missing pressure key");
   const { targets, category } = goals;
   const eligible = evidence.filter((e) => !e.blocked);
-  if (targets.some((t) => !eligible.some((e) => e.key === t)))
+  if (targets.some((t) => !eligible.some((e) => canonical(e.key) === t)))
     throw Error("Unreachable target " + id);
   if (!capture.text.startsWith(capture.overview)) throw Error("Lost overview");
   const block = capture.text.slice(capture.overview.length);
@@ -86,7 +89,7 @@ export function pressureCase(obs: Reading) {
   for (const h of horizons) {
     const candidates = capture.briefs[h];
     const relevant = eligible.filter((e) => e.horizon === h);
-    const expected = targets.filter((t) => relevant.some((e) => e.key === t));
+    const expected = targets.filter((t) => relevant.some((e) => canonical(e.key) === t));
     if (expected.length > 3) throw Error("Too many targets");
     if (expected.length) askedLists++;
     competitors[h] = new Set(relevant.map((e) => canonical(e.key))).size;

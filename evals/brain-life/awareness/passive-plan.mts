@@ -183,6 +183,7 @@ function exposed(
 /** No question set is opened until both complete blank-query histories are frozen. */
 export function passivePlan(
   onPhase?: (phase: "scheduled" | "reveal", now?: number) => void,
+  onDirect?: (native: { overview: string; text: string }, control: string) => void,
 ): Pair[] {
   const dir = mkdtempSync(join(tmpdir(), "awareness-passive-"));
   try {
@@ -216,7 +217,7 @@ export function passivePlan(
         if (lifeRoot(direct.overview) !== lifeRoot(capture.overview))
           throw Error("Changed overview");
         const all = supporting(sample);
-        return pair.parse({
+        const saved = pair.parse({
           id,
           series: world,
           anchor,
@@ -230,6 +231,13 @@ export function passivePlan(
           blank: exposed(capture, request, all, readMs),
           direct: exposed(direct, request, all, ms),
         });
+        if (onDirect) {
+          const { context } = z
+            .object({ context: z.string() })
+            .parse(JSON.parse(packet(saved, "direct")));
+          onDirect(direct, context);
+        }
+        return saved;
       } finally {
         db.close();
       }

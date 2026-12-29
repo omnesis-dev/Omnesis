@@ -33,6 +33,7 @@ import {
   script,
 } from "../../../brain-life/awareness/arrival-gateway.mts";
 import { lifeRoot } from "../../../brain-life/awareness/matched-overview.mts";
+import { routeDelta } from "../../../brain-life/awareness/route-deltas.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
 import { assess, report } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
@@ -120,6 +121,14 @@ it("replaces only highlights in the real operator prompt and guards its entire c
   expect(blank.overview).not.toBe(direct.overview);
   const passiveText = direct.overview + blank.text.slice(blank.overview.length);
   expect(passive.system).toBe(active.system.replace(direct.text, passiveText));
+  const missing = history("s1a").pages.filter((page) => !passiveText.includes("wiki:" + page.id));
+  expect(routeDelta(blank, passiveText).lost).toBe(missing.length);
+  expect(routeDelta(direct, direct.text)).toEqual({
+    lost: 0,
+    added: 0,
+    repeatsAdded: 0,
+    repeatsRemoved: 0,
+  });
   const neutralInput = input.replace(direct.text, blank.text);
   expect(materialize(neutralInput, blank, blank, "blank", 1, direct)).toEqual(passive);
   expect(materialize(neutralInput, blank, blank, "focused", 1, direct)).toEqual(active);

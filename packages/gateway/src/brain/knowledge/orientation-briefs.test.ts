@@ -230,6 +230,29 @@ it("uses a spare slot only for a named pair and keeps crowded alternatives as li
   expect(full.text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
 });
 
+it("reserves reads for independent records when two matching bookings have different statuses", () => {
+  const pair = ["scheduled", "tentative"].map((status) =>
+    event({ text: "AC123 studio workshop", status, refs: ["source:" + status] }),
+  );
+  const others = ["parcel delivery", "orchard rehearsal"].map((text, i) =>
+    event({
+      text,
+      at: now - (i + 1) * 86400000,
+      until: undefined,
+      refs: ["source:other" + i],
+    }),
+  );
+  const result = renderOrientationBriefs([...pair, ...others], {
+    ...view("Where are the AC123 studio workshop, parcel delivery and orchard rehearsal?"),
+    proposeExcerpts: true,
+  });
+  expect(result.briefs.today.flatMap((r) => r.refs).sort()).toEqual([
+    "source:scheduled",
+    "source:tentative",
+  ]);
+  expect(result.proposals.map((p) => p.documentId).sort()).toEqual(["other0", "other1"]);
+});
+
 it("opens only originals whose specific reference agrees with the question", () => {
   const rows = ["XZ482", "XZ483"].map((code, i) =>
     event({ text: code + " clay samples", at: now + (1 + i) * 60_000, refs: ["source:" + code] }),
@@ -267,6 +290,16 @@ describe("historical context and original selection", () => {
     ]);
     expect(proposals.map((p) => p.documentId).sort()).toEqual(["history", "today"]);
     expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  });
+  it("does not reuse one competing booking as the source of an Earlier fact", () => {
+    const pair = ["history", "copy"].map((id) =>
+      event({ text: "Materials delivery", refs: ["source:" + id] }),
+    );
+    expect(show([fresh, old]).earlier).toBeDefined();
+    const result = show([fresh, old, ...pair]);
+    expect(result.earlier).toBeUndefined();
+    expect(result.text).not.toContain(old.text);
+    expect(result.proposals.map((p) => p.documentId)).toEqual(["today"]);
   });
   it("requires two independent observations with complementary clues and one clear connection", () => {
     const rival = dated("The marine volunteers rent the amber forge.", "rival", true);

@@ -60,6 +60,8 @@ For each question the key specifies the facts needed to address it. Passive prom
 
 The report separates factual precision from priority recall, which can diverge sharply under competition. `allTargets` requires every requested fact in one reading. `firstRelevant` checks the first entry of each horizon with a target. `safeControls` checks the two no-target readings for invalid output. It cannot prove what a reader would say. The output also reports the candidate counts before the three-slot limit using the fixture's own activity, permissions and date ledger. The 32 probes share one chronology. The pressure lane has no model invocation.
 
+When two appointments have the same title and start time, the pressure scorer resolves the displayed calendar reference before checking the end time, status and horizon. A task or page needs its own reference as well as the documents it depends on. Two calendars can describe the same call. Each eligible copy identifies that one call. A matching-records caution requires both eligible copies in the same row. Combining references to different bookings earns no credit.
+
 ## How much does the question change selection?
 
 Run `node --import tsx evals/brain-life/awareness/budget.mts` for the offline cost of cutting either horizon to one, two or three rows. The scorer sees the remaining wording and links. This measures a cut to an existing ranking. It cannot show what a system optimized for two rows would select.
@@ -77,6 +79,14 @@ node --import tsx "$entry" report "$RUN"
 Only the last three commands use a journal. Use a fresh absolute directory outside Git and the same external quota guard as for the reader experiment. A reservation is spent even if no answer arrives. Retain the original code for later reports. Input order alternates by question.
 
 Availability checks what the displayed highlights establish before asking a model. Answer recall uses the requested facts as its denominator. Answer precision uses the details actually asserted. Grounded answers also need the matching displayed references, including both operands of a comparison. This is a test of extracting short values. The reader gets no tools and cannot verify a citation against an original. Joined answers can lose credit for separate fields. The gateway experiment below tests real evidence use.
+
+### Which wiki links change when the directory stays fixed?
+
+The ordinary owner prompt omits a directory entry when a highlight already shows that page. Pairing one view's directory with the other view's highlights can therefore hide a link or show it twice. This can affect how easily the reader finds a page. The paired results measure selection under a fixed directory. They cannot tell us how two independently rendered prompts would compare.
+
+The offline passive command reports `directRoutes` for the 40 direct packets. The offline arrival replay below reports `blankRoutes` for the 12 blank controls. Each compares the constructed context with the same highlights in their ordinary view. It counts structured wiki links in the overview's related pages, page directory and highlight rows, including Earlier. Free text, separate page suggestions and tool responses are outside this check.
+
+`views` counts comparisons and `changed` counts views with any change in link counts. `lost` and `added` count distinct page links disappearing or appearing per view. `repeatsAdded` and `repeatsRemoved` count changes to copies beyond the first. Moving a link within the directory leaves these counts unchanged. These diagnostics use the current development replay. They do not change model inputs or rescore earlier answers. Use the original pinned checkout to report a saved run.
 
 ## From the overview to an answer
 

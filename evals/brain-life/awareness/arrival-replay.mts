@@ -12,17 +12,21 @@ import { createGatewayDocumentPort } from "@omnesis/gateway/src/agent/ports.js";
 import { openOriginals } from "@omnesis/gateway/src/agent/open-originals.js";
 import { originalFence } from "@omnesis/gateway/src/agent/returning-store.js";
 import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
+import { responseBudget } from "../dialogue-protocol.mjs";
 import { fixture, inventory, request } from "./arrival-fixture.mjs";
+import { LIMIT, materialize } from "./arrival-gateway.mjs";
 import { inspectHighlights } from "./arrival-opening.mjs";
 import { snapshots } from "./arrival-story.mjs";
 import { question } from "./arrival-questions.mjs";
 import { openingCoverage } from "./arrival-score.mjs";
+import { routeDelta, routeTotals } from "./route-deltas.mjs";
 
 export async function replayOpening(id: string) {
   const dir = mkdtempSync(join(tmpdir(), "arrival-replay-"));
   try {
     const file = join(dir, "image.db");
-    writeFileSync(file, fixture(id).image, { mode: 0o600 });
+    const { image, blank } = fixture(id);
+    writeFileSync(file, image, { mode: 0o600 });
     const db = new Database(file, { readonly: true });
     try {
       const turn = { sessionId: "offline", messageId: id };
@@ -30,6 +34,11 @@ export async function replayOpening(id: string) {
       const reads = new CitationReads();
       const fence = originalFence(db);
       const view = captureOwnerOrientation(db, { ...request(question(id)), proposeExcerpts: true });
+      // The blank arm receives the direct directory with its own brief.
+      // Exercise the same replacement, without dispatching a conversation.
+      const tail = "\n" + responseBudget(LIMIT);
+      const control = materialize(blank.text + tail, blank, blank, "blank", 1, view);
+      const blankRoutes = routeDelta(blank, control.system.split(tail)[0]!);
       const proposed = view.excerpts;
       const delivery =
         proposed &&
@@ -60,6 +69,7 @@ export async function replayOpening(id: string) {
       }
       return {
         id,
+        blankRoutes,
         proposed: proposed?.candidates.length ?? 0,
         characters: text.length - view.overview.length,
         ...openingCoverage(id, evidence),
@@ -87,5 +97,6 @@ if (import.meta.main) {
     }),
     { proposed: 0, opened: 0, offTopic: 0, covered: 0, crossChecks: 0, required: 0, characters: 0 },
   );
-  process.stdout.write(JSON.stringify({ totals, rows }) + "\n");
+  const blankRoutes = routeTotals(rows.map((row) => row.blankRoutes));
+  process.stdout.write(JSON.stringify({ totals, blankRoutes, rows }) + "\n");
 }
