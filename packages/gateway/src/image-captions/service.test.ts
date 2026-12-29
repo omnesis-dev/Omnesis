@@ -105,6 +105,8 @@ let withheld: Set<string>;
 let service: ImageCaptionService;
 let gate: WriteGate;
 let diskFull: boolean;
+/** How often the worker that lists the pictures was let go. */
+let workerRests: number;
 
 beforeEach(() => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
@@ -118,6 +120,7 @@ beforeEach(() => {
   describeExisting = true;
   withheld = new Set();
   diskFull = false;
+  workerRests = 0;
 });
 
 afterEach(async () => {
@@ -135,6 +138,15 @@ function begin(): void {
   service = new ImageCaptionService({
     db,
     store,
+    client: {
+      index: { pictures: (...page) => Promise.resolve(store.captionState().pictures(...page)) },
+      notify: () => {},
+      rest: () => {
+        workerRests += 1;
+        return Promise.resolve();
+      },
+      close: () => Promise.resolve(),
+    },
     writeGate: gate,
     resolveAssigned: () => assigned,
     assignmentValue: () => (assigned.kind === "disabled" ? null : "local/vision-1"),
@@ -530,6 +542,11 @@ describe("after a stop at the worst moment", () => {
     begin();
     await vi.waitFor(() => expect(textOf(id)).toBe("Scene 1 by vision-1."));
     await settled();
+    // Only the second start had descriptions to look for, and it did so once.
+    expect(workerRests).toBe(1);
+    service.configChanged();
+    await settled();
+    expect(workerRests).toBe(1);
   });
 });
 

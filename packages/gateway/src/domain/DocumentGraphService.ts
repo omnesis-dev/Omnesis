@@ -585,7 +585,9 @@ function prepare(db: Db) {
     // favour of the oldest. `dl.id` breaks ties deterministically. Low-signal
     // neighbours (`metadata.lowSignal`: a photo described but not read, a
     // logo) sort after every other, so a day of chat with forty photos still
-    // keeps its substantive neighbours under the cap.
+    // keeps its substantive neighbours under the cap. The other copies of a
+    // picture come before all: they are few by construction, and a picture
+    // whose words many documents share would lose them among those.
     outboundLinks: db.prepare(
       `SELECT dl.id, dl.link_type, dl.target_doc_id, dl.provenance_kind,
               d.source_id AS other_source_id,
@@ -594,7 +596,8 @@ function prepare(db: Db) {
        JOIN documents d ON d.id = dl.target_doc_id
        WHERE dl.source_doc_id = ?
          AND dl.target_doc_id IS NOT NULL${hubFilterSql}
-       ORDER BY COALESCE(json_extract(d.metadata, '$.lowSignal'), 0), d.source_created_at DESC, dl.id`,
+       ORDER BY dl.link_type <> 'same-picture', COALESCE(json_extract(d.metadata, '$.lowSignal'), 0),
+                d.source_created_at DESC, dl.id`,
     ),
     inboundLinks: db.prepare(
       `SELECT dl.source_doc_id, dl.link_type, dl.provenance_kind,
@@ -603,7 +606,8 @@ function prepare(db: Db) {
        FROM document_links dl
        JOIN documents d ON d.id = dl.source_doc_id
        WHERE dl.target_doc_id = ?${hubFilterSql}
-       ORDER BY COALESCE(json_extract(d.metadata, '$.lowSignal'), 0), d.source_created_at DESC, dl.id`,
+       ORDER BY dl.link_type <> 'same-picture', COALESCE(json_extract(d.metadata, '$.lowSignal'), 0),
+                d.source_created_at DESC, dl.id`,
     ),
     nearDup: db.prepare(
       // Pick the "other" endpoint of every near-dup edge involving the
