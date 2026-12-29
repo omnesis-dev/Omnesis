@@ -55,6 +55,8 @@ final class SourceSignIn {
     /// A code that came back and that the gateway has not been given yet.
     private(set) var unsentCode: CaughtCode?
 
+    /// Says what became of a code, never the code or the address it came with.
+    @ObservationIgnored private static let log = AppLog.make(category: "signin")
     @ObservationIgnored private let gateway: AddSourceGateway
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private var flowId: String?
@@ -91,12 +93,14 @@ final class SourceSignIn {
         isReconnecting: Bool = false,
         problem: String? = nil,
         visit phase: SignInVisit.Phase = .notOpened,
-        unsentCode: CaughtCode? = nil
+        unsentCode: CaughtCode? = nil,
+        isSending: Bool = false
     ) {
         self.gateway = gateway
         interval = .seconds(3600)
         visit = SignInVisit(browser: SystemSignInBrowser(), phase: phase)
         self.unsentCode = unsentCode
+        self.isSending = isSending
         self.step = step
         self.isReconnecting = isReconnecting
         answerProblem = problem
@@ -155,6 +159,7 @@ final class SourceSignIn {
                     return .failed(Problem(message: AddSourceFailure.message(for: error)))
                 }
                 failures += 1
+                Self.log.notice("Sign-in read failed: \(SystemSignInBrowser.describe(error), privacy: .public)")
                 // One lost read is what coming back from the browser looks like.
                 isReconnecting = failures > 1
             }
@@ -257,9 +262,11 @@ final class SourceSignIn {
         guard let caught = unsentCode else { return }
         for attempt in 1 ... 5 {
             guard unsentCode == caught else { return }
+            Self.log.notice("Sending the caught code, attempt \(attempt, privacy: .public)")
             let isUnreachable = await send(settled: AddSourceCopy.codeSubmitted) { gateway, flowId in
                 try await gateway.sendSignInCode(flowId: flowId, code: caught.code, scope: caught.scope)
             }
+            Self.log.notice("The caught code was \(isUnreachable ? "not delivered" : "answered", privacy: .public)")
             guard unsentCode == caught else { return }
             guard isUnreachable, !isCancelled else { return unsentCode = nil }
             guard attempt < 5 else { return }
@@ -319,6 +326,7 @@ final class SourceSignIn {
             if case GatewayClient.Error.serverError(409, _) = error {
                 note = AddSourceCopy.codeAlready
             } else if !isCancelled {
+                Self.log.notice("Sign-in answer failed: \(SystemSignInBrowser.describe(error), privacy: .public)")
                 answerProblem = AddSourceFailure.message(for: error)
                 return AddSourceFailure.isPassing(error)
             }

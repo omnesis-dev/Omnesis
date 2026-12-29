@@ -44,9 +44,10 @@ export default defineProvider<Record<string, never>>({
   disposeContext: async () => {},
   sources: rest.sources.map((s) => ({
     ...s,
-    // The double drives its own cursor; the real source's decoder does not
-    // know it. Inheriting the declaration refuses that cursor on the next tick.
-    contract: undefined,
+    // The double drives its own cursor, which the real source's state spec
+    // would refuse, but writes through the real normalizer, so it keeps only
+    // the output revision.
+    contract: { outputRevision: s.contract?.outputRevision },
     analyticsSchemas: [granolaMeetingsSchema],
     async create({ sourceId, providerId, accountId }) {
       const allMeetings = loadMeetings();

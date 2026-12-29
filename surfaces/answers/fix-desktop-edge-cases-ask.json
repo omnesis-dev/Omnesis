@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask"],
+  "owed": {
+    "macos": "Say why the AI service refused, by reason (key not accepted, out of credit, model gone, usage limit, busy, unreachable), with a way to the AI settings, as screens/ask/failures.ts does. The Mac app also has to say that a conversation is no longer in the library and carry its draft over.",
+    "portal": "Say why the AI service refused, by reason (key not accepted, out of credit, model gone, usage limit, busy, unreachable), with a way to the AI settings, as screens/ask/failures.ts does. The Mac app also has to say that a conversation is no longer in the library and carry its draft over.",
+    "phones": "Say why the AI service refused, by reason (key not accepted, out of credit, model gone, usage limit, busy, unreachable), with a way to the AI settings, as screens/ask/failures.ts does. The Mac app also has to say that a conversation is no longer in the library and carry its draft over."
+  }
+}

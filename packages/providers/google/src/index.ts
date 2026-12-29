@@ -276,7 +276,23 @@ export default defineProvider<GoogleContext>({
       description: "Events from your Google Calendar",
       unitName: "events",
       catalogRank: 50,
-      urlPatterns: [{ regex: "calendar\\.google\\.com/calendar/.*[?&]eid=([^&]+)" }],
+      urlPatterns: [{ regex: "(?:calendar|www)\\.google\\.com/calendar/[^#]*[?&]eid=([^&#]+)" }],
+      // One event is linked under many URLs: the invitation email's
+      // `calendar.google.com/calendar/event?action=…&eid=…&tok=…`, the web
+      // app's `/calendar/u/0/r?eid=…`, and the API's own `htmlLink`, which is
+      // what an event document stores as its `sourceUrl`. The `eid` alone
+      // names the event, so every form collapses onto the `htmlLink` one.
+      // Its base64 padding is optional and is dropped.
+      urlCanonicalizer: {
+        hosts: ["calendar.google.com", "www.google.com"],
+        rules: [
+          {
+            match:
+              "^https?://(?:calendar|www)\\.google\\.com/calendar/[^?#]*\\?(?:[^#]*&)?eid=([\\w-]+)(?:=|%3[Dd])*(?:[&#].*)?$",
+            replacement: "https://www.google.com/calendar/event?eid=$1",
+          },
+        ],
+      },
       // Google Calendar's web app — already ingested here, so the
       // browser-capture source skips the calendar UI.
       ownedWebDomains: ["calendar.google.com"],
