@@ -4,12 +4,14 @@
 import { execFileSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -99,6 +101,35 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(() => prepareWindowsPrivateStorageDirectorySync(directory)).toThrow();
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
+  });
+  it("accepts the top folder of a drive that every account may modify, and no folder below it", () => {
+    const disk = join(root, "disk.vhdx"),
+      mount = join(root, "disk.txt");
+    const diskpart = (...lines: string[]): void => {
+      writeFileSync(mount, lines.join("\r\n"));
+      execFileSync("diskpart", ["/s", mount], { windowsHide: true, timeout: 60_000 });
+    };
+    const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
+    diskpart(
+      `create vdisk file="${disk}" maximum=64 type=expandable`,
+      `select vdisk file="${disk}"`,
+      "attach vdisk",
+      "create partition primary",
+      "format fs=ntfs quick",
+      `assign letter=${letter}`,
+    );
+    try {
+      const top = `${letter}:\\`,
+        directory = join(top, "library");
+      prepareWindowsPrivateStorageDirectorySync(directory);
+      expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
+      mkdirSync(join(top, "shared"));
+      expect(() =>
+        prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
+      ).toThrow();
+    } finally {
+      diskpart(`select vdisk file="${disk}"`, "detach vdisk");
+    }
   });
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),
