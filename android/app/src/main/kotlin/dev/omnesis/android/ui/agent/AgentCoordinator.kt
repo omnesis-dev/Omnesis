@@ -571,12 +571,16 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
      * starts, so navigation never blocks on I/O. An explicit open superseded while its fetch is
      * in flight is discarded via [sessionChoice]. Re-tapping the conversation already on screen
      * is a no-op. Mirrors the iOS `resumeConversation(id:)`.
+     *
+     * [automatic] is the app reopening what was on screen when it was left. That conversation may
+     * have been deleted since, or belong to a gateway this phone is no longer paired with; nobody
+     * asked for it by name, so a blank conversation takes its place instead of an error.
      */
-    fun resumeConversation(id: String) {
+    fun resumeConversation(id: String, automatic: Boolean = false) {
         val st = _state.value
         if (id == st.sessionId && !st.transcriptLoading) return
         sessionChoice++
-        resumeInto(id, sessionChoice)
+        resumeInto(id, sessionChoice, blankWhenMissing = automatic)
     }
 
     /**
@@ -707,7 +711,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
      * is discarded if [sessionChoice] moved past [choice] while the fetch was in flight. Shared
      * by the explicit [resumeConversation] and the bootstrap resume-most-recent.
      */
-    private fun resumeInto(id: String, choice: Int) {
+    private fun resumeInto(id: String, choice: Int, blankWhenMissing: Boolean = false) {
         val c = client ?: return
         beginResume(id)
         val handoff = beginSnapshotHandoff(id)
@@ -730,7 +734,9 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                         // what was already said does not. When only the model is
                         // missing, show the conversation from storage rather than
                         // an error page over history the gateway still serves.
-                        if (!isMissingLiveSession(e) || !loadReadOnlyTranscript(id, choice)) {
+                        if (blankWhenMissing && e is GatewayException.NotFound) {
+                            newConversation()
+                        } else if (!isMissingLiveSession(e) || !loadReadOnlyTranscript(id, choice)) {
                             _state.update { it.copy(transcriptLoading = false, fatalError = e) }
                         }
                     } else {

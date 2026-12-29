@@ -890,7 +890,12 @@ public final class AgentCoordinator {
     /// and reconciles the view. An explicit open that's superseded while its
     /// fetch is in flight (a newer tap, a new conversation) is discarded via
     /// the `sessionChoiceCount` guard rather than clobbering the surface.
-    func resumeConversation(id: String, forceRefresh: Bool = false) async {
+    ///
+    /// `automatic` is the app reopening what was on screen when it was left.
+    /// That conversation may have been deleted since, or belong to a gateway
+    /// this phone is no longer paired with; nobody asked for it by name, so a
+    /// blank conversation takes its place instead of an error.
+    func resumeConversation(id: String, forceRefresh: Bool = false, automatic: Bool = false) async {
         // Re-tapping the conversation already on screen is a no-op — don't
         // flash a skeleton over content that's already correct.
         if id == sessionId, !transcriptLoading, !forceRefresh { return }
@@ -917,6 +922,10 @@ public final class AgentCoordinator {
                 return
             }
             await failSnapshotHandoff(handoff, targetSessionId: id)
+            if automatic, case GatewayClient.Error.notFound = error {
+                newConversation()
+                return
+            }
             // Minting a live session needs a runnable model; reading what was
             // already said does not. When only the model is missing, show the
             // conversation from storage rather than an error page over history
