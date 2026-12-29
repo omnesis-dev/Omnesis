@@ -160,6 +160,8 @@ final class AdminCoordinator {
     @ObservationIgnored
     private var onPushAvailable: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored
+    private var onStatusChanged: @MainActor (StatusSnapshot?) -> Void = { _ in }
+    @ObservationIgnored
     private var onConnected: @MainActor () async -> Void = {}
 
     @ObservationIgnored
@@ -228,6 +230,11 @@ final class AdminCoordinator {
 
     func setOnPushAvailable(_ handler: @escaping @MainActor @Sendable () -> Void) {
         onPushAvailable = handler
+    }
+
+    /// Told each status as it is read, and nil once it is no longer known.
+    func setOnStatusChanged(_ handler: @escaping @MainActor (StatusSnapshot?) -> Void) {
+        onStatusChanged = handler
     }
 
     /// Read-side client exposed to views. `nil` until pairing completes.
@@ -403,6 +410,7 @@ final class AdminCoordinator {
         adminClient = nil
         searchClient = nil
         statusSnapshot = nil
+        onStatusChanged(nil)
         indexStats = nil
         watchesClient = nil
         tasksClient = nil
@@ -499,6 +507,7 @@ final class AdminCoordinator {
         guard revision == sourceRegistryRevision, searchClient === client else { return }
         if let s {
             statusSnapshot = s
+            onStatusChanged(s)
             gatewayCapabilityRevision = UUID()
             if !s.tasksAvailable { TaskWidgetAppBridge.clearSnapshot() }
         }
@@ -538,17 +547,21 @@ final class AdminCoordinator {
         await refreshSources()
     }
 
-    /// Resync the source in `mode`, through the requests its gateway
-    /// understands (`sourceResyncSteps`), or only what `deviceId` sent.
+    /// Resync the source, through the requests its gateway understands
+    /// (`sourceResyncSteps`), or only what one device sent, or only one kind
+    /// of content.
     @discardableResult
-    func resync(sourceId: String, mode: SourceResyncMode, deviceId: String? = nil) async throws -> SourceActionAnswer? {
+    func resync(sourceId: String, _ request: SourceResyncRequest) async throws -> SourceActionAnswer? {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
-        if let deviceId {
-            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: mode))
+        if let content = request.content {
+            return try await .resync(admin.resyncSource(sourceId: sourceId, content: content, deviceId: request.deviceId))
+        }
+        if let deviceId = request.deviceId {
+            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: request.mode))
         }
         let offer = SourceResyncOffer(resyncModes: sources.first { $0.id == sourceId }?.resyncModes)
-        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
+        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: request.mode), sourceId: sourceId)
     }
 
     /// Drop a single source from the local caches. Used by AppStore

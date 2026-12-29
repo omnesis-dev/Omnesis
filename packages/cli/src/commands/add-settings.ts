@@ -138,7 +138,7 @@ export function setupKeys(descriptor: DescriptorSetup): SetupKey[] {
     const served = (descriptor as { frameworkSettings?: unknown }).frameworkSettings;
     const framework = Array.isArray(served)
       ? (served as SettingSpec[])
-      : frameworkSettingsFor(descriptor);
+      : frameworkSettingsFor(descriptor, false);
     for (const setting of framework) {
       if (taken.has(setting.name)) continue;
       keys.push(keyFromSpec(setting, "omnesis-setting"));

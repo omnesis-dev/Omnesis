@@ -13,6 +13,7 @@ import {
   getSourceMemberConfigContract,
   initializeOrAssertSourceMemberConfigContract,
 } from "./SourceMemberConfigContractRepository.js";
+import { moveSharedContentPasses } from "./SourceContentPassRepository.js";
 import { getDevice } from "./DeviceRepository.js";
 import {
   getSourceMemberConfigOverride,
@@ -693,6 +694,7 @@ export function finalizeSourceModeTransition(
             throw new Error(`source ${sourceId} still has shared stream rows in ${table}`);
           }
         }
+        moveSharedContentPasses(db, sourceId, owner);
       }
       const cursorTransfer = db
         .prepare(

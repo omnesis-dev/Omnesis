@@ -68,7 +68,7 @@ data class DirectCardSection(
 
 /** Icon leading a header argument: a seed document's source icon, or the person/loop glyph. */
 sealed interface DirectArgIcon {
-    data class Document(val sourceId: String?) : DirectArgIcon
+    data class Document(val sourceId: String?, val documentId: String? = null) : DirectArgIcon
     data object Person : DirectArgIcon
     data object Loop : DirectArgIcon
 }
@@ -95,6 +95,14 @@ data class DirectCardContent(
      */
     val showsEmpty: Boolean = false,
 )
+
+/** Every document the card shows by name, for looking up their pictures. */
+internal fun DirectCardContent.picturedDocuments(): Set<String> =
+    ((sections?.flatMap { it.rows } ?: rows).mapNotNull { it.picturedDocument } + listOfNotNull((argIcon as? DirectArgIcon.Document)?.documentId)).toSet()
+
+/** The document whose picture the row may show. A row the result gave no title shows none. */
+internal val DirectCardRow.picturedDocument: String?
+    get() = (destination as? DirectCardDestination.Document)?.id?.takeIf { title.isNotBlank() }
 
 /** Mirrors the portal's `EPHEMERAL_SEARCH_RESULTS_MAX`: a card is a glance, not an exhaustive replay. */
 internal const val DIRECT_CARD_MAX_ROWS = 12
@@ -605,6 +613,7 @@ internal fun directEntitySeedDisplay(args: JsonElement?, data: JsonObject): Dire
             (data["documents"] as? JsonArray).orEmpty()
                 .firstOrNull { (it as? JsonObject).stringField("documentId") == seedId }
                 .stringField("sourceId").ifEmpty { null },
+            seedId,
         )
         "loop" -> DirectArgIcon.Loop
         "person" -> DirectArgIcon.Person
@@ -633,7 +642,7 @@ internal fun directTrailSeedsDisplay(args: JsonElement?, decoded: DirectDecodedR
         if (doc == null) {
             id
         } else {
-            if (icon == null) icon = DirectArgIcon.Document(doc.sourceId.ifEmpty { null })
+            if (icon == null) icon = DirectArgIcon.Document(doc.sourceId.ifEmpty { null }, id)
             doc.title.ifEmpty { id }
         }
     }

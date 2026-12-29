@@ -153,9 +153,22 @@ LIVE_SUITES=(
   GatewayLiveE2ESettingsTests
   GatewayLiveE2EShareTests
   GatewayLiveE2EFindingTests
+  GatewayLiveE2EPhotosTests
+  GatewayLiveE2EPicturesTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
 )
+# The photo suite reads the simulator's own library, and nobody is there to
+# answer the permission prompt. `simctl` records the grant in the form that
+# predates limited access, for which iOS still prompts; version 2 is the one
+# an owner's "Allow Full Access" leaves.
+SIMULATOR="$(sed -nE 's/.*(^|,)(id|name)=([^,]+).*/\3/p' <<<"$DEST")"
+xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
+# The live suites run under an identity of their own, so a share never reaches an installed app.
+BUNDLE_ID=dev.omnesis.sharefixture
+xcrun simctl privacy "$SIMULATOR" grant photos "$BUNDLE_ID"
+sqlite3 "$(xcrun simctl getenv "$SIMULATOR" HOME)/Library/TCC/TCC.db" \
+  "UPDATE access SET auth_version = 2 WHERE service = 'kTCCServicePhotos' AND client = '$BUNDLE_ID'"
 # The same gateway, driven through the app's screens. Screenshots stay in
 # /tmp/omnesis-snapshots.
 LIVE_UI_SUITE=UITests/OmnesisLiveUITests/SignInOnThisPhoneUITests.swift
@@ -190,7 +203,7 @@ for attempt in 1 2; do
   status=0
   xcodebuild test \
     -project Omnesis.xcodeproj \
-    -scheme Omnesis OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture \
+    -scheme Omnesis OMNESIS_BUNDLE_ID="$BUNDLE_ID" \
     OMNESIS_APP_DISPLAY_NAME=NotesQA OMNESIS_SHARE_DISPLAY_NAME=NotesQA -parallel-testing-enabled NO \
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \

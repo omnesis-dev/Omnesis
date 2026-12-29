@@ -7,6 +7,8 @@
  *   node --import tsx local-windows.ts <output folder> [journey…]
  * The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
  * NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+ * With OMNESIS_PICTURES, the folder scripts/picture-gateway.sh started a library in, and that library
+ * named by the same three (<folder>/env exports them), the `pictures` journeys are played instead.
  * The `account` journeys are skipped unless OMNESIS_JOURNEYS_ROLES is 1.
  */
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
@@ -198,6 +200,7 @@ function runInterface(state: string, kind: string): Promise<number> {
   const env = { ...process.env };
   const pages = {
     library: "scripts/preview.ts",
+    pictures: "scripts/preview.ts",
     gallery: "scripts/gallery.ts",
     scenes: "scenes/player.ts",
   }[kind];
@@ -254,6 +257,7 @@ async function play(output: string, chosen: string[]): Promise<number> {
   // Windows can name the temporary folder in its short form (RUNNER~1), and a library accepts only the real one.
   const state = mkdtempSync(join(realpathSync.native(tmpdir()), "omnesis-journeys-"));
   const target = join(state, "target.json");
+  const library = process.env.OMNESIS_PICTURES ? "pictures" : "library";
   writeFileSync(
     target,
     JSON.stringify({
@@ -265,7 +269,7 @@ async function play(output: string, chosen: string[]): Promise<number> {
       start: {
         fresh: itself("start", state, "fresh"),
         gallery: itself("start", state, "gallery"),
-        ...(process.env.OMNESIS_GATEWAY_URL && { library: itself("start", state, "library") }),
+        ...(process.env.OMNESIS_GATEWAY_URL && { [library]: itself("start", state, library) }),
         ...(process.env.OMNESIS_SCENES && { scenes: itself("start", state, "scenes") }),
         ...(roles && { account: itself("start", state, "account") }),
       },

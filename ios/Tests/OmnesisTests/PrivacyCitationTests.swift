@@ -159,6 +159,7 @@ final class PrivacyCitationTests: XCTestCase {
 
         XCTAssertEqual(rows.map(\.id), ["doc-1", "doc-2"])
         XCTAssertEqual(rows.map(\.removed), [true, false])
+        XCTAssertEqual(rows.map { $0.pictureDocumentId == nil }, [true, false], "a withheld document shows no picture")
         XCTAssertEqual(rows[0].title, "A")
         XCTAssertFalse(rows[0].titleWithheld)
         // A withheld citation's link is printed, struck, and never opens.
@@ -269,6 +270,7 @@ final class PrivacyCitationTests: XCTestCase {
         XCTAssertEqual(list.heading, "Citations shared")
         XCTAssertEqual(list.rows.map(\.id), ["doc-1", "doc-2"])
         XCTAssertEqual(list.rows.map(\.titleWithheld), [true, false])
+        XCTAssertEqual(list.rows.map { $0.pictureDocumentId == nil }, [true, false], "a withheld document shows no picture")
         XCTAssertEqual(list.rows.map(\.removed), [false, false])
         XCTAssertNotNil(list.withheldNote)
     }

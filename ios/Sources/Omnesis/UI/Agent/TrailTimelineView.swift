@@ -654,6 +654,7 @@ struct TrailTimelineEventBody: View {
             if !isAttachment, let record = event.record {
                 TrailTimelineRecordKeyFields(keyFields: record.keyFields)
             }
+            TimelineDocumentPicture(documentId: event.doc?.documentId, documentType: event.doc?.documentType)
             // "cites X" / "cited by X" lines for every related doc
             // that's ALSO a row on this Timeline. Lets a doc explain
             // why it shows up at all ("Omnesis TODO" cites the PDF
@@ -801,7 +802,7 @@ struct TrailTimelineEventBody: View {
             Text(phrase)
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textMuted)
-            SourceIconView(sourceId: rel.sourceId, store: store, size: 11)
+            DocumentIcon(documentId: rel.documentId, sourceId: rel.sourceId, store: store, size: 11, pictureSize: 15)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(rel.title.isEmpty ? "(untitled)" : rel.title)
@@ -1022,6 +1023,7 @@ struct TrailTimelineRecordBody: View {
             titleRow
             metadataRow
             TrailTimelineRecordKeyFields(keyFields: record.keyFields)
+            TimelineDocumentPicture(documentId: record.boundDocumentId)
         }
     }
 

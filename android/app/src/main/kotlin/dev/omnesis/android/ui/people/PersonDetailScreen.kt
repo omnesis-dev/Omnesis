@@ -79,6 +79,7 @@ import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.annotationsSectionItems
+import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -597,6 +598,7 @@ private fun DocRow(doc: PersonDetailViewModel.DocRow, onClick: () -> Unit) {
                 Text(meta, fontSize = 11.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        DocumentPictureThumbnail(doc.preview)
         Spacer(Modifier.width(8.dp))
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,

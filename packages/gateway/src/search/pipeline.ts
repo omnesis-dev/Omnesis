@@ -27,6 +27,7 @@
 import { sourceTypeOf, type SourceFilter } from "@omnesis/types";
 import { filterFieldsFor } from "../access/filter-fields.js";
 import { compileSourceFilter } from "../access/filter-sql.js";
+import { countPictureDocuments, packedPictureDocumentIds } from "../data/picture-documents.js";
 import { filterReadableDocumentIds, type DocumentAccessGrant } from "../access/filter-decision.js";
 import {
   knowledgeDocumentsReadable,
@@ -90,11 +91,14 @@ import {
   resolveSourcePriorsConfig,
   resolveVectorConfig,
   resolveSearchV2Config,
+  resolveImageConfig,
   resolveTemporalConfig,
 } from "./search-config.js";
 import { RefCountStage, type SearchStageContext } from "./stages/index.js";
 import type { LexicalRanker } from "./bm25.js";
 import type Database from "better-sqlite3";
+import type { ImageLaneRequest } from "./image-lane.js";
+import type { ImageSearchService } from "../image-search/service.js";
 import type { TemporalLaneRequest } from "./temporal-lane.js";
 import type { SearchWorkerPool } from "../workers/search-pool.js";
 import type {
@@ -133,7 +137,19 @@ export interface FilterRecheckReads {
   filterReadableDocumentIds(grant: DocumentAccessGrant, documentIds: string[]): Promise<string[]>;
 }
 
+/** Where a search learns which documents are pictures. */
+export interface PictureDocumentReads {
+  packedPictureDocumentIds(): Promise<string>;
+  countPictureDocuments(ids: string[]): Promise<number>;
+}
+
 const log = createLogger("gateway:search");
+
+/** How long a search waits for the image model before answering from text alone. */
+const IMAGE_QUERY_TIMEOUT_MS = 3_000;
+
+/** Matching pictures handed to candidate generation, which keeps those the filters admit. */
+const MAX_IMAGE_MATCHES = 5_000;
 
 /** Default column cap for a search hit's `boundRow` projection — rows
  * can be wide; surface a headline subset, never the whole row. */
@@ -141,6 +157,8 @@ const BOUND_ROW_COLUMNS = 12;
 
 export interface SearchPipelineOptions {
   indexDb: Db;
+  /** Whether the Image Understanding experiment is on. */
+  imageUnderstanding?: () => boolean;
   /** Advance the main-thread candidate snapshot after a generation publication. */
   refreshIndexSnapshot?: () => Promise<unknown>;
   embedder?: Embedder;
@@ -244,6 +262,24 @@ export class SearchPipeline {
     }
     return hits.filter((hit) => readable.has(hit.documentId));
   }
+  /** Where the pictures are listed; without it, on {@link gatewayDb} on this thread. */
+  private pictureDocumentReads?: PictureDocumentReads;
+  setPictureDocumentReads(reads: PictureDocumentReads): void {
+    this.pictureDocumentReads = reads;
+  }
+
+  private async pictureDocumentIds(): Promise<string> {
+    if (this.pictureDocumentReads) return this.pictureDocumentReads.packedPictureDocumentIds();
+    if (this.gatewayDb) return packedPictureDocumentIds(this.gatewayDb);
+    throw new Error("No corpus handle to list the pictures from.");
+  }
+
+  /** How many of the image lane's documents a search for pictures only would keep. */
+  private async pictureCount(ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    if (this.pictureDocumentReads) return this.pictureDocumentReads.countPictureDocuments(ids);
+    return this.gatewayDb ? countPictureDocuments(this.gatewayDb, ids) : ids.length;
+  }
   /** Where hits are fenced; without it, on {@link gatewayDb} on this thread. */
   private knowledgeReadability?: KnowledgeReadabilityReads;
   /** Where agent search provenance is walked; without it, on {@link gatewayDb} on this thread. */
@@ -258,8 +294,10 @@ export class SearchPipeline {
   private inflightSummary?: SearchPipelineOptions["inflightSummary"];
   private getSourcePriorDefaults: () => Record<string, number>;
   private getSourceDocCounts: () => readonly SourceDocCount[];
+  private readonly imageUnderstanding: () => boolean;
   private boundRowResolver?: BoundRowResolver;
   private temporalIndex?: TemporalIndexReader;
+  private imageSearch?: Pick<ImageSearchService, "search">;
   private numericDateOrder: NumericDateOrderSetting = "auto";
   /**
    * The one stage the pipeline still orchestrates on the caller's thread: a
@@ -301,6 +339,7 @@ export class SearchPipeline {
     this.inflightSummary = opts.inflightSummary;
     this.getSourcePriorDefaults = opts.getSourcePriorDefaults ?? getSourcePriorDefaults;
     this.getSourceDocCounts = opts.getSourceDocCounts ?? (() => []);
+    this.imageUnderstanding = opts.imageUnderstanding ?? (() => false);
   }
 
   /** Inject (or replace) the people-graph resolver. */
@@ -423,6 +462,40 @@ export class SearchPipeline {
   setTemporalIndex(reader: TemporalIndexReader, numericDateOrder: NumericDateOrderSetting): void {
     this.temporalIndex = reader;
     this.numericDateOrder = numericDateOrder;
+  }
+
+  /** Attach the image index, which the image lane asks for the pictures a query describes. */
+  setImageSearch(imageSearch: Pick<ImageSearchService, "search">): void {
+    this.imageSearch = imageSearch;
+  }
+
+  /**
+   * The pictures the query's words describe, or undefined when image search is
+   * off. Best effort and bounded in time: a slow or failing image model leaves
+   * this one search with its text results.
+   */
+  private async readImageMatches(
+    text: string,
+    weight: number,
+    signal: AbortSignal | undefined,
+  ): Promise<ImageLaneRequest | undefined> {
+    if (!this.imageSearch || weight <= 0 || !text.trim()) return undefined;
+    const timeout = AbortSignal.timeout(IMAGE_QUERY_TIMEOUT_MS);
+    try {
+      const found = await this.imageSearch.search(
+        text,
+        MAX_IMAGE_MATCHES,
+        signal ? AbortSignal.any([signal, timeout]) : timeout,
+      );
+      return found ? { ...found, weight } : undefined;
+    } catch (err) {
+      if (!signal?.aborted) {
+        log.warn(
+          `Image lane: skipped (${timeout.aborted ? "the image model did not answer in time" : err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+      return undefined;
+    }
   }
 
   /**
@@ -872,9 +945,11 @@ export class SearchPipeline {
     //      a search worker when the pool can take it.
     //   4. RefCount (this thread), then the bounded finalize.
 
-    const mode: "browse" | "hybrid" = shouldBrowse(effectiveText, allowedDocumentIds, filters)
-      ? "browse"
-      : "hybrid";
+    const mode: "browse" | "hybrid" =
+      (query.imagesOnly && !effectiveText.trim()) ||
+      shouldBrowse(effectiveText, allowedDocumentIds, filters)
+        ? "browse"
+        : "hybrid";
 
     // The temporal lane: when the query names a time, read the windows it
     // names and, alongside the embeddings, the documents the time index
@@ -958,10 +1033,24 @@ export class SearchPipeline {
         eventMs = Date.now() - eventStart;
       });
     });
-    const [, eventDocumentIds, temporalIntent] = await Promise.all([
+    // A picture shows what the words name, never when: the time phrase is left
+    // to the temporal lane.
+    const imageMatches =
+      mode === "hybrid"
+        ? reading.then((intent) =>
+            this.readImageMatches(
+              intent?.strippedText || effectiveText,
+              resolveImageConfig(this.searchConfig, query.image).weight,
+              signal,
+            ),
+          )
+        : undefined;
+    const [, eventDocumentIds, temporalIntent, image, pictureDocumentIds] = await Promise.all([
       embedding(),
       eventDocuments,
       reading,
+      imageMatches,
+      query.imagesOnly ? this.pictureDocumentIds() : undefined,
     ]);
     signal?.throwIfAborted();
     const temporalWindows = temporalIntent?.windows.map((w) => ({
@@ -1024,6 +1113,9 @@ export class SearchPipeline {
         diversity: ctx.diversity,
         commonTokenThreshold: ctx.commonTokenThreshold,
         ...(temporal ? { temporal } : {}),
+        ...(this.imageUnderstanding() ? { demoteLowSignal: true } : {}),
+        ...(image ? { image } : {}),
+        ...(pictureDocumentIds !== undefined ? { pictureDocumentIds } : {}),
       },
       signal,
     );
@@ -1048,7 +1140,11 @@ export class SearchPipeline {
     if (cg.timing.temporalMs !== undefined) ctx.timing.temporalMs = cg.timing.temporalMs;
     if (cg.timing.temporalCandidates !== undefined)
       ctx.timing.temporalCandidates = cg.timing.temporalCandidates;
+    if (cg.timing.imageMs !== undefined) ctx.timing.imageMs = cg.timing.imageMs;
+    if (cg.timing.imageCandidates !== undefined)
+      ctx.timing.imageCandidates = cg.timing.imageCandidates;
     for (const notice of cg.notices) notices.push(notice);
+    const matchedPictures = cg.imageDocumentIds && (await this.pictureCount(cg.imageDocumentIds));
 
     // RefCount enriches both paths and never re-sorts, so the pool order the
     // core produced is what the finalize slices.
@@ -1094,7 +1190,11 @@ export class SearchPipeline {
           }),
         );
       } else {
-        ctx.results = dedupeByContentHashWith(cg.contentHashByDoc, ctx.results, ctx.limit);
+        // Pictures that read the same, such as ten photos of one email, show
+        // different things, so a search for pictures lists each of them.
+        ctx.results = query.imagesOnly
+          ? ctx.results.slice(0, ctx.limit)
+          : dedupeByContentHashWith(cg.contentHashByDoc, ctx.results, ctx.limit);
         if (
           options?.graphContext &&
           v2.enabled &&
@@ -1184,6 +1284,7 @@ export class SearchPipeline {
 
     return {
       results: ctx.results,
+      ...(matchedPictures !== undefined ? { imageMatches: matchedPictures } : {}),
       models: {
         embedding: this.embedder ? this.embeddingModelId : undefined,
       },

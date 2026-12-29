@@ -42,7 +42,7 @@ test("an installer is installed, updated and removed away from production", () =
 
 test("the application is tested and driven through its journeys", () => {
   const { steps, strategy } = jobs.application;
-  expect(strategy.matrix.part).toEqual(["start", "library"]);
+  expect(strategy.matrix.part).toEqual(["start", "library", "pictures"]);
   const order = [
     "production-network.sh isolate",
     "dotnet test tests/Omnesis.Desktop.Shared.Tests",
@@ -50,6 +50,7 @@ test("the application is tested and driven through its journeys", () => {
     "dev-instance.sh start",
     "--starts fresh --starts gallery",
     "--starts library",
+    "--starts pictures",
     "production-network.sh verify",
   ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
   expect(order).not.toContain(-1);
@@ -61,7 +62,7 @@ test("the application is tested and driven through its journeys", () => {
   const upload = steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
   expect(keep).toBeGreaterThan(-1);
   expect(steps[keep].if).toBe("${{ failure() }}");
-  expect(steps[keep].run).toContain("/library/logs");
+  expect(steps[keep].run).toContain("/{library,pictures/gateway}/logs;");
   expect(steps[keep].run).toContain("/journeys/library-logs");
   expect(keep).toBeLessThan(upload);
   // Elsewhere the pinned .NET version does not apply.

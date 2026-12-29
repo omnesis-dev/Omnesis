@@ -358,6 +358,43 @@ describe("the list", () => {
 });
 
 describe("one question", () => {
+  it("shows the picture of what was shared, and none for what was withheld", async () => {
+    library.imageUnderstanding = true;
+    library.pictures({ d1: {}, d2: {} });
+    await open();
+    await ui.act("audit-exchange-t1");
+    const icon = (name: string): unknown => ui.get(name).props.icon;
+    expect(icon("audit-citation-shared-0")).toMatchObject({
+      asset: expect.stringContaining("/documents/d1/preview"),
+    });
+    expect(icon("audit-citation-shared-1")).not.toHaveProperty(
+      "asset",
+      expect.stringContaining("preview"),
+    );
+
+    record({ ...exchange, sharedCitations: [{ ...citations[0], title: null }] });
+    app.nav.back();
+    await ui.settle();
+    await ui.act("audit-exchange-t1");
+    expect(ui.get("audit-citation-shared-0").props.title).toContain("(withheld)");
+    expect(icon("audit-citation-shared-0")).not.toHaveProperty(
+      "asset",
+      expect.stringContaining("preview"),
+    );
+  });
+
+  it.each([false, undefined])(
+    "looks no picture up without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ d1: {} });
+      await open();
+      await ui.act("audit-exchange-t1");
+      expect(ui.get("audit-citation-shared-0").props.icon).toMatchObject({ symbol: "source" });
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
   const steps = () =>
     ui
       .all()

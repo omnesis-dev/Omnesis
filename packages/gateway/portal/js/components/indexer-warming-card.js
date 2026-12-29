@@ -20,9 +20,10 @@ const EMBEDDING_SETTINGS_PATH = "/portal/settings/models/embedder";
  *   failed         → init threw (e.g. DB open error); shows the reason
  *   disabled       → keyword-only mode, model missing, or indexing turned off
  *
- * `status: "ready"` hides the card.
+ * `status: "ready"` hides the card. `imageSearch` says pictures are searched by
+ * what they show, so that only text is limited to keywords.
  */
-export function IndexerWarmingCard({ readiness }) {
+export function IndexerWarmingCard({ readiness, imageSearch = false }) {
   const ix = readiness?.indexer;
   if (!ix || ix.status === "ready") return null;
 
@@ -69,7 +70,9 @@ export function IndexerWarmingCard({ readiness }) {
     if (ix.keywordIndexingActive || missingModel) {
       const diagnostic = reason.replace(/; keyword indexing active$/, "");
       tone = "info";
-      title = ix.keywordIndexingActive ? t("content.indexerWarming.keywordOnlyTitle") : t("content.indexerWarming.missingModelTitle");
+      title = ix.keywordIndexingActive
+        ? t(imageSearch ? "content.indexerWarming.keywordOnlyWithImages" : "content.indexerWarming.keywordOnlyTitle")
+        : t("content.indexerWarming.missingModelTitle");
       body = html`
         <p>
           ${tRich("content.indexerWarming.setupModelBody", {

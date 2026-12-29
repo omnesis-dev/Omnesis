@@ -26,6 +26,8 @@ export interface FusionOptions {
   nearTopRankBonus?: number;
   /** Weight for the temporal list (see {@link rrfFuse}); 0 when absent. */
   temporalWeight?: number;
+  /** Weight for the image list (see {@link rrfFuse}); 0 when absent. */
+  imageWeight?: number;
 }
 
 interface FusedCandidate {
@@ -33,6 +35,8 @@ interface FusedCandidate {
   bm25Rank?: number;
   vectorRank?: number;
   temporalRank?: number;
+  imageRank?: number;
+  imageStrength?: number;
   /** Raw RRF score (no bonus). */
   rrfScore: number;
   /** Top-rank bonus applied to this candidate (0 below rank 4). */
@@ -64,7 +68,10 @@ function candidateToResult(
     chunkText: candidate.chunkText,
     score,
     scoreBreakdown,
-    relevanceScore: candidate.relevanceScore ?? undefined,
+    // The index marks a low-signal document below the range sources use.
+    relevanceScore:
+      candidate.relevanceScore == null ? undefined : Math.max(0, candidate.relevanceScore),
+    ...(scoreBreakdown.imageRank !== undefined ? { imageMatch: true } : {}),
   };
 }
 
@@ -72,17 +79,19 @@ function candidateToResult(
  * Fuse BM25 and vector search results using Reciprocal Rank Fusion.
  * Deduplicates by document (keeps best chunk per document).
  *
- * The optional temporal list ranks documents, not chunks: the text lanes may
- * have picked any chunk of a document the temporal lane also ranks, so its
+ * The optional temporal and image lists rank documents, not chunks: the text
+ * lanes may have picked any chunk of a document they also rank, so their
  * contribution goes to every chunk entry of that document (the one that
- * survives the dedup carries it), and a document only the temporal lane found
- * enters through the chunk that lane chose.
+ * survives the dedup carries it), and a document only such a list found
+ * enters through the chunk that lane chose. An image candidate's `score` is
+ * how sure the match is, up to 1, and scales its contribution.
  */
 export function rrfFuse(
   bm25Results: SearchCandidate[],
   vectorResults: SearchCandidate[],
   options: FusionOptions,
   temporalResults: SearchCandidate[] = [],
+  imageResults: SearchCandidate[] = [],
 ): SearchResultItem[] {
   const { k, bm25Weight, vectorWeight, limit } = options;
   const topBonus = options.topRankBonus ?? 0.05;
@@ -125,34 +134,43 @@ export function rrfFuse(
     }
   }
 
-  // Add temporal results at document level.
-  if (temporalResults.length > 0) {
-    const temporalWeight = options.temporalWeight ?? 0;
+  const addDocumentRanks = (
+    ranked: SearchCandidate[],
+    weight: number,
+    field: "temporalRank" | "imageRank",
+    strength: (candidate: SearchCandidate) => number = () => 1,
+  ) => {
+    if (ranked.length === 0) return;
     const entriesByDoc = new Map<string, FusedCandidate[]>();
     for (const entry of candidateMap.values()) {
       const entries = entriesByDoc.get(entry.candidate.documentId);
       if (entries) entries.push(entry);
       else entriesByDoc.set(entry.candidate.documentId, [entry]);
     }
-    for (const candidate of temporalResults) {
+    for (const candidate of ranked) {
       const rank = candidate.rank ?? 1;
-      const score = temporalWeight / (k + rank);
+      const score = (weight * strength(candidate)) / (k + rank);
+      const imageStrength = field === "imageRank" ? strength(candidate) : undefined;
       const entries = entriesByDoc.get(candidate.documentId);
       if (entries) {
         for (const entry of entries) {
-          entry.temporalRank = rank;
+          entry[field] = rank;
+          if (imageStrength !== undefined) entry.imageStrength = imageStrength;
           entry.rrfScore += score;
         }
       } else {
         candidateMap.set(getKey(candidate), {
           candidate,
-          temporalRank: rank,
+          [field]: rank,
+          ...(imageStrength !== undefined ? { imageStrength } : {}),
           rrfScore: score,
           rankBonus: 0,
         });
       }
     }
-  }
+  };
+  addDocumentRanks(temporalResults, options.temporalWeight ?? 0, "temporalRank");
+  addDocumentRanks(imageResults, options.imageWeight ?? 0, "imageRank", (match) => match.score);
 
   // Sort by RRF score descending
   const fused = [...candidateMap.values()];
@@ -175,7 +193,8 @@ export function rrfFuse(
   const seen = new Set<string>();
   const results: SearchResultItem[] = [];
 
-  for (const { candidate, bm25Rank, vectorRank, temporalRank, rrfScore, rankBonus } of fused) {
+  for (const entry of fused) {
+    const { candidate, bm25Rank, vectorRank, temporalRank, imageRank, rrfScore, rankBonus } = entry;
     if (seen.has(candidate.documentId)) continue;
     seen.add(candidate.documentId);
 
@@ -187,6 +206,10 @@ export function rrfFuse(
       finalScore,
     };
     if (temporalRank !== undefined) breakdown.temporalRank = temporalRank;
+    if (imageRank !== undefined) {
+      breakdown.imageRank = imageRank;
+      breakdown.imageStrength = entry.imageStrength;
+    }
     if (rankBonus !== 0) breakdown.rankBonus = rankBonus;
 
     results.push(candidateToResult(candidate, finalScore, breakdown));

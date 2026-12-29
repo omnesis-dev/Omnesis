@@ -3,7 +3,8 @@
 
 import { z } from "zod";
 import { isAbort, pathPart, query, type LibraryApi } from "../../library/api.js";
-import { previewRef } from "../../library/pictures.js";
+import { previewRef, type PreviewRef } from "../../library/pictures.js";
+import { pictureCaption } from "../../library/picture-caption.js";
 
 const documentItem = z.looseObject({
   id: z.string(),
@@ -48,6 +49,7 @@ const libraryDocument = z.looseObject({
   ingested_at: z.string().nullish(),
   internal: z.boolean().nullish(),
   preview: previewRef.nullish(),
+  caption: pictureCaption.nullish(),
   items: z.array(documentItem).nullish(),
   itemNoun: z.string().nullish(),
   continuation: z
@@ -113,18 +115,21 @@ const outbound = z.looseObject({
   targetDocId: z.string().nullish(),
   targetTitle: z.string().nullish(),
   targetSourceId: z.string().nullish(),
+  preview: previewRef.nullish(),
 });
 const inbound = z.looseObject({
   sourceDocId: z.string(),
   sourceTitle: z.string().nullish(),
   sourceSourceId: z.string(),
   linkType: z.string(),
+  preview: previewRef.nullish(),
 });
 const nearDuplicate = z.looseObject({
   otherDocId: z.string(),
   otherTitle: z.string().nullish(),
   otherSourceId: z.string(),
   jaccard: z.number(),
+  preview: previewRef.nullish(),
 });
 
 /** One line of the connections: another document, or an address outside the library. */
@@ -137,6 +142,7 @@ export interface Connection {
   readonly similarity?: number;
   /** The address as it is written in the document. */
   readonly target?: string;
+  readonly preview?: PreviewRef | null;
 }
 
 /** A list that continues from a cursor. */
@@ -250,6 +256,7 @@ export async function readOutbound(
       sourceId: link.targetSourceId ?? undefined,
       linkType: link.linkType,
       target: link.rawTarget,
+      preview: link.preview,
     })),
     next: nextOf(answer.pageInfo),
   };
@@ -270,6 +277,7 @@ export async function readInbound(
       title: link.sourceTitle ?? "",
       sourceId: link.sourceSourceId,
       linkType: link.linkType,
+      preview: link.preview,
     })),
     next: nextOf(answer.pageInfo),
   };
@@ -290,6 +298,7 @@ export async function readSimilar(
       sourceId: edge.otherSourceId,
       linkType: "similar",
       similarity: edge.jaccard,
+      preview: edge.preview,
     })),
     next: answer.nextCursor ?? undefined,
   };

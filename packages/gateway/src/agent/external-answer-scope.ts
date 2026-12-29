@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { buildBuiltinTools, CitationReads } from "@omnesis/agent";
+import { labFeatureEnabled } from "../lab/store.js";
 import { permittedAnalyticsSourceIds } from "../access/permitted-sources.js";
 import { resolveSelfMemory } from "../brain/self-memory.js";
 import { createGatewaySourceBrowsePort } from "./source-browse-port.js";
@@ -98,6 +99,7 @@ export function createExternalAnswerTools(deps: {
   return buildBuiltinTools({
     citationReads: new CitationReads(),
     experimental: false,
+    imageUnderstanding: () => labFeatureEnabled(db, "imageUnderstanding"),
     ports: {
       sourceBrowse: createGatewaySourceBrowsePort(
         db,

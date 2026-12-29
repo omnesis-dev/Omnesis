@@ -41,5 +41,9 @@ final class DesktopSystemIconsTests: XCTestCase {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: png))
         XCTAssertEqual(bitmap.pixelsWide, Int(DesktopSystemIcons.points * 2))
         XCTAssertEqual(bitmap.pixelsHigh, Int(DesktopSystemIcons.points * 2))
+        for (x, y) in [(0.35, 0.25), (0.65, 0.25), (0.35, 0.75), (0.65, 0.75)] {
+            let color = try XCTUnwrap(bitmap.colorAt(x: Int(x * Double(bitmap.pixelsWide)), y: Int(y * Double(bitmap.pixelsHigh))))
+            XCTAssertGreaterThan(color.alphaComponent, 0.5, "The page fills the picture, so \(x), \(y) is part of it")
+        }
     }
 }

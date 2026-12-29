@@ -136,7 +136,7 @@ export function checkDesktopParity({ root = repository } = {}) {
     for (const name of macosControls(readFileSync(join(root, path), "utf8"))) macos.set(name, path);
   }
   const shared = new Set(
-    present("packages/desktop-ui/src/screens", "packages/desktop-ui/src/app")
+    present(...["screens", "app", "library"].map((folder) => `packages/desktop-ui/src/${folder}`))
       .filter((path) => path.endsWith(".ts") && !isTest(path))
       .flatMap((path) => [...sharedNames(readFileSync(join(root, path), "utf8"))]),
   );

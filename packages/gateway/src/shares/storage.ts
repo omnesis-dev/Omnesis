@@ -43,6 +43,7 @@ export interface StoredItem {
   mimeType: string;
   size: number;
   item: ShareItem;
+  /** The key of the staged upload while pending, then of the staged small copy. */
   secret: string | null;
   hasOriginal: boolean;
   result: Result | null;
@@ -52,7 +53,8 @@ export interface StoredItem {
 }
 export type ShareWrite =
   | { op: "capture"; appendTo?: string; entry: NoteEntry; digest: string; items: NewItem[] }
-  | { op: "finish"; key: string; revision: number; result: Result }
+  /** `copySecret` opens the staged small copy, for a picture that has one. */
+  | { op: "finish"; key: string; revision: number; result: Result; copySecret?: string }
   | { op: "refresh"; key: string; revision: number; item: ShareItem }
   | { op: "link"; keys: string[] }
   | { op: "projected"; key: string; revision: number }
@@ -160,9 +162,14 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
       return (
         db
           .prepare(
-            "UPDATE note_share_items SET result=?,pending=0,dirty=1,secret=NULL WHERE item_key=? AND revision=? AND pending=1",
+            "UPDATE note_share_items SET result=?,pending=0,dirty=1,secret=? WHERE item_key=? AND revision=? AND pending=1",
           )
-          .run(JSON.stringify(change.result), change.key, change.revision).changes === 1
+          .run(
+            JSON.stringify(change.result),
+            change.copySecret ?? null,
+            change.key,
+            change.revision,
+          ).changes === 1
       );
     case "refresh":
       return (
@@ -178,7 +185,9 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
       return db.transaction(() => {
         const accepted =
           db
-            .prepare("UPDATE note_share_items SET dirty=0 WHERE item_key=? AND revision=?")
+            .prepare(
+              "UPDATE note_share_items SET dirty=0,secret=NULL WHERE item_key=? AND revision=?",
+            )
             .run(change.key, change.revision).changes === 1;
         if (accepted) linkShareItems(db, [change.key]);
         return accepted;

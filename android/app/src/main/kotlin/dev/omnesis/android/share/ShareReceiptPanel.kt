@@ -70,6 +70,7 @@ import dev.omnesis.android.transport.dto.EnrichShare
 import dev.omnesis.android.transport.dto.LinkDepth
 import dev.omnesis.android.transport.dto.ShareReceipt
 import dev.omnesis.android.transport.dto.ShareResult
+import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import java.io.OutputStream
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -249,7 +250,9 @@ private fun AttachmentRow(item: ShareResult, ui: ReceiptUi, index: Int, onOpenDo
                 when (item.kind) {
                     "url" -> Icon(Icons.Outlined.Link, null, tint = c.accent)
                     "text" -> Icon(Icons.AutoMirrored.Outlined.Notes, null, tint = c.accent)
-                    else -> FileTypeIcon(item.mimeType, item.name, size = 28.dp)
+                    else -> DocumentPictureThumbnail(item.preview, width = 44.dp, height = 44.dp) {
+                        FileTypeIcon(item.mimeType, item.name, size = 28.dp)
+                    }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(item.heading(), style = MaterialTheme.typography.titleSmall, color = c.textPrimary,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { brainLabels, resolveSection } from "./brain-sections.js";
+import { capabilityTitle } from "./capability-text.js";
 import { t } from "./i18n.js";
 import { navigate } from "./router.js";
 
@@ -59,7 +60,7 @@ export function routeLabel(route, conversationTitle) {
       ? "Approval hook"
       : route.view === "debug" && route.tab === "brain"
       ? t(brainLabels[resolveSection(route.cognitionTab)])
-      : sectionLabel(route.modelsSection);
+      : capabilityTitle(route.modelsSection) ?? sectionLabel(route.modelsSection);
     return [detail, section, page].filter(Boolean).join(" · ");
   }
   if (route.view === "tasks" && route.taskView) return t("nav.route.tasksSection", { section: sectionLabel(route.taskView) });

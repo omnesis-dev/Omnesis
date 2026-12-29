@@ -1133,6 +1133,18 @@ const { content, items } = out.finish();</pre>
           documents written meanwhile to get their previews offers them on its own schedule.
         </p>
 
+        <h3 id="content-state">When a reading says less than the stored one</h3>
+        <p>
+          A file or a message read again can come back with less than was read before: a download
+          fails, OCR stops halfway, a body is not fetched yet. The source says so in
+          <code>metadata.contentState</code>: <code>pending</code> when the content was not fetched,
+          <code>description</code> when the text only describes the file, <code>partial</code> when
+          some of it is missing; a document that holds everything leaves it out. While the item
+          itself is unchanged, the gateway keeps the stored content when the new reading says less,
+          so a source declares the state and never has to compare. The item's title, link, folder
+          and other details still follow the latest read. The SDK's attachment helpers set it.
+        </p>
+
         <h3 id="describing-records">Describing your records</h3>
         <p>
           A source may describe its documents once, in <code>documentEventProfile</code>: the

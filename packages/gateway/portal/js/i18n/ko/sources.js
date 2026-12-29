@@ -12,6 +12,18 @@ export const sources = {
   "sources.resync.cancel": "취소",
   "sources.resync.confirmDelete": "삭제 후 다시 동기화",
   "sources.resync.confirm": "다시 동기화",
+  "sources.resync.picturesTitle": "이미지만",
+  "sources.resync.picturesBody": "{label}의 이미지를 다시 읽고 빠진 것을 추가합니다.",
+  "sources.resync.pdfsTitle": "PDF만",
+  "sources.resync.pdfsBody": "{label}의 PDF를 다시 읽고 빠진 텍스트를 추가합니다.",
+  "sources.resync.mayMiss": "서비스에 더 이상 보관되지 않는 파일은 가져올 수 없습니다.",
+  "sources.pass.running": "{seen}개 확인, {added}개 추가",
+  "sources.pass.wholePictures": "이미지를 위해 전체를 다시 읽는 중",
+  "sources.pass.wholePdfs": "PDF를 위해 전체를 다시 읽는 중",
+  "sources.pass.pdfsKept": "이미 가져온 PDF는 그대로 남습니다.",
+  "sources.pass.pdfsUnread": { other: "PDF {failed}개를 가져오지 못했습니다." },
+  "sources.pass.stopAria": "{source}의 ‘{content}’ 중지",
+  "sources.pass.againAria": "{source}의 ‘{content}’ 다시 시도",
   "sources.notices.problem": {
     "other": "문제 {count}건"
   },
@@ -177,6 +189,7 @@ export const sources = {
   "sources.resyncNote.alreadySyncing": {
     "other": "{names}은(는) 이미 동기화 중"
   },
+  "sources.resyncNote.afterSync": "진행 중인 동기화가 끝나면 {names}에서 시작됩니다",
   "sources.resyncNote.paused": "{names}에서 소스가 일시중지됨. 재개하면 다시 동기화됩니다",
   "sources.resyncNote.headStarted": "다시 동기화: {verdicts}",
   "sources.resyncNote.headSkipped": "다시 동기화 건너뜀: {verdicts}",
