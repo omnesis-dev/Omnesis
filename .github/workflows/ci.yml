@@ -74,18 +74,33 @@ jobs:
   # ------------------------------------------------------------------
   privacy:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ inputs.target_sha }}
           # The test-stability lane compares a pull request's merge commit
           # with its first parent, the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
           fetch-depth: 2
           persist-credentials: false
 
@@ -122,9 +137,24 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -259,9 +289,23 @@ jobs:
         part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6", "rest"]
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -375,9 +419,23 @@ jobs:
         include: ${{ fromJSON(inputs.e2e_matrix) }}
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -478,9 +536,23 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -578,9 +650,23 @@ jobs:
         # (kMDConfigSearchLevelTransitioning) must not fail the job.
         run: sudo mdutil -a -i off || echo "::warning::Spotlight indexing could not be turned off on every volume"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -668,9 +754,23 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
