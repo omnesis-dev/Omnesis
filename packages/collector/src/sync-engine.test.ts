@@ -2109,11 +2109,24 @@ describe("SyncEngine stopSyncLoopAndDrain", () => {
     later.instance.dispose = laterDispose;
     const plain = makeSource("plain", "test", idle);
     other.registerProvider(makeProvider("test", true, [failing, plain, stuck, later]));
-    const { undisposed } = await other.stopSyncLoopAndDrain(50);
-    // A throwing dispose does not stop the next; a hung one runs out the cap,
-    // and what comes after it is reported instead of waited for.
-    expect(undisposed).toEqual(["failing", "stuck", "later"]);
-    expect(laterDispose).not.toHaveBeenCalled();
+    // A timer may fire while the wall clock still reads one millisecond
+    // short of the deadline. No later source can start after that timeout.
+    vi.useFakeTimers();
+    const start = Date.now();
+    const wall = vi.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      const stopping = other.stopSyncLoopAndDrain(50);
+      await vi.advanceTimersByTimeAsync(49);
+      wall.mockReturnValue(start + 49);
+      await vi.advanceTimersByTimeAsync(1);
+      const { undisposed } = await stopping;
+      // A throwing dispose does not stop the next. A hung one exhausts the cap.
+      expect(undisposed).toEqual(["failing", "stuck", "later"]);
+      expect(laterDispose).not.toHaveBeenCalled();
+    } finally {
+      wall.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   test("waits for an in-flight sync to settle", async () => {
