@@ -28,7 +28,7 @@ export interface PairingAttempt {
 
 /** 32 random bytes as base64url: 43 characters, the gateway's minimum. */
 export function mintIdempotencyKey(
-  random: (bytes: Uint8Array) => Uint8Array = (bytes) => crypto.getRandomValues(bytes),
+  random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes),
 ): string {
   const bytes = random(new Uint8Array(32));
   let binary = "";

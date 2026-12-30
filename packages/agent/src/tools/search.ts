@@ -28,6 +28,10 @@ export const IMAGE_SEARCH_HINT =
   "When the user asks for a picture (a photo, a screenshot, an image), set " +
   "filters.imagesOnly, which returns nothing but pictures; leave it out of every other " +
   "search, and search again without it when no picture answers. " +
+  "A hit's source says where its picture came from: when the user names a place, such " +
+  "as their phone's photos or a chat, and the picture is from another, never present it " +
+  "as from there. When that place has no match but another does, say so, show that " +
+  "picture and name where it is from. " +
   `Text opening with "${CAPTION_LABEL}", in a hit's snippet or as \`imageDescription\` ` +
   "on a hit or a linked document, is a model's description of the picture, which can be " +
   "wrong; on a linked document it is only the start.";

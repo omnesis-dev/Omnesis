@@ -14849,64 +14849,6 @@
         }
       }
     },
-    "Accompanies": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Begleitet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acompaña a"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accompagne"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accompagna"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "付随"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "함께 있음"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acompanha"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сопровождает"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "伴随"
-          }
-        }
-      }
-    },
     "Account": {
       "localizations": {
         "de": {
@@ -19195,6 +19137,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "即将用完"
+          }
+        }
+      }
+    },
+    "Alongside": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begleitend"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Junto a este"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En accompagnement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In accompagnamento"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "付随"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "함께 있음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanha"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сопровождает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附带"
           }
         }
       }
@@ -25695,30 +25695,30 @@
         }
       }
     },
-    "Bookmarks": {
+    "Bookmark": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lesezeichen für"
+            "value": "Lesezeichen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Marca"
+            "value": "Marcador"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "A en favori"
+            "value": "Favori"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segnalibro di"
+            "value": "Segnalibro"
           }
         },
         "ja": {
@@ -25730,25 +25730,25 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "북마크함"
+            "value": "북마크"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favorito de"
+            "value": "Favorito"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Закладка на"
+            "value": "Закладка"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收藏了"
+            "value": "书签"
           }
         }
       }
@@ -26576,7 +26576,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Evento de calendario"
+            "value": "Evento del calendario"
           }
         },
         "fr": {
@@ -26618,7 +26618,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "日历日程"
+            "value": "日历活动"
           }
         }
       }
@@ -30846,7 +30846,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Процитировано"
+            "value": "Цитируется"
           }
         },
         "zh-Hans": {
@@ -44135,64 +44135,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制"
-          }
-        }
-      }
-    },
-    "Duplicate content": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gleicher Inhalt"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contenido duplicado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contenu en double"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contenuto duplicato"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内容が重複"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "중복된 내용"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conteúdo duplicado"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повтор содержимого"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内容重复"
           }
         }
       }
@@ -71051,6 +70993,64 @@
         }
       }
     },
+    "Next in sequence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächstes in der Folge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente en la secuencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivant dans la séquence"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Successivo nella sequenza"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "続き"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 순서"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo na sequência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующий по порядку"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后续"
+          }
+        }
+      }
+    },
     "Next part": {
       "localizations": {
         "de": {
@@ -87059,64 +87059,6 @@
         }
       }
     },
-    "Part of thread": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teil des Verlaufs"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parte del hilo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fait partie du fil"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parte della discussione"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スレッドの一部"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스레드의 일부"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parte da conversa"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Часть переписки"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "属于会话串"
-          }
-        }
-      }
-    },
     "Partially selected": {
       "localizations": {
         "de": {
@@ -97441,54 +97383,54 @@
         }
       }
     },
-    "Replies to": {
+    "Reply": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antwort auf"
+            "value": "Antwort"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Responde a"
+            "value": "Respuesta"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Répond à"
+            "value": "Réponse"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Risponde a"
+            "value": "Risposta"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "返信先"
+            "value": "返信"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "답장 대상"
+            "value": "답장"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Responde a"
+            "value": "Resposta"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ответ на"
+            "value": "Ответ"
           }
         },
         "zh-Hans": {
@@ -101733,6 +101675,64 @@
         }
       }
     },
+    "Same content": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleicher Inhalt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo contenido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même contenu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso contenuto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ内容"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 내용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo conteúdo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "То же содержимое"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相同内容"
+          }
+        }
+      }
+    },
     "Same device, new credentials: its watches and history stay, and its old credentials stop working. Run the command on that machine, or on the machine replacing it.": {
       "localizations": {
         "de": {
@@ -101791,6 +101791,122 @@
         }
       }
     },
+    "Same item elsewhere": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleiches Element an anderer Stelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo elemento en otro lugar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même élément ailleurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso elemento altrove"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の場所の同じ項目"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 곳의 같은 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo item em outro lugar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тот же элемент в другом месте"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他位置的同一项目"
+          }
+        }
+      }
+    },
+    "Same phone number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleiche Telefonnummer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo número de teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même numéro de téléphone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso numero di telefono"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ電話番号"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 전화번호"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo número de telefone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тот же номер телефона"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相同电话号码"
+          }
+        }
+      }
+    },
     "Same picture": {
       "localizations": {
         "de": {
@@ -101844,65 +101960,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "同一图片"
-          }
-        }
-      }
-    },
-    "Same resource": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gleiche Ressource"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mismo recurso"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Même ressource"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stessa risorsa"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同じリソース"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "같은 리소스"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesmo recurso"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тот же ресурс"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同一资源"
+            "value": "相同图片"
           }
         }
       }
@@ -101961,6 +102019,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "与 Answer 相同的数据源和过滤器"
+          }
+        }
+      }
+    },
+    "Same thread": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleicher Thread"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo hilo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même fil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stessa conversazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じスレッド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 스레드"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesma conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Та же цепочка"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一会话"
           }
         }
       }
@@ -107591,64 +107707,6 @@
         }
       }
     },
-    "Shares phone": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gleiche Telefonnummer"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mismo teléfono"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Même numéro de téléphone"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stesso telefono"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同じ電話番号"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "같은 전화번호"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesmo telefone"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тот же телефон"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "相同电话"
-          }
-        }
-      }
-    },
     "Show": {
       "localizations": {
         "de": {
@@ -113213,64 +113271,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在提交…"
-          }
-        }
-      }
-    },
-    "Succeeds": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Folgt auf"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sigue a"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fait suite à"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segue"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "後続"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이후 버전"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sucede"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Следует за"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "接续"
           }
         }
       }
@@ -141202,7 +141202,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "訪問済み"
+            "value": "閲覧"
           }
         },
         "ko": {
@@ -141226,7 +141226,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已访问"
+            "value": "访问过"
           }
         }
       }

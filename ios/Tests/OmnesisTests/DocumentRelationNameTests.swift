@@ -7,8 +7,8 @@ import XCTest
 final class DocumentRelationNameTests: XCTestCase {
     func testARelationReadsAsWords() {
         XCTAssertEqual(AgentTrailLinkFormat.name("same-picture"), "Same picture")
-        XCTAssertEqual(AgentTrailLinkFormat.name("part-of-thread"), "Part of thread")
-        XCTAssertEqual(AgentTrailLinkFormat.name("shares-phone"), "Shares phone")
+        XCTAssertEqual(AgentTrailLinkFormat.name("part-of-thread"), "Same thread")
+        XCTAssertEqual(AgentTrailLinkFormat.name("shares-phone"), "Same phone number")
     }
 
     /// A newer gateway may record a relation this app has no words for.

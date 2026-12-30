@@ -59,6 +59,7 @@ import {
   updateSourceMemberConfig,
   validateSourceParam,
 } from "../api.js";
+import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { refreshSourceMeta, sourceIcon, sourceLabel } from "../lib/format.js";
 import { navigate, replaceRoute } from "../lib/router.js";
 import { joinCandidates } from "../lib/join-candidates.js";
@@ -73,6 +74,8 @@ import { SettingInput, SettingRow, isThreeWaySwitch, settingPlaceholder, setting
 import { CredentialsWizard } from "./credentials-wizard.js";
 
 const SOURCES_PATH = "/portal/sources";
+/** How soon the page notices a collector that can collect the source, while it knows none. */
+const LOOK_AGAIN_MS = 5_000;
 /** The catalogue's address; `${ADD_SOURCE_PATH}/<type>` opens one type's flow. */
 export const ADD_SOURCE_PATH = `${SOURCES_PATH}/add`;
 
@@ -648,8 +651,10 @@ export function AddSourceFlow({
   onFinish,
   onAdded,
 }) {
-  const [step, setStep] = useState("picker"); // picker | accounts | devicePick | join | configure | enable | exclusive | paused | params | discover | auth | adding | done | notice | error
+  const [step, setStep] = useState("picker"); // picker | accounts | devicePick | join | configure | enable | exclusive | paused | params | discover | auth | adding | done | notice | unavailable | error
   const [loading, setLoading] = useState(true);
+  /** How many times the catalogue was read again while no collector could collect. */
+  const [reread, setReread] = useState(0);
   const [loadError, setLoadError] = useState(null);
   const [deviceId, setDeviceIdState] = useState(null);
   const deviceIdRef = useRef(null);
@@ -802,6 +807,43 @@ export function AddSourceFlow({
     })();
   }, []);
 
+  // While no collector offers what the page is for, one that just connected is
+  // not in the lists that were read, so they are read again until it is.
+  const unavailable =
+    !loading &&
+    !loadError &&
+    (step === "unavailable" || (step === "picker" && !sourceType && descriptors.length === 0));
+  const unavailableRef = useRef(unavailable);
+  unavailableRef.current = unavailable;
+  const lookingRef = useRef(false);
+  useEffect(() => () => { unavailableRef.current = false; }, []);
+  useVisiblePoll(
+    async () => {
+      if (lookingRef.current) return;
+      lookingRef.current = true;
+      try {
+        // All three or none: a type offered without its added sources would
+        // read as one that was never added.
+        const [union, adminSrc, deviceList] = await Promise.all([
+          getSourceDescriptorsUnion(),
+          getAdminSources(),
+          listDevices(),
+        ]);
+        if (!unavailableRef.current) return;
+        setDescriptors(union.items || []);
+        setRegisteredSources(adminSrc.items || []);
+        setDevices(deviceList.items || []);
+        setReread((n) => n + 1);
+      } catch {
+        /* the next look tries again */
+      } finally {
+        lookingRef.current = false;
+      }
+    },
+    LOOK_AGAIN_MS,
+    { enabled: unavailable },
+  );
+
   /**
    * Once a device is resolved (auto-picked when one collector advertises
    * the descriptor; selected by the user in the devicePick step otherwise),
@@ -861,14 +903,14 @@ export function AddSourceFlow({
     );
   }, [tiles, filter]);
 
-  // Open what the address names once the catalogue has loaded. An address
+  // Open what the address names once the catalogue has loaded, and again when
+  // it was read again because no collector offered it. An address
   // whose setup has nothing left to do leads to the source's page instead.
   useEffect(() => {
     if (loading || loadError || !sourceType) return;
     const tile = tiles.find(({ d }) => d.id === sourceType);
     if (!tile) {
-      setFlowError(`No connected collector offers a source called “${sourceType}”.`);
-      setStep("error");
+      setStep("unavailable");
       return;
     }
     const { d, entry } = tile;
@@ -894,7 +936,7 @@ export function AddSourceFlow({
       return;
     }
     selectDescriptor(d, state);
-  }, [loading]);
+  }, [loading, reread]);
 
   /** Go to `next`; the catalogue is another address, so another flow. */
   function showStep(next) {
@@ -957,8 +999,7 @@ export function AddSourceFlow({
    */
   function startAddOn(d, devs) {
     if (devs.length === 0) {
-      setFlowError(`No online collector hosts "${d.id}".`);
-      setStep("error");
+      setStep("unavailable");
       return;
     }
     if (devs.length === 1) {
@@ -1553,6 +1594,10 @@ export function AddSourceFlow({
       onBack=${() => showStep("picker")}
       onClose=${onFinish}
     />`,
+    unavailable: () => html`<${UnavailableStep}
+      name=${descriptor?.name ?? sourceLabel(sourceType)}
+      onBack=${() => showStep("picker")}
+    />`,
     error: () => html`<${ErrorStep}
       message=${flowError}
       onBack=${() => showStep("picker")}
@@ -1652,6 +1697,22 @@ function NoCollectorHint() {
       <div class="no-collector-section">
         <span class="no-collector-label">${t("sources.add.noCollectorRunFrom")}</span>
         <${CopyBlock} text=${cmd} />
+      </div>
+      <p>${t("sources.add.noCollectorChecks")}</p>
+    </div>
+  `;
+}
+
+/** Shown while no connected collector can collect the chosen type. */
+function UnavailableStep({ name, onBack }) {
+  return html`
+    <div class="add-source-form">
+      <div class="add-source-empty" role="status">
+        <strong>${t("sources.add.unavailableTitle", { name })}</strong>
+        <p>${t("sources.add.unavailableBody")}</p>
+      </div>
+      <div class="add-source-actions">
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
       </div>
     </div>
   `;

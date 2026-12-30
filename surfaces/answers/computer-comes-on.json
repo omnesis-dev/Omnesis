@@ -1,7 +1,6 @@
 {
   "journeys": ["sources/add"],
   "owed": {
-    "portal": "While no computer can collect the chosen source, its setup page in the shared application looks again every five seconds, so a computer that just came on or just joined is offered without leaving the page. The portal reads the devices once, when Add a source opens (add-source.js).",
     "android": "While no computer can collect the chosen source, its setup page in the shared application looks again every five seconds, so a computer that just came on or just joined is offered without leaving the page. The app reads the catalogue when it opens (AddSourceScreen.kt), not from an open setup page."
   }
 }
