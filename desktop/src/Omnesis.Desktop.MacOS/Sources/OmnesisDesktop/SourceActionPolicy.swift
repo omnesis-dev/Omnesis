@@ -26,6 +26,11 @@ struct DesktopSourceActionPolicy {
         }
     }
 
+    /// The devices that collect it and have to connect to the library again before they can go on.
+    var disconnectedMembers: [String] {
+        historical ? [] : members.filter { id in devices.contains { $0.id == id && $0.needsPairing == true } }
+    }
+
     var canResume: Bool {
         !eligibleMembers.isEmpty
     }

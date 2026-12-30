@@ -1,6 +1,0 @@
-{
-  "journeys": ["assistants/policies"],
-  "notNeeded": {
-    "all": "Only a parameter of a shared Mac view changed, so that a watch's privacy check can use it. The policy pages are as they were."
-  }
-}

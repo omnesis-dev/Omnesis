@@ -177,6 +177,7 @@
       "reason": "A text row carries its own label, error and state, and a card its own details, so these parts have no node of their own.",
       "controls": [
         "source-legacy-auth-answer-label",
+        "source-field-problem-*",
         "source-setting-problem-*",
         "source-setting-status-*",
         "source-problem-toggle",

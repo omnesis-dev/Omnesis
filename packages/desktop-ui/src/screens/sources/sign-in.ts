@@ -147,11 +147,14 @@ export class SignInFailure extends OwnerError {
     return this.code === "credential-rejected";
   }
 
+  /** The sign-in worked, for another account than the one it was for. */
+  get otherAccount(): boolean {
+    return this.code === "identity-mismatch";
+  }
+
   /** Asking the provider again in the same way would end the same way. */
   get final(): boolean {
-    return ["unsupported", "insecure-connection", "identity-mismatch", "duplicate"].some(
-      (code) => code === this.code,
-    );
+    return ["unsupported", "insecure-connection", "duplicate"].some((code) => code === this.code);
   }
 }
 

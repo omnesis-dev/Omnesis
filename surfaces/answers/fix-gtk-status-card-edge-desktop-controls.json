@@ -1,6 +1,0 @@
-{
-  "journeys": ["desktop-controls"],
-  "notNeeded": {
-    "winui": "StatusViews.cs already draws a plain status card with CardStrokeColorDefaultBrush, the ordinary card border."
-  }
-}

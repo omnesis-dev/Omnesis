@@ -220,7 +220,8 @@ struct SourceSetupView: View {
                         }),
                         allowsFilePicker: host == flow.api.connection.collectorDeviceId,
                         list: flow.descriptor.listSetting(for: param),
-                        short: flow.descriptor.takesShortValue(param)
+                        short: flow.descriptor.takesShortValue(param),
+                        problem: flow.fieldProblems[param.name]
                     )
                 }
             }
@@ -355,7 +356,7 @@ struct SourceSetupRecovery {
         let failedSignIn = flow.auth?.state == "error"
         var offered: [Action] = []
         if !flow.needsDescriptorReview {
-            if failedSignIn, flow.canRetryAuthentication { offered.append(.signIn) }
+            if failedSignIn ? flow.canRetryAuthentication : flow.signedInElsewhere { offered.append(.signIn) }
             if failedSignIn, flow.descriptor.credentials != nil { offered.append(.credentials) }
             if flow.offersRegistrationRetry { offered.append(.registration) }
         }
@@ -421,6 +422,9 @@ struct SourceSignInStep: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let refused = flow.answerFailure {
+            DesktopStatusCard(kind: .failed, title: refused).accessibilityIdentifier("source-auth-refused")
+        }
         if flow.signInReturned {
             waiting("Finishing the sign-in…")
         } else if let widget = auth.widget {
@@ -591,23 +595,20 @@ struct SourceSignInStep: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let data = challenge.data { QRCodeView(payload: data) }
-            if let schema = challenge.schema {
-                ForEach(schema.keys.sorted(), id: \.self) { name in
-                    if let field = schema[name] {
-                        SourceChallengeField(field: field, value: binding(name))
-                    }
-                }
-            }
             ForEach(challenge.fields ?? []) { param in
-                SourceParameterField(param: param, value: binding(param.name), allowsFilePicker: false)
+                SourceParameterField(
+                    param: param, value: binding(param.name), allowsFilePicker: false, problem: flow.fieldProblems[param.name]
+                )
             }
             if pending.expectsAnswer, challenge.kind == "code" || challenge.kind == "redirect" {
                 let label = challenge.kind == "code" ? "Confirmation code" : "Address of the last page"
+                let problem = challenge.kind == "code" ? flow.fieldProblems["code"] : nil
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))
-                        .desktopField()
+                        .desktopField(invalid: problem != nil)
                         .accessibilityLabel(label).accessibilityIdentifier("source-auth-answer")
+                    SourceFieldProblem(text: problem, field: "code")
                 }
             }
         }
@@ -715,6 +716,20 @@ struct SourcePathSelection {
     }
 }
 
+/// What is wrong with the value of the field above it.
+struct SourceFieldProblem: View {
+    let text: String?
+    let field: String
+
+    var body: some View {
+        if let text {
+            Label(text, systemImage: "exclamationmark.circle").font(DesktopDesignTokens.Typography.metadata)
+                .foregroundStyle(DesktopTheme.danger).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("source-field-problem-\(field)")
+        }
+    }
+}
+
 struct SourceParameterField: View {
     let param: DesktopDescriptor.Param
     @Binding var value: String
@@ -722,12 +737,14 @@ struct SourceParameterField: View {
     var list: DesktopDescriptor.Setting?
     /// The value is a number or a few characters, as a depth or a duration is.
     var short = false
+    /// What is wrong with the value, shown under it.
+    var problem: String?
     @State private var rejectedSelection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(param.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).desktopField().accessibilityLabel(param.label)
+            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).desktopField(invalid: problem != nil).accessibilityLabel(param.label)
                 .accessibilityIdentifier("source-param-\(param.name)") }
             else if param.type == "select" {
                 Picker(param.label, selection: $value) {
@@ -746,11 +763,11 @@ struct SourceParameterField: View {
                                         .padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
                                 }
                             }
-                            .desktopTextArea()
+                            .desktopTextArea(invalid: problem != nil)
                             .accessibilityLabel(param.label).accessibilityHint("Enter one value per line.")
                             .accessibilityIdentifier("source-list-\(param.name)")
                     } else {
-                        TextField(param.placeholder ?? "", text: $value).desktopField(short: short).accessibilityLabel(param.label)
+                        TextField(param.placeholder ?? "", text: $value).desktopField(invalid: problem != nil, short: short).accessibilityLabel(param.label)
                             .accessibilityIdentifier("source-param-\(param.name)")
                     }
                     if let selection = SourcePathSelection(param: param, list: list, allowsFilePicker: allowsFilePicker) {
@@ -763,6 +780,7 @@ struct SourceParameterField: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.danger)
                 }
             }
+            SourceFieldProblem(text: problem, field: param.name)
             if let help = param.help {
                 Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)

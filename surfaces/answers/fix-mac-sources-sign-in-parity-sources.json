@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources"],
+  "owed": {
+    "phones": "A source collected by a device that must be paired again says so in its error text only; lead from there to pairing it again, as remediation-banner.js, page.ts and SourcesPage.swift do."
+  }
+}

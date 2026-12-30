@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window", "sources"],
-  "notNeeded": {
-    "linux-windows": "The source pages there already load a source's Omnesis settings, offer Try Again when they can't be read, keep a refused value editable, and say when only another computer collects or the library is out of reach."
-  }
-}

@@ -65,6 +65,7 @@ struct DesktopSourceSettingsView: View {
     @State private var contentPasses = DesktopContentPassesModel()
     @State private var movingHost: DesktopDescriptor.Host?
     @State private var repairing: DesktopSourceRepair?
+    @State private var reconnecting: DesktopDeviceRow?
     /// A computer that has something to ask before it can collect this source too.
     @State private var joiningHost: DesktopDescriptor.Host?
     @State private var settingUp = false
@@ -184,6 +185,9 @@ struct DesktopSourceSettingsView: View {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: flow.api)).environment(store)
             }
         }
+        .desktopPage(item: $reconnecting, onDismiss: reloadAfterSetup) { device in
+            DesktopReconnectDeviceView(device: device).environment(store)
+        }
         .desktopPage(item: $repairing) { repair in
             if let descriptor = flow.descriptor {
                 SourceSetupView(flow: DesktopSourceFlow(
@@ -285,6 +289,10 @@ extension DesktopSourceSettingsView {
         let icon = AnyView(DesktopIdentityIcon(art: identity.art, size: 28))
         let problem = DesktopSourceProblem.of(report, source: source)
         switch status?.problem {
+        case .reconnect(let device):
+            DesktopSourceReconnectCard(device: deviceName(device), name: name, icon: icon, identifier: "source-settings-fix") {
+                store.reconnect(device) { reconnecting = $0 }
+            }.accessibilityIdentifier("source-settings-problem")
         case .access(let device) where collects(device):
             DesktopStatusCard(
                 kind: .attention,
@@ -322,7 +330,7 @@ extension DesktopSourceSettingsView {
                     icon: icon
                 )
             } else if !source.enabled {
-                DesktopStatusCard(kind: .paused, title: "\(name) is paused", message: "What it collected stays searchable.", icon: icon) {
+                DesktopStatusCard(kind: .paused, title: "\(name) is paused", message: pausedMessage(source), icon: icon) {
                     if policy(source).canResume {
                         DesktopActionButton(title: "Resume", workingTitle: "Resuming…", doneTitle: "Resumed", primary: true) {
                             try await flowAction { await flow.setEnabled(true) }
@@ -331,6 +339,13 @@ extension DesktopSourceSettingsView {
                 }
             }
         }
+    }
+
+    private func pausedMessage(_ source: DesktopSource) -> String {
+        let kept = "What it collected stays searchable."
+        let policy = policy(source)
+        guard !policy.canResume, let device = policy.disconnectedMembers.first else { return kept }
+        return "\(kept) Reconnect \(DesktopSourceText.inSentence(deviceName(device))) to resume it."
     }
 
     private func stats(_ source: DesktopSource) -> some View {
@@ -392,15 +407,15 @@ extension DesktopSourceSettingsView {
                             param: param, value: sharedBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
                             list: flow.selectedDescriptor?.listSetting(for: param),
-                            short: flow.selectedDescriptor?.takesShortValue(param) == true
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true,
+                            problem: flow.fieldProblems[param.name]
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
                     HStack {
                         Spacer()
                         DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
-                            try await flowAction { await flow.saveShared() }
-                            await reloadOmnesisSettings()
+                            try await save { await flow.saveShared() }
                         }
                         .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-shared")
                     }
@@ -439,7 +454,8 @@ extension DesktopSourceSettingsView {
                             param: param, value: localBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
                             list: flow.selectedDescriptor?.listSetting(for: param),
-                            short: flow.selectedDescriptor?.takesShortValue(param) == true
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true,
+                            problem: flow.fieldProblems[param.name]
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
@@ -468,8 +484,7 @@ extension DesktopSourceSettingsView {
                             }
                             if !flow.localParams.isEmpty {
                                 DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
-                                    try await flowAction { await flow.saveLocal() }
-                                    await reloadOmnesisSettings()
+                                    try await save { await flow.saveLocal() }
                                 }
                                 .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                             }
@@ -627,6 +642,14 @@ extension DesktopSourceSettingsView {
         }
     }
 
+    /// Saves the source's own settings. What is wrong with a value stands beside its field, so the button only stops working.
+    private func save(_ work: @MainActor () async -> Void) async throws {
+        try await flowAction(work)
+        guard flow.fieldProblems.isEmpty else { throw CancellationError() }
+        // The Omnesis settings share the source's stored values, so a save moves their revision too.
+        if source?.hasSettings != false { await flow.omnesisSettings.load() }
+    }
+
     /// Runs a library request in the current connection's scope, then reads the library again.
     private func library(_ operation: @MainActor (DesktopAPIContext) async throws -> Void) async throws {
         guard let context = store.apiContext, context.api === flow.api else { throw CancellationError() }
@@ -646,12 +669,6 @@ extension DesktopSourceSettingsView {
             descriptorId: source.type, deviceId: target, sourceId: source.id, accountId: source.accountId, params: [:]
         )
         store.presentAccess = true
-    }
-
-    /// The Omnesis settings share the source's stored values, so a save of its own settings moves their
-    /// revision too.
-    private func reloadOmnesisSettings() async {
-        if source?.hasSettings != false { await flow.omnesisSettings.load() }
     }
 
     private var isLocalSelectedDevice: Bool {

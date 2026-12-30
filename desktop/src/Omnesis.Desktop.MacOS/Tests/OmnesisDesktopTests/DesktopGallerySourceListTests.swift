@@ -187,7 +187,8 @@ final class DesktopGallerySourceListTests: XCTestCase {
             )
         } prepare: { page, _ in
             try await page.shows("3 sources")
-            try await page.shows("Studio")
+            try await page.shows("Reconnect Studio")
+            try await page.shows("Omnesis can’t collect Mail and Notes there until you do.")
         }
     }
 

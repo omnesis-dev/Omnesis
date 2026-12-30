@@ -1,8 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "portal": "The image search page already reads all pictures again, lists and deletes the small copies of each source, and gives the setup steps with a link to the guide.",
-    "macos": "The image search page already reads all pictures again, lists and deletes the small copies of each source, and gives the setup steps with a link to the guide.",
-    "linux-windows": "The image search page already reads all pictures again, lists and deletes the small copies of each source, and gives the setup steps with a link to the guide."
-  }
-}

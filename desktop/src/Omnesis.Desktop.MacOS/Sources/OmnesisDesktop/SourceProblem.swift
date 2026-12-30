@@ -70,6 +70,26 @@ struct DesktopSourceProblem: Equatable {
     }
 }
 
+/// Several sources stop with the one device that collects them, and go on once it is connected again.
+struct DesktopSourceReconnectCard: View {
+    let device: String
+    let name: String
+    let icon: AnyView
+    let identifier: String
+    let reconnect: () -> Void
+
+    var body: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: "Reconnect \(DesktopSourceText.inSentence(device))",
+            message: "Omnesis can’t collect \(name) there until you do.",
+            icon: icon
+        ) {
+            Button("Reconnect", action: reconnect).buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier(identifier)
+        }
+    }
+}
+
 /// Keep per-account actions separate. A shared procedure only needs to appear once on a computer.
 struct DesktopSourceProblemGroup: Identifiable {
     let first: DesktopSourceRow
@@ -77,10 +97,27 @@ struct DesktopSourceProblemGroup: Identifiable {
     var others: [DesktopSourceRow] = []
     var id: String { first.id }
 
+    /// The sources it is about, as a sentence names them.
+    var name: String {
+        var names: [String] = []
+        for row in [first] + others where !names.contains(row.name) { names.append(row.name) }
+        return names.count > 2 ? "\(names.count) sources" : names.joined(separator: " and ")
+    }
+
     static func groups(_ rows: [DesktopSourceRow]) -> [Self] {
         var result: [Self] = []
         var index: [DesktopSourceProblem.Remedy: Int] = [:]
+        var disconnected: [String: Int] = [:]
         for row in rows where row.status?.needsPerson == true {
+            if case .reconnect(let device) = row.status?.problem {
+                if let match = disconnected[device] {
+                    result[match].others.append(row)
+                } else {
+                    disconnected[device] = result.count
+                    result.append(Self(first: row, problem: nil))
+                }
+                continue
+            }
             let problem = DesktopSourceProblem.of(row.health, source: row.source)
             if row.status?.problem == .failed, let remedy = problem?.remedy {
                 if let match = index[remedy] {
