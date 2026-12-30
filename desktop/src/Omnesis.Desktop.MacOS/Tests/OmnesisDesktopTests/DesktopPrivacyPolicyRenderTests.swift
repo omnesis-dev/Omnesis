@@ -15,7 +15,8 @@ import XCTest
 @MainActor
 final class DesktopPrivacyPolicyRenderTests: XCTestCase {
     private let size = CGSize(width: 1080, height: 900)
-    private let now = Int64(Date().timeIntervalSince1970 * 1000)
+    /// Read when a test first asks for it: XCTest creates every test before running the first one.
+    private lazy var now = Int64(Date().timeIntervalSince1970 * 1000)
     private let household = "11111111-1111-4111-8111-111111111111"
     private let revision = String(repeating: "c", count: 64)
     private let text = """
