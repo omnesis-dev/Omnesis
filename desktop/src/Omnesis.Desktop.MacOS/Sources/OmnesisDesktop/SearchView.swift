@@ -363,9 +363,20 @@ struct DesktopSearchView: View {
         _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, context: DesktopAPIContext
     ) async throws
         -> DesktopSearchAnswer {
+        let body = Self.requestBody(text, limit: limit, imagesOnly: imagesOnly, detailed: detailed)
+        return try await context.request("POST", "search", body: body)
+    }
+
+    /// The Mac's time zone goes along, so "last week" means the days its owner
+    /// sees even when the library is on another computer.
+    static func requestBody(
+        _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, timeZone: TimeZone = .current
+    )
+        -> [String: Any] {
         var body: [String: Any] = ["text": text, "limit": limit, "verbose": detailed]
         if imagesOnly { body["imagesOnly"] = true }
-        return try await context.request("POST", "search", body: body)
+        if let zone = SearchClient.searchTimeZone(timeZone) { body["timeZone"] = zone }
+        return body
     }
 
     private func loadMore() async {

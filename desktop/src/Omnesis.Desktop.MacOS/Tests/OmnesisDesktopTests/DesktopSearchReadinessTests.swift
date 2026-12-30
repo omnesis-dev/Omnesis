@@ -60,6 +60,17 @@ final class DesktopSearchReadinessTests: XCTestCase {
         }
     }
 
+    func testASearchSaysWhichTimeZoneItsDatesAreIn() throws {
+        func zone(_ zone: TimeZone?) throws -> String? {
+            let zone = try XCTUnwrap(zone)
+            return DesktopSearchView.requestBody(
+                "last week", limit: 30, imagesOnly: false, detailed: false, timeZone: zone
+            )["timeZone"] as? String
+        }
+        XCTAssertEqual(try zone(TimeZone(identifier: "Asia/Tokyo")), "Asia/Tokyo")
+        XCTAssertNil(try zone(TimeZone(secondsFromGMT: 7200)), "The gateway refuses a search over a bare offset")
+    }
+
     func testMoreResultsKeepTheirPlace() throws {
         let first = try results(["a", "b"])
         var paging = DesktopSearchPaging(text: "budget", imagesOnly: false, found: 30)

@@ -34,6 +34,17 @@ class SearchClientTest {
     private fun client() = SearchClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
 
     @Test
+    fun search_sends_a_time_zone_the_gateway_can_name_and_no_other() = runTest {
+        for ((zone, sent) in listOf("Asia/Tokyo" to true, "UTC" to true, "GMT+02:00" to false, "+02:00" to false)) {
+            server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+            client().search("last week", timeZone = zone)
+            val body = server.takeRequest().body.readUtf8()
+            assertEquals(body, sent, body.contains(""""timeZone":"$zone""""))
+            assertEquals(body, sent, body.contains("timeZone"))
+        }
+    }
+
+    @Test
     fun graph_context_is_opted_in_only_when_readiness_advertises_it() = runTest {
         server.enqueue(MockResponse().setBody("""{"graphContextAvailable":true,"futureField":1}"""))
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))

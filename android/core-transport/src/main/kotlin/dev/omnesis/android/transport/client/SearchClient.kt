@@ -57,6 +57,12 @@ import dev.omnesis.android.transport.http.putJson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
+/**
+ * The gateway refuses a whole search over a zone it cannot name, and a bare offset such
+ * as "GMT+02:00" is one, so only place names and UTC are sent.
+ */
+private fun isNamedZone(zone: String): Boolean = '/' in zone || zone == "UTC" || zone == "GMT"
+
 /** Search + document read surface. Mirrors the iOS `SearchClient`. */
 class SearchClient(private val http: GatewayHttp) {
     private val graphCapability = SearchGraphCapability()
@@ -71,6 +77,7 @@ class SearchClient(private val http: GatewayHttp) {
         verbose: Boolean = false,
         graphContext: Boolean = false,
         imagesOnly: Boolean = false,
+        timeZone: String? = deviceTimeZone(),
     ): SearchResponse {
         val available = graphContext && graphContextAvailable()
         return http.postJson(
@@ -78,6 +85,7 @@ class SearchClient(private val http: GatewayHttp) {
             SearchBody(
                 text = text, limit = limit, verbose = verbose,
                 imagesOnly = true.takeIf { imagesOnly }, includeGraphContext = true.takeIf { available },
+                timeZone = timeZone?.takeIf(::isNamedZone),
             ),
         )
     }
