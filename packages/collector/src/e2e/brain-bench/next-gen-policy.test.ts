@@ -36,6 +36,27 @@ function step(name: string, args: Record<string, unknown>, data: unknown): ToolS
 }
 
 describe("progressive policy continuation context", () => {
+  it("reads wiki claims from compact overview pointers before trying to save the root", () => {
+    const root = item();
+    root.id = "overview";
+    root.node = { ...root.node!, id: root.id, title: "Current context", kind: "root" };
+    root.inputVersions = { "node:overview": 1, "orientation:demo-gathering": 2 };
+    const pointer = {
+      id: "demo-gathering",
+      kind: "wiki",
+      revision: 3,
+      meaningRevision: 2,
+      title: "Gathering",
+      plainText: "The hall will open early.",
+    };
+    root.orientation = [pointer, { ...pointer, kind: "loop", id: "bring-crate" }];
+    expect(nextGenPolicy.plan(root, context, []).calls).toEqual([
+      { tool: "knowledge_list", args: { kind: "wiki" } },
+      { tool: "knowledge_fetch", args: { id: pointer.id, editing: true } },
+      { tool: "knowledge_reference", args: { ref: "wiki:demo-gathering#claim:summary" } },
+    ]);
+  });
+
   it("keeps body quote identity separate from a changed semantic source revision after continuation", () => {
     const offered = item();
     const first = nextGenPolicy.plan(offered, context, []);
