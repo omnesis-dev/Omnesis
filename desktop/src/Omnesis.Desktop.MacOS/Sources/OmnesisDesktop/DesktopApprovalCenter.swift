@@ -83,6 +83,11 @@ struct DesktopApprovalReads {
         displayed[kind] = read
         return rows
     }
+
+    /// Reads that began before now are older than what the app itself just changed.
+    mutating func supersede(_ kind: DesktopApprovalKind) {
+        displayed[kind] = begin()
+    }
 }
 
 /// Everything waiting for the owner's answer: answers an assistant may not receive until approved,
@@ -430,6 +435,21 @@ final class DesktopApprovalCenter {
 
 @MainActor
 extension DesktopApprovalCenter {
+    /// Drops an item the owner just answered, before the lists are read again: the counts follow the
+    /// answer at once, and a read that began before it cannot bring the item back.
+    func answered(_ target: DesktopApprovalTarget) {
+        switch target.kind {
+        case .answer: answers.removeAll { $0.id == target.id }
+        case .connection: connections.removeAll { $0.id == target.id }
+        case .device: deviceRequests.removeAll { $0.requestId == target.id }
+        case .tailscaleJoin: joinRequests.removeAll { $0.id == target.id }
+        case .watchRequest: watchRequests.removeAll { $0.id == target.id }
+        case .watchChange: watchChanges.removeAll { $0.watchId == target.id }
+        }
+        reads.supersede(target.kind)
+        notifier.withdraw(kinds: [target.kind], keeping: Set(waiting.filter { $0.kind == target.kind }))
+    }
+
     func decideAnswer(_ id: String, approve: Bool, context: DesktopAPIContext) async -> Bool {
         working.insert(id)
         defer { working.remove(id) }
@@ -438,7 +458,7 @@ extension DesktopApprovalCenter {
                 if approve { _ = try await Self.privacy(api).approve(id: id) } else { _ = try await Self.privacy(api).deny(id: id) }
             }
             failure = nil
-            answers.removeAll { $0.id == id }
+            answered(DesktopApprovalTarget(kind: .answer, id: id))
             await refresh(context: context, topics: [.answers], readsFeatures: false)
             return true
         } catch {
@@ -467,7 +487,7 @@ extension DesktopApprovalCenter {
         do {
             try await context.perform { try await $0.admin.answerPairingRequest(request, approve: approve) }
             failure = nil
-            deviceRequests.removeAll { $0.requestId == request.requestId }
+            answered(DesktopApprovalTarget(kind: .device, id: request.requestId))
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return .done
         } catch {
@@ -512,7 +532,7 @@ extension DesktopApprovalCenter {
                 }
             }
             failure = nil
-            joinRequests.removeAll { $0.id == request.id }
+            answered(DesktopApprovalTarget(kind: .tailscaleJoin, id: request.id))
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return true
         } catch {
@@ -525,8 +545,10 @@ extension DesktopApprovalCenter {
         }
     }
 
-    /// Reads the lists a watch decision changed, after the decision page made it.
-    func watchDecided(context: DesktopAPIContext) async {
+    /// Reads the lists a watch decision changed, after the decision page made it. `target` is the
+    /// item, once it was decided.
+    func watchDecided(_ target: DesktopApprovalTarget?, context: DesktopAPIContext) async {
+        if let target { answered(target) }
         await refresh(context: context, topics: [.watches], readsFeatures: false)
     }
 

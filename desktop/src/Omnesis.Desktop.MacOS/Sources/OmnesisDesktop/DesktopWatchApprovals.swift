@@ -387,7 +387,9 @@ struct DesktopWatchRequestView: View {
             throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
         await model.decide(approve: approve, id: request.id, features: store.approvals.features, context: context)
-        await store.approvals.watchDecided(context: context)
+        await store.approvals.watchDecided(
+            model.decided ? DesktopApprovalTarget(kind: .watchRequest, id: request.id) : nil, context: context
+        )
         if let failure = model.failure { throw DesktopAPIError.message(failure) }
         if model.decided, !model.taskStillWaiting { dismiss() }
     }
@@ -517,7 +519,9 @@ struct DesktopWatchChangeView: View {
             throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
         await model.decide(decision, watchId: change.watchId, context: context)
-        await store.approvals.watchDecided(context: context)
+        await store.approvals.watchDecided(
+            model.decided ? DesktopApprovalTarget(kind: .watchChange, id: change.watchId) : nil, context: context
+        )
         if let failure = model.failure, !model.decided { throw DesktopAPIError.message(failure) }
         if model.decided, model.failure == nil { dismiss() }
     }

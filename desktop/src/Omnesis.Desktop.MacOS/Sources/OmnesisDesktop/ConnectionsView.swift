@@ -647,6 +647,7 @@ struct DesktopAssistantConsentForm: View {
             watchesAvailable: store.approvals.features.watches
         )
         if let failure = authorization.failure { throw DesktopAPIError.message(failure) }
+        store.approvals.answered(DesktopApprovalTarget(kind: .connection, id: envelope.request.approvalId))
         await store.approvals.refresh(context: context)
     }
 }

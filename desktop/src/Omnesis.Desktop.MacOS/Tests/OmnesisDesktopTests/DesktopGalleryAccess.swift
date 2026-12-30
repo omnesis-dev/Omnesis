@@ -113,9 +113,9 @@ enum DesktopGalleryAccess {
 
     // MARK: A request to connect
 
-    static let requestPath = "GET /admin/access/authorizations/request-1"
+    static let requestPath = "GET /admin/access/authorizations/approval-1"
 
-    static func request(_ client: String = "claude-code", id: String = "request-1") -> String {
+    static func request(_ client: String = "claude-code", id: String = "approval-1") -> String {
         #"{"id":"\#(id)","clientName":"\#(client)","createdAt":\#(millis(-60)),"expiresAt":\#(millis(530))}"#
     }
 
