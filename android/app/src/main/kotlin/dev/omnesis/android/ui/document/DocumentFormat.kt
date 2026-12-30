@@ -31,6 +31,14 @@ fun DocumentDetail.metadataString(key: String): String? {
     return (obj[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
 
+/** How two documents are connected, in words: "Same picture". Null for a plain reference or address, which says nothing more. */
+fun relationship(linkType: String): String? =
+    if (linkType == "references" || linkType == "url") null
+    else linkTypeWords(linkType).replaceFirstChar(Char::uppercase).ifEmpty { null }
+
+/** A link type as words: "same-picture" is "same picture". */
+fun linkTypeWords(linkType: String): String = linkType.replace('-', ' ').replace('_', ' ').trim()
+
 /** documentType from metadata. */
 val DocumentDetail.documentType: String?
     get() = metadataString("documentType")

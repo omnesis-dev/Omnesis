@@ -1,0 +1,11 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "macos": "Both already show the match strength and the rank by date in the search details, and name a connection in words (DesktopSearchDiagnostics.swift, DocumentConnections.swift, search-diagnostics.ts, document-facts.ts).",
+    "linux-windows": "Both already show the match strength and the rank by date in the search details, and name a connection in words (DesktopSearchDiagnostics.swift, DocumentConnections.swift, search-diagnostics.ts, document-facts.ts)."
+  },
+  "owed": {
+    "ios": "Name the kind of a connection in words (DocumentInspectorSheet.swift, AgentTrailState.swift), as relationship in document-facts.ts does, and show the match strength and the rank by date in the search details (SearchDiagnostics.swift).",
+    "portal": "Name the kind of a connection in words on a document’s page, as relationship in document-facts.ts does: \"Same picture\", not \"same-picture\" (graph-card.js)."
+  }
+}

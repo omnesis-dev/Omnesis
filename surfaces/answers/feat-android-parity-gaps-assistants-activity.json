@@ -1,0 +1,11 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "portal": "Both already say that the privacy check of a watch was not sure or could not complete (watch-review.js, audit-wording.ts).",
+    "linux-windows": "Both already say that the privacy check of a watch was not sure or could not complete (watch-review.js, audit-wording.ts)."
+  },
+  "owed": {
+    "macos": "Say in a watch request that its privacy check was not sure or could not complete, as watchCheckText in audit-wording.ts does. DesktopWatchApprovals.swift says \"Your privacy policy asks you\" for every check.",
+    "ios": "Say in a watch request that its privacy check was not sure or could not complete, as watchCheckText in audit-wording.ts does. PrivacyWatchCheck.swift shows only the reviewer's words, under \"Your privacy policy asks you\"."
+  }
+}

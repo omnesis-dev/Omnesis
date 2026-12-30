@@ -670,7 +670,7 @@ private fun OutboundDocGraphRow(ref: OutboundRef, display: SourceDisplayLookup, 
     val c = OmTheme.colors
     val parts = buildList {
         ref.targetSourceId?.let { add(display[it].label) }
-        if (ref.linkType != "references" && ref.linkType != "url") add(ref.linkType)
+        relationship(ref.linkType)?.let(::add)
     }
     GraphRow(onClick = ref.targetDocId?.let { id -> { onOpenDocument(id) } }) {
         if (!showsDocumentPictures) {
@@ -763,8 +763,8 @@ private fun ExternalLinkGraphRow(ref: OutboundRef) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(12.dp))
                 }
             }
-            if (ref.linkType != "url") {
-                Text("${ref.linkType} · not yet indexed", fontSize = 10.sp, color = c.textMuted)
+            relationship(ref.linkType)?.let {
+                Text("$it · not yet indexed", fontSize = 10.sp, color = c.textMuted)
             }
         }
     }

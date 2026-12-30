@@ -193,6 +193,9 @@ class AddSourceScreenshotTest {
     }
 
     @Test
+    fun `no computer can collect`() = captureFlow("add_source_no_computer", flow(mail.copy(hosts = emptyList())))
+
+    @Test
     fun `the accounts of a type that has several`() {
         val mailbox = catalogue.sources.first()
         val shown = catalogue.copy(sources = catalogue.sources + mailbox.copy(id = "example-mail:archive@example.net", accountId = "archive@example.net", enabled = false))
