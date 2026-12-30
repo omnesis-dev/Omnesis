@@ -12,7 +12,7 @@ private typealias Gallery = DesktopGallerySources
 @MainActor
 final class DesktopGallerySourceGuideTests: XCTestCase {
     /// Steps, which a phone sends by itself.
-    static func steps() -> Gallery.Object {
+    static func steps() -> DesktopGallerySources.Object {
         guided("steps", "Steps", [
             "title": "Install the phone app", "paragraphs": ["Your phone sends its steps by itself."],
             "note": "It can only add what it collects.", "links": [["label": "Get the app", "url": "https://phone.example.com/"]],
@@ -21,7 +21,7 @@ final class DesktopGallerySourceGuideTests: XCTestCase {
     }
 
     /// Pages, which a browser's extension sends.
-    static func pages() -> Gallery.Object {
+    static func pages() -> DesktopGallerySources.Object {
         guided("pages", "Pages", [
             "title": "Install the extension", "paragraphs": ["Add it to your browser."],
             "links": [["label": "Install", "url": "https://browser.example.com/"]],

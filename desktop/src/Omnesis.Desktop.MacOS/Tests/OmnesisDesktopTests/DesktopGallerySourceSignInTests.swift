@@ -58,10 +58,10 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
     func testAnswering() async throws {
         let server: Gallery.Object = [
             "kind": "fields", "title": "Your server", "schema": [
-                "server": ["kind": "string", "label": "Server", "required": true],
+                "host": ["kind": "string", "label": "Server", "required": true],
                 "password": ["kind": "secret", "label": "Password", "required": true],
                 "port": ["kind": "number", "label": "Port", "help": "Optional"],
-            ], "prefill": ["server": "mail.example.com"],
+            ], "prefill": ["host": "mail.example.com"],
         ]
         try await photograph("sign-in-questions", asked(server, answers: true)) { page in
             try await page.shows("Your server")
@@ -173,12 +173,12 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
 
     /// Mail, once its sign-in has come to what the library answers.
     private func photograph(
-        _ state: String, kind: Gallery.Object = Gallery.mail(), _ auth: PortalFixture.Reply, _ extra: Gallery.Answers = [:],
+        _ state: String, kind: Gallery.Object? = nil, _ auth: PortalFixture.Reply, _ extra: Gallery.Answers = [:],
         fill: @escaping (DesktopSourceFlow) -> Void = { _ in }, prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await Gallery.photograph(state) {
             try await Gallery.library(
-                kinds: [kind], devices: [Gallery.device("local"), Gallery.device("studio")],
+                kinds: [kind ?? Gallery.mail()], devices: [Gallery.device("local"), Gallery.device("studio")],
                 ["GET /admin/auth-flows/f1": auth].merging(extra) { $1 }
             )
         } prepare: { page, library in

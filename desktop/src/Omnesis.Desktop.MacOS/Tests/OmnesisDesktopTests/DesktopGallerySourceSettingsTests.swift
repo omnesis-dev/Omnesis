@@ -61,7 +61,7 @@ final class DesktopGallerySourceSettingsTests: XCTestCase {
             "advanced": true, "unit": "bytes", "integer": true, "min": 1, "change": "resync", "default": 26_214_400,
         ]
         let account: Gallery.Object = [
-            "name": "account", "kind": "string", "label": "Account", "owner": "omnesis", "readOnly": "identity",
+            "name": "account", "kind": "string", "label": "Account", "owner": "omnesis", "readOnly": "fixed",
         ]
         let view = Gallery.omnesisSettings([Gallery.syncEvery, account, largest], [
             "syncInterval": ("12h", "default"), "account": ("Personal", "source"), "attachmentMaxSizeBytes": (26_214_400, "default"),

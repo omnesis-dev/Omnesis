@@ -63,27 +63,29 @@ enum DesktopGallerySources {
 
     // MARK: A library
 
+    /// Notes, collected on this Mac, unless told otherwise.
     /// - Parameters:
     ///   - reports: what each source's computers say; a source left out has no news.
     ///   - items: how many each source holds; `latest`, how long ago its newest item is from.
     static func library(
-        kinds: [Object] = [kind("notes", "Notes")],
+        kinds: [Object]? = nil,
         sources: [Object] = [],
         reports: [Object] = [],
         items: [String: Int] = [:],
         documents: Int? = nil,
         latest: [String: TimeInterval] = [:],
-        devices: [Object] = [device("local")],
+        devices: [Object]? = nil,
         mode: String = "home",
         collecting: Bool? = nil,
         safari: DesktopSafariCaptureProgress? = nil,
         _ extra: Answers = [:]
     ) async throws
         -> DesktopGalleryLibrary {
+        let kinds = kinds ?? [kind("notes", "Notes")]
         var answers: Answers = [
             "GET /agent/conversations": .json(#"{"conversations":[],"nextCursor":null}"#),
             "GET /admin/sources": listed(sources),
-            "GET /admin/devices": reply(["items": devices]),
+            "GET /admin/devices": reply(["items": devices ?? [device("local")]]),
             "GET /admin/source-descriptors": reply(["items": kinds]),
             "GET /admin/sync/status": reply(["items": reports]),
             "GET /status": reply([
