@@ -47,7 +47,7 @@ data class AddSourceReport(
  * state, which the screens read directly; [scope] runs its requests, one at a time.
  */
 class AddSourceFlow(
-    val offer: SourceOffer,
+    offer: SourceOffer,
     private var catalogue: SetupCatalogue,
     private val gateway: SourceSetupGateway,
     private val scope: CoroutineScope,
@@ -56,6 +56,9 @@ class AddSourceFlow(
     /** Called when the sources the gateway lists have changed. */
     private val onChange: () -> Unit = {},
 ) : SignInHost {
+    var offer by mutableStateOf(offer)
+        private set
+
     sealed interface Stage {
         data class Working(val text: Words) : Stage
 
@@ -77,6 +80,9 @@ class AddSourceFlow(
         ) : Stage
 
         data class Paused(val source: ListedSource, val hostName: String) : Stage
+
+        /** No connected computer can collect the source. */
+        data object NoComputer : Stage
 
         /** [problem] is why the computer that was picked cannot be used. */
         data class PickComputer(val hosts: List<SourceHost>, val problem: Words? = null) : Stage
@@ -105,7 +111,7 @@ class AddSourceFlow(
     var stage: Stage
         get() = shownStage
         private set(next) {
-            if (next !is Stage.Working) {
+            if (next !is Stage.Working && next !is Stage.NoComputer) {
                 if (firstPage == null) firstPage = next::class
                 if (firstPage != next::class) hasLeftFirstPage = true
             }
@@ -163,6 +169,23 @@ class AddSourceFlow(
         }
     }
 
+    /** Goes on by itself once a computer can collect the source, while the page still says that none can. */
+    suspend fun lookForComputer() {
+        if (stage != Stage.NoComputer) return
+        val found = try {
+            gateway.catalogue()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return
+        }
+        val offered = found.offers.firstOrNull { it.id == offer.id && it.hosts.isNotEmpty() } ?: return
+        if (stage != Stage.NoComputer || hasLeft) return
+        catalogue = found
+        offer = offered
+        start()
+    }
+
     /** Leaves the flow, and stops a sign-in that is still running. */
     fun leave() {
         hasLeft = true
@@ -201,7 +224,7 @@ class AddSourceFlow(
     private fun pick(from: List<SourceHost>) {
         hosts = from
         when (from.size) {
-            0 -> stage = Stage.Failed(words(R.string.add_source_no_host, offer.name))
+            0 -> stage = Stage.NoComputer
             1 -> use(from.single())
             else -> stage = Stage.PickComputer(from)
         }

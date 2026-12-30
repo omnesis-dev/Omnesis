@@ -77,17 +77,27 @@ class AddSourceViewModel @Inject constructor(
 
     val widgetHost: WidgetHost? get() = session.widgetHost()
 
+    /** Whether what is on screen says that no computer can collect. */
+    val waitsForComputer: Boolean
+        get() = flow?.let { it.stage == AddSourceFlow.Stage.NoComputer }
+            ?: ((catalogue as? Loadable.Content)?.value?.offers?.isEmpty() == true)
+
     fun load() {
-        viewModelScope.launch {
-            catalogue = try {
-                Loadable.Content(session.sourceSetup().catalogue())
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                (catalogue as? Loadable.Content) ?: Loadable.Error(error)
-            }
-            openPending()
+        viewModelScope.launch { read() }
+    }
+
+    /** Looks again for a computer that can collect. */
+    suspend fun lookForComputer() = flow?.lookForComputer() ?: read()
+
+    private suspend fun read() {
+        catalogue = try {
+            Loadable.Content(session.sourceSetup().catalogue())
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            (catalogue as? Loadable.Content) ?: Loadable.Error(error)
         }
+        openPending()
     }
 
     /** Reads the catalogue again once its page is back in view; a source can have changed on a page opened from it. */

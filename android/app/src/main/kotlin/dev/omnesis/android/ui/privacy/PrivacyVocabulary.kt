@@ -520,7 +520,7 @@ private val AUTOMATIC_CHECK_FALLBACKS = setOf(
     "invalid_output",
 )
 
-private val PRIVACY_REVIEW_FAILURES = AUTOMATIC_CHECK_FALLBACKS + setOf(
+internal val PRIVACY_REVIEW_FAILURES = AUTOMATIC_CHECK_FALLBACKS + setOf(
     "context_window_exceeded",
     "output_truncated",
 )

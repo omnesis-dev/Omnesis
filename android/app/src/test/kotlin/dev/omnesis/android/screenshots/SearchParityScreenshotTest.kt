@@ -68,7 +68,7 @@ class SearchParityScreenshotTest {
             chunkText = "Projected spend is tracking under plan for the quarter; headcount stays flat into January.",
             score = 0.91,
             scoreBreakdown = SearchScoreBreakdown(
-                bm25Rank = 1, vectorRank = 3, rrfScore = 0.0312, typeBoost = 0.08, finalScore = 0.9123,
+                bm25Rank = 1, vectorRank = 3, temporalRank = 2, imageRank = 4, imageStrength = 0.418, rrfScore = 0.0312, typeBoost = 0.08, finalScore = 0.9123,
             ),
         ),
         SearchResultItem(

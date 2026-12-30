@@ -50,6 +50,8 @@ object AgentTurnBuilder {
         messages: List<ChatMessage>,
         idPrefix: String = "",
         breakBefore: Map<Int, DailyBriefMessageRef> = emptyMap(),
+        /** Whether the conversation is still working, so that a trailing answer is the one being written. */
+        busy: Boolean = false,
     ): List<AgentTurn> {
         val out = mutableListOf<AgentTurn>()
         var i = 0
@@ -184,6 +186,7 @@ object AgentTurnBuilder {
                             stopped = stopped,
                             citationCount = citationCount,
                             reportArtifact = reportArtifact,
+                            historyCompleted = !busy || i < messages.size,
                         ),
                     )
                 }
@@ -361,6 +364,7 @@ object AgentTurnBuilder {
         messages: List<ChatMessage>,
         idPrefix: String = "",
         breakBefore: Map<Int, DailyBriefMessageRef> = emptyMap(),
+        busy: Boolean = false,
     ): AgentChatState {
         val cits = citations(messages, idPrefix).toMutableList()
         // Seed the Citations set from any persisted Deep Research `report_artifact` part.
@@ -373,7 +377,7 @@ object AgentTurnBuilder {
             if (seen.add(ref.documentId)) cits.add(AgentCitation(documentId = ref.documentId, ref = ref))
         }
         return AgentChatState(
-            turns = turns(messages, idPrefix, breakBefore),
+            turns = turns(messages, idPrefix, breakBefore, busy),
             citations = cits,
             citationsByDocId = cits.mapIndexed { i, c -> c.documentId to i }.toMap(),
             records = records(messages),

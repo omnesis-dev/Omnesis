@@ -1,6 +1,6 @@
 {
   "journeys": ["ask"],
   "owed": {
-    "phones": "Say why the AI service refused, by reason (key not accepted, out of credit, model gone, usage limit, busy, unreachable), with a way to the AI settings, as screens/ask/failures.ts does."
+    "ios": "Say why the AI service refused, by reason (key not accepted, out of credit, model gone, usage limit, busy, unreachable), with a way to the AI settings, as screens/ask/failures.ts does."
   }
 }

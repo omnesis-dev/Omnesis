@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
@@ -66,7 +67,10 @@ internal fun FilterUncheckedSheet(session: FilterEditorSession, policy: SourceFi
                             ) {
                                 DocumentRowPicture(rowPicture(record.id), ListRowPicture)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(record.title, style = AccessType.RowTitle, color = AccessUi.colors.primary)
+                                    Text(
+                                        record.title, style = AccessType.RowTitle, color = AccessUi.colors.primary,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    )
                                     Text(stringResource(if (record.reason == "older") R.string.access_filter_unchecked_older else R.string.access_filter_unchecked_unknown),
                                         style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
                                 }

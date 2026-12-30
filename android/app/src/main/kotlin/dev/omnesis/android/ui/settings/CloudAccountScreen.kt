@@ -319,8 +319,8 @@ private fun PhaseHero(
         CloudAccountPhase.Registering -> Hero(
             dot = c.accent,
             progress = true,
-            title = "Registering this gateway…",
-            lede = "Getting its address and certificate. This usually takes less than a minute.",
+            title = stringResource(R.string.cloud_account_registering_title),
+            lede = stringResource(R.string.cloud_account_registering_detail),
         )
         CloudAccountPhase.Linking -> Hero(c.accent, "Connecting to your Omnesis account…", "Almost done.", progress = true)
         CloudAccountPhase.Unfinished -> Hero(c.warning, stringResource(R.string.gateway_settings_connecting_didnt_finish), unfinishedLede(status)) {
