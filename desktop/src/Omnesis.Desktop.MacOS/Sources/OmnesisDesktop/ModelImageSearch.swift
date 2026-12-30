@@ -139,16 +139,16 @@ struct DesktopImageSearchSection: View {
             }
         case .indexing, .ready:
             let indexing = search.status.state == .indexing
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            let progress = indexing && search.status.images > 0
+                ? DesktopStatusProgress(fraction: min(1, Double(search.status.embedded) / Double(search.status.images))) : nil
+            Group {
                 if let waiting {
                     DesktopModelPendingCard(pending: waiting, notes: search.notes) { again }
                 } else {
-                    DesktopStatusCard(kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes) { again }
+                    DesktopStatusCard(
+                        kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes, progress: progress
+                    ) { again }
                         .accessibilityIdentifier("image-search-state")
-                    if indexing, search.status.images > 0 {
-                        ProgressView(value: Double(min(search.status.embedded, search.status.images)), total: Double(search.status.images))
-                            .accessibilityLabel(search.progress ?? "")
-                    }
                 }
             }
             .confirmationDialog("Read all pictures again?", isPresented: $confirmAgain, titleVisibility: .visible) {

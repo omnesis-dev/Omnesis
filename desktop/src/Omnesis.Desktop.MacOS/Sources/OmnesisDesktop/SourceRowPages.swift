@@ -123,9 +123,11 @@ struct DesktopHistoryImportPage: View {
                     }
                 }
             case .running:
-                DesktopStatusCard(kind: .working, title: "Importing…", message: run.progressText)
-                    .accessibilityIdentifier("history-import-running")
-                if let fraction = run.fraction { ProgressView(value: fraction).accessibilityLabel("Import progress") }
+                DesktopStatusCard(
+                    kind: .working, title: "Importing…", message: run.progressText,
+                    progress: run.fraction.map { DesktopStatusProgress(fraction: $0) }
+                )
+                .accessibilityIdentifier("history-import-running")
                 Text("You can leave this page. The import keeps going.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             case .finished:

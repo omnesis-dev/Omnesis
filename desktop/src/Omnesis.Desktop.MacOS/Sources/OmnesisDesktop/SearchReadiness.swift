@@ -77,18 +77,21 @@ struct DesktopSearchReadinessCard: View {
         }
     }
 
+    private var progress: DesktopStatusProgress? {
+        guard case .starting(let fraction?) = readiness.state else { return nil }
+        return DesktopStatusProgress(fraction: fraction)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            DesktopStatusCard(kind: kind, title: readiness.title, message: readiness.message) {
+            DesktopStatusCard(kind: kind, title: readiness.title, message: readiness.message, progress: progress) {
                 if readiness.state == .noModel {
                     Button("Choose a Model") { store.openSettings("ai") }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("search-choose-model")
                 }
             }
             .accessibilityIdentifier("search-readiness")
-            if case .starting(let progress?) = readiness.state {
-                ProgressView(value: progress).tint(DesktopTheme.accent).accessibilityLabel(readiness.title)
-            } else if let reason = readiness.reason {
+            if let reason = readiness.reason {
                 DisclosureGroup("Technical details") {
                     Text(reason).font(DesktopDesignTokens.Typography.secondary.monospaced()).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)

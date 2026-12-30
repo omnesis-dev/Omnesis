@@ -67,17 +67,14 @@ struct DesktopImageDescriptionsSection: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 if let problem { DesktopInlineNotice(tone: .error, text: problem) }
                 state(status)
-                if waiting == nil, status.state == .describing, status.images > 0 {
-                    ProgressView(value: status.fraction)
-                        .accessibilityLabel(status.summary)
-                }
                 if status.state != .unavailable { leftOut(status) }
                 Text(DesktopImageDescriptions.footnote(status))
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .confirmationDialog(PictureCopy.describeAgainTitle, isPresented: $confirmAgain, titleVisibility: .visible) {
-                Button(PictureCopy.describeAgainConfirm) { start { try await model.describeImagesAgain() } }.accessibilityIdentifier("image-descriptions-again-confirm")
+                Button(PictureCopy.describeAgainConfirm) { start { try await model.describeImagesAgain() } }
+                    .accessibilityIdentifier("image-descriptions-again-confirm")
             } message: {
                 Text(PictureCopy.describeAgainMessage)
             }
@@ -104,7 +101,8 @@ struct DesktopImageDescriptionsSection: View {
         } else {
             DesktopStatusCard(
                 kind: status.state == .describing ? .working : .ready, title: status.summary,
-                message: DesktopImageDescriptions.notes(status)
+                message: DesktopImageDescriptions.notes(status),
+                progress: status.state == .describing && status.images > 0 ? DesktopStatusProgress(fraction: status.fraction) : nil
             ) { again(status) }
                 .accessibilityIdentifier("image-descriptions-state")
         }
@@ -315,7 +313,8 @@ struct DesktopDescribePicturesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text(recipient.map(PictureCopy.sendCopiesQuestion) ?? PictureCopy.useDescriberQuestion(model)).font(DesktopDesignTokens.Typography.section)
+            Text(recipient.map(PictureCopy.sendCopiesQuestion) ?? PictureCopy.useDescriberQuestion(model))
+                .font(DesktopDesignTokens.Typography.section)
                 .fixedSize(horizontal: false, vertical: true)
             if let recipient {
                 Text(PictureCopy.remoteDescriber(recipient))
