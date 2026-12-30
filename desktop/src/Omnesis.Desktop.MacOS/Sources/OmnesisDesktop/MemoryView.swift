@@ -51,7 +51,8 @@ struct DesktopMemoryView: View {
                             detail: "Searching, answering and keeping your information.",
                             automatic: $automatic,
                             value: $budget,
-                            label: "Library limit (MiB)"
+                            label: "Library limit (MiB)",
+                            identifier: "memory-library-size"
                         )
                         DesktopRowSeparator()
                         limitRow(
@@ -59,7 +60,8 @@ struct DesktopMemoryView: View {
                             detail: "Health, activity and other measurements.",
                             automatic: $analyticsAutomatic,
                             value: $analyticsBudget,
-                            label: "Charts limit (MiB)"
+                            label: "Charts limit (MiB)",
+                            identifier: "memory-charts-size"
                         )
                     }
                     .disabled(!loaded || working || store.busy)
@@ -143,7 +145,8 @@ struct DesktopMemoryView: View {
         detail: String,
         automatic: Binding<Bool>,
         value: Binding<String>,
-        label: String
+        label: String,
+        identifier: String
     ) -> some View {
         DesktopSettingsRow(title: title, detail: detail) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
@@ -152,6 +155,7 @@ struct DesktopMemoryView: View {
                         .textFieldStyle(.roundedBorder).frame(width: 80).multilineTextAlignment(.trailing)
                         // Outside a form the title is only a placeholder; name the field for VoiceOver.
                         .accessibilityLabel(label)
+                        .accessibilityIdentifier(identifier)
                     Text("MiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 Picker(title, selection: automatic) {

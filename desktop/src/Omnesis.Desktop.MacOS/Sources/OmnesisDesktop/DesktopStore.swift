@@ -201,7 +201,7 @@ final class DesktopStore {
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
     private let allowsScheduledUpdates: Bool
-    private(set) var updateSchedule: DesktopUpdateSchedule?
+    var updateSchedule: DesktopUpdateSchedule?
     private var scheduledCheck: (id: String, schedule: DesktopUpdateSchedule, context: DesktopAPIContext)?
     private(set) var installingAutomatically = false
     private(set) var awaitingUpdateRelaunch = false

@@ -68,6 +68,7 @@ struct DesktopStorageView: View {
                                 TextField("Library limit (GiB)", text: $quota)
                                     .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
                                     .accessibilityLabel("Library limit (GiB)")
+                                    .accessibilityIdentifier("storage-limit-size")
                                 Text("GiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             }
                             Picker("Library size", selection: $noQuota) {
