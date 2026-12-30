@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "Only the drawing of text fields and the weight of text changed, in the Linux and Windows apps.",
-    "phones": "Only the drawing of text fields and the weight of text changed, in the Linux and Windows apps.",
-    "macos": "Only the drawing of text fields and the weight of text changed, in the Linux and Windows apps."
-  }
-}
