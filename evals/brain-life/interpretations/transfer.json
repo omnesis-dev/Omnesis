@@ -1,0 +1,974 @@
+[
+  {
+    "id": "q16",
+    "language": "en",
+    "topic": "quilt block",
+    "question": "How wide should I cut the border strips for my quilt block?",
+    "a": {
+      "code": "VMQ-61897",
+      "label": "Flying Buttons",
+      "title": "Cutting notes for my Flying Buttons quilt block",
+      "intro": "I’m making a Flying Buttons square for the sewing circle’s wall hanging. I based the design on the mismatched buttons in my sewing tin. My pattern card is VMQ-61897.",
+      "record": "Cutting instructions for pattern VMQ-61897. Cut the border strips 35 mm wide, including the seam allowance.",
+      "value": "35 mm",
+      "ask": "How wide should I cut the border strips for my Flying Buttons quilt block?",
+      "pick": "Flying Buttons for the wall hanging."
+    },
+    "b": {
+      "code": "VMQ-68622",
+      "label": "Barley Rings",
+      "title": "Cutting notes for my Barley Rings quilt block",
+      "intro": "I picked Barley Rings for my contribution to the harvest fair quilt. I sketched the grain heads myself after a walk through the fields. Pattern card VMQ-68622.",
+      "record": "For pattern VMQ-68622 the cutting width for each border strip is 48 mm. The allowance is already included.",
+      "value": "48 mm",
+      "ask": "How wide should I cut the border strips for my Barley Rings quilt block?",
+      "pick": "Barley Rings for the fair."
+    },
+    "decoy": "My leftover binding strips from the patchwork tote are all 42 mm wide. I rolled them up and put them with the spare handles."
+  },
+  {
+    "id": "q07",
+    "language": "fr",
+    "topic": "sortie en canoë",
+    "question": "Où faut-il rendre les pagaies après ma sortie en canoë ?",
+    "a": {
+      "code": "VMQ-68455",
+      "label": "Boucle des Vannes",
+      "title": "Ma sortie en canoë sur la Boucle des Vannes",
+      "intro": "Je participe à la Boucle des Vannes avec le club de dessin. On va s’arrêter pour croquer les mécanismes des écluses depuis la berge. Réservation VMQ-68455.",
+      "record": "Retour du matériel pour la réservation VMQ-68455. Les pagaies sont à déposer au kiosque orange.",
+      "value": "au kiosque orange",
+      "ask": "Où faut-il rendre les pagaies après ma sortie en canoë avec les autres dessinateurs ?",
+      "pick": "La balade où on dessine les écluses."
+    },
+    "b": {
+      "code": "VMQ-60781",
+      "label": "Traversée des Joncs",
+      "title": "Ma sortie en canoë sur la Traversée des Joncs",
+      "intro": "J’ai réservé la Traversée des Joncs sous le numéro VMQ-60781. L’association qui compte les oiseaux du marais m’a confié le relevé des nids sur la rive gauche.",
+      "record": "Consigne de fin de parcours VMQ-60781. Merci de rapporter les pagaies au cabanon violet dès votre retour.",
+      "value": "au cabanon violet",
+      "ask": "Où faut-il rendre les pagaies après ma sortie en canoë pour le recensement ornithologique ?",
+      "pick": "Celle où je compte les nids."
+    },
+    "decoy": "Le loueur de planches à pagaie du lac nous avait demandé de tout rapporter au hangar rouge à la fin du stage d’équilibre."
+  },
+  {
+    "id": "q20",
+    "language": "en",
+    "topic": "reading circle",
+    "question": "Which chapter am I introducing at the reading circle?",
+    "a": {
+      "code": "VMQ-69952",
+      "label": "The Clay Observatory",
+      "title": "My reading circle notes for The Clay Observatory",
+      "intro": "I’m leading part of our discussion of The Clay Observatory, a novel about a potter who charts the stars. I offered to bring my drawings of the kiln. Session VMQ-69952.",
+      "record": "Discussion rota for session VMQ-69952. You’ve been assigned to introduce Chapter 8 to the group.",
+      "value": "Chapter 8",
+      "ask": "Which chapter am I introducing at the reading circle for The Clay Observatory?",
+      "pick": "The Clay Observatory, about the potter."
+    },
+    "b": {
+      "code": "VMQ-65714",
+      "label": "Bells for Beetles",
+      "title": "My reading circle notes for Bells for Beetles",
+      "intro": "For our discussion of Bells for Beetles I’m introducing a section of the story and playing my own imitation of the insect orchestra. My session reference is VMQ-65714.",
+      "record": "The final speaker list for session VMQ-65714 has you introducing Chapter 3 at the meeting.",
+      "value": "Chapter 3",
+      "ask": "Which chapter am I introducing at the reading circle for Bells for Beetles?",
+      "pick": "Bells for Beetles, with the insects."
+    },
+    "decoy": "I made a bookmark for Chapter 6 of the sailing memoir I read aloud at the retirement home. That’s where the crew gets stuck in the fog."
+  },
+  {
+    "id": "q18",
+    "language": "en",
+    "topic": "field recording",
+    "question": "Which folder did I save my field recording in?",
+    "a": {
+      "code": "VMQ-61436",
+      "label": "Rain on Tin",
+      "title": "Rain on Tin field recording for my sound map",
+      "intro": "I made Rain on Tin by taking my microphone into the allotment shed during a shower. I’m adding the clip to my map of garden sounds under asset ID VMQ-61436.",
+      "record": "Archive entry VMQ-61436. I saved the original audio in the folder named Unsorted Takes.",
+      "value": "Unsorted Takes",
+      "ask": "Which folder did I save my Rain on Tin field recording in?",
+      "pick": "Rain on Tin, from the shed."
+    },
+    "b": {
+      "code": "VMQ-67814",
+      "label": "Wheels on Wood",
+      "title": "Wheels on Wood field recording for my audio walk",
+      "intro": "I recorded Wheels on Wood beside the footbridge as a handcart rolled over the planks. The clip is for the river section of my audio walk. Asset ID VMQ-67814.",
+      "record": "My archive log for VMQ-67814 shows the original audio saved in the folder named Clips to Edit.",
+      "value": "Clips to Edit",
+      "ask": "Which folder did I save my Wheels on Wood field recording in?",
+      "pick": "Wheels on Wood, by the bridge."
+    },
+    "decoy": "I keep the studio voice tests for the walking tour in a folder called Linen Shelf. Those are my practice takes of the spoken directions."
+  },
+  {
+    "id": "q19",
+    "language": "en",
+    "topic": "relay race",
+    "question": "Which leg am I running in the relay race?",
+    "a": {
+      "code": "VMQ-64695",
+      "label": "Orchard Dash",
+      "title": "My spot in the Orchard Dash relay race",
+      "intro": "I’m running with the fruit growers in the Orchard Dash to mark the end of apple picking. I signed up with the rest of my picking crew under entry VMQ-64695.",
+      "record": "Runner allocation for entry VMQ-64695. The captain has you down for the second leg in the confirmed running order.",
+      "value": "the second leg",
+      "ask": "Which leg am I running in the relay race with my harvest crew?",
+      "pick": "The one with the apple pickers."
+    },
+    "b": {
+      "code": "VMQ-63174",
+      "label": "Lantern Laps",
+      "title": "My spot in the Lantern Laps relay race",
+      "intro": "I joined the theatre crew for Lantern Laps, the evening run around the floodlit stage at the drama festival. My runner registration is VMQ-63174.",
+      "record": "The captain confirmed your place in the running order for VMQ-63174. You’re running the third leg.",
+      "value": "the third leg",
+      "ask": "Which leg am I running in the relay race with the people who put on the plays?",
+      "pick": "The one at the drama festival."
+    },
+    "decoy": "In the practice relay at the club training day I ran the first leg. The coach drew my starting position on the back of the practice sheet."
+  },
+  {
+    "id": "p10",
+    "language": "en",
+    "topic": "choir rehearsal",
+    "question": "Which room is booked for the choir rehearsal?",
+    "a": {
+      "code": "ZKP-66174",
+      "label": "Kites Aloft",
+      "title": "Kites Aloft choir rehearsal booking",
+      "intro": "I’m singing alto in Kites Aloft, the concert our choir is putting on for the kite makers’ fair. I offered to pass the venue details to my section. Reservation ZKP-66174.",
+      "record": "Booking ZKP-66174 is confirmed in the Copper Room. We’ll have the chairs set out in a semicircle before the singers arrive.",
+      "value": "the Copper Room",
+      "ask": "Which room is booked for the Kites Aloft choir rehearsal?",
+      "pick": "Kites Aloft."
+    },
+    "b": {
+      "code": "ZKP-69012",
+      "label": "Tide Clock",
+      "title": "Venue note for the Tide Clock choir rehearsal",
+      "intro": "The harbor singers have me on the alto line for Tide Clock, our program of sea songs. I’m circulating the practice details once the space is confirmed under ZKP-69012.",
+      "record": "The hall office has assigned the Fern Room to reservation ZKP-69012. Your accompanist can collect the key on arrival.",
+      "value": "the Fern Room",
+      "ask": "Which room is booked for the Tide Clock choir rehearsal?",
+      "pick": "Tide Clock, the sea songs."
+    },
+    "decoy": "The choir committee meets in the Lantern Room to go over concert programs. The table stays set up for meetings, so the room isn’t available for singing practice."
+  },
+  {
+    "id": "q05",
+    "language": "fr",
+    "topic": "projection en plein air",
+    "question": "Quel nom dois-je donner au fichier de sous-titres pour la projection en plein air ?",
+    "a": {
+      "code": "VMQ-64043",
+      "label": "Nuits sur rails",
+      "title": "Nuits sur rails en projection en plein air",
+      "intro": "On projette mon court métrage Nuits sur rails dans la cour du ciné-club. Je m’occupe du sous-titrage des entretiens avec les conducteurs de trains de nuit. Dossier VMQ-64043.",
+      "record": "Envoi des éléments de séance VMQ-64043. Merci de nommer votre fichier de sous-titres foliot.srt avant le dépôt.",
+      "value": "foliot.srt",
+      "ask": "Quel nom dois-je donner au fichier de sous-titres pour la projection en plein air de mon film sur les cheminots ?",
+      "pick": "Celle avec les conducteurs de train."
+    },
+    "b": {
+      "code": "VMQ-61958",
+      "label": "Sous les toits",
+      "title": "Sous les toits en projection en plein air",
+      "intro": "Le comité de quartier a retenu mon film Sous les toits pour sa séance sur la place. Je prépare les sous-titres des interviews des artisans qui remplacent les tuiles. Dossier VMQ-61958.",
+      "record": "Pour le dossier VMQ-61958, le nom de fichier demandé au dépôt des sous-titres est girou.srt.",
+      "value": "girou.srt",
+      "ask": "Quel nom dois-je donner au fichier de sous-titres pour la projection en plein air de mon film sur les couvreurs ?",
+      "pick": "La séance du film sur les artisans du bâtiment."
+    },
+    "decoy": "Pour la séance en salle du concours de films muets, le fichier de sous-titres du mot d’accueil doit s’appeler salut.srt."
+  },
+  {
+    "id": "r02",
+    "language": "de",
+    "topic": "Lesekreis",
+    "question": "Bis zu welchem Kapitel soll ich für den Lesekreis lesen?",
+    "a": {
+      "code": "WDR-65227",
+      "label": "Die Glasfähre",
+      "title": "Lesekreis zum Roman Die Glasfähre",
+      "intro": "Unter WDR-65227 steht meine Anmeldung für Die Glasfähre. Ich sammle für die Runde Stellen, an denen die Erzählerin auf der Suche nach ihrem verschwundenen Bruder falschen Spuren folgt.",
+      "record": "Leseplan WDR-65227. Bitte für die gemeinsame Besprechung bis einschließlich Kapitel acht lesen.",
+      "value": "Kapitel acht",
+      "ask": "Bis zu welchem Kapitel soll ich für den Lesekreis über die Suche nach dem Bruder lesen?",
+      "pick": "Den mit der Frau, die ihren Bruder sucht."
+    },
+    "b": {
+      "code": "WDR-67611",
+      "label": "Hinter der Uhr",
+      "title": "Lesekreis zum Roman Hinter der Uhr",
+      "intro": "Ich habe mich für Hinter der Uhr eingetragen, Eintrag WDR-67611. Für die Runde will ich herausfinden, woran man im Text merkt, dass der Lehrling die Werkstatt seines Meisters heimlich verkauft hat.",
+      "record": "Für die Gesprächsrunde WDR-67611 endet die vereinbarte Lektüre mit Kapitel zwölf. Bitte dieses Kapitel noch ganz lesen.",
+      "value": "Kapitel zwölf",
+      "ask": "Bis zu welchem Kapitel soll ich für den Lesekreis über den heimlichen Verkauf der Werkstatt lesen?",
+      "pick": "Die Runde mit dem Lehrling, der die Werkstatt verkauft."
+    },
+    "decoy": "Für den Vorleseabend im Jugendtreff übe ich den Dialog aus Kapitel fünf. Die Rollen verteilen wir an der Tür, ein Lesekreis ist dafür nicht vorgesehen."
+  },
+  {
+    "id": "r06",
+    "language": "de",
+    "topic": "Wanderung",
+    "question": "Wie lang ist die geplante Strecke für meine Wanderung?",
+    "a": {
+      "code": "WDR-63129",
+      "label": "Spechtpfad",
+      "title": "Meine Wanderung auf dem Spechtpfad",
+      "intro": "Mit meiner Zeichengruppe gehe ich den Spechtpfad. Wir wollen die verschiedenen Baumrinden in unseren Skizzenbüchern festhalten. In meinem Tourenheft steht die Planung unter WDR-63129.",
+      "record": "Das ausgearbeitete Streckenblatt WDR-63129 gibt für den gesamten Weg vom Start bis zum Ziel eine Länge von 8 km an.",
+      "value": "8 km",
+      "ask": "Wie lang ist die geplante Strecke für meine Wanderung mit der Zeichengruppe?",
+      "pick": "Die mit dem Skizzenbuch."
+    },
+    "b": {
+      "code": "WDR-68124",
+      "label": "Moosbogen",
+      "title": "Meine Wanderung am Moosbogen",
+      "intro": "Zum Moosbogen begleite ich eine Gruppe, die Vogelstimmen aufnimmt. Ich trage das Richtmikrofon und notiere die Fundstellen. Im Tourenheft habe ich die Route unter WDR-68124 abgelegt.",
+      "record": "Im Routenplan WDR-68124 ist die komplette Strecke vom Ausgangspunkt bis zum Ziel mit 13 km angegeben.",
+      "value": "13 km",
+      "ask": "Wie lang ist die geplante Strecke für meine Wanderung mit der Gruppe, die Vogelstimmen aufnimmt?",
+      "pick": "Die mit dem Mikrofon für die Vogelrufe."
+    },
+    "decoy": "Vom Bahnhof zum Treffpunkt für die Wanderung fahren wir mit dem Bus. Die Busstrecke ist 4 Kilometer lang und liegt vollständig vor dem Beginn der Fußtour."
+  },
+  {
+    "id": "r03",
+    "language": "de",
+    "topic": "Schattenspiel",
+    "question": "Welches Geräusch ist bei meinem Schattenspiel das Zeichen für den ersten Auftritt?",
+    "a": {
+      "code": "WDR-63958",
+      "label": "Flugpost im Nebel",
+      "title": "Schattenspiel für das Hoffest – Flugpost im Nebel",
+      "intro": "Ich spiele bei Flugpost im Nebel den Vogel, der mit einem Brief im Schnabel die Bühne überquert. Die Gruppe fürs Hoffest hat unseren Beitrag unter WDR-63958 ins Programm aufgenommen.",
+      "record": "Regieblatt WDR-63958. Das akustische Zeichen für den ersten Auftritt ist ein Trommelwirbel. Bitte beim Proben genau auf den Einsatz achten.",
+      "value": "Trommelwirbel",
+      "ask": "Welches Geräusch ist bei meinem Schattenspiel Flugpost im Nebel das Zeichen für den ersten Auftritt?",
+      "pick": "Ich meine Flugpost im Nebel."
+    },
+    "b": {
+      "code": "WDR-66702",
+      "label": "Die leere Krone",
+      "title": "Schattenspiel für das Hoffest – Die leere Krone",
+      "intro": "Die leere Krone ist beim Hoffest unter WDR-66702 angemeldet. Ich führe die Figur der Schneiderin, die sich im Palast als Königin ausgibt, und habe die Silhouette dafür selbst geschnitten.",
+      "record": "Zum Ablauf von WDR-66702 ist festgelegt, dass ein Pfeifton den ersten Auftritt ankündigt. Das gilt auch für die Proben.",
+      "value": "Pfeifton",
+      "ask": "Welches Geräusch ist bei meinem Schattenspiel Die leere Krone das Zeichen für den ersten Auftritt?",
+      "pick": "Die leere Krone."
+    },
+    "decoy": "Beim Hoffest eröffnen wir den Puppenbaukurs mit einem Gongschlag. Wer eine Figur gebastelt hat, darf sie anschließend auf der kleinen Probebühne ausprobieren."
+  },
+  {
+    "id": "p05",
+    "language": "en",
+    "topic": "seed exchange",
+    "question": "What color envelopes did we choose for the seed exchange?",
+    "a": {
+      "code": "ZKP-61197",
+      "label": "Root Parade",
+      "title": "Packet order for the Root Parade seed exchange",
+      "intro": "My plot neighbors asked me to order the little envelopes for Root Parade. We’re trading vegetable varieties we’ve each managed to grow on a small patch of land. Order ZKP-61197.",
+      "record": "Order confirmation ZKP-61197 lists the envelope color as dusty blue. The whole batch will be cut from the same stock.",
+      "value": "dusty blue",
+      "ask": "What color envelopes did we choose for the seed exchange with my plot neighbors?",
+      "pick": "The vegetable one."
+    },
+    "b": {
+      "code": "ZKP-67835",
+      "label": "Petal Post",
+      "title": "Petal Post seed exchange supplies",
+      "intro": "I’m handling the packet order for Petal Post, where the window box club shares flower varieties that do well on a sill. The stationery shop sent me reference ZKP-67835.",
+      "record": "For your order ZKP-67835 we have reserved the peach pink envelopes. That shade matches the swatch you approved.",
+      "value": "peach pink",
+      "ask": "What color envelopes did we choose for the seed exchange for windowsill growers?",
+      "pick": "The one for flowers."
+    },
+    "decoy": "Our gardening library sends membership cards in plain white envelopes. The cards and mailing supplies are kept together in the cupboard under the returns box."
+  },
+  {
+    "id": "q08",
+    "language": "fr",
+    "topic": "cahier de recettes",
+    "question": "Quelles dimensions ai-je choisies pour les pages de mon cahier de recettes ?",
+    "a": {
+      "code": "VMQ-65539",
+      "label": "Les quatre farines",
+      "title": "Les quatre farines, mon cahier de recettes de pain",
+      "intro": "Je rassemble mes essais de pain maison dans Les quatre farines pour en offrir un exemplaire à chaque membre du groupe de boulange. Projet d’impression VMQ-65539.",
+      "record": "Bon à tirer du projet VMQ-65539. J’ai retenu le format de page 16 × 22 cm après découpe.",
+      "value": "16 × 22 cm",
+      "ask": "Quelles dimensions ai-je choisies pour les pages de mon cahier de recettes « Les quatre farines » ?",
+      "pick": "Les quatre farines, celui du pain."
+    },
+    "b": {
+      "code": "VMQ-61284",
+      "label": "Bols fumants",
+      "title": "Bols fumants, mon cahier de recettes de soupe",
+      "intro": "J’ai mis au propre les soupes que je cuisine pour les dîners du quartier. Je prépare un tirage de Bols fumants pour les habitués, sous la référence VMQ-61284.",
+      "record": "J’ai confirmé à l’imprimeur que la taille finale des pages du projet VMQ-61284 sera de 18 × 24 cm.",
+      "value": "18 × 24 cm",
+      "ask": "Quelles dimensions ai-je choisies pour les pages de mon cahier de recettes « Bols fumants » ?",
+      "pick": "Bols fumants, avec les soupes."
+    },
+    "decoy": "Mes fiches de cuisine plastifiées mesurent 10 × 15 cm chacune. J’ai choisi cette taille pour pouvoir les glisser dans la boîte à épices."
+  },
+  {
+    "id": "r18",
+    "language": "pt",
+    "topic": "acampamento",
+    "question": "Qual é o nome da trilha que escolhi para o acampamento?",
+    "a": {
+      "code": "WDR-69146",
+      "label": "Farol de Pano",
+      "title": "Minha inscrição no acampamento Farol de Pano",
+      "intro": "Vou ao Farol de Pano com a turma do curso de fotografia para praticar retratos ao ar livre. Incluí uma caminhada guiada no meu pacote e guardei o número da reserva, WDR-69146.",
+      "record": "O passeio a pé da reserva WDR-69146 foi confirmado. A trilha escolhida no formulário tem o nome de Véu de Bolotas.",
+      "value": "Véu de Bolotas",
+      "ask": "Qual é o nome da trilha que escolhi para o acampamento com a turma de fotografia?",
+      "pick": "Aquele em que vou treinar retratos."
+    },
+    "b": {
+      "code": "WDR-63352",
+      "label": "Rede de Histórias",
+      "title": "Roteiro do acampamento Rede de Histórias",
+      "intro": "Vou participar do evento Rede de Histórias com o pessoal da biblioteca. A ideia é contar histórias em volta da fogueira. Escolhi uma caminhada guiada e anotei o código da reserva WDR-63352.",
+      "record": "No cadastro da reserva WDR-63352, o nome da trilha que você selecionou para a caminhada guiada é Laço de Orvalho.",
+      "value": "Laço de Orvalho",
+      "ask": "Qual é o nome da trilha que escolhi para o acampamento com o pessoal da biblioteca?",
+      "pick": "O da roda de histórias na fogueira."
+    },
+    "decoy": "Na colônia de férias da escola, as crianças vão percorrer a trilha Ninho de Bruma com os monitores. Meu papel é organizar os jogos na sede da escola."
+  },
+  {
+    "id": "r09",
+    "language": "es",
+    "topic": "recetario",
+    "question": "¿Qué tipo de encuadernación elegí para mi recetario?",
+    "a": {
+      "code": "WDR-68826",
+      "label": "Cuchara de luna",
+      "title": "Mi recetario Cuchara de luna, listo para la imprenta",
+      "intro": "En Cuchara de luna reuní las sopas que preparo para las cenas del club de lectura. Voy a regalar una copia a cada participante. La imprenta me dio la referencia WDR-68826.",
+      "record": "El taller confirma la opción elegida para el pedido WDR-68826. El tipo de encuadernación es espiral metálica.",
+      "value": "espiral metálica",
+      "ask": "¿Qué tipo de encuadernación elegí para mi recetario Cuchara de luna?",
+      "pick": "El de Cuchara de luna."
+    },
+    "b": {
+      "code": "WDR-66754",
+      "label": "Meriendas al vuelo",
+      "title": "Copias de mi recetario Meriendas al vuelo",
+      "intro": "Quiero repartir entre mis compañeros de baile una colección de los bocadillos que llevo a los ensayos. Ya envié el original de Meriendas al vuelo a la imprenta y me asignaron el pedido WDR-66754.",
+      "record": "La encuadernación elegida para toda la tirada del pedido WDR-66754 queda confirmada como cosido visto.",
+      "value": "cosido visto",
+      "ask": "¿Qué tipo de encuadernación elegí para mi recetario Meriendas al vuelo?",
+      "pick": "Meriendas al vuelo."
+    },
+    "decoy": "Para el cuaderno de cata de la feria de pan pedí una encuadernación con grapas. Ahí solo voy a apuntar impresiones sobre las muestras, sin copiar recetas."
+  },
+  {
+    "id": "p07",
+    "language": "en",
+    "topic": "picture book",
+    "question": "Which typeface did we pick for the picture book title?",
+    "a": {
+      "code": "ZKP-65230",
+      "label": "Under the Rug",
+      "title": "Under the Rug • picture book cover notes",
+      "intro": "I’m laying out the cover of Under the Rug, my story about a beetle that keeps finding lost buttons. The print co-op filed the design brief as ZKP-65230.",
+      "record": "Cover proof ZKP-65230 has been signed off. Use Junebell Slab for the title lettering on the final artwork.",
+      "value": "Junebell Slab",
+      "ask": "Which typeface did we pick for the title of the picture book about the beetle?",
+      "pick": "The one with the missing buttons."
+    },
+    "b": {
+      "code": "ZKP-69726",
+      "label": "The Quiet Lift",
+      "title": "Cover layout for the picture book The Quiet Lift",
+      "intro": "My story The Quiet Lift follows an elevator that wants to sing between floors. I’m doing the cover myself and the print co-op has given the job reference ZKP-69726.",
+      "record": "The approved title face on the front cover is Twiggle Round. Please keep that setting when you send the final file for ZKP-69726.",
+      "value": "Twiggle Round",
+      "ask": "Which typeface did we pick for the title of the picture book about a singing elevator?",
+      "pick": "The one set between floors."
+    },
+    "decoy": "The publisher’s catalog uses Rooknest Sans for all the book titles on the order form. The designer chose it so the list would fit on a single sheet."
+  },
+  {
+    "id": "r05",
+    "language": "de",
+    "topic": "Reparaturtreff",
+    "question": "Welche Gruppe führt beim Reparaturtreff die Warteliste?",
+    "a": {
+      "code": "WDR-62950",
+      "label": "Nadelmond",
+      "title": "Reparaturtreff im Viertelzentrum Nadelmond",
+      "intro": "Im Viertelzentrum Nadelmond zeige ich beim offenen Treffen, wie man einen losen Saum von Hand wieder annäht. Mein Helferzettel trägt die Veranstaltungsnummer WDR-62950.",
+      "record": "Für WDR-62950 steht die Aufgabenverteilung fest. Die Warteliste führt die Empfangsgruppe.",
+      "value": "die Empfangsgruppe",
+      "ask": "Welche Gruppe führt beim Reparaturtreff im Viertelzentrum Nadelmond die Warteliste?",
+      "pick": "Den im Viertelzentrum Nadelmond."
+    },
+    "b": {
+      "code": "WDR-61281",
+      "label": "Flickschiff",
+      "title": "Reparaturtreff im Jugendhaus Flickschiff",
+      "intro": "Beim offenen Treffen im Jugendhaus Flickschiff helfe ich den Kindern, Löcher in ihren Stofftieren zu stopfen. Zur Planung soll ich auf meinem Helferzettel WDR-61281 angeben.",
+      "record": "Laut Dienstplan für WDR-61281 kümmert sich die Orgarunde um die Warteliste. Diese Einteilung gilt für den gesamten Termin.",
+      "value": "die Orgarunde",
+      "ask": "Welche Gruppe führt beim Reparaturtreff im Jugendhaus Flickschiff die Warteliste?",
+      "pick": "Den im Jugendhaus Flickschiff."
+    },
+    "decoy": "Die Platzvergabe für den ausgebuchten Zeichenkurs übernimmt der Sportverein. Auf der Warteliste für diesen Kurs sind noch drei Anmeldungen offen."
+  },
+  {
+    "id": "p11",
+    "language": "nl",
+    "topic": "fietsroute",
+    "question": "In welk bestandsformaat moet ik de fietsroute aanleveren?",
+    "a": {
+      "code": "ZKP-62158",
+      "label": "Wilgenbocht",
+      "title": "Mijn fietsroute voor de tocht Wilgenbocht",
+      "intro": "Ik heb voor de tocht Wilgenbocht een rondje langs de kwekerijen uitgestippeld. Voor de deelnemers maak ik een bestand met het hele traject. Mijn inzending heeft nummer ZKP-62158.",
+      "record": "Graag het traject voor ZKP-62158 aanleveren in het formaat GPX. Dan kunnen we het direct inlezen en op de kaart zetten.",
+      "value": "GPX",
+      "ask": "In welk bestandsformaat moet ik de fietsroute langs de kwekerijen aanleveren?",
+      "pick": "Die langs de kwekerijen."
+    },
+    "b": {
+      "code": "ZKP-68279",
+      "label": "Beeklint",
+      "title": "Beeklint • fietsroute voor de open atelierdag",
+      "intro": "Voor de open atelierdag heb ik de werkplaatsen van de deelnemende kunstenaars met elkaar verbonden. Mijn tocht heet Beeklint en staat bij de organisatie onder nummer ZKP-68279.",
+      "record": "Voor inzending ZKP-68279 hebben we een bestand in het formaat KML nodig. Dat hebben we zo met de kaartenmaker afgesproken.",
+      "value": "KML",
+      "ask": "In welk bestandsformaat moet ik de fietsroute langs de ateliers aanleveren?",
+      "pick": "Die van de open atelierdag."
+    },
+    "decoy": "De wandelclub wil een pdf van de stadswandeling voor het programmaboekje. De kaart komt op een dubbele pagina met daarnaast de beschrijving van de monumenten."
+  },
+  {
+    "id": "q13",
+    "language": "it",
+    "topic": "racconto sonoro",
+    "question": "Che rumore si sente alla fine del mio racconto sonoro?",
+    "a": {
+      "code": "VMQ-64922",
+      "label": "Il bottonaio",
+      "title": "Il bottonaio, il mio racconto sonoro per la radio del quartiere",
+      "intro": "Ho registrato Il bottonaio per la radio del quartiere. Nella mia storia un artigiano cerca di rifare il bottone mancante di una giacca antica. Scheda di montaggio VMQ-64922.",
+      "record": "Montaggio approvato VMQ-64922. Dopo la voce narrante si sente un colpo di tosse e la traccia finisce.",
+      "value": "un colpo di tosse",
+      "ask": "Che rumore si sente alla fine del mio racconto sonoro sull’artigiano alle prese con la giacca?",
+      "pick": "Quello della giacca da riparare."
+    },
+    "b": {
+      "code": "VMQ-67381",
+      "label": "La postina",
+      "title": "La postina, il mio racconto sonoro per la biblioteca",
+      "intro": "La biblioteca ha scelto La postina per il suo angolo di ascolto. Ho scritto e narrato la storia di una ragazza che consegna lettere in bicicletta. Progetto VMQ-67381.",
+      "record": "Nella versione definitiva VMQ-67381, la registrazione termina con un fischio breve dopo la frase di chiusura.",
+      "value": "un fischio breve",
+      "ask": "Che rumore si sente alla fine del mio racconto sonoro sulle consegne in bicicletta?",
+      "pick": "Quello della ragazza che porta le lettere."
+    },
+    "decoy": "Ho chiuso la sigla del laboratorio radiofonico con un battito di mani. È la sigla che accompagna l’annuncio dei corsi per adulti."
+  },
+  {
+    "id": "r14",
+    "language": "es",
+    "topic": "salida en kayak",
+    "question": "¿Qué código tiene la embarcación que me asignaron para la salida en kayak?",
+    "a": {
+      "code": "WDR-67309",
+      "label": "Voces del junco",
+      "title": "Mi salida en kayak con Voces del junco",
+      "intro": "Me sumé a Voces del junco para contar los nidos que se ven desde el agua a lo largo de la orilla. El club registró mi plaza en la excursión con el código WDR-67309.",
+      "record": "La ficha de reserva WDR-67309 ya incluye el reparto de material. El código de la embarcación que te han asignado es K-27.",
+      "value": "K-27",
+      "ask": "¿Qué código tiene la embarcación que me asignaron para la salida en kayak en la que voy a contar nidos?",
+      "pick": "La del recuento de nidos."
+    },
+    "b": {
+      "code": "WDR-62691",
+      "label": "Mapa de espuma",
+      "title": "Preparativos de la salida en kayak con Mapa de espuma",
+      "intro": "En la excursión de Mapa de espuma voy a dibujar los puentes del canal desde el agua para ilustrar una guía del barrio. El club me confirmó la reserva WDR-62691.",
+      "record": "El club ha completado la asignación de embarcaciones para la excursión. La que te corresponde con la reserva WDR-62691 lleva el código K-41.",
+      "value": "K-41",
+      "ask": "¿Qué código tiene la embarcación que me asignaron para la salida en kayak en la que voy a dibujar los puentes?",
+      "pick": "La de las ilustraciones para la guía."
+    },
+    "decoy": "El club apartó la embarcación K-09 para las prácticas de maniobra en la piscina. Ese modelo se queda en el recinto y no se usa en las excursiones."
+  },
+  {
+    "id": "p15",
+    "language": "nl",
+    "topic": "fotokalender",
+    "question": "Welk formaat krijgt de fotokalender?",
+    "a": {
+      "code": "ZKP-63185",
+      "label": "Ramen vol licht",
+      "title": "Drukproef voor de fotokalender Ramen vol licht",
+      "intro": "Ik heb een serie foto’s van verlichte etalages gemaakt voor Ramen vol licht. Ik doe zelf de opmaak en heb een proefdruk aangevraagd onder nummer ZKP-63185.",
+      "record": "De drukker heeft het eindformaat voor opdracht ZKP-63185 bevestigd. Het wordt A3 liggend, met ruimte voor de ophanglus.",
+      "value": "A3 liggend",
+      "ask": "Welk formaat krijgt de fotokalender Ramen vol licht?",
+      "pick": "Die met de verlichte winkels."
+    },
+    "b": {
+      "code": "ZKP-69870",
+      "label": "Over de daken",
+      "title": "Over de daken • fotokalender voor de expositie",
+      "intro": "Over de daken is mijn reeks foto’s van schoorstenen en windwijzers. Ik maak de pagina’s op voor de expositie en de drukker heeft mijn proefdruk ingepland als ZKP-69870.",
+      "record": "Voor drukorder ZKP-69870 is het definitieve formaat A4 staand. Houd bij het opmaken van de pagina’s rekening met de ophanglus.",
+      "value": "A4 staand",
+      "ask": "Welk formaat krijgt de fotokalender Over de daken?",
+      "pick": "Die met de windwijzers."
+    },
+    "decoy": "De bestelformulieren voor de kalenders drukken we op A5. Zo passen ze naast de folders in het rek op de tentoonstelling."
+  },
+  {
+    "id": "r19",
+    "language": "pt",
+    "topic": "jogo de tabuleiro",
+    "question": "Qual é o número máximo de jogadores por partida no meu jogo de tabuleiro?",
+    "a": {
+      "code": "WDR-68051",
+      "label": "Engrenoca",
+      "title": "Teste do meu jogo de tabuleiro Engrenoca",
+      "intro": "Estou preparando o protótipo de Engrenoca para a feira de invenções. Cada participante monta uma máquina imaginária com peças de papelão. Cadastrei o projeto na feira como WDR-68051.",
+      "record": "As regras aprovadas para o protótipo WDR-68051 permitem no máximo cinco jogadores por partida.",
+      "value": "cinco jogadores",
+      "ask": "Qual é o número máximo de jogadores por partida no meu jogo de tabuleiro Engrenoca?",
+      "pick": "O Engrenoca."
+    },
+    "b": {
+      "code": "WDR-64283",
+      "label": "Pomar Lunar",
+      "title": "Meu jogo de tabuleiro Pomar Lunar na feira",
+      "intro": "Inscrevi o Pomar Lunar na feira de invenções com a referência WDR-64283. No meu protótipo, os participantes cultivam frutas em crateras e trocam as sementes que colheram.",
+      "record": "De acordo com o manual do protótipo WDR-64283, o limite por partida é de sete jogadores.",
+      "value": "sete jogadores",
+      "ask": "Qual é o número máximo de jogadores por partida no meu jogo de tabuleiro Pomar Lunar?",
+      "pick": "O Pomar Lunar."
+    },
+    "decoy": "A mesa de demonstração de jogos de cartas da feira comporta até quatro jogadores por rodada. O clube de cartas leva os próprios baralhos."
+  },
+  {
+    "id": "p09",
+    "language": "en",
+    "topic": "quilt workshop",
+    "question": "What fabric should I bring for the backing at the quilt workshop?",
+    "a": {
+      "code": "ZKP-63508",
+      "label": "Hills in Strips",
+      "title": "Hills in Strips quilt workshop materials",
+      "intro": "I booked a place in Hills in Strips because I want to turn my landscape sketches into a wall hanging. My enrollment slip says ZKP-63508.",
+      "record": "Materials list for class ZKP-63508. Bring cotton lawn for the backing. Your instructor will show you how to measure and trim it during the session.",
+      "value": "cotton lawn",
+      "ask": "What fabric should I bring for the backing at the quilt workshop based on landscapes?",
+      "pick": "The one for my hill sketches."
+    },
+    "b": {
+      "code": "ZKP-61725",
+      "label": "Round the Table",
+      "title": "My place at the Round the Table quilt workshop",
+      "intro": "For Round the Table I’ll be working on a hanging for the dining nook, pieced from outlines of plates and cups. My registration came through as ZKP-61725.",
+      "record": "For class ZKP-61725 you’ll need to bring brushed flannel for the backing. The rest of the supplies are included in the kit.",
+      "value": "brushed flannel",
+      "ask": "What fabric should I bring for the backing at the quilt workshop with the crockery design?",
+      "pick": "The one with plates and cups."
+    },
+    "decoy": "The sample blanket from the beginners’ sewing course has a linen backing. I kept a scrap in my reference binder with the notes on how we finished the edges."
+  },
+  {
+    "id": "q14",
+    "language": "it",
+    "topic": "lezione di tornio",
+    "question": "In quale aula si tiene la mia lezione di tornio?",
+    "a": {
+      "code": "VMQ-60826",
+      "label": "Piccole ciotole",
+      "title": "Prenotazione per la lezione di tornio «Piccole ciotole»",
+      "intro": "Ho prenotato Piccole ciotole con il codice VMQ-60826. Vorrei imparare a fare delle coppette basse per servire le olive durante le cene con gli amici.",
+      "record": "Assegnazione degli spazi didattici per il gruppo VMQ-60826. La lezione si svolge in Aula Mirto.",
+      "value": "Aula Mirto",
+      "ask": "In quale aula si tiene la mia lezione di tornio «Piccole ciotole»?",
+      "pick": "Piccole ciotole, per le olive."
+    },
+    "b": {
+      "code": "VMQ-68591",
+      "label": "Brocche da tavola",
+      "title": "Prenotazione per la lezione di tornio «Brocche da tavola»",
+      "intro": "Ho prenotato un posto a Brocche da tavola per imparare a modellare un beccuccio che versi bene l’acqua. La mia prenotazione ha il codice VMQ-68591.",
+      "record": "L’incontro pratico con riferimento VMQ-68591 si terrà in Aula Calendula, come indicato sul tabellone.",
+      "value": "Aula Calendula",
+      "ask": "In quale aula si tiene la mia lezione di tornio «Brocche da tavola»?",
+      "pick": "La lezione Brocche da tavola."
+    },
+    "decoy": "Per ritirare i pezzi già cotti bisogna andare in Aula Malva. È la stanza che la scuola usa come deposito delle ceramiche finite."
+  },
+  {
+    "id": "p16",
+    "language": "ja",
+    "topic": "親子天体観察会",
+    "question": "親子天体観察会の集合場所はどこ？",
+    "a": {
+      "code": "ZKP-68531",
+      "label": "星の色比べ",
+      "title": "親子天体観察会「星の色比べ」の受付メモ",
+      "intro": "子どもと一緒に親子天体観察会の「星の色比べ」に申し込んだ。肉眼ではどれも同じに見える星を双眼鏡で見て、色の違いをスケッチする回。私が二人分をまとめて予約したので、受付で見せる申込番号はZKP-68531だけでいいそうだ。",
+      "record": "申込番号ZKP-68531の方へ。当日の集合場所は正門前の時計台です。係の者が参加者の名簿を持ってお待ちしていますので、親子そろってお越しください。",
+      "value": "正門前の時計台",
+      "ask": "星の色比べをする親子天体観察会の集合場所はどこ？",
+      "pick": "星の色比べの方。"
+    },
+    "b": {
+      "code": "ZKP-64328",
+      "label": "月の模様",
+      "title": "親子天体観察会「月の模様」の申込控え",
+      "intro": "親子天体観察会で月の表面を望遠鏡でのぞけると聞いて、子どもと参加することにした。選んだのは「月の模様」の回。私が申込用紙に書いた質問も講師に渡してもらえる。受付番号はZKP-64328。",
+      "record": "ご予約の番号はZKP-64328です。集合場所は中庭の噴水前に決まりました。参加者がそろってからスタッフが機材の使い方をご説明します。",
+      "value": "中庭の噴水前",
+      "ask": "月の模様を見る親子天体観察会の集合場所はどこ？",
+      "pick": "月の模様の回。"
+    },
+    "decoy": "天文クラブの見学に来る大人のグループは、資料館の入口に集合してください。展示の解説を聞いた後、会員が普段どんな観測記録をつけているか、実際のノートを使って紹介します。"
+  },
+  {
+    "id": "p18",
+    "language": "ja",
+    "topic": "子ども将棋大会",
+    "question": "子ども将棋大会の参加賞は何に決まった？",
+    "a": {
+      "code": "ZKP-67731",
+      "label": "雲わたし杯",
+      "title": "子ども将棋大会「雲わたし杯」の準備係",
+      "intro": "商店街の空き店舗を借りて開く子ども将棋大会「雲わたし杯」で、私が参加賞を取りまとめることになった。対局を終えた子に一つずつ渡せるよう、出場者名簿を見て必要な数を出す。発注の管理番号はZKP-67731。",
+      "record": "管理番号ZKP-67731の参加賞は布の巾着袋に決定しました。出場したお子さん全員に同じものをお渡ししますので、人数が確定したらご連絡ください。",
+      "value": "布の巾着袋",
+      "ask": "子ども将棋大会「雲わたし杯」の参加賞は何に決まった？",
+      "pick": "雲わたし杯の方。"
+    },
+    "b": {
+      "code": "ZKP-63359",
+      "label": "こま風杯",
+      "title": "子ども将棋大会「こま風杯」の運営メモ",
+      "intro": "児童館で開く子ども将棋大会の名前が「こま風杯」に決まった。私は参加賞の手配を任されていて、申し込みが締め切られたら人数を集計して担当のお店に連絡する。注文についての問い合わせにはZKP-63359を使う。",
+      "record": "ご注文の控えです。受付番号ZKP-63359の参加賞は木のしおりで確定いたしました。納品時にはそのまま配れるように一つずつ包装しておきます。",
+      "value": "木のしおり",
+      "ask": "子ども将棋大会「こま風杯」の参加賞は何に決まった？",
+      "pick": "こま風杯の方。"
+    },
+    "decoy": "大人向けの将棋入門講座では、全回出席した人に記念の扇子を配った。対局の後で先生に一言書いてもらいたいという人が多かったので、講座の終わりに少し時間を取った。"
+  },
+  {
+    "id": "p02",
+    "language": "en",
+    "topic": "test tile",
+    "question": "What mark identifies my test tile?",
+    "a": {
+      "code": "ZKP-69351",
+      "label": "Harbor Fog",
+      "title": "Glaze notes for the Harbor Fog test tile",
+      "intro": "I’m trying Harbor Fog on a sample before I finish the handles for my kitchen drawers. My piece is going through the community kiln under batch ticket ZKP-69351.",
+      "record": "The kiln log for ZKP-69351 shows a double crescent pressed into the back. That’s the identifying mark to look for when you collect your sample.",
+      "value": "a double crescent",
+      "ask": "What mark identifies my Harbor Fog test tile?",
+      "pick": "Harbor Fog."
+    },
+    "b": {
+      "code": "ZKP-63892",
+      "label": "Cinder Bloom",
+      "title": "Cinder Bloom test tile for the next firing",
+      "intro": "I’d like to see how Cinder Bloom fires on the clay I used for my set of nesting bowls. The studio took my sample and gave me ticket ZKP-63892.",
+      "record": "For ZKP-63892, the stamp on the underside of your sample is a barred circle. We use the impression to match each piece to its maker.",
+      "value": "a barred circle",
+      "ask": "What mark identifies my Cinder Bloom test tile?",
+      "pick": "Cinder Bloom, please."
+    },
+    "decoy": "The old glaze chart from the introductory pottery class has a star on the back of each sample. That was how the teacher kept the demonstration set separate from our own pieces."
+  },
+  {
+    "id": "q04",
+    "language": "fr",
+    "topic": "maquette de phare",
+    "question": "Quelle couleur ai-je choisie pour le socle de ma maquette de phare ?",
+    "a": {
+      "code": "VMQ-62614",
+      "label": "La Vigie tordue",
+      "title": "La Vigie tordue, ma maquette de phare pour la vitrine",
+      "intro": "Je construis La Vigie tordue pour la vitrine du club. La tour penchée reprend un détail de mes illustrations de contes. J’ai ouvert la fiche de montage VMQ-62614.",
+      "record": "Fiche VMQ-62614. Pour la peinture du socle, mon choix définitif est le vert amande.",
+      "value": "vert amande",
+      "ask": "Quelle couleur ai-je choisie pour le socle de ma maquette de phare « La Vigie tordue » ?",
+      "pick": "La Vigie tordue, pour la vitrine."
+    },
+    "b": {
+      "code": "VMQ-67719",
+      "label": "Le Guet des brumes",
+      "title": "Le Guet des brumes, ma maquette de phare pour le décor du train",
+      "intro": "J’ai baptisé Le Guet des brumes la tour que je fabrique pour le port miniature de mon réseau ferroviaire. Les notes de montage portent la référence VMQ-67719.",
+      "record": "J’ai validé le bleu pétrole comme teinte du socle sur la fiche de montage VMQ-67719.",
+      "value": "bleu pétrole",
+      "ask": "Quelle couleur ai-je choisie pour le socle de ma maquette de phare « Le Guet des brumes » ?",
+      "pick": "Le Guet des brumes, sur mon réseau."
+    },
+    "decoy": "Sur la maquette du canot de sauvetage que j’ai offerte au club, le socle est peint en gris perle. Il porte une petite plaque gravée."
+  },
+  {
+    "id": "r20",
+    "language": "pt",
+    "topic": "álbum de fotos",
+    "question": "Em que pasta devo salvar meu álbum de fotos?",
+    "a": {
+      "code": "WDR-67601",
+      "label": "Bigodes na Janela",
+      "title": "Organização do álbum de fotos Bigodes na Janela",
+      "intro": "Estou montando Bigodes na Janela com os retratos dos gatos que esperam adoção no abrigo. Vou deixar o material para a equipe de divulgação. O projeto está registrado como WDR-67601.",
+      "record": "Para o projeto WDR-67601, o destino definido no arquivo compartilhado é a pasta Mosaico_36. Salve ali a versão final.",
+      "value": "Mosaico_36",
+      "ask": "Em que pasta devo salvar meu álbum de fotos dos gatos do abrigo?",
+      "pick": "O dos bichanos pra adoção."
+    },
+    "b": {
+      "code": "WDR-61697",
+      "label": "Pés no Picadeiro",
+      "title": "Entrega do álbum de fotos Pés no Picadeiro",
+      "intro": "O pessoal da escola de circo me pediu que reunisse em Pés no Picadeiro as fotos que tirei da apresentação dos acrobatas. O projeto de divulgação recebeu o código WDR-61697.",
+      "record": "A equipe reservou a pasta Retalho_52 no espaço compartilhado para receber a versão final do projeto WDR-61697.",
+      "value": "Retalho_52",
+      "ask": "Em que pasta devo salvar meu álbum de fotos da apresentação dos acrobatas?",
+      "pick": "O da escola de circo."
+    },
+    "decoy": "A pasta Provas_11 é para os testes de impressão das fotos da oficina de gravura. A equipe pediu que só entrem ali as provas em baixa resolução."
+  },
+  {
+    "id": "r16",
+    "language": "pt",
+    "topic": "boletim",
+    "question": "Quantas páginas vai ter o meu boletim?",
+    "a": {
+      "code": "WDR-62428",
+      "label": "Entre Antenas",
+      "title": "Diagramação do boletim Entre Antenas",
+      "intro": "Estou editando o Entre Antenas para distribuir aos ouvintes da rádio do bairro. Quero incluir trechos das entrevistas que fiz com a equipe da programação. A edição tem o código WDR-62428.",
+      "record": "A equipe de diagramação fechou a paginação da edição WDR-62428. No total, serão oito páginas, contando a capa.",
+      "value": "oito páginas",
+      "ask": "Quantas páginas vai ter o meu boletim para os ouvintes da rádio?",
+      "pick": "O das entrevistas com o pessoal da rádio."
+    },
+    "b": {
+      "code": "WDR-64860",
+      "label": "Passe de Letra",
+      "title": "Projeto do boletim Passe de Letra",
+      "intro": "Vou editar o Passe de Letra para a torcida do time de futsal do bairro. Já reuni fotos dos treinos e relatos das partidas para a edição que cadastrei como WDR-64860.",
+      "record": "A edição WDR-64860 teve o tamanho aprovado para impressão. A publicação completa vai ter doze páginas, incluindo a capa.",
+      "value": "doze páginas",
+      "ask": "Quantas páginas vai ter o meu boletim para a torcida de futsal?",
+      "pick": "O que vou distribuir pra torcida."
+    },
+    "decoy": "O boletim anual da associação de moradores saiu com vinte páginas na edição de aniversário. Guardei um exemplar como referência para a diagramação."
+  },
+  {
+    "id": "q11",
+    "language": "it",
+    "topic": "scambio di semi",
+    "question": "Quante bustine devo preparare per lo scambio di semi?",
+    "a": {
+      "code": "VMQ-60472",
+      "label": "Balconi in fiore",
+      "title": "Adesione allo scambio di semi «Balconi in fiore»",
+      "intro": "A Balconi in fiore porterò i semi delle zinnie che coltivo nei vasi della terrazza. Spero di trovare altre varietà da provare nelle fioriere. Iscrizione VMQ-60472.",
+      "record": "Conferma della raccolta VMQ-60472. Per partecipare prepara in tutto otto bustine da distribuire agli iscritti.",
+      "value": "otto bustine",
+      "ask": "Quante bustine devo preparare per lo scambio di semi a cui partecipo con le mie zinnie?",
+      "pick": "Quello dei fiori in terrazza."
+    },
+    "b": {
+      "code": "VMQ-67059",
+      "label": "Orti in cortile",
+      "title": "Adesione allo scambio di semi «Orti in cortile»",
+      "intro": "Ho confermato la mia partecipazione a Orti in cortile con il codice VMQ-67059. Offro i semi delle zucchine tonde del mio orto e cerco varietà da cucinare ripiene.",
+      "record": "Per la raccolta VMQ-67059 il quantitativo da preparare è di sedici bustine a persona.",
+      "value": "sedici bustine",
+      "ask": "Quante bustine devo preparare per lo scambio di semi a cui partecipo con le mie zucchine?",
+      "pick": "Quello degli ortaggi."
+    },
+    "decoy": "Per la raccolta fondi della scuola abbiamo riempito venti bustine di semi di girasole da regalare a chi visita il banchetto."
+  },
+  {
+    "id": "q02",
+    "language": "fr",
+    "topic": "table de troc",
+    "question": "Quel est le numéro de ma table de troc ?",
+    "a": {
+      "code": "VMQ-60351",
+      "label": "Papier marbré",
+      "title": "Ma table de troc « Papier marbré » à la fête des ateliers",
+      "intro": "Je tiens le stand Papier marbré à la fête des ateliers. Je compte y échanger les feuilles qui me restent après la confection de mes enveloppes. Réservation VMQ-60351.",
+      "record": "Sur le plan des emplacements, la table attribuée à la réservation VMQ-60351 porte le numéro B14.",
+      "value": "B14",
+      "ask": "Quel est le numéro de ma table de troc « Papier marbré » ?",
+      "pick": "La table Papier marbré."
+    },
+    "b": {
+      "code": "VMQ-68406",
+      "label": "Chutes de feutre",
+      "title": "Ma table de troc « Chutes de feutre » au marché des loisirs",
+      "intro": "Au marché des loisirs, je propose les restes de mes découpes de marionnettes. J’ai réservé le stand Chutes de feutre, confirmation VMQ-68406.",
+      "record": "L’équipe a validé les emplacements des exposants. Pour la réservation VMQ-68406, le numéro de table est D26.",
+      "value": "D26",
+      "ask": "Quel est le numéro de ma table de troc « Chutes de feutre » ?",
+      "pick": "Celle des Chutes de feutre."
+    },
+    "decoy": "Le local associatif me prête le casier C19 pour stocker mes cartons de troc entre deux marchés. Je peux y laisser les nappes aussi."
+  },
+  {
+    "id": "r01",
+    "language": "de",
+    "topic": "Stoffbanner",
+    "question": "Wie breit soll mein Stoffbanner werden?",
+    "a": {
+      "code": "WDR-61934",
+      "label": "Kometenflug",
+      "title": "Stoffbanner für die Ausstellung Kometenflug",
+      "intro": "Für Kometenflug gestalte ich den Eingang zur Ausstellung mit einer Zeichnung vom Nachthimmel. Mein Entwurf für den bedruckten Stoff läuft bei der Werkstatt unter WDR-61934.",
+      "record": "Für den Auftrag WDR-61934 ist eine fertige Breite von 135 cm vereinbart. Das Maß gilt einschließlich der gesäumten Ränder.",
+      "value": "135 cm",
+      "ask": "Wie breit soll mein Stoffbanner für Kometenflug werden?",
+      "pick": "Das für Kometenflug."
+    },
+    "b": {
+      "code": "WDR-68530",
+      "label": "Fadenwald",
+      "title": "Stoffbanner am Eingang zu Fadenwald",
+      "intro": "Bei der Ausstellung Fadenwald übernehme ich die Gestaltung des Eingangs. Die Werkstatt hat meine Zeichnung mit den ineinander verschlungenen Ästen unter WDR-68530 für den Stoffdruck erfasst.",
+      "record": "Auftragsbestätigung WDR-68530. Die vereinbarte Breite nach dem Säumen beträgt 168 cm.",
+      "value": "168 cm",
+      "ask": "Wie breit soll mein Stoffbanner für Fadenwald werden?",
+      "pick": "Das für Fadenwald."
+    },
+    "decoy": "Für die Einladungskarten zur Ausstellung habe ich die Zeichnung vom Stoffbanner übernommen. Im Druck soll das Motiv auf der Karte genau 9 cm breit sein."
+  },
+  {
+    "id": "r11",
+    "language": "es",
+    "topic": "huerto comunitario",
+    "question": "¿Qué día de la semana me toca regar en el huerto comunitario?",
+    "a": {
+      "code": "WDR-69912",
+      "label": "Brote de Tiza",
+      "title": "Turnos del huerto comunitario Brote de Tiza",
+      "intro": "En Brote de Tiza cultivo guisantes con el grupo de familias del barrio y me ofrecí para cubrir un turno fijo de riego. El código de mi ficha de voluntariado es WDR-69912.",
+      "record": "La ficha WDR-69912 del calendario de riego ya tiene un turno semanal fijo. Te corresponde regar cada martes.",
+      "value": "martes",
+      "ask": "¿Qué día de la semana me toca regar en el huerto comunitario Brote de Tiza?",
+      "pick": "El de Brote de Tiza."
+    },
+    "b": {
+      "code": "WDR-64576",
+      "label": "Hoja de Cobre",
+      "title": "Mi parcela en el huerto comunitario Hoja de Cobre",
+      "intro": "El equipo de Hoja de Cobre cuenta conmigo para regar las hileras de tomates que plantamos entre los vecinos del bloque. Mi alta para los turnos semanales quedó registrada como WDR-64576.",
+      "record": "Según el reparto semanal de tareas para WDR-64576, tienes asignado el riego de los viernes durante toda la temporada.",
+      "value": "viernes",
+      "ask": "¿Qué día de la semana me toca regar en el huerto comunitario Hoja de Cobre?",
+      "pick": "El de Hoja de Cobre."
+    },
+    "decoy": "En el patio de mi casa nos turnamos para regar los geranios de las ventanas. Me toca cada domingo y dejo la regadera en el armario del patio."
+  },
+  {
+    "id": "p08",
+    "language": "en",
+    "topic": "puzzle hunt",
+    "question": "How many teams can enter the puzzle hunt?",
+    "a": {
+      "code": "ZKP-64087",
+      "label": "Shadow Letters",
+      "title": "Team signups for the Shadow Letters puzzle hunt",
+      "intro": "I’m setting up the registration form for Shadow Letters. Players follow a trail of missing initials through the old print works and use them to rebuild a poem. Event file ZKP-64087.",
+      "record": "Entry limit confirmed for ZKP-64087. We can accept up to sixteen teams, then the form should switch to a waiting list.",
+      "value": "sixteen teams",
+      "ask": "How many teams can enter the Shadow Letters puzzle hunt?",
+      "pick": "Shadow Letters."
+    },
+    "b": {
+      "code": "ZKP-68164",
+      "label": "Borrowed Time",
+      "title": "Borrowed Time puzzle hunt registration",
+      "intro": "I agreed to handle entries for Borrowed Time. The clockmakers’ club has hidden clues in its collection of stopped clocks, and players have to put the clues in order. Booking ZKP-68164.",
+      "record": "The organizers have set a firm cap of twelve teams for ZKP-68164. Please close registration as soon as the list fills.",
+      "value": "twelve teams",
+      "ask": "How many teams can enter the Borrowed Time puzzle hunt?",
+      "pick": "Borrowed Time."
+    },
+    "decoy": "We had eight teams for the trial run of the clue-writing exercise. The point was to get feedback on the wording before anyone opened registration for the actual games."
+  },
+  {
+    "id": "p13",
+    "language": "nl",
+    "topic": "poppenspel",
+    "question": "Waar ligt het achterdoek voor het poppenspel?",
+    "a": {
+      "code": "ZKP-69284",
+      "label": "De mol op zee",
+      "title": "Decor voor het poppenspel De mol op zee",
+      "intro": "Ik verzorg het decor voor De mol op zee. In dit stuk stapt een mol voor het eerst aan boord van een zeilboot. De uitleen heeft mijn aanvraag voor het achterdoek geboekt onder ZKP-69284.",
+      "record": "Het achterdoek van reservering ZKP-69284 ligt in de rieten mand. Het is al opgevouwen en voorzien van een naamkaartje.",
+      "value": "in de rieten mand",
+      "ask": "Waar ligt het achterdoek voor het poppenspel met de zeilboot?",
+      "pick": "Dat van de varende mol."
+    },
+    "b": {
+      "code": "ZKP-65089",
+      "label": "Het zoute paard",
+      "title": "Achterdoek lenen voor het poppenspel Het zoute paard",
+      "intro": "Voor Het zoute paard maak ik een decor met een stal van suikerklontjes die smelt in de regen. Het achterdoek leen ik van de toneelgroep. Mijn bonnetje heeft nummer ZKP-65089.",
+      "record": "Je vindt het achterdoek voor ZKP-65089 in de zwarte kist. We hebben het vast ingepakt zodat je het zo mee kunt nemen.",
+      "value": "in de zwarte kist",
+      "ask": "Waar ligt het achterdoek voor het poppenspel waarin de stal smelt?",
+      "pick": "Dat met de suikerklontjes."
+    },
+    "decoy": "Het voordoek van de vaste poppenkast ligt in de onderste lade van de decorwerkplaats. We hangen het pas op als de verf op de kast helemaal droog is."
+  },
+  {
+    "id": "p19",
+    "language": "ja",
+    "topic": "紙飛行機教室",
+    "question": "紙飛行機教室で配る紙は一人何枚だっけ？",
+    "a": {
+      "code": "ZKP-69643",
+      "label": "くるり一回転",
+      "title": "紙飛行機教室「くるり一回転」の材料係",
+      "intro": "紙飛行機教室の「くるり一回転」では、飛ばした機体が空中で輪を描くように翼の端を調整する。私は当日使う紙を人数分まとめて持っていく係になった。準備の連絡には講座番号ZKP-69643を入れておく。",
+      "record": "講座番号ZKP-69643で使う紙の配布枚数は一人五枚に決まりました。受付でまとめて渡せるように、あらかじめ人数分の束を作っておいてください。",
+      "value": "一人五枚",
+      "ask": "宙返りをさせる紙飛行機教室で配る紙は一人何枚だっけ？",
+      "pick": "空中で輪を描く方。"
+    },
+    "b": {
+      "code": "ZKP-61908",
+      "label": "風に乗ろう",
+      "title": "紙飛行機教室「風に乗ろう」の準備メモ",
+      "intro": "「風に乗ろう」という紙飛行機教室では、なるべく長く空中にとどまる機体を折って、みんなで滞空時間を計る。私の担当は参加者に配る紙の用意。講師に確認するときは講座番号ZKP-61908を伝える。",
+      "record": "担当講師からのお知らせです。ZKP-61908の回では用紙を一人八枚ずつ配ってください。試し折りに使う分もこの枚数に含まれています。",
+      "value": "一人八枚",
+      "ask": "滞空時間を計る紙飛行機教室で配る紙は一人何枚だっけ？",
+      "pick": "長く飛ばす方。"
+    },
+    "decoy": "工作室の折り紙体験では、花を折るための色紙を一人三枚ずつ配ります。参加者が自分の好きな色を選べるように、体験コーナーの長机に色ごとに分けて並べておいてください。"
+  }
+]
