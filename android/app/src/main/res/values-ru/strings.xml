@@ -534,6 +534,7 @@
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">Автоматически</string>
     <string name="document_item_edited">Изменено</string>
+    <string name="document_item_voice_note">Голосовая заметка</string>
     <string name="document_item_mentions_you">Упоминает вас</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">Открыть %1$s</string>

@@ -200,7 +200,8 @@ export function mapChat(
       w.append(`${quoteLine}${time} ${speakerOf(m)}: `);
       if (m.media) w.append(mediaPrefix(m.media));
       if (m.media && m.text) w.append(" ");
-      if (m.text) w.text(m.text);
+      if (m.media?.kind === "voice") w.transcript(m.text);
+      else w.text(m.text);
     });
   }
   const participantRefs = e.participants

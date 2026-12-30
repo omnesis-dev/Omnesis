@@ -1428,6 +1428,7 @@ export const content = {
   "content.document.item.bot": "Bot",
   "content.document.item.agent": "Agent",
   "content.document.item.edited": "bearbeitet",
+  "content.document.item.voiceNote": "Sprachnotiz",
   "content.document.item.mentionsYou": "erwähnt Sie",
   "content.document.item.copyLink.message": "Link zu dieser Nachricht kopieren",
   "content.document.item.copyLink.call": "Link zu diesem Anruf kopieren",

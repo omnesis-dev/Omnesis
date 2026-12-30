@@ -498,6 +498,7 @@
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">자동</string>
     <string name="document_item_edited">수정됨</string>
+    <string name="document_item_voice_note">음성 메모</string>
     <string name="document_item_mentions_you">나를 언급함</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">%1$s 열기</string>

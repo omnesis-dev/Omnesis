@@ -174,6 +174,15 @@ describe("documentItemsProblem", () => {
     );
   });
 
+  it("accepts a transcribed mark, and refuses one that is not true", () => {
+    expect(documentItemsProblem(BODY, declaration(item({ transcribed: true })))).toBeNull();
+    for (const transcribed of [false, null, "yes", 1]) {
+      expect(documentItemsProblem(BODY, declaration(item({ transcribed })))).toBe(
+        "item 0 has a transcribed mark that is not true",
+      );
+    }
+  });
+
   it("refuses an item that starts before the previous one ends", () => {
     expect(
       documentItemsProblem(
@@ -627,6 +636,28 @@ describe("ItemizedText", () => {
     const { content, items } = out.finish();
     expect(content).toBe("headnow");
     expect(items.items.map((declared) => declared.id)).toEqual(["m1"]);
+    expect(documentItemsProblem(content, items)).toBeNull();
+  });
+
+  it("marks only the items whose words were written as a transcript", () => {
+    const at = "2026-03-02T08:16:00.000Z";
+    const out = new ItemizedText();
+    out.item({ id: "typed", at }, (w) => w.append("Maya: ").text("On my way"));
+    out.item({ id: "spoken", at }, (w) =>
+      w.append("\nMaya: [Voice note]: ").transcript("On my way"),
+    );
+    out.item({ id: "captioned", at }, (w) => w.append("\n").transcript("Listen").text(" to this"));
+    out.item({ id: "silent", at }, (w) => w.append("\n[Voice note]").transcript(""));
+    const { content, items } = out.finish();
+    const [typed, spoken, captioned, silent] = items.items;
+    expect(typed).not.toHaveProperty("transcribed");
+    expect(spoken!.transcribed).toBe(true);
+    expect(content.slice(spoken!.textStart, spoken!.textEnd)).toBe("On my way");
+    // The mark is no change of words.
+    expect(spoken!.fingerprint).toBe(typed!.fingerprint);
+    expect(captioned!.transcribed).toBe(true);
+    expect(content.slice(captioned!.textStart, captioned!.textEnd)).toBe("Listen to this");
+    expect(silent).not.toHaveProperty("transcribed");
     expect(documentItemsProblem(content, items)).toBeNull();
   });
 

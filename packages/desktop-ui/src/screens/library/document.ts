@@ -781,12 +781,23 @@ export class DocumentScreen extends Screen {
           { text: "  " },
         ]
       : [];
-    return ui.text({
+    const line = ui.text({
       key: "byline",
       name: `document-item-author-${index}`,
       spans: [...author, { text: notes.join(" · "), tone: "secondary" }],
       onLink: person ? (id) => openPerson(this.#app, id, name) : undefined,
     });
+    if (!item.transcribed || content.kind !== "words") return line;
+    return ui.stack(
+      { key: "byline", direction: "horizontal", gap: "tight", align: "center" },
+      line,
+      ui.icon({
+        name: `document-item-voice-note-${index}`,
+        icon: { symbol: "microphone" },
+        size: 14,
+        description: "Voice note",
+      }),
+    );
   }
 
   /** Times alone are clear when everything was written on one day. */

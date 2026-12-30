@@ -1013,6 +1013,13 @@ export default defineSource({
             or a call.
           </li>
           <li>
+            <code>transcribed</code>: <code>true</code> when the item's words were spoken and are
+            the transcript of a recording, such as a voice note in any chat. The portal and the apps
+            show a microphone beside the item. Write those words with
+            <code>w.transcript(...)</code> instead of <code>w.text(...)</code> and the builder sets
+            it.
+          </li>
+          <li>
             <code>fingerprint</code>: an opaque value that changes exactly when the item's words
             change. It is what tells an edited message from one that only gained a reaction.
           </li>

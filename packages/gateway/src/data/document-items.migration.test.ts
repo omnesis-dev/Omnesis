@@ -14,8 +14,8 @@ beforeEach(() => {
 });
 afterEach(() => db.close());
 
-function migration() {
-  const found = KEYED_MIGRATIONS.filter((m) => m.key === "2026-12-14-document-items");
+function migration(key = "2026-12-14-document-items") {
+  const found = KEYED_MIGRATIONS.filter((m) => m.key === key);
   expect(found).toHaveLength(1);
   return found[0]!;
 }
@@ -36,9 +36,12 @@ function indexes(table: string): string[] {
     .map((row) => row.name);
 }
 
+const TRANSCRIBED = "2026-12-30-document-item-transcribed";
+
 describe("document items migration", () => {
   it("is registered once without invalidating source cursors", () => {
     expect(migration().invalidatesSourceCursors).toBe(false);
+    expect(migration(TRANSCRIBED).invalidatesSourceCursors).toBe(false);
   });
 
   it("is part of a fresh schema", () => {
@@ -53,6 +56,7 @@ describe("document items migration", () => {
       "parent_external_id",
       "fingerprint",
       "row_hash",
+      "transcribed",
     ]);
     expect(columns("document_item_layouts")).toEqual([
       "document_id",
@@ -107,7 +111,24 @@ describe("document items migration", () => {
     );
     expect(shape()).toEqual([]);
     migration().up(db);
+    migration(TRANSCRIBED).up(db);
     expect(shape()).toEqual(fresh);
+  });
+
+  it("adds the transcribed mark to stored rows as not set, once, and only where the table exists", () => {
+    expect(() => migration(TRANSCRIBED).up(db)).not.toThrow();
+    db.exec("CREATE TABLE documents (id TEXT PRIMARY KEY)");
+    db.exec("INSERT INTO documents VALUES ('doc-1')");
+    createDocumentItemTables(db);
+    db.prepare(
+      `INSERT INTO document_items (document_id, item_id, at_ms, fingerprint, row_hash)
+       VALUES ('doc-1', 'm1', 1, 'f', 'h')`,
+    ).run();
+    migration(TRANSCRIBED).up(db);
+    migration(TRANSCRIBED).up(db);
+    expect(db.prepare("SELECT item_id, row_hash, transcribed FROM document_items").all()).toEqual([
+      { item_id: "m1", row_hash: "h", transcribed: 0 },
+    ]);
   });
 
   it("keeps the rows of a database that already has the tables", () => {

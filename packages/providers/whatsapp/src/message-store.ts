@@ -58,6 +58,13 @@ const SCHEMA_VERSION = 1;
 /** Written-only evidence replaces the earlier projection that included ASR. */
 const SELF_AUTHORED_TEXT_NORMALIZATION_VERSION = "2";
 
+/**
+ * The version of how a transcribed voice note renders in its day. An archive
+ * whose days were published under an earlier one publishes the days holding a
+ * transcript again, once.
+ */
+const TRANSCRIPT_RENDER_VERSION = "1";
+
 /** Default number of dirty day-chats drained per `sync()` page (bounds memory + HTTP body). */
 const DEFAULT_DRAIN_LIMIT = 200;
 
@@ -652,6 +659,7 @@ export class MessageStore {
     this.loadMetadata();
     this.emitSeqCounter = this.computeEmitSeqHighWater();
     this.mergeStoredSplitDays();
+    this.enrollTranscriptRendering();
   }
 
   /** Open the DB with resilient corrupt-file quarantine. */
@@ -2247,6 +2255,28 @@ export class MessageStore {
       )
       .run();
     log.info(`Marked all days dirty for resync (${this.dirtyCount} pending)`);
+  }
+
+  /**
+   * Mark the days holding a transcribed voice note dirty when they were
+   * published under an earlier {@link TRANSCRIPT_RENDER_VERSION}. Nothing is
+   * downloaded or transcribed again: the days render from the archive.
+   */
+  private enrollTranscriptRendering(): void {
+    const versionKey = "transcript_render_version";
+    if (this.getMeta(versionKey) === TRANSCRIPT_RENDER_VERSION) return;
+    this.db.transaction(() => {
+      const { changes } = this.db
+        .prepare(
+          `INSERT INTO dirty_days (chat_jid, date)
+           SELECT DISTINCT chat_jid, strftime('%Y-%m-%d', ts, 'unixepoch')
+           FROM messages WHERE type = 'audio' AND deleted = 0 AND transcript <> ''
+           ON CONFLICT(chat_jid, date) DO UPDATE SET emit_seq = NULL`,
+        )
+        .run();
+      this.setMeta(versionKey, TRANSCRIPT_RENDER_VERSION);
+      if (changes > 0) log.info(`Marked ${changes} days with voice notes to publish again`);
+    })();
   }
 
   /**

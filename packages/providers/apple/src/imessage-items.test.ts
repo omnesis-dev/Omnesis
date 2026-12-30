@@ -307,6 +307,7 @@ describe("what an item covers", () => {
     const [item] = itemsOf(doc);
     expect(shown(doc, item!)).toBe(`**10:30** ${MAYA}: [Audio]: Call me when you land`);
     expect(words(doc, item!)).toBe("Call me when you land");
+    expect(item!.transcribed).toBe(true);
   });
 
   test("of two voice clips sent alone, the first transcript is the words", () => {
@@ -347,6 +348,7 @@ describe("what an item covers", () => {
       `**10:30** ${MAYA}: Listen to this\n[Audio, 0:09]: The spoken part`,
     );
     expect(words(doc, item!)).toBe("Listen to this");
+    expect(item!.transcribed).toBeUndefined();
   });
 
   test("a clip awaiting its transcript, and a silent one, have no words", () => {

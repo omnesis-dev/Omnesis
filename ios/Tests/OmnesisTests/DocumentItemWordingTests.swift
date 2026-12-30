@@ -188,6 +188,18 @@ final class DocumentItemWordingTests: XCTestCase {
         XCTAssertEqual(labels[3], "Agent, \(wording().time(instant.addingTimeInterval(180))), ありがとう 🙏🏽 شكرا, Automated")
     }
 
+    func testAVoiceNoteIsAnnouncedBeforeItsWords() throws {
+        let items = [
+            DocumentItem(id: "typed", at: instant, start: 0, end: 5, textRange: 0 ..< 5, author: maya),
+            DocumentItem(id: "spoken", at: instant, start: 6, end: 11, textRange: 6 ..< 11, isTranscribed: true, author: maya)
+        ]
+        let layout = try XCTUnwrap(DocumentBodyLayout.make(content: "Hello there", items: items))
+        XCTAssertEqual(layout.blocks.map { wording().accessibilityLabel(for: $0) }, [
+            "Maya, \(wording().time(instant)), Hello",
+            "Maya, \(wording().time(instant)), Voice note, there"
+        ])
+    }
+
     func testSpokenTextDropsMarkupAndKeepsWhatDoesNotParse() {
         XCTAssertEqual(DocumentItemWording.spoken("**08:02** _joined_ `code`"), "08:02 joined code")
         XCTAssertEqual(DocumentItemWording.spoken("first\nsecond"), "first\nsecond")

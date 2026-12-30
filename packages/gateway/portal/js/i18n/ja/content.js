@@ -1420,6 +1420,7 @@ export const content = {
   "content.document.item.bot": "ボット",
   "content.document.item.agent": "エージェント",
   "content.document.item.edited": "編集済み",
+  "content.document.item.voiceNote": "ボイスメモ",
   "content.document.item.mentionsYou": "あなたへの言及",
   "content.document.item.copyLink.message": "このメッセージへのリンクをコピー",
   "content.document.item.copyLink.call": "この通話へのリンクをコピー",

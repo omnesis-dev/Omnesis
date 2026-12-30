@@ -498,6 +498,7 @@
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">自動送信</string>
     <string name="document_item_edited">編集済み</string>
+    <string name="document_item_voice_note">ボイスメモ</string>
     <string name="document_item_mentions_you">あなたへの言及</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">%1$sを開く</string>
