@@ -73,6 +73,7 @@ final class DesktopGalleryPage {
     let store: DesktopStore
     let window: NSWindow
     private let name: String
+    private let frame: NSRect
     private let appearance: NSAppearance.Name
 
     fileprivate init(name: String, store: DesktopStore, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults) {
@@ -98,7 +99,8 @@ final class DesktopGalleryPage {
         window.appearance = NSAppearance(named: appearance)
         window.contentView = hosting
         // Below the top of the screen, where a resting pointer would light the window's buttons.
-        window.setFrame(NSRect(origin: NSPoint(x: 0, y: -80), size: DesktopGallery.size), display: true)
+        frame = NSRect(origin: NSPoint(x: 0, y: -80), size: DesktopGallery.size)
+        window.setFrame(frame, display: true)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -282,6 +284,8 @@ final class DesktopGalleryPage {
     }
 
     fileprivate func photograph() async throws {
+        // A page that brings its own title bar can leave a hosted window at the smallest size it allows.
+        if window.frame.size != frame.size { window.setFrame(frame, display: true) }
         // Pictures are decoded, and transitions end, after the page has what it needs.
         try await Task.sleep(for: .milliseconds(400))
         try await settle()

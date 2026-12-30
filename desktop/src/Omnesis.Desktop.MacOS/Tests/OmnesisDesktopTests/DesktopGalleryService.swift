@@ -30,8 +30,13 @@ final class DesktopGalleryService {
         runtime.bridge
     }
 
+    /// The app asks by itself whether an update is under way, and does nothing else until it knows.
+    private static let noUpdate = Answer.result(
+        #"{"kind":"desktopUpdate","phase":"idle","currentVersion":"1.2.0","message":"Omnesis is up to date."}"#
+    )
+
     init(_ answers: [String: Answer] = [:]) async throws {
-        self.answers = answers
+        self.answers = ["updateStatus": Self.noUpdate].merging(answers) { $1 }
         runtime = try UpdateStepRuntimeFixture()
         try await runtime.bridge.start()
         pump = Task { [weak self] in

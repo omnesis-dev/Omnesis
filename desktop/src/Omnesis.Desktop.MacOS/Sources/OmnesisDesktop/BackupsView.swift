@@ -449,7 +449,7 @@ private struct DesktopExportPage: View {
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
-            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
+            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, alignment: .leading, identifier: "export-create") {
                 requestedID = try await start(format)
             }
             .disabled(running)

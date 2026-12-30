@@ -134,7 +134,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
         let erased = #"{"phase":"waiting","retired":true,"retirement":{"mode":"erase-data","phase":"complete"}}"#
         for fails in [false, true] {
             try await photograph(fails ? "reset-restart-failed" : "reset-done") {
-                let service = try await DesktopGalleryService(["freshInstallPreview": .fails("Not available.")])
+                let service = try await DesktopGalleryService(["freshInstallPreview": .fails("Setup could not be started again.")])
                 return try DesktopGalleryBackground.scene(service, erased)
             } prepare: { page in
                 try await page.shows(id: "reset-setup")
@@ -182,7 +182,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
 
     func testTurningOutsideServicesOffAndOnIsSaved() async throws {
         var library: DesktopGalleryLibrary?
-        try await photograph("privacy-turned-off") {
+        try await photograph("privacy-not-saved") {
             let open = try await DesktopGalleryLibrary([
                 "GET /admin/models": Self.outside(allowed: true), "PATCH /admin/config": .json("{}"),
             ])
@@ -202,6 +202,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
             XCTAssertEqual(try Self.choices(library), [false])
             try await page.press(titled: "Allow")
             try await page.waits(for: "the choice to be sent") { try Self.choices(library) == [false, true] }
+            try await page.shows("Omnesis couldn’t save this choice. Try again.")
             try await page.shows("Nothing is sent to an AI service.")
         }
     }

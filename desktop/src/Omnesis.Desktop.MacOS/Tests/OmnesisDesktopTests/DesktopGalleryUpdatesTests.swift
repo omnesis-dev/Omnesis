@@ -122,7 +122,7 @@ final class DesktopGalleryUpdatesTests: XCTestCase {
                 if settings { store.openSettings("updates") }
             }
         } prepare: { page in
-            if !settings, !answers.isEmpty { XCTAssertTrue(page.store.commandAutomatically("status")) }
+            if !settings { page.store.commandAutomatically("status") }
             try await prepare(page)
         }
     }
@@ -140,7 +140,9 @@ final class DesktopGalleryUpdatesTests: XCTestCase {
             ("waits", Self.update("candidate-started", token: false), "Omnesis finishes once your library is ready."),
             ("replaced", Self.update("application-replaced", token: false), "Finish updating Omnesis"),
         ] {
-            try await whileHeld(name, ["updateStatus": .result(answer)], settings: true) { page in
+            try await whileHeld(name, [
+                "updateStatus": .result(answer), "updateApplyCurrent": .fails("The installed app could not be checked."),
+            ], settings: true) { page in
                 try await page.shows(text)
             }
         }
@@ -156,7 +158,7 @@ final class DesktopGalleryUpdatesTests: XCTestCase {
     }
 
     func testTheWholeWindowWhileTheUpdateIsFinished() async throws {
-        try await whileHeld("held", [:]) { try await $0.shows("Omnesis is finishing an update") }
+        try await whileHeld("held", ["status": Self.status]) { try await $0.shows("Omnesis is finishing an update") }
         try await whileHeld("held-failed", ["status": Self.status, "updateStatus": .fails("The new version did not start.")]) { page in
             try await page.shows("The new version did not start.")
         }

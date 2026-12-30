@@ -137,6 +137,7 @@ struct DesktopRestoreBackupView: View {
             }
         }.padding(DesktopDesignTokens.Space.section)
             .frame(idealWidth: 680, maxWidth: 680, idealHeight: 650, maxHeight: 650)
+            .navigationTitle("Restore a backup")
             .interactiveDismissDisabled(flow.busy || flow.cancelling)
             .task { flow.observeAccountContext(store.state)
                 if flow.status == nil {

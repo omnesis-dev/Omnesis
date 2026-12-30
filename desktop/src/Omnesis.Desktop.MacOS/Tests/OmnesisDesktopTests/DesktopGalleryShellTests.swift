@@ -34,7 +34,7 @@ final class DesktopGalleryShellTests: XCTestCase {
 
     func testWhatNeedsTheOwner() async throws {
         try await photograph("source", ["GET /admin/sync/status": .json(Library.health(["mail:maya": "needs-auth"]))]) { page, _ in
-            try await page.shows(id: "access-issue")
+            try await page.shows("A source needs you")
         }
         try await photograph("warning", at: .search, storage: "blocked") { page, _ in
             try await page.shows(id: "required-setup")
@@ -64,7 +64,12 @@ final class DesktopGalleryShellTests: XCTestCase {
             try await photograph(several ? "approvals" : "approval", Self.waiting(devices: several)) { page, library in
                 library.store.approvals.notifier = RecordingApprovalNotifier()
                 try await library.store.approvals.refresh(context: XCTUnwrap(library.store.apiContext))
-                try await page.shows(id: "sidebar-approvals")
+                try await page.waits(for: "the whole row in the sidebar") {
+                    let content = try XCTUnwrap(page.window.contentView)
+                    let row = try DesktopAccessibilityDriver.element("sidebar-approvals", in: content).accessibilityFrame()
+                    let list = try DesktopAccessibilityDriver.element("library-sidebar", in: content).accessibilityFrame()
+                    return row.height > 30 && row.height < 45 && row.maxY <= list.maxY + 1
+                }
                 guard several else { return }
                 library.store.destination = .approvals
                 try await page.shows("Example Assistant wants to connect")
