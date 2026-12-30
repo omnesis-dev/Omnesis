@@ -74,7 +74,7 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
     string,
     { identifiers: number; specificDay: boolean; items: OrientationScheduleEntry[] }
   >();
-  const requested = query.size >= 2 ? bookingDay(w) : undefined;
+  const requested = query.size ? bookingDay(w) : undefined;
   const bands: OrientationScheduleEntry[][] = [[], [], []];
   const closest = [...unique.values()]
     .filter((row): row is Scheduled => !!row)

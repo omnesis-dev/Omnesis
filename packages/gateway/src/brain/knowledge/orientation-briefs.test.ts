@@ -248,6 +248,8 @@ describe("a named occurrence of a recurring booking", () => {
     const rows = series.map((r) => ({ ...r, text: "Weaving" }));
     expect(ids("Where is weaving on Friday?", rows)).toEqual(["kiln30"]);
     expect(ids("Weaving on Friday", rows.slice(0, 1))).toEqual([]);
+    expect(ids("Weaving on 2026-10-30", rows.slice(0, 1))).toEqual([]);
+    expect(ids("Weaving 2026-10-30", rows)).toEqual(["kiln30"]);
     expect(ids("Weaving on Friday", rows.slice(-1))).toEqual(["kiln30"]);
     expect(ids("Weaving next Friday", rows)).toEqual(ids("Weaving", rows));
     expect(

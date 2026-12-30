@@ -435,9 +435,14 @@ it("keeps a meeting under way while the doorway fills with shorter appointments"
   );
   expect(keys.map((row) => row.externalId)).toContain("open-studio");
 });
-it.each(["Badge repairs", "Badge    repairs", "Weaving"])(
-  "reaches a named date among several days of appointments with the same title (%s)",
-  async (label) => {
+it.each([
+  ["Badge repairs", "Friday"],
+  ["Badge    repairs", "Friday"],
+  ["Weaving", "Friday"],
+  ["Weaving", "2026-03-06"],
+])(
+  "reaches a named date among several days of appointments with the same title (%s on %s)",
+  async (label, day) => {
     const now = Date.parse("2026-03-04T14:00:00Z");
     const booking = label.replace(/\s+/g, " ");
     const meetings = Array.from({ length: 36 }, (_, i) =>
@@ -462,7 +467,7 @@ it.each(["Badge repairs", "Badge    repairs", "Weaving"])(
       .mockResolvedValueOnce([...meetings.slice(24), friday]);
     const keys = await readAnalyticsSchedule(
       { queryTemporalProjections },
-      { ...request, now, query: `What time is ${booking} on Friday?` },
+      { ...request, now, query: `${booking} on ${day}` },
       new AbortController().signal,
     );
     expect(keys.map((row) => row.externalId)).toContain("friday");

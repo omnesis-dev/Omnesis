@@ -189,8 +189,9 @@ export function renderOrientationBriefs(
   // A distant occurrence can lose every slot to nearer repetitions.
   // Check even a single named event. Its siblings may be gone. Other
   // days can still appear as links without using the three original reads.
+  // ISO dates contribute no routing terms. A full title can supply just one.
   const named =
-    query.size < 2
+    query.size === 0
       ? []
       : ranked.filter((row) => bookingSource(row.entry) && namesBooking(query, row.surface, true));
   const requested = named.length > 0 && !comparesOptions(w.query.slice(0, 1024)) && bookingDay(w);
