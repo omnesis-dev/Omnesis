@@ -89,6 +89,7 @@ import {
   privacyOutcomeDisplay,
   privacyPauseCopy,
   privacyResolutionCopy,
+  reviewFindings,
   reviewedPolicyFamily,
 } from "./audit/shared.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -939,6 +940,34 @@ describe("the pinned review card", () => {
       ...handlers,
     })));
     expect(text).not.toContain(diagnostic);
+  });
+
+  test("a check that was not sure shows what it found, under a title that says so", () => {
+    const rationale = "It is unclear whether the date is private.";
+    const review = { ...REVIEW, fallbackCause: "low_confidence", rationale };
+    expect(privacyPauseCopy(review)).toEqual({
+      title: "The privacy check was not sure",
+      message: rationale,
+    });
+    expect(reviewFindings(review)).toEqual(REVIEW.findings);
+    expect(privacyPauseCopy({ ...review, fallbackCause: "output_truncated" }).title).toBe(
+      "Automatic privacy check unavailable",
+    );
+  });
+
+  test.each([
+    ["request_failed", "Omnesis could not verify this automatically."],
+    ["output_truncated", "Omnesis could not verify this automatically."],
+    ["low_confidence", "The privacy check was not sure enough to decide"],
+    ["policy_requires_review", "The privacy check recommended approval"],
+  ])("a refused unattended request gives the real reason: %s", (fallbackCause, sentence) => {
+    expect(
+      exchangeDecisionCopy({
+        outcome: "not_shared",
+        denialReason: "approval_not_available",
+        review: { ...REVIEW, fallbackCause },
+      }),
+    ).toContain(sentence);
   });
 
   test("resolution copy follows the gateway outcome rather than the clicked action", () => {

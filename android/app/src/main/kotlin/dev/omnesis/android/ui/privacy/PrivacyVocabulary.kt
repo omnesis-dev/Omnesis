@@ -518,7 +518,6 @@ private val AUTOMATIC_CHECK_FALLBACKS = setOf(
     "not_configured",
     "request_failed",
     "invalid_output",
-    "low_confidence",
 )
 
 private val PRIVACY_REVIEW_FAILURES = AUTOMATIC_CHECK_FALLBACKS + setOf(
@@ -555,7 +554,11 @@ internal fun privacyPauseCopy(review: PrivacyExchangeReview?): PrivacyPauseCopy 
     else -> {
         val rationale = review?.rationale?.takeIf { it.isNotBlank() }
         PrivacyPauseCopy(
-            title = "Your privacy policy asks you to decide",
+            title = when (review?.fallbackCause) {
+                "low_confidence" -> "The privacy check was not sure"
+                in PRIVACY_REVIEW_FAILURES -> "Automatic privacy check unavailable"
+                else -> "Your privacy policy asks you to decide"
+            },
             message = rationale ?: "Nothing will be shared unless you approve this exact answer.",
             quotesTheReviewer = rationale != null,
         )
@@ -696,6 +699,17 @@ private fun isPostApprovalHardStop(exchange: PrivacyExchangePresentation): Boole
     else -> exchange.approval?.status == "approved" || exchange.approval?.status == "denied"
 }
 
+/** Why an answer that would have waited for the owner was refused, when the request could not wait. */
+private fun noApprovalFlowCopy(fallbackCause: String?): String = when (fallbackCause) {
+    in PRIVACY_REVIEW_FAILURES -> "Omnesis could not verify this automatically. Nothing was shared."
+    "low_confidence" ->
+        "The privacy check was not sure enough to decide, and this request has no approval flow. " +
+            "Omnesis did not share the answer."
+    else ->
+        "The privacy check recommended approval, but this request has no approval flow. " +
+            "Omnesis did not share the answer."
+}
+
 /** The decision, phrased as a full sentence for the spine's third card. */
 internal fun exchangeDecisionCopy(exchange: PrivacyExchangePresentation): String {
     val recipient = externalAgentRecipient(exchange.externalAgent)
@@ -715,8 +729,7 @@ internal fun exchangeDecisionCopy(exchange: PrivacyExchangePresentation): String
         exchange.userDecision == "denied" -> "You chose not to share. Nothing was shared."
         exchange.userDecision == "expired" -> "The review expired. Nothing was shared."
         exchange.outcome == "not_shared" && exchange.denialReason == "approval_not_available" ->
-            "The privacy check recommended approval, but this request has no approval flow. " +
-                "Omnesis did not share the answer."
+            noApprovalFlowCopy(exchange.review?.fallbackCause)
         exchange.outcome == "shared" ->
             "Your policy allowed this answer, and $recipient received it."
         exchange.outcome == "shared_with_reductions" ->

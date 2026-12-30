@@ -171,7 +171,6 @@ private let privacyAutomaticCheckFallbacks: Set<PrivacyReviewFallbackCause> = [
     .notConfigured,
     .requestFailed,
     .invalidOutput,
-    .lowConfidence,
 ]
 
 func privacyReviewUnavailable(_ cause: PrivacyReviewFallbackCause?) -> Bool {
@@ -210,8 +209,13 @@ func privacyPauseCopy(
         )
     }
     let reason = rationale?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let title = switch fallbackCause {
+    case .lowConfidence: "The privacy check was not sure"
+    case .contextWindowExceeded, .outputTruncated: "Automatic privacy check unavailable"
+    default: "Your privacy policy asks you to decide"
+    }
     return PrivacyPauseCopy(
-        title: "Your privacy policy asks you to decide",
+        title: title,
         message: reason.isEmpty
             ? "Nothing will be shared unless you approve this exact answer."
             : reason,
@@ -387,6 +391,21 @@ private func privacyIsPostApprovalHardStop(_ exchange: PrivacyExchangePresentati
     return exchange.approval?.status == .approved || exchange.approval?.status == .denied
 }
 
+/// Why an answer that would have waited for the owner was refused, when the
+/// request could not wait.
+private func privacyNoApprovalFlowCopy(_ cause: PrivacyReviewFallbackCause?) -> String {
+    switch cause {
+    case .notConfigured, .requestFailed, .invalidOutput, .contextWindowExceeded, .outputTruncated:
+        "Omnesis could not verify this automatically. Nothing was shared."
+    case .lowConfidence:
+        "The privacy check was not sure enough to decide, and this request has no approval flow. "
+            + "Omnesis did not share the answer."
+    default:
+        "The privacy check recommended approval, but this request has no approval flow. "
+            + "Omnesis did not share the answer."
+    }
+}
+
 /// The privacy decision phrased as a full sentence for the spine's third card.
 /// Every branch ends by saying whether anything left the machine, because that
 /// is the only fact a reader of this screen is actually here for.
@@ -395,8 +414,7 @@ public func privacyExchangeDecisionCopy(_ exchange: PrivacyExchangePresentation)
         return explicitDecision
     }
     if exchange.outcome == .notShared, exchange.denialReason == .approvalNotAvailable {
-        return "The privacy check recommended approval, but this request has no approval flow. "
-            + "Omnesis did not share the answer."
+        return privacyNoApprovalFlowCopy(exchange.review?.fallbackCause)
     }
     let agentName = externalAgentRecipientName(exchange.externalAgent)
     switch exchange.outcome {

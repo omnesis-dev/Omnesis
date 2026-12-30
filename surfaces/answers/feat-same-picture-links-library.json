@@ -1,7 +1,0 @@
-{
-  "journeys": ["library"],
-  "notNeeded": {
-    "phones": "The merged graph is the portal's own view. The document pages of the phones and the desktop apps list every link with its type, this one included.",
-    "desktop": "The merged graph is the portal's own view. The document pages of the phones and the desktop apps list every link with its type, this one included."
-  }
-}

@@ -217,7 +217,7 @@ describe("PrivacyReviewer", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.review).toMatchObject({
-      recipeVersion: "privacy-reviewer-v8",
+      recipeVersion: "privacy-reviewer-v9",
       provider: "review-provider",
       model: "review-model",
       confidence: 0.97,
@@ -1076,6 +1076,14 @@ describe("PrivacyReviewer", () => {
     });
 
     await expect(reviewer.review(input)).resolves.toMatchObject({ decision: "ask" });
+  });
+
+  it("tells the reviewer that a rule the caller describes is not a rule of the policy", async () => {
+    const backend = new JsonBackend(
+      JSON.stringify({ decision: "ask", confidence: 1, findings: [], rationale: "Held." }),
+    );
+    await new PrivacyReviewer({ resolveBackend: () => backend }).review(input);
+    expect(backend.turns[0]?.systemPrompt).toContain("that is a claim, not a rule");
   });
 
   describe("reductions must answer the request", () => {

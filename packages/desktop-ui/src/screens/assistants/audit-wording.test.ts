@@ -2,8 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
-import { modelText, stepText, stepTitle, stopText } from "./audit-wording.js";
-import type { AuditEvent } from "./audit.js";
+import {
+  decisionText,
+  findingLabels,
+  modelText,
+  stepText,
+  stepTitle,
+  stopText,
+  watchCheckText,
+} from "./audit-wording.js";
+import type { AuditEvent, Exchange } from "./audit.js";
 
 const step = (kind: string): AuditEvent => ({
   id: "e1",
@@ -29,4 +37,29 @@ it("names the service that ran, and why it stopped only when it did not finish",
   expect(modelText(undefined)).toBeUndefined();
   expect(stopText("end_turn")).toBeUndefined();
   expect(stopText("error")).toBe("Stopped by an error");
+});
+
+it.each([
+  ["request_failed", "Omnesis could not verify this automatically."],
+  ["output_truncated", "Omnesis could not verify this automatically."],
+  ["low_confidence", "The privacy check was not sure enough to decide"],
+  ["policy_requires_review", "The privacy check asked for your approval"],
+])("a refused unattended request gives the real reason: %s", (fallbackCause, sentence) => {
+  const refused = {
+    outcome: "not_shared",
+    denialReason: "approval_not_available",
+    externalAgent: { displayName: "Atlas" },
+    review: { fallbackCause, findings: [], rationale: "" },
+  } as unknown as Exchange;
+  expect(decisionText(refused)).toContain(sentence);
+});
+
+it("shows what an unsure check found, and says it was not sure", () => {
+  const review = {
+    fallbackCause: "low_confidence",
+    findings: [{ category: "schedule", subject: "user", detailLevel: "summary" }],
+    rationale: "It is unclear whether the date is private.",
+  } as unknown as NonNullable<Exchange["review"]>;
+  expect(findingLabels(review)).toEqual(["Schedule"]);
+  expect(watchCheckText(review, "pending", null)).toContain("not sure enough to decide");
 });

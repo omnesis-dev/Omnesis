@@ -1,8 +1,0 @@
-{
-  "journeys": ["ask", "shell"],
-  "notNeeded": {
-    "portal": "Only the phones reopen the last conversation by themselves when they start. These open on a new conversation, and reopen one only while it is on screen or when the owner chooses it.",
-    "macos": "Only the phones reopen the last conversation by themselves when they start. These open on a new conversation, and reopen one only while it is on screen or when the owner chooses it.",
-    "linux-windows": "Only the phones reopen the last conversation by themselves when they start. These open on a new conversation, and reopen one only while it is on screen or when the owner chooses it."
-  }
-}
