@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { addLargeGitIndex } from "../test-fixtures/large-git-index.mjs";
 import { preparePackageFixture } from "./package-fixture.mjs";
 import { PACKAGE_INPUTS } from "./native-package.mjs";
 
@@ -54,6 +55,7 @@ async function input() {
 
 test("normalized archive omits secrets, ignored state and dependency links; its standalone receiver works", async () => {
   const options = await input();
+  addLargeGitIndex(options.source);
   await preparePackageFixture(options);
   const output = join(options.root, "extracted");
   execFileSync(process.execPath, [

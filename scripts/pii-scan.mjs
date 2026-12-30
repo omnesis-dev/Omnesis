@@ -561,8 +561,14 @@ function runCli(args) {
 
 function runAll() {
   const allowSets = buildAllowSets();
-  const tracked = execFileSync("git", ["ls-files"], { cwd: REPO_ROOT, encoding: "utf8" })
-    .split("\n")
+  // The tracked paths alone exceed the one MiB child-process default.
+  // NUL delimiters keep Git from quoting non-ASCII and multiline names.
+  const tracked = execFileSync("git", ["ls-files", "-z"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
     .filter(Boolean);
   const files = tracked.filter((f) => !isGeneratedOrBinaryPath(f));
   // A scan that read nothing must not pass as a clean one: an empty file list

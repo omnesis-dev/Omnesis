@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it, expect } from "vitest";
+import { addLargeGitIndex } from "./test-fixtures/large-git-index.mjs";
 import {
   scanText,
   staleAllowlistEntries,
@@ -592,6 +593,16 @@ describe("--all", () => {
     const { status, out } = scanRepo((root, git) => {
       writeFileSync(join(root, "notes.md"), "Nothing personal here.\n");
       git("add", "-A");
+    });
+    expect(out).toContain("scanned 1 tracked files");
+    expect(status).toBe(0);
+  });
+
+  it("reads the last tracked path verbatim beyond a MiB of earlier names", () => {
+    const { status, out } = scanRepo((root, git) => {
+      writeFileSync(join(root, "zéro.md"), "Final note.\n");
+      git("add", "-A");
+      addLargeGitIndex(root);
     });
     expect(out).toContain("scanned 1 tracked files");
     expect(status).toBe(0);
