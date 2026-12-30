@@ -7,7 +7,8 @@ import Foundation
 
 /// An open library on this Mac with nothing left to set up, for `DesktopGallery`: Maya Reeves's, with her mail,
 /// notes, calendar and files. Every request the app makes is answered from `answers`, keyed by method and path as in
-/// `"GET /people/stats"`; an answer keyed with the query comes before one without. Requests with no answer get 404.
+/// `"GET /people/stats"`; an answer keyed with the query, or with the kind of source the request is about as in
+/// `"POST /admin/sources/permissions notes"`, comes before one without. Requests with no answer get 404.
 ///
 /// A test gives the answers its page needs beside the usual ones, and may change them while the window is open.
 @MainActor
@@ -45,7 +46,13 @@ final class DesktopGalleryLibrary {
         fixture = try PortalFixture(collectorDeviceId: collecting == false ? nil : "local") { request in
             let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
             let asked = request.url?.query.map { key + "?" + $0 }
-            return answers.withLock { answers in asked.flatMap { answers[$0] } ?? answers[key] } ?? .status(404, #"{"error":"not_found"}"#)
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            let about = (body?["descriptorId"] as? String).map { key + " " + $0 }
+            return answers
+                .withLock { answers in [asked, about].compactMap { $0.flatMap { answers[$0] } }.first ?? answers[key] } ?? .status(
+                    404,
+                    #"{"error":"not_found"}"#
+                )
         }
         store = DesktopStore(
             startRuntime: false,

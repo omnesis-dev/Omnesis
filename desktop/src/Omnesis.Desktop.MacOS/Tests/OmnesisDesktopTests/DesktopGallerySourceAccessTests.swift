@@ -98,6 +98,36 @@ final class DesktopGallerySourceAccessTests: XCTestCase {
         }
     }
 
+    /// Every source of this Mac that needs access, on one page.
+    func testAccessOfSeveralSources() async throws {
+        try await photographAll("access-all-checking", notes: .held, messages: .held, says: "Checking access")
+        try await photographAll(
+            "access-all-denied", notes: Gallery.access("denied", to: "notes", source: "notes:local"),
+            messages: Gallery.access("denied", to: "messages", source: "messages:local"),
+            says: "Omnesis needs Full Disk Access to read Messages and Notes"
+        )
+        try await photographAll(
+            "access-all-partial", notes: Gallery.access("readable", to: "notes", source: "notes:local"),
+            messages: Gallery.access("denied", to: "messages", source: "messages:local"),
+            says: "Omnesis can read Notes"
+        )
+    }
+
+    private func photographAll(_ state: String, notes: PortalFixture.Reply, messages: PortalFixture.Reply, says text: String) async throws {
+        let needs: Gallery.Object = ["permissionRequirements": [Gallery.fullDiskAccess]]
+        try await Gallery.photograph(state) {
+            try await Gallery.library(
+                kinds: [Gallery.kind("messages", "Messages", needs), Gallery.kind("notes", "Notes", needs)],
+                sources: [Gallery.source("messages:local"), Gallery.source("notes:local")],
+                ["POST /admin/sources/permissions notes": notes, "POST /admin/sources/permissions messages": messages]
+            )
+        } prepare: { page, library in
+            library.store.presentAccess = true
+            try await page.shows("What Omnesis may read on this Mac, source by source.")
+            try await page.shows(text)
+        }
+    }
+
     /// Notes, which reported that it may not be read, once the person goes to give access.
     private func photographCoach(
         _ state: String, _ access: PortalFixture.Reply, prepare: @MainActor (DesktopGalleryPage) async throws -> Void
