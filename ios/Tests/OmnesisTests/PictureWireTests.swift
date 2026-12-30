@@ -217,7 +217,7 @@ final class PictureWireTests: XCTestCase {
         {"sourceId":"onedrive:f","narrow":true,"state":"done","failed":5,"gone":3,"note":"may-miss-cloud-only"},
         {"sourceId":"odd","state":"levitating"},{"narrow":true}]}
         """])
-        let listed = try await admin(session).olderPictures()
+        let listed = try await admin(session).imageSearchDetail().olderPictures
         XCTAssertEqual(listed, [
             OlderPictures(sourceId: "gmail:a", narrow: true, state: .running, seen: 40, added: 7),
             OlderPictures(sourceId: "imessage:local", narrow: false, state: .offered, note: .wholeSource),
@@ -227,9 +227,9 @@ final class PictureWireTests: XCTestCase {
             OlderPictures(sourceId: "imap:d", narrow: true, state: .offered),
             OlderPictures(sourceId: "onedrive:f", narrow: true, state: .done, failed: 5, gone: 3, note: .mayMissCloudOnly),
         ])
-        let older = try await admin(Session(["/admin/image-search": #"{"state":"ready"}"#])).olderPictures()
+        let older = try await admin(Session(["/admin/image-search": #"{"state":"ready"}"#])).imageSearchDetail().olderPictures
         XCTAssertNil(older)
-        let nothingToFetch = try await admin(Session(["/admin/image-search": #"{"olderPictures":[]}"#])).olderPictures()
+        let nothingToFetch = try await admin(Session(["/admin/image-search": #"{"olderPictures":[]}"#])).imageSearchDetail().olderPictures
         XCTAssertEqual(nothingToFetch, [])
     }
 

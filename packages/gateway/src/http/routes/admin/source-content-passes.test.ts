@@ -164,10 +164,10 @@ function fixture(
   const operator = createDevice(db, { name: "operator", kind: "cli" });
   const adminToken = createToken(db, operator.id, [SCOPE_ADMIN]).token;
   const admin = as(adminToken);
-  const remove = (path: string) =>
+  const remove = (path: string, token = adminToken) =>
     server.request(path, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${token}` },
     });
   const asAlpha = as(tokenOf(alpha.id));
   const asBeta = as(tokenOf(beta.id));
@@ -796,6 +796,32 @@ describe("sources with several hosts", () => {
     expect(listContentPasses(db, id).map(({ streamId, state }) => [streamId, state])).toEqual(
       [f.alpha.id, f.beta.id].sort().map((member) => [member, "offered"]),
     );
+  });
+
+  test("the owner's phone deletes the copies of a source it does not host", async () => {
+    const f = fixture();
+    const id = f.seed(VISITS);
+    await f.sync(f.asAlpha, id);
+    await f.sync(f.asBeta, id);
+    f.keepCopies(id);
+    const phone = createDevice(db, { name: `phone-${randomUUID()}`, kind: "ios" });
+    const own = createToken(db, phone.id, [SCOPE_ADMIN, SCOPE_WRITE_ALL]).token;
+    const query = `?sourceId=${encodeURIComponent(id)}`;
+    expect((await f.remove(`/documents/previews${query}`, own)).status).toBe(403);
+    const push = createToken(db, phone.id, [SCOPE_WRITE_ALL]).token;
+    expect((await f.remove(`/admin/image-search/copies${query}`, push)).status).toBe(403);
+    expect((await f.admin("/admin/image-search")).body.deletesCopies).toBe(true);
+
+    const deleted = await f.remove(`/admin/image-search/copies${query}`, own);
+    expect(deleted.status, await deleted.clone().text()).toBe(200);
+    expect(await deleted.json()).toEqual({ deleted: 2 });
+    expect(previews.count()).toBe(0);
+    expect(f.stored(id)).toHaveLength(2);
+    expect(listContentPasses(db, id).map(({ state }) => state)).toEqual(["offered", "offered"]);
+
+    expect((await f.remove("/admin/image-search/copies", own)).status).toBe(400);
+    setLabFlag(db, "imageUnderstanding", false);
+    expect((await f.remove(`/admin/image-search/copies${query}`, own)).status).toBe(404);
   });
 
   test("one host that cannot read it alone makes the whole request a whole read", async () => {

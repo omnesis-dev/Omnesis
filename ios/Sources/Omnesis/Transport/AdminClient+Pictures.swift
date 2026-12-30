@@ -46,13 +46,6 @@ extension AdminClient {
         _ = try await dispatch(method: "PATCH", path: "/admin/config", body: encoder.encode(body))
     }
 
-    /// The sources with pictures from before small copies were kept, from
-    /// GET `/admin/image-search`. Nil from a gateway that predates the list.
-    public func olderPictures() async throws -> [OlderPictures]? {
-        let (data, _) = try await dispatch(method: "GET", path: "/admin/image-search", body: nil)
-        return try decodeOrThrow(OlderPicturesReply.self, from: data).sources
-    }
-
     /// POST `/admin/sources/:id/resync` for one kind of content, always in
     /// place. A gateway that does not list the content would drop the field
     /// and read everything, and one that predates modes would delete first, so
@@ -97,17 +90,4 @@ extension AdminClient {
 private struct DescriberChoice: Encodable {
     let assignments: [String: String]
     let imageCaptions: [String: Bool]
-}
-
-private struct OlderPicturesReply: Decodable {
-    let sources: [OlderPictures]?
-
-    private enum CodingKeys: String, CodingKey { case olderPictures }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        sources = values.contains(.olderPictures)
-            ? values.readableList(OlderPictures.self, .olderPictures)
-            : nil
-    }
 }

@@ -447,4 +447,35 @@ extension PreviewSnapshotTests {
             )
         }
     }
+
+    func testImageSearchCopies() throws {
+        let overview = ModelsPreviewData.overview()
+        let imageSearch = try XCTUnwrap(overview.capabilities.first { $0.role == ImageSearchProgressRows.role })
+        let failed = PictureWorkPreview.searching(
+            failures: ["whatsapp:example": "The gateway could not be reached."],
+            readingAgainFailure: "The gateway could not be reached."
+        )
+        for (status, work, name) in [
+            (PhotoCopiesPreview.noModel, PictureWorkPreview.searching(), "steps"),
+            (PhotoCopiesPreview.indexing, PictureWorkPreview.searching(), "copies"),
+            (PhotoCopiesPreview.remote, failed, "failed"),
+        ] {
+            snapshot(
+                ModelPickerSheet(
+                    cap: imageSearch,
+                    overview: overview,
+                    imageSearch: status,
+                    pictureWork: work,
+                    currentlyConfigured: status.state != .off
+                )
+                .environment(AppStore.preview(
+                    statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding,
+                    sourceLabelByType: ["gmail": "Gmail", "whatsapp": "WhatsApp"]
+                )),
+                name: "picture-search-page-\(name)",
+                size: CGSize(width: 393, height: 1700),
+                ignoresSafeArea: true
+            )
+        }
+    }
 }

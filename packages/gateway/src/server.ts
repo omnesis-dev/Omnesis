@@ -2376,8 +2376,12 @@ export function createServer(
   // Before the document core, whose `/documents/:id` would take `/documents/previews`.
   mountDocumentPreviewRoutes(app, previewService);
   if (opts?.imageSearch) {
-    mountImageSearchRoutes(app, opts.imageSearch, imageUnderstanding, () =>
-      sourceService.olderPictures(),
+    mountImageSearchRoutes(
+      app,
+      opts.imageSearch,
+      imageUnderstanding,
+      () => sourceService.olderPictures(),
+      previewService,
     );
   }
   if (opts?.imageCaptions) {

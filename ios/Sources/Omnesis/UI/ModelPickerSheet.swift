@@ -144,9 +144,9 @@ struct ModelPickerSheet: View {
                 Section { Text(cap.localizedDescription).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
-                if PictureModelSections.shows(role: cap.role, imageSearch: imageSearch, descriptions: describing) {
+                if PictureModelSections.shows(role: cap.role, imageSearch: searching, descriptions: describing) {
                     PictureModelSections(
-                        role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork, pending: pending
+                        role: cap.role, imageSearch: searching, descriptions: imageDescriptions, work: pictureWork, pending: pending
                     )
                 } else if let pending, pending.headline != nil {
                     Section { ModelPendingRows(pending: pending) }.groupedRows()
@@ -154,6 +154,7 @@ struct ModelPickerSheet: View {
                 recentlyUsed
                 providers
                 clear
+                if cap.role == ImageSearchProgressRows.role, let pictureWork { PictureCopiesSection(work: pictureWork) }
                 olderPictures
             }
             .groupedPage()
@@ -231,6 +232,11 @@ struct ModelPickerSheet: View {
             path = []
             onPickDescriber(option, true)
         }
+    }
+
+    /// What was read for this page is newer than what the list was given.
+    private var searching: ImageSearchStatus? {
+        imageSearch.map { pictureWork?.search ?? $0 }
     }
 
     private var describing: ImageCaptionsStatus? {
@@ -393,7 +399,7 @@ struct ModelPickerSheet: View {
     private var olderPictures: some View {
         if let work = pictureWork, let older = work.older,
            PictureModelSections.offersOlderPictures(role: cap.role, descriptions: describing) {
-            OlderPicturesSection(older: older, work: work, imageSearch: imageSearch)
+            OlderPicturesSection(older: older, work: work, imageSearch: searching)
         }
     }
 }
