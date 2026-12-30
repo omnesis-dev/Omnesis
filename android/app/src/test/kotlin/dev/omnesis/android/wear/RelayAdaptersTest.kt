@@ -14,6 +14,7 @@ import dev.omnesis.android.notes.NotesRepository
 import dev.omnesis.android.notes.PendingNotesStore
 import dev.omnesis.android.notes.VoiceNoteFiles
 import dev.omnesis.android.notifications.FcmPushManager
+import dev.omnesis.android.testing.UNREACHABLE_GATEWAY_URL
 import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
@@ -178,7 +179,7 @@ class RepositoryWatchNoteSaverTest {
 
     @Test
     fun an_unreachable_gateway_queues_the_note_on_the_phone() = runTest {
-        server.shutdown()
+        baseUrl = UNREACHABLE_GATEWAY_URL
         assertEquals(NoteOutcome.QUEUED_ON_PHONE, saver().save("Buy oat milk", CAPTURE_TIME, ref, audio = null, locale = null, ownerKey = "test-owner"))
     }
 
