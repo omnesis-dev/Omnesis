@@ -91,7 +91,6 @@ struct DesktopPreparingStep: View {
                     }
                     ProgressView(value: Double(min(downloaded, total)), total: Double(total))
                         .accessibilityLabel("Downloading search")
-                        .accessibilityIdentifier("preparing-search-download")
                 } else {
                     DesktopActivityIndicator("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
