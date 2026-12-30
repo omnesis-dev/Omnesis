@@ -133,10 +133,6 @@
       "controls": ["document-inspector"]
     },
     {
-      "reason": "The page scrolls by itself, so a long search error needs no scroll area of its own.",
-      "controls": ["library-search-error-scroll"]
-    },
-    {
       "reason": "The list loads more by itself; the button appears only to try again after a failure, under a name built by listEnd.",
       "controls": ["merge-candidates-more"]
     },

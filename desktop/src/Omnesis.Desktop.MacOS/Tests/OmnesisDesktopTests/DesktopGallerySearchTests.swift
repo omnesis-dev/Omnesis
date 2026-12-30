@@ -73,8 +73,29 @@ enum DesktopGallerySearchAnswers {
         ),
     ]
 
+    /// Distinct results, so many that they do not fit in the window.
+    static func many(_ count: Int) -> [String] {
+        let subjects = ["travel", "equipment", "training", "events", "office", "studio"]
+        return (0 ..< count).map { index in
+            let note = index.isMultiple(of: 3)
+            return hit(
+                "doc-many-\(index)", note ? "notes:local" : "mail:maya", note ? "note" : "email",
+                "Budget for \(subjects[index % 6]), \(2026 - index / 6)", "The budget for \(subjects[index % 6]) stays within the plan.",
+                author: note ? nil : "David Lin", day: "\(2026 - index / 6)-10-0\(index % 6 + 1)"
+            )
+        }
+    }
+
     static func results(_ hits: [String], extra: String = "") -> PortalFixture.Reply {
         .json(#"{"results":[\#(hits.joined(separator: ","))],"timing":{"totalMs":187}\#(extra)}"#)
+    }
+
+    /// What the library adds to an answer about the owner while it does not know who that is.
+    static let meUnknown = #","notices":[{"filter":"person","level":"error","token":"from:me","message":"No person is marked as you."}]"#
+
+    /// How search stands, as `GET /search/readiness` says it.
+    static func readiness(_ indexer: String) -> PortalFixture.Reply {
+        .json(#"{"indexer":\#(indexer)}"#)
     }
 
     /// What the library says about how it searched.
@@ -171,17 +192,9 @@ final class DesktopGallerySearchTests: XCTestCase {
             try await page.shows("Remove Mail")
             try await page.shows("2 results")
         }
-        let subjects = ["travel", "equipment", "training", "events", "office", "studio"]
-        let many = (0 ..< 30).map { index in
-            Answers.hit(
-                "doc-many-\(index)", index.isMultiple(of: 3) ? "notes:local" : "mail:maya", index.isMultiple(of: 3) ? "note" : "email",
-                "Budget for \(subjects[index % 6]), \(2026 - index / 6)", "The budget for \(subjects[index % 6]) stays within the plan.",
-                author: index.isMultiple(of: 3) ? nil : "David Lin", day: "\(2026 - index / 6)-10-0\(index % 6 + 1)"
-            )
-        }
-        try await photograph("results-many", ["POST /search": Answers.results(many)]) { page in
+        try await photograph("results-many", ["POST /search": Answers.results(Answers.many(30))]) { page in
             try await search("budget", on: page)
-            try await page.shows("30 results")
+            try await page.shows("First 30 results")
         }
     }
 
@@ -243,6 +256,11 @@ final class DesktopGallerySearchTests: XCTestCase {
             try await page.press(titled: "Done")
             try await page.shows("Search every source")
         }
+        try await photograph("search-me-unknown", ["POST /search": Answers.results([], extra: Answers.meUnknown)]) { page in
+            try await search("from:me", on: page)
+            try await page.shows("Omnesis doesn’t know which person is you yet. Tell it in People.")
+            try await page.shows(id: "search-guide-toggle")
+        }
     }
 
     func testAFailedSearch() async throws {
@@ -265,5 +283,98 @@ final class DesktopGallerySearchTests: XCTestCase {
                 try await page.shows("187ms")
             }
         }
+    }
+}
+
+/// Pictures of the whole window while search finds less than it could, and at the end of a long list of results.
+@MainActor
+final class DesktopGallerySearchLimitsTests: XCTestCase {
+    private typealias Answers = DesktopGallerySearchAnswers
+
+    /// Searches with the library at hand, so a test can change what it answers.
+    private func photograph(
+        _ name: String, _ extra: DesktopGalleryLibrary.Answers,
+        prepare: @MainActor (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void
+    ) async throws {
+        var library: DesktopGalleryLibrary?
+        try await DesktopGallery.photograph("gallery-library-" + name) {
+            let opened = try await DesktopGalleryLibrary(extra)
+            library = opened
+            return opened.at(.search)
+        } prepare: { page in
+            try await page.shows(id: "library-search-input")
+            try await prepare(page, XCTUnwrap(library))
+        }
+    }
+
+    func testSearchStillStarting() async throws {
+        try await photograph("search-starting", [
+            "GET /search/readiness": Answers.readiness(#"{"status":"loading-model","stage":"loading-model","progress":0.4}"#),
+        ]) { page, _ in
+            try await page.shows("Search is still starting")
+            try await page.shows("For now it only finds items that contain your exact words.")
+        }
+        // Without progress there is no bar, and results show under the card.
+        try await photograph("search-starting-results", [
+            "GET /search/readiness": Answers.readiness(#"{"status":"spawning"}"#),
+            "POST /search": Answers.results(Answers.hits),
+        ]) { page, _ in
+            try await page.shows("Search is still starting")
+            try await page.type("budget", into: "library-search-input")
+            try await page.press("library-search-submit")
+            try await page.shows("5 results")
+        }
+    }
+
+    func testSearchFindsExactWordsOnly() async throws {
+        let reason = "No embedding model is assigned"
+        try await photograph("search-exact-words", [
+            "GET /search/readiness": Answers.readiness(#"{"status":"disabled","reason":"\#(reason)","keywordIndexingActive":true}"#),
+        ]) { page, _ in
+            try await page.shows("Choose a search model to also find items by meaning.")
+            try await page.shows(id: "search-choose-model")
+        }
+        try await photograph("search-exact-words-failed", [
+            "GET /search/readiness": Answers.readiness(#"{"status":"failed","reason":"The model file could not be read"}"#),
+        ]) { page, _ in
+            try await page.shows("Finding items by meaning could not start.")
+            try await page.press(titled: "Technical details")
+            try await page.shows("The model file could not be read")
+        }
+    }
+
+    func testMoreResults() async throws {
+        let first = ["POST /search": Answers.results(Answers.many(30))]
+        try await photograph("results-end", first) { page, _ in
+            try await searchForBudget(page)
+            try await page.shows("First 30 results")
+            try await page.shows("Load More Results")
+        }
+        try await photograph("results-more-failed", first) { page, library in
+            try await searchForBudget(page)
+            library.answer("POST /search", .status(500, #"{"error":"unavailable"}"#))
+            // Scrolling to the end asks for more.
+            try await page.reveal(text: "Load More Results")
+            try await page.shows("More results could not be loaded.")
+            try await page.reveal(text: "More results could not be loaded.")
+            try await page.shows(id: "search-document-doc-many-29")
+        }
+        try await photograph("results-more", first) { page, library in
+            try await searchForBudget(page)
+            library.answer("POST /search", .status(500, #"{"error":"unavailable"}"#))
+            try await page.reveal(text: "Load More Results")
+            try await page.shows(id: "search-more-retry")
+            library.answer("POST /search", Answers.results(Answers.many(35).reversed()))
+            try await page.press("search-more-retry")
+            try await page.shows("35 results")
+            try await page.hides("Load More Results")
+            try await page.reveal("search-document-doc-many-30")
+        }
+    }
+
+    private func searchForBudget(_ page: DesktopGalleryPage) async throws {
+        try await page.type("budget", into: "library-search-input")
+        try await page.press("library-search-submit")
+        try await page.shows(id: "search-document-doc-many-0")
     }
 }

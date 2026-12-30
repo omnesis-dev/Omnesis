@@ -44,7 +44,9 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
         let (data, response) = try await session.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return path == "fixture-context-status" ? try XCTUnwrap(body["requests"] as? [[String: Any]]) : []
+        guard path == "fixture-context-status" else { return [] }
+        // The page also asks how search stands, by itself.
+        return try XCTUnwrap(body["requests"] as? [[String: Any]]).filter { $0["path"] as? String != "/search/readiness" }
     }
 
     private func assertFits(
