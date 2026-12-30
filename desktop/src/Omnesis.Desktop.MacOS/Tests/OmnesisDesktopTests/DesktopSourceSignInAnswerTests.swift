@@ -94,6 +94,10 @@ final class DesktopSourceSignInAnswerTests: XCTestCase {
             let (flow, library) = try signIn(mismatch, account: "maya@example.com", kind: ["credentials": key])
             defer { library.cleanup() }
             await flow.begin()
+            if flow.needsCredentials {
+                flow.credentials["token"] = "invented"
+                await flow.continueCredentials()
+            }
             try await wait("the end", flow) { flow.error != nil }
             XCTAssertEqual(flow.error, "Sign in to the account being renewed.")
             XCTAssertEqual(flow.canRetryAuthentication, !perAccount)
@@ -121,6 +125,7 @@ final class DesktopSourceSignInAnswerTests: XCTestCase {
         let mail = Gallery.mail(kind)
         let source = Gallery.source("mail:maya", account: "maya@example.com")
         let answers: Gallery.Answers = [
+            "GET /admin/devices": Gallery.reply(["items": [Gallery.device("local")]]),
             "GET /admin/sources/descriptors": Gallery.reply(["deviceId": "local", "items": [mail]]),
             "GET /admin/sources": Gallery.listed(account == nil ? [] : [source]),
             "GET /admin/credentials": .json(#"{"items":[{"fileKey":"example","configured":true}]}"#),

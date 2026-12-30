@@ -465,6 +465,8 @@ final class DesktopSourcesPageTests: XCTestCase {
             for group in ["On your computer", "Online accounts", "Apps and devices", "Experimental"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(group, in: hosting))
             }
+            try DesktopAccessibilityDriver.press("add-source-devices", in: hosting)
+            XCTAssertEqual(store.destination, .devices, "What this library has no device for begins with connecting one")
         }
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAddSourceFilteredFixture() }.environment(store),

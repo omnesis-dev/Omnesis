@@ -527,7 +527,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/admin/sources/validate-param")
             let body = try Self.body(request)
             XCTAssertEqual(body["deviceId"] as? String, "other")
-            XCTAssertEqual(body["value"] as? String, "/tmp/Remote, notes\n/tmp/Reports")
+            let values = ["folders": "/tmp/Remote, notes\n/tmp/Reports", "tags": "Blue\nGreen"]
+            XCTAssertEqual(body["value"] as? String, try values[XCTUnwrap(body["paramName"] as? String)])
             return #"{"valid":false,"error":"Fixture stopped after validation"}"#
         }
         defer { fixture.close() }
@@ -538,7 +539,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertEqual(flow.params["tags"], "Blue\nGreen")
         flow.params["folders"] = "/tmp/Remote, notes\n/tmp/Reports"
         await flow.begin()
-        XCTAssertEqual(fixture.script.operationRequests.count, 1)
+        XCTAssertEqual(Set(flow.fieldProblems.keys), ["folders", "tags"], "Every value is checked, not only up to the first refused one")
         flow.selectHost("local")
         XCTAssertEqual(flow.params["folders"], "/tmp/Local")
     }
@@ -583,10 +584,11 @@ final class DesktopSourceSetupTests: XCTestCase {
         question.answer = ["region": "north"]
         try await renderSource(question, name: "source-auth-question") { root in
             let asked = ["Server", "Region", "Account"]
-            let labels = try DesktopAccessibilityDriver.elements(in: root).compactMap { $0.accessibilityLabel() }.filter(asked.contains)
-            var order: [String] = []
-            for label in labels where !order.contains(label) { order.append(label) }
-            XCTAssertEqual(order, asked, "The fields stand in the order the source declares them")
+            let elements = try DesktopAccessibilityDriver.elements(in: root)
+            let heights = try asked.map { label in
+                try XCTUnwrap(elements.first { $0.accessibilityLabel() == label }?.accessibilityFrame().midY, label)
+            }
+            XCTAssertEqual(heights, heights.sorted(by: >), "The fields stand in the order the source declares them")
         }
         XCTAssertTrue(fixture.script.operationRequests.isEmpty)
     }
