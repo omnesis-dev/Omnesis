@@ -84,6 +84,21 @@ final class DesktopScopedDescriptorTests: XCTestCase {
         XCTAssertNil(flow.error)
     }
 
+    func testARefusedValueCanBePutRightWithoutOpeningThePageAgain() async throws {
+        let fixture = try settingsFixture { request in
+            XCTAssertNotEqual(request.httpMethod, "PATCH", "A refused value is never saved")
+            return request.url?.path == "/admin/sources/validate-param" ? #"{"valid":false,"error":"That folder doesn’t exist."}"# : nil
+        }
+        defer { fixture.close() }
+        let flow = try settingsFlow(fixture)
+        await flow.load()
+        flow.localValues["selectedPath"] = "/nowhere"
+        await flow.saveLocal()
+        XCTAssertEqual(flow.error, "That folder doesn’t exist.")
+        XCTAssertEqual(flow.localValues["selectedPath"], "/nowhere")
+        XCTAssertTrue(flow.canEditSelectedHost)
+    }
+
     func testFailedScopedRefreshRetainsDraftButDisablesEditingAndNeverUsesFleetMetadata() async throws {
         var unavailable = false
         let fixture = try settingsFixture { request in

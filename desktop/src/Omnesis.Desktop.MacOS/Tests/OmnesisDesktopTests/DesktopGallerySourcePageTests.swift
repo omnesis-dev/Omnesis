@@ -38,7 +38,8 @@ final class DesktopGallerySourcePageTests: XCTestCase {
 
     func testTheFieldsOfASourcesPage() async throws {
         try await photograph(
-            "page-fields", Gallery.deepSource(), [Gallery.report("notes:local", ago: 3600)], kind: Gallery.deepNotes(), Self.settings
+            "page-fields", Gallery.deepSource(), [Gallery.report("notes:local", ago: 3600)],
+            kind: Gallery.deepNotes(), Self.settings, items: 412
         ) { page in
             try await page.shows(id: "source-setting-input-syncInterval")
             try await page.shows("/Users/maya/Notes", in: "source-param-folder")
@@ -49,7 +50,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
     func testAPausedSourceWithItsLastResults() async throws {
         try await photograph(
             "page-paused-results", Gallery.deepSource(["enabled": false]), [Gallery.report("notes:local", ago: 7200)],
-            kind: Gallery.deepNotes(), Self.settings
+            kind: Gallery.deepNotes(), Self.settings, items: 412
         ) { page in
             try await page.shows("Notes is paused")
             try await page.shows(id: "source-setting-input-syncInterval")
@@ -144,14 +145,15 @@ final class DesktopGallerySourcePageTests: XCTestCase {
 
     /// Notes' own page, which this Mac and Studio could both collect.
     private func photograph(
-        _ state: String, _ source: Gallery.Object, _ reports: [Gallery.Object], kind: Gallery.Object? = nil, _ extra: Gallery.Answers = [:],
+        _ state: String, _ source: Gallery.Object, _ reports: [Gallery.Object], kind: Gallery.Object? = nil,
+        _ extra: Gallery.Answers = [:], items: Int? = nil,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         let members = source["members"] as? [String] ?? []
         try await Gallery.photograph(state) {
             try await Gallery.library(
                 kinds: [kind ?? Gallery.kind("notes", "Notes", on: ["local", "studio"].filter(members.contains))],
-                sources: [source], reports: reports,
+                sources: [source], reports: reports, items: items.map { ["notes:local": $0] } ?? [:],
                 devices: Self.both + (members.contains("pocket") ? [Gallery.device("pocket", "Pocket", kind: "ios")] : []), extra
             )
         } prepare: { page, library in

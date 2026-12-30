@@ -49,6 +49,8 @@ struct DesktopSourceSettingsEditorView: View {
                 Label(SourceSettingsCopy.loadFailed(error), systemImage: "exclamationmark.triangle")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
                     .accessibilityIdentifier("source-settings-omnesis-error")
+                Button("Try again") { Task { await editor.load() } }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-omnesis-retry")
             }
         }
     }

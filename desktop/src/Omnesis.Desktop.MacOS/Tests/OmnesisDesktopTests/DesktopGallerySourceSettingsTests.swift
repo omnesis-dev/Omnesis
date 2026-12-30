@@ -51,6 +51,7 @@ final class DesktopGallerySourceSettingsTests: XCTestCase {
             try await page.type("/nowhere", into: "source-param-folder")
             try await page.press("source-settings-save-local")
             try await page.shows("That folder doesn’t exist.")
+            try await page.waits(for: "the form to be ready again") { try page.enabled("source-settings-save-local") }
             try await page.reveal("source-param-folder")
         }
     }
@@ -61,7 +62,7 @@ final class DesktopGallerySourceSettingsTests: XCTestCase {
             "advanced": true, "unit": "bytes", "integer": true, "min": 1, "change": "resync", "default": 26_214_400,
         ]
         let account: Gallery.Object = [
-            "name": "account", "kind": "string", "label": "Account", "owner": "omnesis", "readOnly": "fixed",
+            "name": "account", "kind": "string", "label": "Account", "owner": "omnesis", "readOnly": "fixed", "change": "fixed",
         ]
         let view = Gallery.omnesisSettings([Gallery.syncEvery, account, largest], [
             "syncInterval": ("12h", "default"), "account": ("Personal", "source"), "attachmentMaxSizeBytes": (26_214_400, "default"),
@@ -75,7 +76,7 @@ final class DesktopGallerySourceSettingsTests: XCTestCase {
 
     func testSettingsThatCannotBeRead() async throws {
         try await photograph("settings-unreadable", ["GET " + Self.settings: .status(500, #"{"error":"unavailable"}"#)]) { page in
-            try await page.reveal("source-settings-omnesis-error")
+            try await page.reveal("source-settings-omnesis-retry")
         }
     }
 
