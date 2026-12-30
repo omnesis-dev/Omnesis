@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
@@ -55,6 +55,100 @@ $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.
     },
   );
   return result.stdout.trim();
+}
+/** Runs one diskpart script without blocking the event loop; logs when each output line arrived. */
+async function diskpartTimed(
+  label: string,
+  script: string,
+  lines: string[],
+): Promise<{ status: number | null; stdout: string; ms: number }> {
+  writeFileSync(script, lines.join("\r\n"));
+  const started = performance.now();
+  const child = spawn("diskpart", ["/s", script], { windowsHide: true });
+  let stdout = "";
+  const marks: string[] = [];
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+    for (const line of chunk
+      .split(/\r?\n/)
+      .filter((l) => /DiskPart|Virtual|percent|error/i.test(l)))
+      marks.push(`${Math.round(performance.now() - started)}ms ${line.trim().slice(0, 60)}`);
+  });
+  const status = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => child.kill(), 120_000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+  const ms = Math.round(performance.now() - started);
+  console.error(`[vhd-timing] ${label}: ${ms}ms status=${status}\n  ${marks.join("\n  ")}`);
+  return { status, stdout, ms };
+}
+
+async function driveLifecycle(run: string): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
+    disk = join(folder, "disk.vhdx"),
+    mount = join(folder, "disk.txt");
+  const t0 = performance.now();
+  const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
+  const made = await diskpartTimed(`${run} setup`, mount, [
+    `create vdisk file="${disk}" maximum=64 type=expandable`,
+    `select vdisk file="${disk}"`,
+    "attach vdisk",
+    "create partition primary",
+    "format fs=ntfs quick",
+    `assign letter=${letter}`,
+  ]);
+  const tSetup = performance.now();
+  try {
+    expect(made.status, made.stdout).toBe(0);
+    const top = `${letter}:\\`,
+      library = join(top, "library"),
+      directory = join(library, "data");
+    execFileSync(
+      join(process.env.SystemRoot!, "System32", "icacls.exe"),
+      [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
+      { windowsHide: true, timeout: 10_000 },
+    );
+    prepareWindowsPrivateStorageDirectorySync(library);
+    prepareWindowsPrivateStorageDirectorySync(directory);
+    expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
+    mkdirSync(join(top, "shared"));
+    expect(() =>
+      prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
+    ).toThrow();
+  } finally {
+    const tBody = performance.now();
+    await diskpartTimed(`${run} remove letter`, mount, [
+      `select volume ${letter}`,
+      `remove letter=${letter} dismount`,
+    ]);
+    await diskpartTimed(`${run} detach`, mount, [
+      `select vdisk file="${disk}"`,
+      "detach vdisk noerr",
+    ]);
+    const tDetach = performance.now();
+    let attempts = 0;
+    let freed = false;
+    while (performance.now() - tDetach < 60_000) {
+      attempts++;
+      try {
+        rmSync(folder, { recursive: true });
+        freed = true;
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    const tEnd = performance.now();
+    console.error(
+      `[vhd-timing] ${run} summary: setup=${Math.round(tSetup - t0)} body=${Math.round(tBody - tSetup)} ` +
+        `release=${Math.round(tDetach - tBody)} free=${Math.round(tEnd - tDetach)} (${attempts} tries, freed=${freed}) ` +
+        `total=${Math.round(tEnd - t0)}`,
+    );
+  }
 }
 describe.runIf(process.platform === "win32")("private Windows storage directories", () => {
   beforeEach(() => {
@@ -103,63 +197,10 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(readdirSync(directory)).toEqual([]);
   });
   it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
-    // Apart from the other files: Windows can hold on to a disk for longer than a test may take.
-    const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
-      disk = join(folder, "disk.vhdx"),
-      mount = join(folder, "disk.txt");
-    /** What diskpart says went wrong, if anything did. */
-    const diskpart = (...lines: string[]): string | undefined => {
-      writeFileSync(mount, lines.join("\r\n"));
-      const { status, stdout } = spawnSync("diskpart", ["/s", mount], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 60_000,
-      });
-      return status === 0 ? undefined : `diskpart ended with ${status}: ${stdout}`;
-    };
-    const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
-    const attached = diskpart(
-      `create vdisk file="${disk}" maximum=64 type=expandable`,
-      `select vdisk file="${disk}"`,
-      "attach vdisk",
-      "create partition primary",
-      "format fs=ntfs quick",
-      `assign letter=${letter}`,
-    );
-    try {
-      expect(attached).toBeUndefined();
-      const top = `${letter}:\\`,
-        library = join(top, "library"),
-        directory = join(library, "data");
-      // Windows 11 lets every account modify a new drive; Windows Server does not.
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "icacls.exe"),
-        [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
-        { windowsHide: true, timeout: 10_000 },
-      );
-      // Only a folder inside the library counts as private: anyone may add to the top of the drive.
-      prepareWindowsPrivateStorageDirectorySync(library);
-      prepareWindowsPrivateStorageDirectorySync(directory);
-      expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
-      mkdirSync(join(top, "shared"));
-      expect(() =>
-        prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
-      ).toThrow();
-    } finally {
-      // Windows looks at a new volume by itself and may hold it. An attempt it refuses can still take
-      // effect, so what counts is that the file is free. A disk it never lets go of stays in the
-      // temporary folder: that says nothing about the storage directory.
-      await vi
-        .waitFor(
-          () => {
-            diskpart(`select volume ${letter}`, `remove letter=${letter} dismount`);
-            diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
-            rmSync(folder, { recursive: true });
-          },
-          { timeout: 20_000, interval: 1_000 },
-        )
-        .catch(() => {});
-    }
+    await driveLifecycle("test");
+  });
+  it("MEASUREMENT ONLY: repeats the virtual disk lifecycle", { timeout: 900_000 }, async () => {
+    for (let round = 1; round <= 6; round++) await driveLifecycle(`round ${round}`);
   });
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),
