@@ -84,6 +84,17 @@ the original statement revision, even if the page temporarily dropped the claim.
 Brain enabled, unconsidered changes can enter intake again. Suggestions can
 be incomplete until the Brain processes the local queue.
 
+Desktop restore also keeps a copied task or note from bypassing its
+pending correction. For matching, readable owners it reconstructs the
+checks that hold an out-of-date knowledge record and its dependent facts
+for review. A lost citation can already require review before the first
+record exists. Restoring that check keeps it out of morning suggestions.
+Deletion requests, transaction guards and queue history are never replayed.
+A restore cannot recover a pending change that a previous restore already
+discarded. A receiving library with a recognized earlier schema needs an
+upgrade first. A backup missing a column its own migrations say it added
+fails the schema check, including during preview.
+
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
 limit. The tool uses the same clock as the owner’s prompt, including on a new
@@ -290,6 +301,12 @@ For a claim with alternative sources, listing a possible correction among
 the alternatives cannot resolve a challenge. Its exact revision has to
 participate in the proof or receive an explicit assessment. Dropping the
 witness from the proof reopens the check even if the text stays the same.
+Within one authorized database read, the ordinary and question-specific
+views can reuse the same page rows, claim lists, dependency lists and
+source pointers. Each still has its own traversal limits, time checks and
+decision about what the agent can cite. The next fetch starts again. No
+original body or decision survives in a shared cache.
+
 The gateway retains proof digests for up to 16 focused claims per page and
 64 per turn. It rechecks them together at citation time, even after an
 ordinary reread. Before returning owner citations, the gateway checks the
@@ -880,7 +897,16 @@ alone cannot prove that a hint is obsolete. A reader examines up to 128 keys
 at a time. The writer rechecks up to 16 proposals and removes a discovery
 target only when its last hint goes away. This leaves reviewed decisions,
 coverage and outstanding reviews intact. The scan starts at startup and
-focuses on subsequent source edits as it catches up.
+focuses on subsequent source edits as it catches up. It keeps the edited
+IDs through all batches of one pass. Edits arriving during that pass get
+the next one, even behind the cursor. A change in excluded sources or
+more than 128 distinct queued IDs requests a full pass.
+
+Saving a possible match checks the original's exact generation and the
+target's identity, revision, visibility and withdrawal. It does not load
+the target's Markdown or recheck every source the page cites. A stale page
+can need a repair. A candidate grants no evidence authority. Reviews and
+actual reads still check the underlying support.
 
 For each of the reply, containment and thread links, the router inspects
 up to 12 recent links per direction before checking the other document.

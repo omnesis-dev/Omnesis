@@ -28,7 +28,7 @@ import {
 import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
 import { scheduleKnowledgeChange, type MaintenanceArc, type MaintenanceTier } from "./planner.js";
 import { knowledgeSourceGeneration } from "./source-revision.js";
-import type { DiscoveryRouteKey } from "./route-retention.js";
+import { ROUTE_READ_LIMIT, type DiscoveryRouteKey } from "./route-retention.js";
 import type { KnowledgeChange } from "./types.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
 /** Bounded writer ops one tick spends withdrawing excluded work; the rest waits a tick. */
@@ -90,7 +90,9 @@ interface IntakeContext {
 /** Incremental interpretation and operator-authorized historical admission share durable work. */
 export class KnowledgeIntake {
   private readonly exhausted = new ExhaustedSources();
-  private routeAfter: DiscoveryRouteKey | null = null;
+  private routePage?: { after: DiscoveryRouteKey; edited: string[] | undefined };
+  // Undefined requests a full pass. An empty set means the reader can rest.
+  private nextRouteEdits?: Set<string>;
   private routeScope?: string;
   constructor(private readonly context: IntakeContext) {}
   /** Latest page any initial inventory of the source recorded; 0 without one. */
@@ -116,39 +118,50 @@ export class KnowledgeIntake {
     }
   }
 
-  /** A pass at startup and on exclusion changes, otherwise just the edits.
-   * An edit behind the cursor requests another pass without restarting this
-   * one. Keep no document identifiers in durable checkpoints. */
+  /** Freeze the edited IDs for each pass. Later edits may sort behind its
+   * cursor, so collect them separately without restarting the current pass.
+   * Startup, a change of exclusions or overflow requests a full pass. */
   private async retireRoutes(changes: readonly KnowledgeChange[]): Promise<void> {
     const { deps } = this.context;
     const scope = JSON.stringify(deps.getSettings().excludedSources);
-    const edited = changes.filter(
-      (change) =>
-        (change.kind === "source_changed" || change.kind === "source_evidence_changed") &&
-        (knowledgeSourceGeneration(change.revision) ?? 0) > 0,
-    );
-    const focused = !this.routeAfter && this.routeScope === scope;
-    if (focused && !edited.length) return;
-    if (this.routeAfter && edited.length) this.routeScope = undefined;
-    const reads = knowledgeSelectionReads(deps);
-    const page = focused
-      ? await reads.knowledgeSupersededRoutes(
-          null,
-          edited.map((change) => change.entityId),
+    if (this.routeScope !== scope) this.nextRouteEdits = undefined;
+    if (this.nextRouteEdits) {
+      for (const change of changes) {
+        if (
+          (change.kind === "source_changed" || change.kind === "source_evidence_changed") &&
+          (knowledgeSourceGeneration(change.revision) ?? 0) > 0
         )
-      : await reads.knowledgeSupersededRoutes(this.routeAfter);
+          this.nextRouteEdits.add(change.entityId);
+        if (this.nextRouteEdits.size > ROUTE_READ_LIMIT) {
+          this.nextRouteEdits = undefined;
+          break;
+        }
+      }
+    }
+    if (!this.routePage && this.nextRouteEdits?.size === 0) return;
+    const after = this.routePage?.after ?? null;
+    const edited = this.routePage
+      ? this.routePage.edited
+      : this.nextRouteEdits && [...this.nextRouteEdits];
+    const reads = knowledgeSelectionReads(deps);
+    const page = edited
+      ? await reads.knowledgeSupersededRoutes(after, edited)
+      : await reads.knowledgeSupersededRoutes(after);
     const excluded = deps.getSettings().excludedSources;
     if (
       page.keys.length &&
       (await deps.writeGate["knowledge.discardSupersededRoutes"](page.keys, excluded)) === null
     ) {
-      this.routeAfter = null;
-      this.routeScope = undefined;
+      this.routePage = undefined;
+      this.nextRouteEdits = undefined;
       return;
     }
-    if (!this.routeAfter) this.routeScope = scope;
-    if (this.routeScope !== JSON.stringify(excluded)) this.routeScope = undefined;
-    this.routeAfter = page.after;
+    if (!this.routePage) {
+      this.nextRouteEdits = new Set();
+      this.routeScope = scope;
+    }
+    if (scope !== JSON.stringify(excluded)) this.nextRouteEdits = undefined;
+    this.routePage = page.after ? { after: page.after, edited } : undefined;
   }
 
   /**

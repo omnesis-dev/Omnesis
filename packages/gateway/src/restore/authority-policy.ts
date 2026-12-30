@@ -110,6 +110,7 @@ const groups: Record<
     "knowledge_organization_cohorts",
     "knowledge_organization_members",
     "knowledge_organization_targets",
+    // Restore rebuilds pending edits and source reviews only for surviving owners.
     "knowledge_owner_changes",
     "knowledge_owner_retire_guard",
     "knowledge_owner_withdraw_guard",

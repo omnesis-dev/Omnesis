@@ -6,6 +6,7 @@ import { knowledgeLookup } from "./read-lookups.js";
 import { proofPolicyCurrentSql } from "./proof-policy.js";
 import {
   KnowledgeReferenceReader,
+  type KnowledgeProofInputs,
   selectedReferenceAuthority,
   proofDeadline,
 } from "./reference-reader.js";
@@ -32,8 +33,9 @@ export function readFocusedKnowledgeSupport(
   capturedRefs: readonly string[],
   now?: number,
   rechecks?: ProofRechecks,
+  inputs?: KnowledgeProofInputs,
 ) {
-  return focusedSupport(db, nodeId, capturedRefs, "deliver", now, rechecks);
+  return focusedSupport(db, nodeId, capturedRefs, "deliver", now, rechecks, inputs);
 }
 
 /** A turn can receive several independently bounded focused reads. Recheck
@@ -54,11 +56,12 @@ function focusedSupport(
   purpose: "deliver" | "revalidate",
   now?: number,
   rechecks?: ProofRechecks,
+  inputs?: KnowledgeProofInputs,
 ) {
   const result = qualifiedSupport(
     db,
     nodeId,
-    { capturedRefs, captureAuthority: true, now },
+    { capturedRefs, captureAuthority: true, now, inputs },
     purpose,
     rechecks,
   );
@@ -91,6 +94,7 @@ export function readQualifiedKnowledgeSupport(
     /** For a ranked preview, spend the read and delivery budgets in selection order. */
     inCaptureOrder?: boolean;
     captureAuthority?: boolean;
+    inputs?: KnowledgeProofInputs;
     /** Optional owner previews can skip expensive originals, never grant support. */
     allowSourceRead?: (id: string) => boolean;
     inspectDeadline?: (ref: string, until: number) => void;
@@ -107,7 +111,9 @@ function qualifiedSupport(
   rechecks?: ProofRechecks,
 ) {
   return db.transaction(() => {
-    const node = getKnowledgeNodeContent(db, nodeId);
+    const node = options.inputs
+      ? options.inputs.content(nodeId)
+      : getKnowledgeNodeContent(db, nodeId);
     const verifiedSupport: QualifiedKnowledgeSupport[] = [];
     if (
       !node ||
@@ -160,6 +166,7 @@ function qualifiedSupport(
     ).claimReferences(
       nodeId,
       claims.slice(0, 16).map((claim) => claim.id),
+      options.inputs,
     );
     for (const view of views) {
       if (!view.verified || view.stale) continue;

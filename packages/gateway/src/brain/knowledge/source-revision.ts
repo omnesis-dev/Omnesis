@@ -23,11 +23,13 @@ function sourceRevisionExpression(alias: string, generation: string): string {
 }
 
 /** Only canonical generations can prove that a revision has been superseded.
- * Never guess an order for a malformed suffix or a hash containing separators. */
+ * A content hash can be bare or carry the exact sha256: prefix with
+ * 64 hex digits. Keep other separators and malformed suffixes ambiguous. */
 export function knowledgeSourceGeneration(revision: unknown): number | null {
   if (typeof revision !== "string") return null;
   const [hash, suffix, extra] = revision.split(GENERATION_SUFFIX, 3);
-  if (!hash || /[:\s]/.test(hash) || extra !== undefined) return null;
+  if (!hash || extra !== undefined) return null;
+  if (/[:\s]/u.test(hash) && !/^sha256:[0-9a-fA-F]{64}$/u.test(hash)) return null;
   if (suffix === undefined) return 0;
   const generation = Number(suffix);
   return Number.isSafeInteger(generation) && generation > 0 && String(generation) === suffix

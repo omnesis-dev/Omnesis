@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFetchDocumentTool, serializeToolResultForModel } from "@omnesis/agent";
 import { toolResultSchema } from "@omnesis/core";
 import { createGatewayDocumentPort } from "../../agent/ports.js";
@@ -11,6 +11,7 @@ import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { parseClaimMarkup } from "./claims.js";
 import { resolveKnowledgeDocumentAlias } from "./document-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
+import { revalidateFocusedAuthorities } from "./qualified-support.js";
 import { KnowledgeReferenceReader } from "./reference-reader.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { saveKnowledgeNode } from "./storage.js";
@@ -94,6 +95,80 @@ function chain(window?: KnowledgeClaimState) {
 function read(question = "glaze", id = "packing") {
   return createGatewayDocumentPort(db).fetch("wiki:" + id, { knowledgeFocus: { question } });
 }
+
+it("loads each page's claims once in a focused fetch and renews the proof on the next fetch", async () => {
+  const end = Date.UTC(2038, 1, 1);
+  chain({ id: "capacity", validUntil: end });
+  const port = createGatewayDocumentPort(db);
+  const fetch = () => port.fetch("wiki:packing", { knowledgeFocus: { question: "glaze" } });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(end - 1);
+  try {
+    const plain = await port.fetch("wiki:packing");
+    const claims: string[] = [];
+    const dependencies: string[] = [];
+    const recorder = recordStatements(db, (rows) => {
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (row.node_id && row.witness_refs_json) claims.push(row.node_id);
+        if (row.node_id && row.input_version_json) dependencies.push(row.node_id);
+      }
+    });
+    const first = await fetch().finally(recorder.stop);
+    expect(claims.sort()).toEqual(["mix", "packing", "volume"]);
+    expect(dependencies.sort()).toEqual(claims);
+    expect(first?.readSnapshot?.version).toBe(plain?.readSnapshot?.version);
+    expect(first?.readSnapshot?.fullPageAuthorityVersion).toBeDefined();
+    expect(first?.readSnapshot?.fullPageAuthorityVersion).toBe(
+      plain?.readSnapshot?.fullPageAuthorityVersion,
+    );
+    expect(first?.readSnapshot?.focusedAuthorities?.size).toBe(1);
+    expect(first?.readSnapshot?.focusedAuthorities).toEqual(
+      revalidateFocusedAuthorities(db, "packing", ["wiki:packing#claim:jugs"]),
+    );
+    clock.mockReturnValue(end);
+    const expired = await fetch();
+    expect(expired?.readSnapshot?.focusedAuthorities).toBeUndefined();
+    expect(expired?.document).toHaveProperty("knowledgeContext.rechecks.0.action", "check_dates");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("checks later matches outside the page budget in span order and drops changed support", async () => {
+  wiki(
+    "packing",
+    [
+      '<claim id="z" refs="source:estimate">Prepare the glaze.</claim>',
+      ...Array.from(
+        { length: 15 },
+        (_, i) => `<claim id="pot-${i}" refs="source:estimate">Dry pot ${i}.</claim>`,
+      ),
+      '<claim id="a" refs="source:tag">Apply the glaze.</claim>',
+    ].join("\n\n"),
+  );
+  const first = await read();
+  const refs = ["wiki:packing#claim:z", "wiki:packing#claim:a"];
+  expect(first?.document).toMatchObject({
+    knowledgeContext: {
+      supportCoverage: { truncated: true },
+      provenance: { claims: [{ id: "a" }, { id: "z" }] },
+      verifiedSupport: refs.map((ref) => ({ ref })),
+    },
+  });
+  expect([...first!.readSnapshot!.focusedAuthorities!.keys()]).toEqual(refs);
+  expect(first?.readSnapshot?.focusedAuthorities).toEqual(
+    revalidateFocusedAuthorities(db, "packing", refs),
+  );
+  db.exec("UPDATE documents SET content_hash='v2' WHERE id='tag'");
+  const changed = await read();
+  expect(changed?.readSnapshot?.focusedAuthorities).toBeUndefined();
+  expect(changed?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      verifiedSupport: [{ ref: refs[0] }],
+    },
+  });
+});
 
 it("points at a live prerequisite through model serialization, without revealing the new record or changing maintenance proofs", async () => {
   const { leaf } = chain();
@@ -275,6 +350,25 @@ it("never mistakes a route-probe ceiling for a confirmed challenge", async () =>
     },
   });
   expect(JSON.stringify(result?.document)).not.toContain("check_updates");
+});
+
+it("can still explain a challenge after unrelated claims exhausted the ordinary page's route budget", async () => {
+  wiki(
+    "packing",
+    [
+      '<claim id="size" refs="source:estimate">Measure the barrel.</claim>',
+      '<claim id="label" refs="source:tag">Keep the label.</claim>',
+      '<claim id="batch" refs="source:estimate">Prepare the glaze.</claim>',
+    ].join("\n\n"),
+  );
+  for (const claim of ["size", "label"])
+    for (let i = 0; i < 65; i++) challenge("packing", claim, `hint-${claim}-${i}`);
+  challenge("packing", "batch");
+  const result = await read();
+  expect(result?.readSnapshot?.focusedAuthorities).toBeUndefined();
+  expect(result?.document).toHaveProperty("knowledgeContext.rechecks", [
+    { claimId: "batch", action: "check_updates", affects: ["batch"] },
+  ]);
 });
 
 it("bounds rechecks even for a wide joint proof and uses indexed lookups throughout", async () => {

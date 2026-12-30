@@ -15,7 +15,11 @@ import {
 } from "./claim-context.js";
 import { proofPending, proofPolicyCurrent } from "./proof-policy.js";
 import { readKnowledgeSourceEvidence, type KnowledgeSourceMetadata } from "./source-evidence.js";
-import { parseClaimReference, unavailableKnowledgeReference } from "./references.js";
+import {
+  parseClaimReference,
+  unavailableKnowledgeReference,
+  type ClaimReference,
+} from "./references.js";
 import {
   getKnowledgeNodeContent,
   getKnowledgeDependencies,
@@ -80,6 +84,34 @@ interface ReferencedNode {
   dependencies: KnowledgeDependency[];
   contexts?: Map<string, KnowledgeClaimContext>;
   enclosesQualification?: Set<string>;
+  fences?: Map<string, { hidden: boolean; stale: boolean }>;
+}
+
+/** Static inputs for the ordinary and focused proof walks of one authorized
+ * document fetch. Keep the walks' budgets, clocks, route checks, rechecks and
+ * authority-bearing results independent, even when the selectors overlap. */
+export class KnowledgeProofInputs {
+  readonly nodes = new Map<string, ReferencedNode>();
+  private readonly targets = new Map<string, ReturnType<typeof resolveKnowledgeReference>>();
+  private readonly contents = new Map<string, Omit<KnowledgeNode, "validity">>();
+
+  constructor(private readonly db: Database.Database) {}
+
+  content(id: string) {
+    const prior = this.contents.get(id);
+    if (prior) return prior;
+    const node = getKnowledgeNodeContent(this.db, id);
+    if (node) this.contents.set(id, node);
+    return node;
+  }
+
+  resolve(ref: ClaimReference): ReturnType<typeof resolveKnowledgeReference> {
+    const prior = this.targets.get(ref.raw);
+    if (prior) return prior;
+    const resolved = resolveKnowledgeReference(this.db, ref);
+    this.targets.set(ref.raw, resolved);
+    return resolved;
+  }
 }
 
 /** What one read shares: its traversal budget and everything it has read, in one snapshot. */
@@ -96,11 +128,16 @@ interface Evaluation {
   qualified?: WeakSet<VerificationReferenceView>;
   memo: Map<string, VerificationReferenceView>;
   nodes: Map<string, ReferencedNode>;
+  inputs?: KnowledgeProofInputs;
 }
-const newEvaluation = (mayVerify?: Evaluation["mayVerify"]): Evaluation => ({
+const newEvaluation = (
+  mayVerify?: Evaluation["mayVerify"],
+  inputs?: KnowledgeProofInputs,
+): Evaluation => ({
   remaining: 8192,
   memo: new Map(),
-  nodes: new Map(),
+  nodes: inputs?.nodes ?? new Map(),
+  inputs,
   mayVerify,
 });
 
@@ -130,13 +167,18 @@ export class KnowledgeReferenceReader {
   /** The qualified reader selects siblings by the canonical node ID, never
    * an owner alias. Walk their ancestors together but apply each verdict
    * only to that exact selector. Nested reads still resolve independently. */
-  claimReferences(nodeId: string, ids: readonly string[]): VerificationReferenceView[] {
+  claimReferences(
+    nodeId: string,
+    ids: readonly string[],
+    inputs?: KnowledgeProofInputs,
+  ): VerificationReferenceView[] {
     if (ids.length > 16)
       throw new KnowledgeStorageError("reference_invalid", "Too many support references");
     if (!ids.length) return [];
     return this.db.transaction(() => {
-      const evaluation = newEvaluation();
-      const { node, claims } = this.referencedNode(nodeId, evaluation);
+      const evaluation = newEvaluation(undefined, inputs);
+      const page = this.referencedNode(nodeId, evaluation);
+      const { node, claims } = page;
       if (
         !node ||
         node.canonicalFields.withdrawn === true ||
@@ -144,13 +186,16 @@ export class KnowledgeReferenceReader {
       )
         return [];
       const prefix = node.kind === "loop" ? "loop" : "wiki";
-      const fences = knowledgeNodeFences(
+      const fences = (page.fences ??= new Map());
+      const missing = ids.filter((id) => !fences.has(id));
+      const checked = knowledgeNodeFences(
         this.db,
-        ids.map((id) => ({ id: nodeId, selector: { kind: "claim", id } })),
+        missing.map((id) => ({ id: nodeId, selector: { kind: "claim", id } })),
       );
-      return ids.flatMap((id, i) => {
+      missing.forEach((id, i) => fences.set(id, checked[i]!));
+      return ids.flatMap((id) => {
         const claim = claims.find((c) => c.id === id);
-        const fence = fences[i];
+        const fence = fences.get(id);
         if (!claim || !fence || fence.hidden) return [];
         const value = `${prefix}:${nodeId}#claim:${id}`;
         try {
@@ -207,7 +252,9 @@ export class KnowledgeReferenceReader {
     let read = evaluation.nodes.get(id);
     if (!read) {
       const dependencies = getKnowledgeDependencies(this.db, id);
-      const node = getKnowledgeNodeContent(this.db, id)!;
+      const node = (
+        evaluation.inputs ? evaluation.inputs.content(id) : getKnowledgeNodeContent(this.db, id)
+      )!;
       const hiddenFromVerifier = evaluation.mayVerify?.(node.kind, dependencies) === false;
       read = {
         node,
@@ -258,7 +305,11 @@ export class KnowledgeReferenceReader {
     // proof paths. Resolution itself may read metadata for permission checks.
     if (ref.kind === "source" && this.allowSourceRead?.(ref.id) === false)
       throw unavailableKnowledgeReference(ref);
-    const target = selected ?? resolveKnowledgeReference(this.db, ref);
+    const target =
+      selected ??
+      (evaluation.inputs
+        ? evaluation.inputs.resolve(ref)
+        : resolveKnowledgeReference(this.db, ref));
     if (ref.kind === "source") {
       const evidence = ref.selector ? getKnowledgeEvidence(this.db, ref.selector.id) : null;
       const doc = readKnowledgeSourceEvidence(this.db, ref.id, evidence ?? undefined);

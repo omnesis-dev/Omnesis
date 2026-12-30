@@ -52,3 +52,23 @@ Follow [the manual study procedure](ORDER.md#manual-run). Set
 directory for each of `familiar` and `new`. Dry and report modes do not
 contact a model. The first bank generates only the new condition. Reuse
 the earlier recorded comparisons according to the assignment above.
+
+## Development result
+
+The extra instructions cost five correct approvals. They prevented two
+more false approvals compared with the inline version. That trade fell
+below the required 90 correct approvals. We stopped before confirmation
+and kept the 60 new pairs unused for a different experiment.
+
+| Request             | Both decisions right | Supported kept | Unsupported approved | All tokens |
+| ------------------- | -------------------: | -------------: | -------------------: | ---------: |
+| Gateway             |                   60 |             92 |                   33 |  2,285,203 |
+| Inline with finding |                   80 |             92 |                   12 |  2,291,495 |
+| Added scope checks  |                   78 |             87 |                   10 |  2,318,330 |
+
+Each row includes 96 supported and 96 unsupported filings. Every response
+parsed. Tokens include input, cache reads and output on separate runs.
+Across the 32 cases where only surrounding context changed, the extra
+checks reduced correct approvals from 29 to 26 with the same seven false
+approvals as the inline version. Asking for greater caution can lose valid
+information without improving detection of a misleading context.

@@ -8,7 +8,10 @@ import {
   prepareKnowledgeCues,
   publishKnowledgeCues,
 } from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
-import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
+import {
+  knowledgeSourceGeneration,
+  readKnowledgeSourceRevision,
+} from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import {
   BrainBench,
@@ -26,7 +29,7 @@ afterEach(async () => {
   await bench?.destroy();
 }, 60_000);
 
-async function verifyReply(timing: "worth verdict" | "source review") {
+async function verifyReply(timing: "worth verdict" | "source review", edited = false) {
   const page = "ceramics-workshop";
   const prior = "kiln-request";
   const proposal = "The ceramics workshop booking HLC482 is pending.";
@@ -129,6 +132,19 @@ async function verifyReply(timing: "worth verdict" | "source review") {
     title: "Workshop request",
     content: proposal,
   });
+  // A replacement must be routed at its current generation even when
+  // this document has already settled as an unrelated arrival.
+  let previous: string | undefined;
+  if (edited) {
+    [previous] = await bench.pushAndSettle([
+      email({
+        externalId: "kiln-reply",
+        title: "Practice sheet",
+        content: "Bring a pencil on Thursday.",
+      }),
+    ]);
+    expect(previous).toBeTruthy();
+  }
   await bench.push(email({ externalId: "kiln-reply", title, content: "Confirmed." }));
   const id = await bench.docId("kiln-reply");
   await expect
@@ -154,11 +170,29 @@ async function verifyReply(timing: "worth verdict" | "source review") {
       .pluck()
       .get(id),
   ).toBe("considered");
+  if (edited) {
+    expect(id).toBe(previous);
+    const revision = readKnowledgeSourceRevision(bench.sql, id);
+    expect(knowledgeSourceGeneration(revision)).toBeGreaterThan(0);
+    expect(
+      bench.sql
+        .prepare(
+          "SELECT source_revision,disposition FROM knowledge_routing_hints WHERE source_id=? AND node_id=? AND claim_id='booking'",
+        )
+        .all(id, page),
+    ).toEqual([{ source_revision: revision, disposition: "revise" }]);
+  }
   expect(judgments).toBe(1);
   expect(publications).toBe(1);
 }
 it.each(["worth verdict", "source review"] as const)(
   "reconciles a reply when a matching wiki is published during %s",
-  verifyReply,
+  (timing) => verifyReply(timing),
+  180_000,
+);
+
+it(
+  "routes the latest generation when a reply replaces an unrelated original during discovery",
+  () => verifyReply("worth verdict", true),
   180_000,
 );

@@ -93,15 +93,19 @@ afterEach(() => db.close());
 const reviewWork = () =>
   db.prepare("SELECT subject_id FROM knowledge_work WHERE reason='review'").all();
 
-it("finishes the current route pass before revisiting an edit behind its cursor", async () => {
-  const intake = new KnowledgeIntake({
+function routeIntake() {
+  db.exec("DELETE FROM knowledge_changes");
+  return new KnowledgeIntake({
     deps,
     id: () => "fixture",
     source: () => null,
     pageArcs: () => [],
     roots: () => new Set(),
   });
-  db.exec("DELETE FROM knowledge_changes");
+}
+
+it("finishes the current route pass before revisiting an edit behind its cursor", async () => {
+  const intake = routeIntake();
   const after = ["middle", "old", "page", "place"];
   reads.knowledgeSupersededRoutes.mockResolvedValueOnce({ keys: [], after });
   await intake.intake();
@@ -111,7 +115,71 @@ it("finishes the current route pass before revisiting an edit behind its cursor"
   await intake.intake();
   await intake.intake();
   await intake.intake();
-  expect(reads.knowledgeSupersededRoutes.mock.calls).toEqual([[null], [after], [null]]);
+  expect(reads.knowledgeSupersededRoutes.mock.calls).toEqual([[null], [after], [null, ["early"]]]);
+});
+
+it("keeps the active edits across slices and coalesces later edits into a separate pass", async () => {
+  const intake = routeIntake();
+  await intake.intake();
+  const first = ["middle", "old", "page", "place"];
+  const second = ["middle", "older", "page", "place"];
+  const scan = reads.knowledgeSupersededRoutes;
+  scan.mockResolvedValueOnce({ keys: [], after: first });
+  scan.mockResolvedValueOnce({ keys: [], after: second });
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','middle','body:knowledge:1',1),
+    ('source_evidence_changed','last','body:knowledge:3',1)`);
+  await intake.intake();
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','early','body:knowledge:2',1),
+    ('source_changed','middle','body:knowledge:2',1)`);
+  await intake.intake();
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','early','body:knowledge:3',1)`);
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  const active = ["middle", "last"];
+  expect(scan.mock.calls).toEqual([
+    [null],
+    [null, active],
+    [first, active],
+    [second, active],
+    [null, ["early", "middle"]],
+  ]);
+});
+
+it("requests one full route pass when edits exceed the in-memory bound", async () => {
+  deps.getSettings = () => resolveBrainSettings({ knowledge: { discoveryBatchSize: 65 } });
+  const intake = routeIntake();
+  const scan = reads.knowledgeSupersededRoutes;
+  const first = ["middle", "old", "page", "place"];
+  const second = ["middle", "older", "page", "place"];
+  scan.mockResolvedValueOnce({ keys: [], after: first });
+  scan.mockResolvedValueOnce({ keys: [], after: second });
+  await intake.intake();
+  db.exec(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<129)
+    INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+    SELECT 'source_changed','doc'||n,'body:knowledge:1',1 FROM rows`);
+  for (let i = 0; i < 4; i++) await intake.intake();
+  expect(scan.mock.calls).toEqual([[null], [first], [second], [null]]);
+});
+
+it("restarts with a full pass after the writer reports a disabled Brain mid-edit", async () => {
+  const intake = routeIntake();
+  await intake.intake();
+  const scan = reads.knowledgeSupersededRoutes;
+  const after = ["middle", "old", "page", "place"];
+  scan.mockResolvedValueOnce({ keys: [], after });
+  scan.mockResolvedValueOnce({ keys: [["middle", "older", "page", "place"]], after: null });
+  vi.spyOn(deps.writeGate, "knowledge.discardSupersededRoutes").mockResolvedValueOnce(null);
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','middle','body:knowledge:1',1)`);
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  expect(scan.mock.calls).toEqual([[null], [null, ["middle"]], [after, ["middle"]], [null]]);
 });
 
 it("reviews only the nodes the selection port returns", async () => {

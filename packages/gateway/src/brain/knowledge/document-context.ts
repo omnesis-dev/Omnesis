@@ -18,6 +18,7 @@ import {
 import { proofPending, proofPolicyCurrentSql } from "./proof-policy.js";
 import { ProofRechecks } from "./proof-rechecks.js";
 import { knowledgeLookup, withKnowledgeLookups } from "./read-lookups.js";
+import { KnowledgeProofInputs } from "./reference-reader.js";
 import { isKnowledgeDocumentReadable } from "./retrieval-fence.js";
 import { parseClaimReference } from "./references.js";
 import { resolveKnowledgeReference } from "./storage-validation.js";
@@ -54,7 +55,8 @@ const NAVIGATION_LIMIT = 16;
 export const unwithdrawnNodeSql = `CASE WHEN json_valid(n.fields_json) AND json_valid(n.metadata_json)
   THEN json_extract(n.fields_json,'$.withdrawn') IS NOT 1 END`;
 
-/** Resolve only a readable, current corpus projection; never fall back to raw canonical text. */
+/** Identity only. Both pointer and direct context reads check the mirror's
+ * readability and effective revision before exposing it. */
 function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string | null {
   const node = db
     .prepare<[string], { kind: string }>(
@@ -71,7 +73,7 @@ function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string
         SELECT rowid FROM documents WHERE provider_id=? AND source_id=? AND external_id=? LIMIT 1)`,
     )
     .get(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID, nodeId);
-  return row && isKnowledgeDocumentReadable(db, row.id) ? row.id : null;
+  return row?.id ?? null;
 }
 
 /**
@@ -128,6 +130,10 @@ export function readKnowledgeDocumentContext(
   documentId: string,
   options: KnowledgeAnswerOptions = {},
 ) {
+  return readKnowledgeDocumentViews(db, documentId, options)?.context;
+}
+
+function readDocumentNode(db: Db, documentId: string) {
   const document = db
     .prepare<[string], { source_id: string; external_id: string }>(
       "SELECT source_id,external_id FROM documents WHERE id=?",
@@ -135,7 +141,7 @@ export function readKnowledgeDocumentContext(
     .get(documentId);
   if (document?.source_id !== KNOWLEDGE_SOURCE_ID || !isKnowledgeDocumentReadable(db, documentId))
     return undefined;
-  const node = db
+  return db
     .prepare<
       [string],
       { id: string; kind: string; revision: number; validity: string; text_length: number }
@@ -143,29 +149,42 @@ export function readKnowledgeDocumentContext(
       "SELECT n.id,n.kind,n.revision,json_extract(d.metadata,'$.extra.knowledgeValidity') AS validity,length(n.plain_text) AS text_length FROM knowledge_nodes n JOIN documents d ON d.external_id=n.id WHERE d.id=?",
     )
     .get(documentId);
-  if (!node) return undefined;
-  return withKnowledgeLookups(db, () => buildKnowledgeDocumentContext(db, node, options));
 }
 
-/** Only the source-owned exact mirror validator can supply this read view. */
-export function readFreshKnowledgeDocumentContext(
+/** Build the receipt and the optional presentation together in the authorized
+ * fetch transaction. Only the exact mirror validator can supply a fresh view. */
+export function readKnowledgeDocumentViews(
   db: Db,
-  projection: FreshKnowledgeProjection,
-  options: KnowledgeAnswerOptions = {},
+  document: string | FreshKnowledgeProjection,
+  options: KnowledgeAnswerOptions,
+  focus?: { question: string; asOf?: number },
 ) {
-  return withKnowledgeLookups(db, () =>
-    buildKnowledgeDocumentContext(
-      db,
-      {
-        id: projection.node.id,
-        kind: projection.node.kind,
-        revision: projection.node.revision,
-        validity: projection.node.validity,
-        text_length: projection.node.plainText.length,
-      },
-      options,
-    ),
-  );
+  const node =
+    typeof document === "string"
+      ? readDocumentNode(db, document)
+      : {
+          id: document.node.id,
+          kind: document.node.kind,
+          revision: document.node.revision,
+          validity: document.node.validity,
+          text_length: document.node.plainText.length,
+        };
+  if (!node) return undefined;
+  return withKnowledgeLookups(db, () => {
+    const allow = options.allowVerifiedAnswers !== false;
+    const inputs: ContextInputs | undefined =
+      db.inTransaction && focus && (node.kind === "wiki" || node.kind === "root")
+        ? { proofs: new KnowledgeProofInputs(db), pointers: new Map() }
+        : undefined;
+    const context = buildKnowledgeDocumentContext(db, node, options, inputs);
+    const focused = focus && focusKnowledgeDocumentContext(db, context, focus, allow, inputs);
+    return { context, focused };
+  });
+}
+
+interface ContextInputs {
+  proofs: KnowledgeProofInputs;
+  pointers: Map<string, NonNullable<ReturnType<typeof pointer>>>;
 }
 
 function pointer(db: Db, id: string) {
@@ -191,6 +210,7 @@ function readProvenance(
   db: Db,
   node: { id: string; validity: string },
   characters: number,
+  inputs?: ContextInputs,
   focus?: ReturnType<typeof focusClaimGroups>,
 ) {
   const dependencies = db
@@ -224,13 +244,14 @@ function readProvenance(
     try {
       if (dependency.ref === null) return [];
       const ref = parseClaimReference(dependency.ref);
-      const resolved = resolveKnowledgeReference(db, ref);
+      const resolved = inputs ? inputs.proofs.resolve(ref) : resolveKnowledgeReference(db, ref);
       const id =
         resolved.targetKind === "source"
           ? resolved.targetId
           : projectionId(db, resolved.targetId, "nested");
-      const target = id ? pointer(db, id) : null;
+      const target = id ? (inputs?.pointers.get(id) ?? pointer(db, id)) : null;
       if (!target) return [];
+      inputs?.pointers.set(target.documentId, target);
       return [
         {
           claimId: dependency.claim_id,
@@ -348,14 +369,15 @@ function buildKnowledgeDocumentContext(
     text_length: number;
   },
   options: KnowledgeAnswerOptions,
+  inputs?: ContextInputs,
 ) {
   const at = options.asOf ?? options.now ?? systemClock();
-  const pointers = readProvenance(db, node, node.text_length);
+  const pointers = readProvenance(db, node, node.text_length, inputs);
   const { claims, items: provenance } = pointers;
   const { verifiedSupport, truncated: supportTruncated } = readQualifiedKnowledgeSupport(
     db,
     node.id,
-    { asOf: options.asOf, now: at },
+    { asOf: options.asOf, now: at, inputs: inputs?.proofs },
   );
   for (const claim of claims) {
     if (
@@ -427,11 +449,12 @@ function buildKnowledgeDocumentContext(
  * A complete current focus can qualify statements beyond the ordinary page
  * budget. Return their host-only citation proof separately from the document.
  */
-export function focusKnowledgeDocumentContext(
+function focusKnowledgeDocumentContext(
   db: Db,
   context: ReturnType<typeof buildKnowledgeDocumentContext>,
   focus: { question: string; asOf?: number },
   allowVerifiedAnswers: boolean,
+  inputs?: ContextInputs,
 ) {
   if (context.kind !== "wiki" && context.kind !== "root")
     return { context, authorities: undefined };
@@ -453,43 +476,37 @@ export function focusKnowledgeDocumentContext(
         PROVENANCE_LIMIT,
         focus.asOf !== undefined,
       );
-  // A focused read may encounter the same dependencies at many depths.
-  // Share compiled statements for this walk only. Every access and version
-  // check still executes with its own bindings in the caller's snapshot.
-  const { provenance, qualified, rows, reasons } = withKnowledgeLookups(db, () => {
-    const provenance = selected
-      ? readProvenance(
+  const provenance = selected
+    ? readProvenance(
+        db,
+        { id: context.nodeId, validity: context.validity },
+        PROVENANCE_CHARS,
+        inputs,
+        selected,
+      )
+    : context.provenance;
+  const checks = new ProofRechecks();
+  const qualified =
+    allowVerifiedAnswers &&
+    focus.asOf === undefined &&
+    selected?.ids.length &&
+    !selected.missingReference &&
+    !selected.omittedMatch &&
+    provenance.claims.length === selected.ids.length &&
+    !provenance.claims.some((claim) => claim.incomplete || claim.epistemicStatus === "disputed") &&
+    !provenance.items.some((item) => item.relation === "contradicts")
+      ? readFocusedKnowledgeSupport(
           db,
-          { id: context.nodeId, validity: context.validity },
-          PROVENANCE_CHARS,
-          selected,
+          context.nodeId,
+          selected.ids.map((id) => `wiki:${context.nodeId}#claim:${id}`),
+          at,
+          checks,
+          inputs?.proofs,
         )
-      : context.provenance;
-    const checks = new ProofRechecks();
-    const qualified =
-      allowVerifiedAnswers &&
-      focus.asOf === undefined &&
-      selected?.ids.length &&
-      !selected.missingReference &&
-      !selected.omittedMatch &&
-      provenance.claims.length === selected.ids.length &&
-      !provenance.claims.some(
-        (claim) => claim.incomplete || claim.epistemicStatus === "disputed",
-      ) &&
-      !provenance.items.some((item) => item.relation === "contradicts")
-        ? readFocusedKnowledgeSupport(
-            db,
-            context.nodeId,
-            selected.ids.map((id) => `wiki:${context.nodeId}#claim:${id}`),
-            at,
-            checks,
-          )
-        : undefined;
-    const { rows, reasons } = checks.present(db, context.nodeId, (id) =>
-      resolveKnowledgeDocumentAlias(db, "wiki:" + id),
-    );
-    return { provenance, qualified, rows, reasons };
-  });
+      : undefined;
+  const { rows, reasons } = checks.present(db, context.nodeId, (id) =>
+    resolveKnowledgeDocumentAlias(db, "wiki:" + id),
+  );
   const verifiedSupport =
     qualified?.verifiedSupport ??
     (focus.asOf === undefined

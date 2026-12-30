@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
-import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
+import { createKnowledgeTables, getKnowledgeNode, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import {
   prepareKnowledgeCues,
@@ -108,20 +108,41 @@ it("fences hidden inputs, exclusions, code collisions, withdrawn pages and obsol
   db.exec(`UPDATE knowledge_nodes SET fields_json='{"withdrawn":true}' WHERE id='case'`);
   expect(matchWorldChanges(db, input)).toEqual([]);
 });
-it("rolls back the full discovery selection after a concurrent page edit", () => {
+it.each([
+  ["page edit", /target changed/],
+  [
+    "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='peer'",
+    /not available/,
+  ],
+  ["INSERT INTO knowledge_node_tombstones VALUES('peer',1)", /target changed/],
+  [
+    "INSERT INTO knowledge_cascade_jobs(kind,target_kind,target_id,revision,created_at) VALUES('purge','node','peer','1',1)",
+    /target changed/,
+  ],
+  ["UPDATE documents SET content_hash='changed' WHERE id='mail'", /source changed/],
+  [
+    "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('mail','new',0,4,1)",
+    /source changed/,
+  ],
+  [
+    "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fiction:1')",
+    /source changed/,
+  ],
+] as const)("rolls back the full discovery selection after a concurrent %s", (change, error) => {
   seed();
   seed("peer");
   index();
   const routes = matchWorldChanges(db, input);
   expect(routes).toHaveLength(2);
-  seed("peer", "Other key", "GH522", 1);
+  if (change === "page edit") seed("peer", "Other key", "GH522", 1);
+  else db.exec(change);
   expect(() =>
     recordKnowledgeDiscoveryTargets(
       db,
       { sourceId: "mail", sourceRevision: "new", nodeIds: ["case", "peer"], routes },
       4,
     ),
-  ).toThrow(/target changed/);
+  ).toThrow(error);
   expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
   expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
 });
@@ -800,6 +821,63 @@ it("keeps each equally specific claim once under one target, with a strict cap o
   expect(
     db.prepare("SELECT count(*) n FROM knowledge_routing_hints GROUP BY node_id").all(),
   ).toEqual(nodeIds.map(() => ({ n: 4 })));
+});
+
+it("records a full routing batch without loading page bodies or walking their citations", () => {
+  const doc = db.prepare(
+    "INSERT INTO documents VALUES(?,'fixture:1','old','Waiting','Inspection','2026-03-02')",
+  );
+  const refs = Array.from({ length: 64 }, (_, i) => "report-" + i);
+  for (const id of refs) doc.run(id);
+  const nodeIds = ["panels", "cables", "frames", "tiles"];
+  for (const id of nodeIds)
+    saveKnowledgeNode(
+      db,
+      {
+        id,
+        kind: "wiki",
+        title: "Cobalt glasshouse",
+        expectedRevision: 0,
+        inputVersions: Object.fromEntries(refs.map((ref) => ["source:" + ref, "old"])),
+        markdown: refs
+          .map(
+            (ref, i) =>
+              `<claim id="c${i}" refs="source:${ref}">Check ${i} for GH723 is pending.</claim>`,
+          )
+          .join("\n"),
+      },
+      1,
+    );
+  index();
+  const routes = matchWorldChanges(db, input);
+  expect(routes).toHaveLength(16);
+  const reads = { pages: 0, citations: 0 };
+  db.function("read_page", (text: string) => {
+    reads.pages++;
+    return text;
+  });
+  db.function("read_citation", (hash: string) => {
+    reads.citations++;
+    return hash;
+  });
+  db.exec(`CREATE TEMP VIEW documents AS
+      SELECT id,source_id,CASE WHEN id='mail' THEN content_hash ELSE read_citation(content_hash) END content_hash,
+        content,title,source_created_at FROM main.documents;
+    CREATE TEMP VIEW knowledge_nodes AS
+      SELECT id,kind,owner_id,title,read_page(markdown) markdown,plain_text,revision,meaning_revision,
+        meaning_hash,validity,metadata_json,fields_json,created_at,updated_at FROM main.knowledge_nodes;`);
+  // A read for effective validity still has to check every citation.
+  expect(getKnowledgeNode(db, "panels")?.validity).toBe("current");
+  expect(reads).toEqual({ pages: 1, citations: 64 });
+  reads.pages = 0;
+  reads.citations = 0;
+  recordKnowledgeDiscoveryTargets(
+    db,
+    { sourceId: "mail", sourceRevision: "new", nodeIds, routes },
+    4,
+  );
+  expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toHaveLength(16);
+  expect(reads).toEqual({ pages: 0, citations: 0 });
 });
 
 it("upgrades a pending single claim without resetting a later decision on a second startup", () => {

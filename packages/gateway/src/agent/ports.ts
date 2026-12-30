@@ -40,10 +40,8 @@ import { labFeatureEnabled } from "../lab/store.js";
 import { readSourceEvidenceAuthority } from "../sources/evidence-authority.js";
 import { readFreshKnowledgeProjection } from "../brain/knowledge/projection-read.js";
 import {
-  focusKnowledgeDocumentContext,
-  readFreshKnowledgeDocumentContext,
   knowledgePageRefForDocument,
-  readKnowledgeDocumentContext,
+  readKnowledgeDocumentViews,
   resolveKnowledgeDocumentAlias,
 } from "../brain/knowledge/document-context.js";
 import { revalidateFocusedAuthorities } from "../brain/knowledge/qualified-support.js";
@@ -756,6 +754,7 @@ function documentView(
   permitted: ReadonlySet<string> | null = null,
   originalsOnly = false,
   restricted = false,
+  focus?: Parameters<typeof readKnowledgeDocumentViews>[3],
 ) {
   const maxBytes = options?.maxStoredDocumentBytes;
   // The outer read transaction holds authorization, size, full text and
@@ -791,16 +790,16 @@ function documentView(
   } catch {
     metadata = undefined;
   }
-  const knowledgeContext =
+  const views =
     !originalsOnly && !restricted && options?.knowledgeReads !== false
-      ? freshProjection
-        ? readFreshKnowledgeDocumentContext(db, freshProjection, {
-            allowVerifiedAnswers: options?.allowVerifiedAnswers,
-          })
-        : readKnowledgeDocumentContext(db, row.id, {
-            allowVerifiedAnswers: options?.allowVerifiedAnswers,
-          })
+      ? readKnowledgeDocumentViews(
+          db,
+          freshProjection ?? row.id,
+          { allowVerifiedAnswers: options?.allowVerifiedAnswers },
+          focus,
+        )
       : undefined;
+  const knowledgeContext = views?.context;
   // A derived description is separate from the original. If the visible
   // body lost a device caption, bind partial-read offsets to that body.
   const { content, caption } = withCaptions(db, [row])[0]!;
@@ -828,6 +827,7 @@ function documentView(
     row,
     metadata,
     knowledgeContext,
+    focused: views?.focused,
     sourceRevision,
     version,
     sourceType,
@@ -886,6 +886,7 @@ export function createGatewayDocumentPort(
           permitted,
           opts?.originalsOnly,
           authorization?.restricted,
+          opts?.knowledgeFocus,
         );
         if (!view) return null;
         const { document, row, metadata, knowledgeContext, sourceRevision, version, sourceType } =
@@ -954,13 +955,8 @@ export function createGatewayDocumentPort(
         // Preserve the ordinary authorized page receipt. A focused claim can
         // fall outside it, so bind its proof separately without issuing any
         // read of the originals. Recheck in this same snapshot when citing.
-        if (knowledgeContext && opts?.knowledgeFocus) {
-          const focus = focusKnowledgeDocumentContext(
-            db,
-            knowledgeContext,
-            opts.knowledgeFocus,
-            options?.allowVerifiedAnswers !== false,
-          );
+        if (view.focused) {
+          const focus = view.focused;
           result.document = { ...document, knowledgeContext: focus.context };
           if (focus.authorities) result.readSnapshot.focusedAuthorities = focus.authorities;
         } else if (

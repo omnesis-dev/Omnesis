@@ -28,12 +28,19 @@ import { ownerDispatchStamp } from "../agent/returning-store.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
+import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
 import { suggestedPages } from "../brain/knowledge/page-directory.js";
 import { readQualifiedKnowledgeSupport } from "../brain/knowledge/qualified-support.js";
+import { KnowledgeReferenceReader } from "../brain/knowledge/reference-reader.js";
 import { listDueKnowledgeReviews } from "../brain/knowledge/review-selection.js";
-import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
+import { getKnowledgeNode, saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { registerKnowledgeEvidence } from "../brain/knowledge/storage-evidence.js";
+import { createDocAnnotation } from "../brain/storage/annotations.js";
+import { createObservation, currentMorningObservationIds } from "../brain/storage/observations.js";
+import { createOpenLoop, deleteOpenLoop, updateOpenLoop } from "../brain/storage/open-loops.js";
+import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
+import { deleteDocumentsByIds } from "../data/repositories/DocumentRepository.js";
 import { upsertConversationDocument } from "../sources/omnesis-chat/document-writer.js";
 import { buildDocumentInput } from "../sources/omnesis-chat/upsert.js";
 import { renderConversation } from "../sources/omnesis-chat/render.js";
@@ -191,6 +198,17 @@ function closeFixtureInputs() {
 
 function reconcile() {
   return reconcileFixture(closeFixtureInputs());
+}
+
+// A schema guard can reject an input before there is a destination to migrate.
+// Exercise the real rejection without the fixture's migration assertions.
+function refused(options: RestoredMainDatabaseOptions) {
+  try {
+    reconcileRestoredMainDatabase(options);
+  } catch (error) {
+    return classifyRestoreFailure(error);
+  }
+  return undefined;
 }
 
 function result(): EncryptedSqliteDatabase {
@@ -412,14 +430,6 @@ test("a damaged library is told apart from a damaged backup, and its own backup 
   const damaged = readFileSync(input.targetPath);
   damaged.fill(0x5a, 0, 8192);
   writeFileSync(input.targetPath, damaged);
-  const refused = (options: RestoredMainDatabaseOptions) => {
-    try {
-      reconcileRestoredMainDatabase(options);
-    } catch (error) {
-      return classifyRestoreFailure(error);
-    }
-    return undefined;
-  };
   expect(refused(input)).toBe("library-damaged");
   expect(existsSync(input.destinationPath)).toBe(false);
   expect(reconcileRestoredMainDatabase({ ...input, authority: "backup" })).toMatchObject({
@@ -440,7 +450,10 @@ test("a damaged library is told apart from a damaged backup, and its own backup 
   // The backup is what is damaged here, whatever may supply the devices.
   writeFileSync(input.sourcePath, damaged);
   rmSync(input.destinationPath);
-  expect(refused({ ...input, authority: "backup" })).not.toBe("library-damaged");
+  const failure = refused({ ...input, authority: "backup" });
+  expect(failure).toBeDefined();
+  expect(failure).not.toBe("library-damaged");
+  expect(existsSync(input.destinationPath)).toBe(false);
 });
 
 test("a library that can be read keeps its own devices even when its backup may supply them", () => {
@@ -1060,7 +1073,7 @@ test.each([
   }
   const options = closeFixtureInputs();
   expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
-  expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
+  expect(refused(options)).toBe("incomplete-schema");
   expect(existsSync(options.destinationPath)).toBe(false);
 });
 
@@ -1784,20 +1797,160 @@ test("late foreign-key validation discards every staging file and preserves both
     expect(existsSync(destinationPath + suffix)).toBe(false);
 });
 
-test.each(["older", "missing-stamped-column", "unknown-column"])(
+test("a task edited just before backup still fences its old field and a dependent claim", () => {
+  const before = source as unknown as Db;
+  createOpenLoop(
+    before,
+    { id: "task", createdByRun: "run", title: "Print banners", confidence: 0.9, importance: 0.4 },
+    1,
+  );
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).updatedNodeIds).toEqual(["task"]);
+  const field = "loop:task#field:state";
+  saveKnowledgeNode(
+    before,
+    {
+      id: "plans",
+      kind: "wiki",
+      title: "Exhibit plans",
+      markdown: `<claim id="printing" refs="${field}">The banners still need printing.</claim>`,
+      expectedRevision: 0,
+      inputVersions: { [field]: 1 },
+    },
+    3,
+  );
+  source
+    .prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='plans'")
+    .run(CONTEXTUAL_VERIFIER);
+  const read = (db: Db) => {
+    const reader = new KnowledgeReferenceReader(db);
+    return [reader.reference(field), ...reader.claimReferences("plans", ["printing"])];
+  };
+  expect(read(before).map((ref) => ref.verified)).toEqual([true, true]);
+  updateOpenLoop(before, "task", { state: "done" }, 4);
+  expect(read(before).map((ref) => ref.stale)).toEqual([true, true]);
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(read(after).map((ref) => ref.stale)).toEqual([true, true]);
+    expect(read(after).map((ref) => ref.verified)).toEqual([false, false]);
+    expect(advanceKnowledgeOwnerSync(after, 10, 5).updatedNodeIds).toEqual(["task"]);
+    expect(read(after)).toMatchObject([{ text: '"done"', verified: true }, { verified: false }]);
+  } finally {
+    restored.close();
+  }
+});
+
+test("a pending source review keeps observations out of the brief with or without a mirror", () => {
+  const before = source as unknown as Db;
+  const cited = { createdByRun: "run", summary: "Set up the booth", citations: ["doc-invented"] };
+  createObservation(before, { ...cited, id: "mirrored" }, 1);
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).updatedNodeIds).toEqual(["mirrored"]);
+  createObservation(before, { ...cited, id: "notice" }, 3);
+  createObservation(
+    before,
+    { id: "personal", createdByRun: "run", summary: "Bring lunch", userAuthored: true },
+    3,
+  );
+  const ids = ["mirrored", "notice", "personal"];
+  expect(currentMorningObservationIds(before, ids, 4)).toEqual(new Set(ids));
+  expect(deleteDocumentsByIds(before, ["doc-invented"])).toEqual(["doc-invented"]);
+  expect(source.prepare("SELECT 1 FROM observation_citations").get()).toBeUndefined();
+  expect(getKnowledgeNode(before, "notice")).toBeNull();
+  expect(currentMorningObservationIds(before, ids, 5)).toEqual(new Set(["personal"]));
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(getKnowledgeNode(after, "notice")).toBeNull();
+    expect(currentMorningObservationIds(after, ids, 6)).toEqual(new Set(["personal"]));
+    expect(advanceKnowledgeOwnerSync(after, 10, 7).updatedNodeIds.sort()).toEqual([
+      "mirrored",
+      "notice",
+    ]);
+    for (const id of ["mirrored", "notice"])
+      expect(getKnowledgeNode(after, id)?.validity).toBe("stale");
+    expect(currentMorningObservationIds(after, ids, 8)).toEqual(new Set(["personal"]));
+  } finally {
+    restored.close();
+  }
+});
+
+test("only matching, readable owners regain checks, without replaying a foreign deletion", () => {
+  const before = source as unknown as Db;
+  const note = {
+    createdByRun: "run",
+    claimType: "topic",
+    claimText: "Exhibit materials",
+    evidenceDocId: "doc-invented",
+    evidenceQuote: "Invented private content",
+    confidence: 0.7,
+    claimBasis: "quoted" as const,
+  };
+  createDocAnnotation(before, { ...note, id: "note", docId: "doc-invented" }, 1);
+  createPersonAnnotation(before, { ...note, id: "profile", personId: "person" }, 1);
+  for (const id of ["archived", "keep", "hidden", "other"])
+    createOpenLoop(
+      before,
+      { id, createdByRun: "run", title: "Pack exhibits", confidence: 0.8, importance: 0.5 },
+      1,
+    );
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).pending).toBe(false);
+  deleteOpenLoop(before, "archived", { retire: true, now: 3 });
+  source.exec(`
+    UPDATE doc_annotations SET confidence=0.6;
+    UPDATE person_annotations SET confidence=0.6;
+    INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('hidden',3);
+    INSERT INTO knowledge_owner_changes(kind,owner_id,operation,changed_at) VALUES
+      ('loop','keep','delete',3), ('loop','hidden','review',3), ('loop','other','unsupported',3),
+      ('loop','missing','review',3), ('observation','other','review',3),
+      ('unknown','keep','update',3);
+    UPDATE knowledge_owner_changes SET changed_at=-1,seq=seq+100;
+    INSERT INTO knowledge_owner_write_guard VALUES('loop','keep');
+  `);
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(
+      restored
+        .prepare("SELECT owner_id FROM knowledge_owner_changes ORDER BY owner_id")
+        .pluck()
+        .all(),
+    ).toEqual(["archived", "note", "profile"]);
+    expect(
+      restored
+        .prepare("SELECT 1 FROM knowledge_owner_changes WHERE changed_at=-1 OR seq>=100")
+        .get(),
+    ).toBeUndefined();
+    expect(restored.prepare("SELECT 1 FROM knowledge_owner_write_guard").get()).toBeUndefined();
+    expect(getKnowledgeNode(after, "keep")?.validity).toBe("current");
+    expect(getKnowledgeNode(after, "hidden")).toBeNull();
+    expect(advanceKnowledgeOwnerSync(after, 10, 4)).toMatchObject({
+      pending: false,
+      deletedNodeIds: [],
+    });
+    expect(getKnowledgeNode(after, "archived")?.canonicalFields.state).toBe("retired");
+    for (const id of ["note", "profile"])
+      expect(getKnowledgeNode(after, id)?.canonicalFields.confidence).toBe(0.6);
+    expect(getKnowledgeNode(after, "keep")?.validity).toBe("current");
+  } finally {
+    restored.close();
+  }
+});
+
+test.each(["older", "unknown-column"])(
   "restores only the known prior annotation schema (%s)",
   (mode) => {
     source.exec(
       "INSERT INTO doc_annotations(id,doc_id,claim_type,claim_text,evidence_doc_id,evidence_quote,confidence,created_by_run,created_at,verification_state) VALUES('old-note','doc-invented','topic','Lanterns','doc-invented','Lanterns',0.5,'test',1,'verified')",
     );
-    if (mode !== "missing-stamped-column")
-      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-30-annotation-receipts'");
+    source.exec("DELETE FROM applied_migrations WHERE key='2026-12-30-annotation-receipts'");
     for (const table of ["doc_annotations", "person_annotations"])
       source.exec(`ALTER TABLE ${table} DROP COLUMN verification_receipt`);
-    if (mode === "unknown-column")
+    if (mode === "unknown-column") {
       source.exec("ALTER TABLE doc_annotations ADD COLUMN unexpected TEXT");
-    if (mode !== "older") {
-      expect(() => reconcile()).toThrow();
+      expect(refused(closeFixtureInputs())).toBe("schema-version");
       expect(existsSync(join(dir, "destination.db"))).toBe(false);
       return;
     }
@@ -1867,15 +2020,31 @@ test.each([
   ["ledger", "DROP TABLE morning_brief_deliveries"],
   ["citation", "ALTER TABLE observation_citations DROP COLUMN source_generation"],
   ["timing", "ALTER TABLE observations DROP COLUMN temporal_pair_json"],
-])("rejects a stamped backup missing the %s extension", (_, sql) => {
+  ["document receipt", "ALTER TABLE doc_annotations DROP COLUMN verification_receipt"],
+  ["person receipt", "ALTER TABLE person_annotations DROP COLUMN verification_receipt"],
+])("preview and restore reject a stamped backup missing the %s extension", (_, sql) => {
   source.exec(sql);
-  expect(() => reconcile()).toThrow();
-  expect(existsSync(join(dir, "destination.db"))).toBe(false);
+  const input = closeFixtureInputs();
+  expect(() => inspectRestoredMainDatabase(input)).toThrow("schema is incomplete");
+  expect(refused(input)).toBe("incomplete-schema");
+  expect(existsSync(input.destinationPath)).toBe(false);
 });
-test("the receiving library must have the delivery ledger", () => {
-  target.exec(
-    "DELETE FROM applied_migrations WHERE key='2026-12-30-morning-delivery'; DROP TABLE morning_brief_deliveries",
-  );
-  expect(() => reconcile()).toThrow();
-  expect(existsSync(join(dir, "destination.db"))).toBe(false);
+test("a receiving library missing a stamped ledger still reports damage", () => {
+  target.exec("DROP TABLE morning_brief_deliveries");
+  const input = closeFixtureInputs();
+  expect(refused(input)).toBe("library-damaged");
+  expect(existsSync(input.destinationPath)).toBe(false);
 });
+test.each(["library", "backup"] as const)(
+  "an older receiving library never cedes its devices to the backup (%s authority)",
+  (authority) => {
+    target.exec(
+      "DELETE FROM applied_migrations WHERE key='2026-12-30-morning-delivery'; DROP TABLE morning_brief_deliveries",
+    );
+    const input = closeFixtureInputs();
+    const before = readFileSync(input.targetPath);
+    expect(refused({ ...input, authority })).toBe("schema-version");
+    expect(existsSync(input.destinationPath)).toBe(false);
+    expect(readFileSync(input.targetPath)).toEqual(before);
+  },
+);

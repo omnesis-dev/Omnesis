@@ -19,6 +19,7 @@ import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
 import { seedSourceStats } from "../data/repositories/DocumentRepository.js";
 import { endOpenAnswerTasks } from "../privacy/store-mutations.js";
 import { desktopRestoreReviewedTables, desktopRestoreTablePolicy } from "./authority-policy.js";
+import { restorePendingOwnerChecks } from "./knowledge-owners.js";
 import { invalidateDiscardedRoutes } from "./knowledge-routes.js";
 
 import { classifyRestoreFailure, type RestoreFailureCode } from "./failure.js";
@@ -200,7 +201,10 @@ export function reconcileRestoredMainDatabase(
             !source.prepare("SELECT 1 FROM applied_migrations WHERE key=?").get(QUOTE_POSITIONS_KEY)
           )
             qualifyLegacyPassages(db);
-          invalidateDiscardedRoutes(source as unknown as Db, db);
+          const reviewTime = Date.now();
+          const backup = source as unknown as Db;
+          restorePendingOwnerChecks(backup, db, reviewTime);
+          invalidateDiscardedRoutes(backup, db);
           const devices = reconcileDevices(source, target, output);
           reconcileRestoredRetirements(source, target, output);
           const sourcesPaused = output.prepare("UPDATE sources SET enabled=0").run().changes;
@@ -208,7 +212,6 @@ export function reconcileRestoredMainDatabase(
           output.exec(
             "UPDATE note_agent_runs SET state='skipped',baseline=1,pending_mutations=0 WHERE state IN ('pending','running')",
           );
-          const reviewTime = Date.now();
           output
             .prepare(
               `INSERT INTO note_agent_runs(entry_id,input_text,state,run_after,created_at,updated_at,baseline)
@@ -315,7 +318,15 @@ export function reconcileRestoredMainDatabase(
   }
 }
 
+const priorBrainColumns = new Map([
+  ["observations", { column: "temporal_pair_json", key: OBSERVATION_PAIR_KEY }],
+  ["observation_citations", { column: "source_generation", key: OBSERVATION_GENERATION_KEY }],
+  ["doc_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+  ["person_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+]);
+
 function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): void {
+  const missingColumnKeys: string[] = [];
   const definitions = db
     .prepare<[], { name: string; sql: string | null }>(
       "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -327,18 +338,31 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
     if (!definition.sql || !/^\s*CREATE\s+TABLE\s/iu.test(definition.sql))
       throw new Error("The backup contains an unsupported table implementation");
     const fields = db
-      .prepare<[], { hidden: number }>(`PRAGMA table_xinfo(${identifier(definition.name)})`)
+      .prepare<[], { name: string; hidden: number }>(
+        `PRAGMA table_xinfo(${identifier(definition.name)})`,
+      )
       .all();
     if (fields.some((field) => field.hidden !== 0))
       throw new Error("The backup contains generated or hidden columns");
+    // Only the backup supplies these rows. Validate their migration stamps
+    // during preview and before staging, after checking every table definition.
+    const prior = side === "source" ? priorBrainColumns.get(definition.name) : undefined;
+    if (prior && !fields.some((field) => field.name === prior.column))
+      missingColumnKeys.push(prior.key);
   }
   const tables = definitions.map(({ name }) => name);
   for (const name of tables) desktopRestoreTablePolicy(name);
   const expected = desktopRestoreReviewedTables();
   const present = new Set(tables);
   const missing = expected.filter((name) => !present.has(name));
-  if (missing.length && (side !== "source" || !olderBrainSchema(db, missing)))
-    throw new Error("The backup database schema is incomplete");
+  if (missing.length || missingColumnKeys.length) {
+    if (!olderBrainSchema(db, missing, missingColumnKeys))
+      throw new Error("The backup database schema is incomplete");
+    // A recognized predecessor needs an upgrade. Reporting damage here
+    // would let the backup replace this readable library's device grants.
+    if (side === "target")
+      throw new Error("Restore requires a backup compatible with this gateway database schema");
+  }
   if (db.pragma("integrity_check", { simple: true }) !== "ok")
     throw new Error("The backup database is damaged");
 }
@@ -346,9 +370,14 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
 /** Source backups can predate the overview shortlist and morning
  * ledger independently. Missing stamped tables still indicate damage.
  * The receiving library always needs its full schema. */
-function olderBrainSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean {
+function olderBrainSchema(
+  db: EncryptedSqliteDatabase,
+  missing: string[],
+  missingColumnKeys: string[],
+): boolean {
   if (missing.includes("applied_migrations")) return false;
   const applied = db.prepare("SELECT 1 FROM applied_migrations WHERE key=?");
+  if (missingColumnKeys.some((key) => applied.get(key))) return false;
   const earlier = missing.filter((table) => {
     if (table === "knowledge_root_changes")
       return !!applied.get("2026-12-29-knowledge-root-changes");
@@ -390,12 +419,6 @@ function olderCueSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean
   );
 }
 
-const priorBrainColumns = new Map([
-  ["observations", { column: "temporal_pair_json", key: OBSERVATION_PAIR_KEY }],
-  ["observation_citations", { column: "source_generation", key: OBSERVATION_GENERATION_KEY }],
-  ["doc_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
-  ["person_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
-]);
 function copyRows(
   source: EncryptedSqliteDatabase,
   output: EncryptedSqliteDatabase,
@@ -407,10 +430,7 @@ function copyRows(
   // Each approved predecessor lacks one nullable field. Never infer
   // approval, original generation or paired calendar entries during restore.
   const optional = priorBrainColumns.get(table);
-  const beforeField =
-    optional &&
-    !actual.some((c) => c.name === optional.column) &&
-    !source.prepare("SELECT 1 FROM applied_migrations WHERE key=?").get(optional.key);
+  const beforeField = optional && !actual.some((c) => c.name === optional.column);
   const expected = columns(output, table).filter((c) => !beforeField || c.name !== optional.column);
   if (
     JSON.stringify(expected.map(({ name }) => name).sort()) !==

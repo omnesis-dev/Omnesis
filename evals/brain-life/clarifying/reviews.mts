@@ -56,7 +56,14 @@ export function align<T>(
 }
 
 function read(bank: Bank, reader: Reader, root: string) {
-  const { log, data } = measurement(bank, reader, root, "existing");
+  return review(root, reader, measurement(bank, reader, root, "existing"));
+}
+
+export function review(
+  root: string,
+  reader: Reader | "draft",
+  { log, data }: Pick<ReturnType<typeof measurement>, "log" | "data">,
+) {
   const { cases, summary } = verifiedDialogue(root, log, data);
   const records = new Map(data.rows.map((r) => [r.id, r.title ?? null]));
   if (summary.mode !== "live") throw Error("Expected a live capture");

@@ -10,10 +10,10 @@ import {
   knowledgeRetryDelayMs,
   type KnowledgeRetryPolicy,
 } from "./work-retry.js";
-import { getKnowledgeNode } from "./storage.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { materializeKnowledgeOwner, readKnowledgeOwner } from "./owner-adapters.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
-import { KnowledgeStorageError } from "./types.js";
+import { prepareKnowledgeEvidenceRevision } from "./storage-source-fence.js";
+import { KnowledgeStorageError, type KnowledgeNode } from "./types.js";
 import { pendingRouteReview } from "./route-pages.js";
 import type Database from "better-sqlite3";
 
@@ -400,6 +400,24 @@ export function setKnowledgeCheckpoint(
     throw new KnowledgeStorageError("revision_conflict", "Checkpoint changed");
 }
 
+/** Even a stale page can need repair. Check visibility and identity in the
+ * writer transaction without loading prose or walking the page's ancestors.
+ * Only a JSON boolean true marks a node withdrawn. */
+export function prepareDiscoveryTarget(db: Database.Database) {
+  const read = db.prepare<
+    [string],
+    Pick<KnowledgeNode, "id" | "kind" | "ownerId" | "revision"> & { withdrawn: number }
+  >(`SELECT id,kind,owner_id AS ownerId,revision,json_type(fields_json,'$.withdrawn') IS 'true' AS withdrawn
+    FROM knowledge_nodes WHERE id=?`);
+  return (id: string) => {
+    if (!isKnowledgeNodeReadable(db, id)) return null;
+    const row = read.get(id);
+    if (!row) return null;
+    const { withdrawn, ...node } = row;
+    return { ...node, canonicalFields: { withdrawn: withdrawn === 1 } };
+  };
+}
+
 /** Candidate repair edges are durable hints, never evidence or claim support. */
 export function recordKnowledgeDiscoveryTargets(
   db: Database.Database,
@@ -416,21 +434,24 @@ export function recordKnowledgeDiscoveryTargets(
     throw new KnowledgeStorageError("claim_invalid", "Too many discovery targets");
   db.transaction(() => {
     assertDiscoveryFence(db, input.sourceId, input.runFence);
-    const source = db
-      .prepare<[string], { content_hash: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS content_hash FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
-      )
-      .get(input.sourceId);
-    if (
-      !source ||
-      source.content_hash !== input.sourceRevision ||
-      !isKnowledgeEvidenceReadable(db, input.sourceId)
-    )
+    const revision = prepareKnowledgeEvidenceRevision(db)(input.sourceId);
+    if (revision === null || revision !== input.sourceRevision)
       throw new KnowledgeStorageError("revision_conflict", "Discovery source changed");
+    const readTarget = prepareDiscoveryTarget(db);
+    const insert = db.prepare(
+      "INSERT OR IGNORE INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at) VALUES(?,?,?,?)",
+    );
+    // Replaying a delivery cannot reopen an already decided pair.
+    const save =
+      input.routes &&
+      db.prepare(`INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,ordinal)
+        SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?)
+        ON CONFLICT(source_id,source_revision,node_id,claim_id) DO UPDATE SET
+        node_revision=excluded.node_revision,reason=excluded.reason,ordinal=excluded.ordinal
+        WHERE disposition IS NULL`);
     const conversionBudget = { chars: 262144, references: 1024 };
     for (const id of new Set(input.nodeIds)) {
-      const target =
-        getKnowledgeNode(db, id) ?? materializeKnowledgeOwner(db, id, now, conversionBudget);
+      const target = readTarget(id) ?? materializeKnowledgeOwner(db, id, now, conversionBudget);
       const routes = input.routes?.filter((e) => e.nodeId === id);
       if (
         routes &&
@@ -450,17 +471,8 @@ export function recordKnowledgeDiscoveryTargets(
             "Discovery target annotation is inactive; use its active replacement",
           );
       }
-      db.prepare(
-        "INSERT OR IGNORE INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at) VALUES(?,?,?,?)",
-      ).run(input.sourceId, input.sourceRevision, id, now);
-      if (routes) {
-        // Replaying a delivery cannot reopen an already decided pair.
-        const save =
-          db.prepare(`INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,ordinal)
-            SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?)
-            ON CONFLICT(source_id,source_revision,node_id,claim_id) DO UPDATE SET
-            node_revision=excluded.node_revision,reason=excluded.reason,ordinal=excluded.ordinal
-            WHERE disposition IS NULL`);
+      insert.run(input.sourceId, input.sourceRevision, id, now);
+      if (routes && save) {
         for (const [ordinal, route] of routes.entries())
           save.run(
             input.sourceId,

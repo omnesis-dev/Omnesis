@@ -291,6 +291,22 @@ function insertHint(revision: string): DiscoveryRouteKey {
   return ["note", revision, "atlas", "day"];
 }
 
+it("retires obsolete routes when the source reports a prefixed hexadecimal body digest", () => {
+  const hash = "sha256:" + "7b".repeat(32);
+  db.prepare("UPDATE documents SET content_hash=? WHERE id='note'").run(hash);
+  const previous = route("day");
+  db.exec("UPDATE documents SET title='Changed' WHERE id='note'");
+  const current = route("day");
+  expect(previous).toBe(hash + ":knowledge:1");
+  expect(current).toBe(hash + ":knowledge:2");
+  const original = insertHint(hash);
+  const older: DiscoveryRouteKey = ["note", previous, "atlas", "day"];
+  const { keys } = selectSupersededRoutes(db, null);
+  expect(keys).toEqual([original, older]);
+  expect(discardSupersededRoutes(db, keys, [])).toBe(2);
+  expect(targets()).toEqual([current]);
+});
+
 it("keeps current, future, equal-generation and ambiguous identities even for stale reader keys", () => {
   db.exec(
     "UPDATE documents SET title='Changed' WHERE id='note'; UPDATE documents SET title='Timing' WHERE id='note'",
@@ -305,13 +321,19 @@ it("keeps current, future, equal-generation and ambiguous identities even for st
     "body:knowledge:1:knowledge:1",
     "body:knowledge:1.0",
     "body:knowledge:1x",
+    "sha256:short:knowledge:1",
+    "sha256:" + "a".repeat(65),
+    "sha256:" + "z".repeat(64),
+    "opaque:" + "a".repeat(64),
+    "sha256:" + "a".repeat(64) + ":knowledge:1:knowledge:1",
     "body:knowledge:",
     ":knowledge:1",
     "",
   ].map(insertHint);
   const valid = insertHint("body:knowledge:1");
   expect(selectSupersededRoutes(db, null).keys).toEqual([valid]);
-  expect(discardSupersededRoutes(db, [valid, ...protectedKeys], [])).toBe(1);
+  expect(discardSupersededRoutes(db, [valid, ...protectedKeys.slice(0, 15)], [])).toBe(1);
+  expect(discardSupersededRoutes(db, protectedKeys.slice(15), [])).toBe(0);
   expect(hints()).toHaveLength(protectedKeys.length);
   expect(targets()).not.toContain(valid[1]);
 });
@@ -326,6 +348,54 @@ it("seeks only edited sources between full passes", () => {
   const plans = [...statements].flatMap(([sql, params]) => queryPlan(db, sql, params));
   expect(plans).toContainEqual(
     expect.stringMatching(/SEARCH h USING PRIMARY KEY \(source_id=\?\)/),
+  );
+  expect(plans.some((step) => /SCAN h\b|TEMP B-TREE/.test(step))).toBe(false);
+});
+
+it("resumes within an edited source and skips unrelated history between edited sources", () => {
+  // The first slice fills the writer. The next fills the reader with
+  // reviewed hints. Both continuations must stay in the edited set.
+  for (let i = 0; i < 16; i++) insertHint("a" + i);
+  for (let i = 0; i < 128; i++) insertHint("b" + i);
+  db.exec(`
+    INSERT INTO documents VALUES('second','fixture:updates','Details','Check the place','body','{}');
+    INSERT INTO knowledge_discovery_targets VALUES('second','body','atlas',1);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES ('second','body','atlas',1,'place','subject_update');
+    INSERT INTO documents VALUES('other','fixture:updates','History','Earlier classes','body','{}');
+    WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<4096)
+      INSERT INTO knowledge_discovery_targets SELECT 'other','prior'||n,'atlas',1 FROM rows;
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      SELECT source_id,source_revision,node_id,1,'day','subject_update'
+      FROM knowledge_discovery_targets WHERE source_id='other';
+    UPDATE knowledge_routing_hints SET disposition='defer',basis='insufficient_evidence',result_revision=1
+      WHERE source_id='other' OR (source_id='note' AND source_revision LIKE 'b%');
+    UPDATE documents SET title='Revised' WHERE id IN ('note','second');
+  `);
+  const last = insertHint("z");
+  const edited = ["second", "note"];
+  const { statements, stop } = recordStatements(db);
+  let after: DiscoveryRouteKey | null = null;
+  const sizes: number[] = [];
+  const discarded: DiscoveryRouteKey[] = [];
+  do {
+    const slice = selectSupersededRoutes(db, after, edited);
+    sizes.push(slice.keys.length);
+    expect(discardSupersededRoutes(db, slice.keys, [])).toBe(slice.keys.length);
+    discarded.push(...slice.keys);
+    after = slice.after;
+  } while (after && sizes.length < 40);
+  stop();
+  expect(sizes).toEqual([16, 0, 2]);
+  expect(discarded.slice(-2)).toEqual([last, ["second", "body", "atlas", "place"]]);
+  expect(hints()).toHaveLength(4096 + 128);
+  const plans = [...statements]
+    .filter(([sql]) => sql.includes("FROM knowledge_routing_hints h") && sql.includes("ORDER BY"))
+    .flatMap(([sql, params]) => queryPlan(db, sql, params));
+  expect(plans).toContainEqual(
+    expect.stringMatching(
+      /SEARCH h USING PRIMARY KEY \(source_id=\? AND \(source_revision,node_id,claim_id\)>/,
+    ),
   );
   expect(plans.some((step) => /SCAN h\b|TEMP B-TREE/.test(step))).toBe(false);
 });

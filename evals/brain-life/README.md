@@ -764,6 +764,8 @@ the agent can look up from a choice only the owner can make. It also
 tests when several possibilities need only one answer.
 
 [Questions in owner chat](clarifying/) exercises the real question control in a synthetic gateway. Each story tests the opening decision and whether a short follow-up reaches the right original. Some choices have the same answer and should never interrupt the owner.
+[Drafting with quotations](clarifying/DRAFT.md) tests whether choosing
+the evidence first improves the opening question and the later answer.
 
 ## Can earlier lookups teach a new one?
 
@@ -776,3 +778,9 @@ with direct search and opening a named wiki page. [Longer pages](sections/)
 tests choosing a small set of originals within one subject. [Changes of
 plan](stages/) checks whether a wiki stores the correct stage of an action,
 an earlier useful detail and sufficient evidence when one source changes.
+
+[Choosing a complete set](sections/SELECTION.md) scores the cost of
+opening a pair, one or neither. [Corrections](stages/BOUNDARIES.md)
+and [reading the original in sequence](stages/PREMISE.md) test the
+difference between pointing to a real passage and drawing the right
+conclusion from it.

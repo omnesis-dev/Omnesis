@@ -15,7 +15,7 @@ export type DiscoveryRouteKey = [
   claimId: string,
 ];
 
-const READ_LIMIT = 128;
+export const ROUTE_READ_LIMIT = 128;
 const WRITE_LIMIT = 16;
 
 /** A hash mismatch alone can reverse. Once the source has a positive generation,
@@ -27,19 +27,35 @@ function superseded(revision: string, current: number | null): boolean {
   return prior !== null && prior < current;
 }
 
-/** Page the primary key before filtering reviewed rows. After startup,
- * seek only edited sources. If those overflow a slice, the ordinary
- * primary-key seek covers the remaining suffix without storing the list. */
+const READ_HINTS = `SELECT h.source_id,h.source_revision,h.node_id,h.claim_id,
+    CASE WHEN h.disposition IS NULL AND h.basis IS NULL AND h.result_revision IS NULL
+      THEN (SELECT generation FROM knowledge_source_revisions WHERE document_id=h.source_id AND deleted=0)
+    END generation
+  FROM knowledge_routing_hints h WHERE`;
+
+/** Page the primary key before filtering reviewed rows. Combining IN and
+ * a tuple range on that same leading column only seeks by source, rereading
+ * a long history on every page. Resume the cursor source by its suffix and
+ * seek later edited IDs separately, in SQLite's own key order. */
 export function selectSupersededRoutes(
   db: Database.Database,
   after: DiscoveryRouteKey | null,
   edited?: readonly string[],
 ) {
-  const focused = !after && edited && edited.length <= READ_LIMIT;
-  const seek = focused
-    ? "h.source_id IN (SELECT value FROM json_each(?))"
-    : "(h.source_id,h.source_revision,h.node_id,h.claim_id)>(?,?,?,?)";
-  const start = focused ? [JSON.stringify(edited)] : (after ?? ["", "", "", ""]);
+  let scan = `${READ_HINTS} (h.source_id,h.source_revision,h.node_id,h.claim_id)>(?,?,?,?)`;
+  let start: string[] = after ?? ["", "", "", ""];
+  if (edited && edited.length <= ROUTE_READ_LIMIT) {
+    scan = `${READ_HINTS} h.source_id IN (SELECT value FROM json_each(?)${after ? " WHERE value>?" : ""})`;
+    start = [JSON.stringify(edited)];
+    if (after) {
+      start.push(after[0]);
+      if (edited.includes(after[0])) {
+        scan = `${READ_HINTS} h.source_id=? AND (h.source_revision,h.node_id,h.claim_id)>(?,?,?)
+          UNION ALL ${scan}`;
+        start.unshift(...after);
+      }
+    }
+  }
   const rows = db
     .prepare<
       unknown[],
@@ -50,16 +66,8 @@ export function selectSupersededRoutes(
         claim_id: string;
         generation: number | null;
       }
-    >(
-      `SELECT h.source_id,h.source_revision,h.node_id,h.claim_id,
-      CASE WHEN h.disposition IS NULL AND h.basis IS NULL AND h.result_revision IS NULL
-        THEN (SELECT generation FROM knowledge_source_revisions WHERE document_id=h.source_id AND deleted=0)
-      END generation
-    FROM knowledge_routing_hints h
-    WHERE ${seek}
-    ORDER BY h.source_id,h.source_revision,h.node_id,h.claim_id LIMIT ?`,
-    )
-    .iterate(...start, READ_LIMIT);
+    >(`${scan} ORDER BY source_id,source_revision,node_id,claim_id LIMIT ?`)
+    .iterate(...start, ROUTE_READ_LIMIT);
   const keys: DiscoveryRouteKey[] = [];
   let cursor: DiscoveryRouteKey | null = null;
   let visited = 0;
@@ -70,7 +78,7 @@ export function selectSupersededRoutes(
     keys.push(cursor);
     if (keys.length === WRITE_LIMIT) return { keys, after: cursor };
   }
-  return { keys, after: visited === READ_LIMIT ? cursor : null };
+  return { keys, after: visited === ROUTE_READ_LIMIT ? cursor : null };
 }
 
 /** A reader nominates keys only. Check the live generation, visibility and
