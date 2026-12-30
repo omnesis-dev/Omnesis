@@ -13,13 +13,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
-import androidx.compose.ui.test.isToggleable
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import java.util.regex.Pattern
 import kotlin.math.abs
 import kotlin.math.max
 import org.junit.After
@@ -109,21 +106,6 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         val kept = gateway.photoDocuments()
         assertTrue("the photos' documents went with their copies", kept.keys.containsAll(listOf(turned, heic, taken)))
         assertFalse("a copy was sent with the setting off", kept.values.any { it.hasCopy })
-    }
-
-    private fun addPhotosInPhoneSetup() {
-        tap("phoneSetup.choose")
-        tapNode(hasText("Photos") and isToggleable())
-        tapNode(hasText("Set up 1"))
-        tapNode(hasText("Agree & continue"))
-        val allow = By.res(Pattern.compile(".*permissioncontroller:id/permission_allow(_all)?_button"))
-        tapSystem(allow, "Android never asked for the photos", PAIRING_TIMEOUT_MS)
-        waitFor(hasText("Photos are on"), "Photos did not turn on", PAIRING_TIMEOUT_MS)
-        tapNode(hasText("Finish"))
-        tapNode(hasText("Start asking"))
-        waitForTag("agentComposer")
-        tap("menu.toggle")
-        tap("menu.settings")
     }
 
     private fun openPhotosSettings() = tapNode(hasContentDescription("Manage Photos"))

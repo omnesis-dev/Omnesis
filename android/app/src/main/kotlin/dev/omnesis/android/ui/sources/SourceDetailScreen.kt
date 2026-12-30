@@ -623,7 +623,7 @@ private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() ->
 /** The answers a notice offers about a device that stopped reporting. The buttons that were pressed show how it went. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WaitingAnswers(answers: List<NoticeAnswer>, enabled: Boolean, running: Boolean, failure: String?, onAnswer: (NoticeAnswer) -> Unit) {
+internal fun WaitingAnswers(answers: List<NoticeAnswer>, enabled: Boolean, running: Boolean, failure: String?, onAnswer: (NoticeAnswer) -> Unit) {
     val c = OmTheme.colors
     var given by remember { mutableStateOf<NoticeAnswer?>(null) }
     Column {

@@ -16,7 +16,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.components.NoticeAnswer
+import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
+import dev.omnesis.android.designsystem.components.NoticeSheetBody
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -52,6 +54,7 @@ import dev.omnesis.android.ui.sources.SourceDetailAction
 import dev.omnesis.android.ui.sources.SourceDetailContent
 import dev.omnesis.android.ui.sources.SourceDetailUi
 import dev.omnesis.android.ui.sources.SourceHostDeviceUi
+import dev.omnesis.android.ui.sources.WaitingAnswers
 import dev.omnesis.android.ui.sources.WebCaptureContent
 import dev.omnesis.android.ui.sources.WebCaptureNote
 import dev.omnesis.android.ui.sources.WebCaptureUi
@@ -196,6 +199,21 @@ class SourceAdminScreenshotTest {
 
     @Test fun a_device_that_went_quiet() = both("source_quiet_device") {
         SourceDetailContent(Loadable.Content(quiet), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    /** The device's own notices: the question with its answers, then the one left once Omnesis stopped waiting. */
+    @Test fun answering_in_the_notice_sheet() = sheet("source_quiet_device_sheet") {
+        val setAside = NoticeUi(
+            NoticeSeverity.INFO, "Not waiting for this device", since = "2026-01-05T09:00:00Z",
+            detail = "It counts again as soon as it reports.", answers = listOf(NoticeAnswer.WAIT_AGAIN),
+        )
+        val groups = listOf(
+            NoticeGroup(travel.name, listOf(quietNotice), deviceId = travel.id),
+            NoticeGroup(home.name, listOf(setAside), deviceId = home.id),
+        )
+        NoticeSheetBody("Notes", groups, deviceHeadings = true) { _, notice ->
+            WaitingAnswers(notice.answers, enabled = true, running = false, failure = null, onAnswer = {})
+        }
     }
 
     @Test fun about_a_source_that_says_how_current_it_is() = both("source_about_current") {
