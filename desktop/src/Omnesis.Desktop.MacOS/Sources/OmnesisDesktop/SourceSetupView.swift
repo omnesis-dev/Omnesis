@@ -154,7 +154,10 @@ struct SourceSetupView: View {
         } else if flow.needsCredentials {
             SourceCredentialsView(flow: flow)
         } else if let auth = flow.auth {
-            SourceSignInStep(flow: flow, auth: auth)
+            // The failure below says how an ended sign-in went; an empty step would leave a gap above it.
+            if auth.state != "error", auth.state != "completed" || flow.error == nil {
+                SourceSignInStep(flow: flow, auth: auth)
+            }
         } else if flow.isChangingWay {
             DesktopLoadingRows(count: 2)
         } else if !flow.accounts.isEmpty {
@@ -245,6 +248,7 @@ struct SourceSetupView: View {
                         }
                     }
                     .toggleStyle(.checkbox)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
                 }
             }

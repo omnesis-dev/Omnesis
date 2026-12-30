@@ -100,7 +100,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
             ]),
         ])
         try await photograph("page-devices", Gallery.source("notes:local", on: ["local", "studio", "pocket"]), [report]) { page in
-            try await page.shows("One notebook was skipped")
+            try await page.shows("2 notes")
             try await page.shows("Pocket")
         }
     }

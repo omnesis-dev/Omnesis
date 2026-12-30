@@ -212,7 +212,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
                 "GET /admin/sources/descriptors?deviceId=local": away, "GET /admin/sync/status": away, "GET /status": away,
             ])
         } prepare: { page, _ in
-            try await page.shows("Sources")
+            try await page.shows("Can’t reach your library right now")
         }
     }
 

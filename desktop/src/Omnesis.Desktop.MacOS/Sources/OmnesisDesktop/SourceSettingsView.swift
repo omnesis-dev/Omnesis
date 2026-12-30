@@ -84,6 +84,10 @@ struct DesktopSourceSettingsView: View {
         identity.name
     }
 
+    private var offersSettings: Bool {
+        flow.snapshot != nil && source?.hasSettings != false
+    }
+
     private var report: DesktopSourceHealth? {
         health?.statuses[flow.sourceId]
     }
@@ -128,6 +132,10 @@ struct DesktopSourceSettingsView: View {
         }
         .task(id: recentItemsKey) {
             if !recentItemsKey.away { await loadRecent() }
+        }
+        // The section with these settings is empty until they are read, and an empty view starts no task.
+        .task(id: offersSettings) {
+            if offersSettings { await flow.omnesisSettings.load() }
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.cancelPresentation()
@@ -244,9 +252,8 @@ struct DesktopSourceSettingsView: View {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
             } else {
                 settings(source)
-                if source.hasSettings != false {
+                if offersSettings {
                     DesktopSourceSettingsEditorView(editor: flow.omnesisSettings, disabled: flow.busy) { await flow.reloadKeepingEdits() }
-                        .task(id: flow.sourceId) { await flow.omnesisSettings.load() }
                 }
                 computers(source)
             }

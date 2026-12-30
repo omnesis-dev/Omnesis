@@ -50,7 +50,10 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
     func testAStepOnlyAWebPageCanDo() async throws {
         try await photograph("sign-in-web-only", asked([
             "kind": "widget", "title": "Connect your account", "renderer": "teller-connect", "payload": ["applicationId": "invented"],
-        ])) { page in
+        ]), [
+            "GET /admin/cloud-relay": .json(#"{"account":{"linked":false}}"#),
+            "GET /devices/account/config": .json(#"{"gatewayFingerprint":""}"#),
+        ]) { page in
             try await page.shows("Connect your Omnesis account in Settings")
         }
     }

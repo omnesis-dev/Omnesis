@@ -67,9 +67,10 @@ final class DesktopGallerySourceHistoryTests: XCTestCase {
     // MARK: Removing
 
     func testRemovingASource() async throws {
-        let notes = Gallery.source("notes:local")
+        let notes: Gallery.Object = ["id": "notes:local", "type": "notes", "accountId": "local", "state": "removing"]
         try await photographRemoval("removing", then: Gallery.listed([], removing: [notes])) { page in
             try await page.shows("Removing Notes…")
+            try await page.shows("You can leave this page; removal continues.")
         }
         try await photographRemoval("removed", then: Gallery.listed([])) { page in
             try await page.shows("Notes is removed")
