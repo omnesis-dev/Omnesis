@@ -61,7 +61,7 @@ final class DesktopGalleryDocumentTests: XCTestCase {
     """)
 
     /// Links from and to the document, so that its page shows how it connects.
-    static let connected: Library.Answers = [
+    static let connected: DesktopGalleryLibrary.Answers = [
         "GET /documents/doc-7": document(content: budget),
         "GET /documents/doc-7/refs/outbound": .json("""
         {"items":[{"linkType":"reference","rawTarget":"doc-9","normalizedTarget":"doc-9","targetDocId":"doc-9",

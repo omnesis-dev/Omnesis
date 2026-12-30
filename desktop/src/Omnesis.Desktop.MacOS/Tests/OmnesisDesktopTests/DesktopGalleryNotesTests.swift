@@ -25,7 +25,7 @@ final class DesktopGalleryNotesTests: XCTestCase {
         """#
     }
 
-    private static func page(_ notes: [String], next: String? = nil) -> Reply {
+    private nonisolated static func page(_ notes: [String], next: String? = nil) -> Reply {
         let info = next.map { #"{"hasMore":true,"nextCursor":"\#($0)"}"# } ?? #"{"hasMore":false}"#
         return .json(#"{"entries":[\#(notes.joined(separator: ","))],"pageInfo":\#(info)}"#)
     }

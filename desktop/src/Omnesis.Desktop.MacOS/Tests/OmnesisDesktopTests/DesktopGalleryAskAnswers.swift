@@ -6,7 +6,6 @@ import Foundation
 
 /// Conversations of the pictured library, as it answers them when one is opened. A conversation still being answered
 /// comes with the events that bring its page to that point.
-@MainActor
 enum DesktopGalleryAskAnswers {
     typealias Object = [String: Any]
 

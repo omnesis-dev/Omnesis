@@ -5,7 +5,6 @@ import Foundation
 @testable import OmnesisDesktop
 
 /// The people of the pictured library, all invented, as it answers for them.
-@MainActor
 enum DesktopGalleryPeopleAnswers {
     typealias Answers = DesktopGalleryLibrary.Answers
     typealias Reply = PortalFixture.Reply
