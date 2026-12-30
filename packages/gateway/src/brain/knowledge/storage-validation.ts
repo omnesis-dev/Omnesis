@@ -7,7 +7,6 @@ import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { knowledgeLookup } from "./read-lookups.js";
 import { validClaimBounds } from "./evidence-chronology.js";
 import { readKnowledgeSourceEvidence } from "./source-evidence.js";
-import { readKnowledgeSourceRevision } from "./source-revision.js";
 import {
   requiresContextualProof,
   knowledgeClaimContexts,
@@ -28,7 +27,7 @@ import {
 } from "./types.js";
 import { readKnowledgeNodeRow, type KnowledgeNodeRow } from "./storage-read.js";
 
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { prepareKnowledgeEvidenceTarget } from "./storage-source-fence.js";
 import { assertAcyclicKnowledgeClaims } from "./storage-cycles.js";
 import { isKnowledgeNodeReadable, knowledgeNodeFence } from "./storage-fence.js";
 import type Database from "better-sqlite3";
@@ -125,16 +124,7 @@ function locateKnowledgeReference(
   ref: ClaimReference,
 ): { target: KnowledgeReferenceTarget; node?: KnowledgeNodeRow } {
   if (ref.kind === "source") {
-    const deleted = knowledgeLookup<[string], { deleted: number }>(
-      db,
-      "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
-    ).get(ref.id);
-    if (deleted?.deleted || !isKnowledgeEvidenceReadable(db, ref.id))
-      throw unavailableKnowledgeReference(ref);
-    const row = knowledgeLookup<[string], { content_hash: string }>(
-      db,
-      "SELECT content_hash FROM documents WHERE id=?",
-    ).get(ref.id);
+    const row = prepareKnowledgeEvidenceTarget(db)(ref.id);
     if (!row) throw unavailableKnowledgeReference(ref);
     if (
       ref.selector &&
@@ -148,7 +138,7 @@ function locateKnowledgeReference(
         targetId: ref.id,
         targetKind: "source",
         sourceContentHash: row.content_hash,
-        revision: readKnowledgeSourceRevision(db, ref.id)!,
+        revision: row.revision,
       },
     };
   }

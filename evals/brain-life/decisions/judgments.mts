@@ -40,6 +40,13 @@ function agree(a: Grade, b: Grade) {
 }
 // The third reviewer never sees the first two readers' votes.
 export function resolveGrades(study: Study, paths: string[]) {
+  return reviewDrafts(anonymous(study), paths);
+}
+
+export function reviewDrafts<Row extends { drafts: { key: string }[] }>(
+  rows: Row[],
+  paths: string[],
+) {
   if (paths.length < 2 || paths.length > 3)
     throw Error("Expected two reviews and an optional tiebreak");
   if (new Set(paths.map((p) => realpathSync(p))).size !== paths.length)
@@ -48,7 +55,7 @@ export function resolveGrades(study: Study, paths: string[]) {
     b = all(paths[1]!);
   const c = paths[2] ? all(paths[2]) : undefined;
   const accepted = new Map<string, Grade>();
-  const dispute = anonymous(study).flatMap((s) => {
+  const dispute = rows.flatMap((s) => {
     const drafts = s.drafts.filter(({ key }) => {
       const one = a.get(key),
         two = b.get(key);

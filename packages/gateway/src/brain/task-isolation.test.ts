@@ -48,6 +48,35 @@ describe("Brain without the Tasks product", () => {
     expect(original.invoke).not.toHaveBeenCalled();
   });
 
+  test.each(["entity_context", "observation_list"])(
+    "%s withholds task prose if access changes during a read",
+    async (name) => {
+      let enabled = true;
+      const [handle] = isolateTaskTools(
+        [
+          {
+            ...tool(name),
+            invoke: () => {
+              enabled = false;
+              return Promise.resolve({
+                kind: "structured" as const,
+                resultType: "test",
+                data: { summary: "A linked task" },
+              });
+            },
+          },
+        ],
+        () => enabled,
+      );
+      expect(
+        await handle!.invoke({}, { sessionId: "session", messageId: "message" }),
+      ).toMatchObject({
+        kind: "error",
+        code: "feature_disabled",
+      });
+    },
+  );
+
   test("classifies persisted task checks without blocking ordinary Brain work", () => {
     for (const payload of [
       { loopId: "example" },

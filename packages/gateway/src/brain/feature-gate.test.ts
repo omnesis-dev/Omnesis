@@ -33,7 +33,9 @@ import {
 } from "./feature-gate.js";
 import { resolveBrainSettings, type ResolvedBrainSettings } from "./config.js";
 import { createDocAnnotation } from "./storage/annotations.js";
-import { enqueueCognitionRun } from "./storage/run-queue.js";
+import { createObservation } from "./storage/observations.js";
+import { listMorningBriefItems } from "./storage/morning-brief-items.js";
+import { enqueueCognitionRun, getCognitionRun } from "./storage/run-queue.js";
 import {
   getCognitionEngineState,
   setCognitionEngineState,
@@ -44,7 +46,7 @@ import type { AgentEvent, Manifest, ResolvedAssignment } from "@omnesis/core";
 import type { ChatBackend, TurnInput } from "@omnesis/agent";
 import type { ChatRoleReadinessDeps } from "../models/chat-role-readiness.js";
 import type { WriteGate } from "../write-gate.js";
-import type { TaskContext, TaskOutcome } from "../scheduler/types.js";
+import type { PeriodicTask, TaskContext, TaskOutcome } from "../scheduler/types.js";
 import type { BackgroundJob } from "../background-jobs/types.js";
 import type Database from "better-sqlite3";
 
@@ -568,6 +570,66 @@ describe("bootBriefs — the run-queue drainer follows the live model gate", () 
     expect(registerAll).toHaveBeenCalledTimes(3);
     const registered = registerAll.mock.calls.flatMap((c) => c[0] as unknown[]);
     expect(registered.length).toBe(14);
+  });
+
+  it("a shutdown during morning preflight stops scoring and returns the claim to the drainer", async () => {
+    process.env.OMNESIS_EXPERIMENTAL = "1";
+    const { deps, schedule } = makeBootDeps(assignedResolver);
+    const controller = new AbortController();
+    const now = Date.UTC(2034, 3, 12, 8);
+    const date = "2034-04-12";
+    const resolveBackend = vi.fn(() => null);
+    const decide = vi.fn(() => {
+      controller.abort(new Error("shutting down"));
+      return Promise.resolve({
+        model: "scripted",
+        answers: {
+          consequence: { type: "score" as const, score: 3 },
+          timing: { type: "score" as const, score: 2 },
+          already_known: { type: "score" as const, score: 0 },
+        },
+      });
+    });
+    await bootBriefs({
+      ...deps,
+      writeGate: directWriteGate(db),
+      morningBrief: { getConversationPort: () => ({ appendMorningBrief: vi.fn() }) },
+      runQueue: {
+        ...deps.runQueue,
+        clock: () => now,
+        resolveBackend,
+        getDecision: () => ({ modelId: "scripted", decide, dispose() {} }),
+        cognition: {
+          searchPipeline: {} as never,
+          syncStatus: {} as never,
+          analyticsDb: {
+            queryTemporalProjections: async () => [],
+            getTemporalProjectionCoverage: async () => [],
+            getTemporalSpecialistSources: async () => [],
+          } as never,
+        },
+      },
+    });
+    const drain = schedule.mock.calls
+      .map(([task]) => task as PeriodicTask)
+      .find((t) => t.name === "cognition.drain")!;
+    for (const id of ["first", "second"])
+      createObservation(db, { id, createdByRun: "seed", summary: id }, now - 1000);
+    enqueueCognitionRun(db, { id: "morning", kind: "daily", payload: { digest: true, date } }, now);
+    await drain.run(undefined, {
+      signal: controller.signal,
+      shouldYield: () => false,
+      elapsedMs: () => 0,
+      log: deps.log,
+    });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(resolveBackend).not.toHaveBeenCalled();
+    expect(listMorningBriefItems(db, date)).toEqual([]);
+    expect(getCognitionRun(db, "morning")).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      lastError: "shutting down",
+    });
   });
 
   it("drains after a hot model assignment and parks again on removal without re-registering", async () => {

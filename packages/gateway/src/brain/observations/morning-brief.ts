@@ -13,44 +13,62 @@
 
 import { z } from "zod";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
-import { listMorningBriefItems, morningBriefSent } from "../storage/morning-brief-items.js";
+import {
+  pendingMorningDeliveries,
+  morningRanking,
+  type prepareMorningDelivery,
+  type MorningDelivery,
+} from "../storage/morning-delivery.js";
+import { morningBriefSent, morningSelectionCurrent } from "../storage/morning-brief-items.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { Logger, ToolResult } from "@omnesis/core";
-import type { MarkMorningBriefSentResult } from "../storage/morning-brief-items.js";
+import type {
+  markMorningBriefSent,
+  MarkMorningBriefSentResult,
+} from "../storage/morning-brief-items.js";
 import type Database from "better-sqlite3";
+
+export interface MorningBriefAppendInput {
+  day: string;
+  runId: string;
+  text: string;
+  /** Read at notification time so a queued message respects a push opt-out. */
+  readonly notify: boolean;
+  /** Called only for a fresh message, while holding the conversation gate. */
+  prepare?: (ids: Pick<MorningDelivery, "conversationId" | "messageId">) => Promise<void>;
+  /** Re-read calendar projections after staging and before an enabled push. */
+  checkCalendar?: () => Promise<void>;
+  /** Recheck after waiting for the conversation lock and loading its history. */
+  assertCurrent?: () => void;
+}
 
 /** Appends the brief to the standing conversation; implemented by the agent service. */
 export interface MorningBriefConversationPort {
-  appendMorningBrief(input: {
-    day: string;
-    runId: string;
-    text: string;
-    /** Send the conversation notification for this message. */
-    notify: boolean;
-  }): Promise<{ conversationId: string; messageId: string }>;
+  /** Assistant messages actually present in the transcript, keyed by day. */
+  publishedMorningBriefs(conversationId: string): Promise<ReadonlyMap<string, string>>;
+  appendMorningBrief(
+    input: MorningBriefAppendInput,
+  ): Promise<{ conversationId: string; messageId: string }>;
 }
 
 export interface MorningBriefSenderDeps {
   db: Database.Database;
   getPort: () => MorningBriefConversationPort | null;
+  prepare: (input: Parameters<typeof prepareMorningDelivery>[1], now: number) => Promise<boolean>;
   markSent: (
-    input: {
-      day: string;
-      runId: string;
-      conversationId: string;
-      messageId: string;
-      referenceDocumentIds?: readonly string[];
-    },
+    input: Parameters<typeof markMorningBriefSent>[1],
     now: number,
   ) => Promise<MarkMorningBriefSentResult>;
-  /** Drop an observation the composer left out because of a stated preference. */
-  suppressObservation: (id: string, now: number) => Promise<boolean>;
   /** Whether sending the brief also notifies the user's devices. */
   getPushEnabled: () => boolean;
-  /** A reference must have been supplied to, or successfully read by, this run. */
+  rankedObservationIds?: readonly string[];
+  taskLinesCurrent?: () => boolean;
   /** Repeat the bounded horizon read before committing a composed message. */
   horizonCurrent?: () => Promise<boolean>;
-  canReferenceDocument?: (id: string) => boolean;
+  /** A reference must have been supplied to, or successfully read by, this run. */
+  referencesCurrent?: (ids: readonly string[]) => boolean;
+  /** The horizon and its scope must survive both conversation waits. */
+  horizonOriginalsCurrent?: () => boolean;
   clock: () => number;
   log: Logger;
 }
@@ -59,8 +77,34 @@ export type SendMorningBriefResult =
   | { sent: true; conversationId: string; messageId: string; shipped: string[] }
   | {
       sent: false;
-      reason: "already_sent" | "conversation_unavailable" | "invalid_references" | "stale_horizon";
+      reason:
+        | "already_sent"
+        | "conversation_unavailable"
+        | "invalid_references"
+        | "stale_horizon"
+        | "stale_brief";
     };
+
+/** A crash after publication can leave no other morning inputs. Reconcile
+ * the original message before re-ranking anything or spending a model turn. */
+export async function recoverMorningDeliveries(
+  db: Database.Database,
+  port: MorningBriefConversationPort,
+  mark: MorningBriefSenderDeps["markSent"],
+) {
+  const published = new Map<string, ReadonlyMap<string, string>>();
+  for (const { preparedAt, ...delivery } of pendingMorningDeliveries(db)) {
+    const { conversationId } = delivery;
+    let messages = published.get(conversationId);
+    if (!messages) {
+      messages = await port.publishedMorningBriefs(conversationId);
+      published.set(conversationId, messages);
+    }
+    if (messages.get(delivery.day) === delivery.messageId) {
+      await mark({ ...delivery, published: true }, preparedAt);
+    }
+  }
+}
 
 export async function sendMorningBrief(
   deps: MorningBriefSenderDeps,
@@ -75,33 +119,79 @@ export async function sendMorningBrief(
   if (morningBriefSent(deps.db, input.day)) return { sent: false, reason: "already_sent" };
   const port = deps.getPort();
   if (!port) return { sent: false, reason: "conversation_unavailable" };
+  const pushEnabled = deps.getPushEnabled();
   if (deps.horizonCurrent && !(await deps.horizonCurrent()))
     return { sent: false, reason: "stale_horizon" };
+  const rankedObservationIds = deps.rankedObservationIds ?? morningRanking(deps.db, input.day);
   const referenceDocumentIds = [...new Set(input.referenceDocumentIds ?? [])];
-  if (
-    referenceDocumentIds.some(
-      (id) =>
-        !isKnowledgeEvidenceReadable(deps.db, id) ||
-        (deps.canReferenceDocument && !deps.canReferenceDocument(id)),
+  const referencesCurrent = () =>
+    deps.referencesCurrent?.(referenceDocumentIds) ??
+    referenceDocumentIds.every((id) => isKnowledgeEvidenceReadable(deps.db, id));
+  if (!referencesCurrent()) return { sent: false, reason: "invalid_references" };
+  const stale = new Error("Morning brief inputs changed");
+  const staleHorizon = new Error("Morning brief calendar changed");
+  const assertCurrent = deps.db.transaction(() => {
+    if (
+      !morningSelectionCurrent(deps.db, input.day, rankedObservationIds, deps.clock()) ||
+      deps.taskLinesCurrent?.() === false ||
+      deps.horizonOriginalsCurrent?.() === false ||
+      !referencesCurrent()
     )
-  )
-    return { sent: false, reason: "invalid_references" };
-  const listed = new Set(listMorningBriefItems(deps.db, input.day).map((i) => i.observationId));
-  for (const id of input.omittedObservationIds ?? [])
-    if (listed.has(id)) await deps.suppressObservation(id, deps.clock());
-  const { conversationId, messageId } = await port.appendMorningBrief({
-    day: input.day,
-    runId: input.runId,
-    text: input.text,
-    notify: deps.getPushEnabled(),
+      throw stale;
   });
+  let appended;
+  try {
+    assertCurrent();
+    appended = await port.appendMorningBrief({
+      day: input.day,
+      runId: input.runId,
+      text: input.text,
+      get notify() {
+        return pushEnabled && deps.getPushEnabled();
+      },
+      async prepare(ids) {
+        assertCurrent();
+        if (
+          !(await deps.prepare(
+            {
+              ...ids,
+              rankedObservationIds,
+              day: input.day,
+              runId: input.runId,
+              referenceDocumentIds,
+              ...(input.omittedObservationIds?.length
+                ? { omittedObservationIds: input.omittedObservationIds }
+                : {}),
+            },
+            deps.clock(),
+          ))
+        )
+          throw stale;
+      },
+      // A projection can change without a document revision while queued,
+      // in the writer or during the asynchronous transcript write.
+      ...(deps.horizonCurrent
+        ? {
+            async checkCalendar() {
+              if (!(await deps.horizonCurrent!())) throw staleHorizon;
+            },
+          }
+        : {}),
+      assertCurrent,
+    });
+  } catch (error) {
+    if (error === staleHorizon) return { sent: false, reason: "stale_horizon" };
+    if (error === stale) return { sent: false, reason: "stale_brief" };
+    throw error;
+  }
+  const { conversationId, messageId } = appended;
   const marked = await deps.markSent(
     {
       day: input.day,
       runId: input.runId,
       conversationId,
       messageId,
-      ...(referenceDocumentIds.length ? { referenceDocumentIds } : {}),
+      published: true,
     },
     deps.clock(),
   );
@@ -179,13 +269,15 @@ export function buildMorningBriefSendTool(
           kind: "error",
           code: result.reason,
           message:
-            result.reason === "stale_horizon"
-              ? "The calendar changed or could not be checked. Finish without sending, so the run can retry from a fresh selection."
-              : result.reason === "invalid_references"
-                ? "A reference is unavailable or was not read by this run. Use original documents from the supplied source-owned horizon or successful fetch_many reads, and retry."
-                : result.reason === "already_sent"
-                  ? "Today's morning brief has already been sent. Do not send another."
-                  : "The conversation is unavailable right now; the run will retry.",
+            result.reason === "stale_brief"
+              ? "The items for this brief changed. Finish without sending so the run can retry with current information."
+              : result.reason === "stale_horizon"
+                ? "The calendar changed or could not be checked. Finish without sending, so the run can retry from a fresh selection."
+                : result.reason === "invalid_references"
+                  ? "A reference is unavailable or was not read by this run. Use original documents from the supplied source-owned horizon or successful fetch_many reads, and retry."
+                  : result.reason === "already_sent"
+                    ? "Today's morning brief has already been sent. Do not send another."
+                    : "The conversation is unavailable right now; the run will retry.",
         };
       return {
         kind: "structured",

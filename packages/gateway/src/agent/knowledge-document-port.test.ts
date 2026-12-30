@@ -1923,6 +1923,51 @@ it("marks the entire visible branch incomplete when an enclosing date fell outsi
   expect(JSON.stringify(ordinary)).not.toContain('"parentId":"z_year"');
 });
 
+it("reads a repeated page and its focused proof once per publication and checks every digest", async () => {
+  page("hours");
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  const port = createGatewayDocumentPort(db);
+  const read = await port.fetch("wiki:hours", { knowledgeFocus: { question: "Saturday" } });
+  const { documentId, sourceRevision, version, projectionScope, focusedAuthorities } =
+    read!.readSnapshot!;
+  expect(focusedAuthorities?.size).toBe(1);
+  const projection = { ...projectionScope!, version, focusedAuthorities };
+  const row = { documentId, sourceId: read!.ref.sourceId, revision: sourceRevision, projection };
+  const check = createGatewaySearchPort(
+    {} as Parameters<typeof createGatewaySearchPort>[0],
+    undefined,
+    db,
+  ).originalsCurrent!;
+  const duplicate = {
+    ...row,
+    projection: { ...projection, focusedAuthorities: new Map(focusedAuthorities) },
+  };
+  const loads = { pages: 0, claims: 0 };
+  const recorder = recordStatements(db, (rows) => {
+    if (!Array.isArray(rows)) return;
+    if (rows.some((r) => r.id === documentId && r.content)) loads.pages++;
+    if (rows.some((r) => r.id === "opening" && r.epistemic_status)) loads.claims++;
+  });
+  try {
+    expect(check([row])).toBe(true);
+    expect(loads.pages).toBeGreaterThan(0);
+    expect(loads.claims).toBeGreaterThan(0);
+    const single = { ...loads };
+    loads.pages = loads.claims = 0;
+    expect(check([row, duplicate])).toBe(true);
+    expect(loads).toEqual(single);
+  } finally {
+    recorder.stop();
+  }
+  expect(check([row, { ...row, projection: { ...projection, version: "stale" } }])).toBe(false);
+  duplicate.projection.focusedAuthorities.set("wiki:hours#claim:opening", "stale");
+  expect(check([row, duplicate])).toBe(false);
+  db.exec("UPDATE knowledge_claims SET verification='stale' WHERE id='opening'");
+  expect(check([row])).toBe(false);
+});
+
 it("revalidates several focused reads together even when their combined statements exceed one delivery", async () => {
   const subjects = ["transom", "sternpost"];
   page(

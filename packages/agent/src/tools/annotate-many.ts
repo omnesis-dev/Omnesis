@@ -149,6 +149,7 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
                   documentId,
                   sourceId,
                   revision: proof.revision,
+                  captionVisible: proof.captionVisible,
                   ...(proof.explicitFollowUp ? { explicitFollowUp: true } : {}),
                   ...(proof.projection ? { projection: proof.projection } : {}),
                 },

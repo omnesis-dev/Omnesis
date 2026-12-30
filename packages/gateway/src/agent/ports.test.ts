@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { CitationReads, UnsupportedSearchFilterError } from "@omnesis/agent";
+import { CitationReads, UnsupportedSearchFilterError, type ToolContext } from "@omnesis/agent";
 import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createAnnotateTool } from "@omnesis/agent/src/tools/annotate.js";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
@@ -26,6 +26,7 @@ import { createDocAnnotation } from "../brain/storage/annotations.js";
 import { createOpenLoop } from "../brain/storage/open-loops.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
 import { recallTool } from "./knowledge-recall.js";
+import { AgentService } from "./service.js";
 import {
   createGatewayDocumentByUrlPort,
   createGatewayDocumentPort,
@@ -559,6 +560,71 @@ describe("maintained knowledge read boundary", () => {
     },
   );
 
+  function seedPalette() {
+    insertGatewayAuthoredDocument({
+      id: "interview",
+      sourceId: OMNESIS_CHAT_SOURCE_ID,
+      content: "I chose indigo.",
+    });
+    insertDocument({
+      id: "swatch",
+      sourceId: "files:studio",
+      title: "Palette",
+      content: "The indigo sample arrived.",
+    });
+  }
+
+  test("withholds a first-turn explicit read changed while a search-only sibling resolves", async () => {
+    seedPalette();
+    const port = createGatewayDocumentPort(db);
+    const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+    const citationReads = new CitationReads();
+    const turn = {
+      sessionId: "palette",
+      messageId: "first",
+      caller: { kind: "operator" as const },
+    };
+    const read = createFetchManyTool({ port, citationReads });
+    const documents = [{ documentId: "interview" }];
+    expect(await read.invoke({ documents }, turn)).toMatchObject({ items: [{ kind: "document" }] });
+    const cite = createAnnotateManyTool({
+      port: {
+        async fetch(id, options) {
+          if (id === "swatch") {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            db.exec(
+              "UPDATE documents SET content='I chose red.',content_hash='v2' WHERE id='interview'",
+            );
+          }
+          return port.fetch(id, options);
+        },
+      },
+      citationReads,
+      checkOwnerQuotes: () => true,
+      originalsCurrent: search.originalsCurrent,
+    });
+    const annotations = [
+      { documentId: "interview", quote: "I chose indigo." },
+      { documentId: "swatch", quote: "The indigo sample arrived." },
+    ];
+    const result = await cite.invoke({ annotations }, turn);
+    expect(result).toMatchObject({
+      items: [{ code: "citation_read_required" }, { kind: "annotate.recorded" }],
+    });
+    expect(JSON.stringify(result)).not.toContain("I chose indigo.");
+    expect(citationReads.snapshot(turn).map((r) => r.documentId)).toEqual(["interview"]);
+    expect(search.originalSnapshot?.(["interview"])).toBeNull();
+    await read.invoke({ documents }, turn);
+    expect(
+      await cite.invoke(
+        { annotations: [{ documentId: "interview", quote: "I chose red." }] },
+        turn,
+      ),
+    ).toMatchObject({
+      items: [{ kind: "annotate.recorded" }],
+    });
+  });
+
   test.each([
     "enabled",
     "disabled",
@@ -570,17 +636,7 @@ describe("maintained knowledge read boundary", () => {
   ] as const)(
     "explicit follow-up reads can cite chat from a mixed opening without admitting it as a new original (%s)",
     async (mode) => {
-      insertGatewayAuthoredDocument({
-        id: "interview",
-        sourceId: OMNESIS_CHAT_SOURCE_ID,
-        content: "I chose indigo.",
-      });
-      insertDocument({
-        id: "swatch",
-        sourceId: "files:studio",
-        title: "Palette",
-        content: "The indigo sample arrived.",
-      });
+      seedPalette();
       const reads = new CitationReads();
       const docs = createGatewayDocumentPort(db);
       const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
@@ -1033,19 +1089,131 @@ describe("createGatewayDocumentPort.fetch", () => {
     expect(automatic?.readSnapshot?.version).toBe(after?.readSnapshot?.version);
   });
 
-  test("does not reuse a partial receipt when a device description shifts the body", async () => {
+  function devicePhoto() {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     publishProfile(db, "camera", 1, {
       ...LEDGER_PROFILE,
       deviceCaption: { linePrefix: "Phone says: " },
     });
-    const id = "coast-photo";
-    insertDocument({
-      id,
+    const photo = {
+      id: "coast-photo",
       sourceId: "camera:test",
       title: "Coast",
       content: "Phone says: cliff\nDistant sail",
+    };
+    insertDocument(photo);
+    return photo;
+  }
+
+  test.each(["appears", "disappears", "enabled", "disabled"])(
+    "withdraws delayed reads and citations when picture visibility changes (%s)",
+    async (change) => {
+      const { id, sourceId, content } = devicePhoto();
+      const description = "A boat by the coast.";
+      describePicture(id, change === "appears" ? "" : description);
+      setLabFlag(db, "imageUnderstanding", change !== "enabled");
+      const visible = change === "disappears" || change === "disabled";
+      const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+      search.search = async ({ query }) => ({
+        query,
+        durationMs: 0,
+        results: [{ documentId: id, sourceId, sourceType: "camera", title: "Coast" }],
+      });
+      const port = createGatewayDocumentPort(db);
+      const reads = new CitationReads();
+      const fetch = createFetchManyTool({ port, citationReads: reads });
+      const recall = recallTool(search, fetch, () => true, undefined, Date.now, reads);
+      const cite = createAnnotateManyTool({
+        port,
+        citationReads: reads,
+        checkOwnerQuotes: () => true,
+        originalsCurrent: search.originalsCurrent,
+      });
+      const turn = { sessionId: "photo", messageId: "cite", caller: { kind: "operator" as const } };
+      const waiting = { ...turn, messageId: "recall" };
+      const delivery: NonNullable<ToolContext["citationPublication"]> = {};
+      const publication: NonNullable<ToolContext["citationPublication"]> = {};
+      const before = await recall.invoke(
+        { question: "Coast" },
+        { ...waiting, citationPublication: delivery },
+      );
+      expect(before).toMatchObject({
+        items: [{ document: { content: visible ? "Distant sail" : content } }],
+      });
+      await fetch.invoke({ documents: [{ documentId: id }] }, turn);
+      const annotations = [
+        { documentId: id, quote: visible ? "Distant sail" : "Phone says: cliff" },
+      ];
+      const result = await cite.invoke(
+        { annotations },
+        { ...turn, citationPublication: publication },
+      );
+      expect(result).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+      if (change === "appears" || change === "disappears")
+        describePicture(id, visible ? "" : description);
+      else setLabFlag(db, "imageUnderstanding", !visible);
+      expect((await port.fetch(id))?.document).toMatchObject({
+        content: visible ? content : "Distant sail",
+      });
+      publication.check?.();
+      expect(result).toMatchObject({ items: [{ code: "citation_read_required" }] });
+      expect(delivery.check?.()).toMatchObject({ code: "recall_unavailable" });
+      expect(reads.snapshot(waiting)).toEqual([]);
+    },
+  );
+
+  test("checks the delivered caption state again before releasing a cited reply", async () => {
+    const { id, sourceId } = devicePhoto();
+    describePicture(id, "");
+    const checks: boolean[] = [];
+    const finished = Promise.withResolvers<void>();
+    const service = new AgentService({
+      ports: {
+        search: createGatewaySearchPort({} as SearchPipeline, undefined, db),
+        document: createGatewayDocumentPort(db),
+      },
+      systemPrompt: "test",
+      labEnabled: () => true,
+      backendFactory: () => ({
+        name: "scripted",
+        model: "scripted",
+        async *runTurn(input) {
+          const turn = { sessionId: input.sessionId, messageId: input.messageId };
+          const read = input.tools.find((t) => t.name === "fetch_many")!;
+          const cite = input.tools.find((t) => t.name === "annotate_many")!;
+          const check = () => cite.canFinishWithCitations!(turn, [{ documentId: id, sourceId }]);
+          const ctx = { ...turn, caller: input.caller };
+          await read.invoke({ documents: [{ documentId: id }] }, ctx);
+          const result = await cite.invoke(
+            { annotations: [{ documentId: id, quote: "Phone says: cliff" }] },
+            ctx,
+          );
+          if (result.kind !== "annotate.batch" || result.items[0]?.kind !== "annotate.recorded")
+            throw Error("Expected a current citation");
+          checks.push(check());
+          describePicture(id, "A harbour.");
+          checks.push(check());
+          yield { type: "agent.message.end", payload: { ...turn, stopReason: "end_turn" } };
+        },
+      }),
+      broadcastEvent: (event) => {
+        if (event.type === "agent.message.end") finished.resolve();
+      },
     });
+    try {
+      const { sessionId } = await service.createSession("fixture", {
+        caller: { kind: "operator" },
+      });
+      service.sendMessage("fixture", sessionId, "What does the photo show?");
+      await finished.promise;
+      expect(checks).toEqual([true, false]);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  test("does not reuse a partial receipt when a device description shifts the body", async () => {
+    const { id } = devicePhoto();
     const port = createGatewayDocumentPort(db);
     const before = (await port.fetch(id, { originalsOnly: true }))!;
     const reads = new CitationReads();

@@ -957,6 +957,19 @@ function fetchedPage(offset: number, end: number, text = body): ToolResult {
     ],
   };
 }
+it("a result returned under the wrong request cannot authorize either document", async () => {
+  const whole = fetched(body);
+  if (whole.kind !== "document.batch") throw new Error("Expected a document");
+  const f = fixture({
+    fetch: async () => ({
+      kind: "document.batch",
+      items: [{ kind: "error", code: "missing", message: "First result missing" }, ...whole.items],
+    }),
+  });
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }, { documentId: "other" }] });
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+});
+
 it("counts only delivered fetch positions, even for pages of the same document", async () => {
   const first = fetchedPage(0, 12);
   const second = fetchedPage(12, body.length);

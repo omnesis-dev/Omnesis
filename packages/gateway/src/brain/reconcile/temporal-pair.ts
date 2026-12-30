@@ -12,7 +12,8 @@ import type { CognitionSynthesisRunPayload } from "../run-payloads.js";
 import type Database from "better-sqlite3";
 
 type Pair =
-  { status: "stale" | "restricted" } | { status: "current"; entries: TemporalAnnotation[] };
+  | { status: "stale" | "restricted" }
+  | { status: "current"; entries: [TemporalAnnotation, TemporalAnnotation] };
 
 /** A sentence can combine every linked source. Redacting individual document
  * IDs would still disclose the sentence. Resolve both members under one
@@ -42,28 +43,44 @@ export function temporalPair(
     )
       return { status: "stale" };
     const docs = new Set(entries.flatMap((e) => e.documentIds));
+    // A grounding atom may have no public backlink. Include its live
+    // document in both the prompt and the review's required reads.
     for (const row of db
-      .prepare<[string, string], { document_id: string }>(
-        "SELECT document_id FROM temporal_annotation_evidence WHERE annotation_id IN (?,?)",
+      .prepare<
+        [string, string],
+        { annotation_id: string; document_id: string; broken_at: number | null }
+      >(
+        "SELECT annotation_id,document_id,broken_at FROM temporal_annotation_evidence WHERE annotation_id IN (?,?)",
       )
-      .all(a.id, b.id))
+      .all(a.id, b.id)) {
       docs.add(row.document_id);
+      const entry = row.annotation_id === a.id ? a : b;
+      if (row.broken_at === null && !entry.documentIds.includes(row.document_id))
+        entry.documentIds.push(row.document_id);
+    }
     for (const entry of entries) {
+      // Some entries only name a loop or a source-owned projection. Resolve
+      // their originals for both the prompt and the evidence requirement.
+      // Related work cannot substitute for an entry's own direct evidence.
+      const indirect = new Set<string>();
       if (entry.loopIds.length && (!tasksEnabled || isBrainExcludedSource(excluded, "open-loops")))
         return { status: "restricted" };
       for (const id of entry.loopIds) {
         if (!isKnowledgeOwnerReadable(db, id)) return { status: "restricted" };
         for (const row of db
-          .prepare<[string], { document_id: string }>(
-            "SELECT doc_id AS document_id FROM open_loop_docs WHERE loop_id=?",
+          .prepare<[string], { document_id: string; active: number }>(
+            `SELECT d.doc_id AS document_id, l.state IN ('open','snoozed') AS active
+             FROM open_loops l JOIN open_loop_docs d ON d.loop_id=l.id WHERE l.id=?`,
           )
-          .all(id))
+          .all(id)) {
           docs.add(row.document_id);
+          if (row.active) indirect.add(row.document_id);
+        }
       }
       for (const id of entry.projectionIds) {
         const projection = db
-          .prepare<[string], { document_id: string; source_id: string }>(
-            "SELECT document_id,source_id FROM document_temporal_projections WHERE id=?",
+          .prepare<[string], { document_id: string; source_id: string; status: string }>(
+            "SELECT document_id,source_id,status FROM document_temporal_projections WHERE id=?",
           )
           .get(id);
         // Analytics projections live outside SQLite. In a restricted context
@@ -74,13 +91,15 @@ export function temporalPair(
         }
         if (isBrainExcludedSource(excluded, projection.source_id)) return { status: "restricted" };
         docs.add(projection.document_id);
+        if (projection.status === "active") indirect.add(projection.document_id);
       }
+      if (!entry.documentIds.length) entry.documentIds = [...indirect].sort();
     }
     if (
       excludedDocumentIds(db, excluded, docs).size ||
       [...docs].some((id) => !isKnowledgeEvidenceReadable(db, id))
     )
       return { status: "restricted" };
-    return { status: "current", entries };
+    return { status: "current", entries: [a, b] };
   })();
 }

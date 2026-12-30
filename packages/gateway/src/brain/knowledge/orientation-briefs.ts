@@ -130,6 +130,7 @@ function timing(heading: string, entries: readonly Item[], zone: string) {
 export function renderOrientationBriefs(
   input: readonly Item[],
   w: OrientationWindow,
+  earlierFacts?: () => Item[],
 ): {
   briefs: { today: Item[]; week: Item[] };
   text: string;
@@ -143,7 +144,7 @@ export function renderOrientationBriefs(
 } {
   const query = words(w.query.slice(0, 1024));
   const clock = clockFor(w.timeZone);
-  const rows = input.flatMap((item) => {
+  const rowsFor = (item: Item) => {
     const end = item.until ?? item.at + 1;
     if (
       !Number.isFinite(new Date(item.at).getTime()) ||
@@ -188,7 +189,8 @@ export function renderOrientationBriefs(
         score: entry.priority + readiness(entry, w.now),
       },
     ];
-  });
+  };
+  const rows = input.flatMap(rowsFor);
   const ranked = rows.filter((r) => r.entry.kind !== "fact");
 
   // A distant occurrence can lose every slot to nearer repetitions.
@@ -460,9 +462,21 @@ export function renderOrientationBriefs(
     !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7)));
   // Earlier context cannot displace a highlight or expand the budget.
   if (chosen.length && chosen.length < 2 * SLOTS) {
+    const recent = chosen.filter(independent);
+    if (
+      earlierFacts &&
+      query.size >= 3 &&
+      recent.some(
+        ({ entry }) =>
+          (entry.kind === "scheduled" || entry.kind === "update") &&
+          entry.refs.filter((ref) => ref.startsWith("source:")).length === 1,
+      )
+    ) {
+      rows.push(...earlierFacts().flatMap(rowsFor));
+    }
     background = earlierContext(
       blocked.size ? rows.filter((row) => row.entry.kind !== "fact" || independent(row)) : rows,
-      chosen.filter(independent),
+      recent,
       query,
       w.query.slice(0, 1024),
     );

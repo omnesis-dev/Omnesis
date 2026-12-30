@@ -167,7 +167,7 @@ describe("the keyed migration list", () => {
     }
   });
 
-  test("an upgrade keeps previous observation links without inventing their original generation", () => {
+  test("an upgrade keeps observations without inventing source generations or time entries", () => {
     const db = new Database(":memory:") as unknown as Db;
     try {
       runSchemaSetup(db);
@@ -176,12 +176,17 @@ describe("the keyed migration list", () => {
       db.exec(`
         DELETE FROM applied_migrations WHERE key='2026-12-30-observation-source-generation';
         ALTER TABLE observation_citations DROP COLUMN source_generation;
+        DELETE FROM applied_migrations WHERE key='2026-12-30-observation-temporal-pair';
+        ALTER TABLE observations DROP COLUMN temporal_pair_json;
         INSERT INTO observations(id,created_by_run,summary,why,user_authored,state,claims_json,created_at,updated_at)
         VALUES ('entry','note','A lantern','',0,'live','[]',1,1);
         INSERT INTO observation_citations(observation_id,position,doc_id) VALUES('entry',0,'list');
       `);
       runMigrations(db);
       expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
+      expect(db.prepare("SELECT id,temporal_pair_json FROM observations").all()).toEqual([
+        { id: "entry", temporal_pair_json: null },
+      ]);
       expect(db.prepare("SELECT * FROM observation_citations").all()).toEqual([
         { observation_id: "entry", position: 0, doc_id: "list", source_generation: null },
       ]);

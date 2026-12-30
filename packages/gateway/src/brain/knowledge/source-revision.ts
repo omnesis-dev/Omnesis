@@ -51,7 +51,7 @@ export function readKnowledgeSourceRevision(db: Database.Database, id: string): 
   return (
     knowledgeLookup<[string], { revision: string }>(
       db,
-      `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
+      `SELECT ${joinedKnowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
     ).get(id)?.revision ?? null
   );
 }

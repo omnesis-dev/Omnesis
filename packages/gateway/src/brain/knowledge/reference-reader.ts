@@ -21,6 +21,7 @@ import {
   getKnowledgeEvidence,
   resolveKnowledgeReference,
 } from "./storage.js";
+import { knowledgeNodeFences } from "./storage-fence.js";
 import { readStoredKnowledgeClaims } from "./storage-read.js";
 import { knowledgeHash } from "./storage-validation.js";
 import {
@@ -67,6 +68,8 @@ export interface VerificationReferenceView extends KnowledgeReferenceView {
   awaitingProof?: true;
 }
 
+type SelectedClaim = { targetId: string; revision: number; stale: boolean };
+
 /** One node as every reference into it reads it, within one evaluation. */
 interface ReferencedNode {
   node: Omit<KnowledgeNode, "validity">;
@@ -112,15 +115,48 @@ export class KnowledgeReferenceReader {
       this.readReference(value, new Set(), 0, newEvaluation(mayVerify)),
     )();
   }
-  /** Shared traversal budget for a bounded evidence packet. */
-  references(values: readonly string[]): VerificationReferenceView[] {
-    if (values.length > 16)
+  /** The qualified reader selects siblings by the canonical node ID, never
+   * an owner alias. Walk their ancestors together but apply each verdict
+   * only to that exact selector. Nested reads still resolve independently. */
+  claimReferences(nodeId: string, ids: readonly string[]): VerificationReferenceView[] {
+    if (ids.length > 16)
       throw new KnowledgeStorageError("reference_invalid", "Too many support references");
+    if (!ids.length) return [];
     return this.db.transaction(() => {
       const evaluation = newEvaluation();
-      return values.flatMap((value) => {
+      const { node, claims } = this.referencedNode(nodeId, evaluation);
+      if (
+        !node ||
+        node.canonicalFields.withdrawn === true ||
+        !["wiki", "root", "loop"].includes(node.kind)
+      )
+        return [];
+      const prefix = node.kind === "loop" ? "loop" : "wiki";
+      const fences = knowledgeNodeFences(
+        this.db,
+        ids.map((id) => ({ id: nodeId, selector: { kind: "claim", id } })),
+      );
+      return ids.flatMap((id, i) => {
+        const claim = claims.find((c) => c.id === id);
+        const fence = fences[i];
+        if (!claim || !fence || fence.hidden) return [];
+        const value = `${prefix}:${nodeId}#claim:${id}`;
         try {
-          return [this.readReference(value, new Set(), 0, evaluation)];
+          const ref = parseClaimReference(value);
+          if (
+            ref.kind !== prefix ||
+            ref.id !== nodeId ||
+            ref.selector?.kind !== "claim" ||
+            ref.selector.id !== id
+          )
+            return [];
+          return [
+            this.readReference(value, new Set(), 0, evaluation, {
+              targetId: nodeId,
+              revision: claim.meaningRevision,
+              stale: fence.stale,
+            }),
+          ];
         } catch {
           return [];
         }
@@ -133,6 +169,7 @@ export class KnowledgeReferenceReader {
     seen: Set<string>,
     depth: number,
     evaluation: Evaluation,
+    selected?: SelectedClaim,
   ): VerificationReferenceView {
     if (depth > 32 || seen.has(value))
       throw new KnowledgeStorageError(
@@ -148,7 +185,7 @@ export class KnowledgeReferenceReader {
         "reference_invalid",
         "Claim support exceeds the bounded read budget",
       );
-    const result = this.evaluateReference(value, seen, depth, evaluation);
+    const result = this.evaluateReference(value, seen, depth, evaluation, selected);
     evaluation.memo.set(key, result);
     return result;
   }
@@ -199,6 +236,7 @@ export class KnowledgeReferenceReader {
     seen: Set<string>,
     depth: number,
     evaluation: Evaluation,
+    selected?: SelectedClaim,
   ): VerificationReferenceView {
     const path = new Set(seen);
     path.add(value);
@@ -207,7 +245,7 @@ export class KnowledgeReferenceReader {
     // proof paths. Resolution itself may read metadata for permission checks.
     if (ref.kind === "source" && this.allowSourceRead?.(ref.id) === false)
       throw unavailableKnowledgeReference(ref);
-    const target = resolveKnowledgeReference(this.db, ref);
+    const target = selected ?? resolveKnowledgeReference(this.db, ref);
     if (ref.kind === "source") {
       const evidence = ref.selector ? getKnowledgeEvidence(this.db, ref.selector.id) : null;
       const doc = readKnowledgeSourceEvidence(this.db, ref.id, evidence?.quote);

@@ -387,9 +387,7 @@ export async function bootBriefs(deps: {
         run: ClaimedCognitionRun,
         context?: CognitionRunExecutionContext,
       ) => ToolHandle[];
-      preflight?: (
-        run: ClaimedCognitionRun,
-      ) => Promise<"complete" | "continue" | "defer" | { deferUntil: number }>;
+      preflight?: CognitionRunDriverDeps["preflight"];
       promptBuilder?: CognitionPromptBuilder;
       systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
       buildOwnTools?: (runId: string) => ToolHandle[];
@@ -660,8 +658,9 @@ export async function bootBriefs(deps: {
       log,
       ...(maintenanceEngine || runtimeSeams.preflight
         ? {
-            preflight: async (run: ClaimedCognitionRun) => {
-              const runtimeVerdict = await runtimeSeams.preflight?.(run);
+            preflight: async (run: ClaimedCognitionRun, signal?: AbortSignal) => {
+              const runtimeVerdict = await runtimeSeams.preflight?.(run, signal);
+              signal?.throwIfAborted();
               if (runtimeVerdict && runtimeVerdict !== "continue") return runtimeVerdict;
               const payload =
                 run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
@@ -1028,10 +1027,12 @@ async function observationRuntimeDeps(
       thresholds,
       ...(rq.interest ? { interest: rq.interest } : {}),
     },
-    createScorer: (runId) =>
+    createScorer: (runId, sourceFence) =>
       createObservationScorer(
         {
           db: rq.db,
+          tasksEnabled: () => labFeatureEnabled(rq.db, "tasks"),
+          sourceFence,
           getDecision,
           recordSpend,
           recordDecision: (record) => deps.writeGate.recordCognitionDecision(record),
@@ -1044,9 +1045,8 @@ async function observationRuntimeDeps(
       ),
     sender: {
       getPort: () => deps.morningBrief?.getConversationPort() ?? null,
+      prepare: (input, now) => deps.writeGate.prepareMorningDelivery(input, now),
       markSent: (input, now) => deps.writeGate.markMorningBriefSent(input, now),
-      suppressObservation: (id, now) =>
-        deps.writeGate.transitionObservation(id, { state: "dropped", reason: "suppressed" }, now),
       getPushEnabled: () => rq.getSettings().digest.push,
     },
   };

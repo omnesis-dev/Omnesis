@@ -71,6 +71,8 @@ let SPENT_K = 0;
 // ── stimuli ─────────────────────────────────────────────────────────────────
 
 const DUE_TASK_TITLE = "Return the library books";
+const IGNORED_TITLE = "Submit the equipment inventory";
+const IGNORED_SUBJECT = "Workshop equipment inventory";
 const DUE_TASK_EMAIL = {
   externalId: "mb-library-return",
   title: "Library return reminder",
@@ -271,6 +273,21 @@ describe("brain bench: the morning brief", () => {
               ? keepReviewedOwner(item, ctx, steps)
               : refreshCurrentOwner(item, ctx, steps),
           sources: [
+            {
+              docTitle: IGNORED_SUBJECT,
+              plan: (ctx) => ({
+                calls: [
+                  call("open_loop_search", { query: IGNORED_TITLE }),
+                  call("open_loop_create", {
+                    title: IGNORED_TITLE,
+                    confidence: 0.9,
+                    importance: 1,
+                    deadline: { type: "by", date: DAYS.empty },
+                    docs: [ctx.subject],
+                  }),
+                ],
+              }),
+            },
             noteOne(RANKED.high),
             noteOne(RANKED.omit),
             noteOne(RANKED.low),
@@ -401,8 +418,23 @@ describe("brain bench: the morning brief", () => {
     await bench?.destroy();
   }, 60_000);
 
-  test("a morning with nothing to say sends no message and the run completes", async () => {
+  test("an ignored suggestion due today stays tracked but triggers no brief", async () => {
+    await bench.pushAndSettle([
+      email({
+        externalId: "mb-inventory",
+        title: IGNORED_SUBJECT,
+        content: `Please submit the equipment inventory by ${DAYS.empty}.`,
+        at: NOON0,
+      }),
+    ]);
+    const suggestions = await bench.obs.tasks("suggested");
+    const offered = suggestions.tasks.find((t) => t.title === IGNORED_TITLE);
+    expect(offered).toMatchObject({ dueDay: DAYS.empty, accepted: false, ignored: false });
+    const ignored = await bench.obs.taskAction(offered!.id, { action: "ignore" });
+    expect(ignored.status).toBe(200);
     await crossMorning(1, DAYS.empty);
+    const tracked = await bench.obs.task(offered!.id);
+    expect(tracked.task).toMatchObject({ state: "open", ignored: true });
     const run = await digestRun(DAYS.empty);
     expect(run.status).toBe("completed");
     // Settled in preflight: no model was bought.
@@ -429,6 +461,7 @@ describe("brain bench: the morning brief", () => {
     const prompt = await bench.obs.promptFor(run.id);
     expect(prompt).toContain(`Morning brief for ${DAYS.dueTask}.`);
     expect(prompt).toContain(DUE_TASK_TITLE);
+    expect(prompt).not.toContain(IGNORED_TITLE);
     expect(prompt).toContain("Ranked observations: (none today");
 
     const brief = await bench.obs.morningBrief(DAYS.dueTask);

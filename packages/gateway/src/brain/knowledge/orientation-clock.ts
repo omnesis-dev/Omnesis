@@ -101,7 +101,10 @@ export function bookingDay(w: OrientationWindow) {
   // Accept “rehearsal on Friday” and “Friday’s rehearsal”.
   const before = (" " + left.trimEnd()).replace(/ (?:on|for|this|du|le|am|el|op|di)$/u, "");
   const after = right.replace(/^['’]s /u, " ");
-  if (right && left && !/(?:^| )(?:on|for|this|le|am|el|op) $/u.test(left)) return;
+  // A bare question stem has no competing subject. Require a possessive
+  // day and an exact title, so “lunch before Friday’s rehearsal” stays out.
+  const direct = /^['’]s /u.test(right) && /^(?:when|where|what time)(?: is|['’]s) $/u.test(left);
+  if (right && left && !direct && !/(?:^| )(?:on|for|this|le|am|el|op) $/u.test(left)) return;
   return {
     day,
     matches: (text: string) => {

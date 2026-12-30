@@ -24,6 +24,7 @@ import {
   type ObservationState,
 } from "./types.js";
 import { deleteInterestSignalsFor } from "./interest.js";
+import { currentTemporalPairSql, type TemporalObservationPair } from "./temporal-observation.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -116,6 +117,7 @@ function rowToObservation(db: Db, r: ObservationDbRow): ObservationRow {
 
 function replaceCitations(db: Db, id: string, citations: readonly string[]): void {
   db.prepare<[string]>("DELETE FROM observation_citations WHERE observation_id = ?").run(id);
+  if (!citations.length) return;
   // The citation belongs to the generation at creation, even if a later
   // owner projection is built from a corrected copy of the document.
   const insert = db.prepare<{ id: string; position: number; docId: string }>(
@@ -154,13 +156,14 @@ export function createObservation(
   db: Db,
   input: CreateObservationInput,
   now: number,
+  temporalPair?: TemporalObservationPair,
 ): ObservationRow {
   db.transaction(() => {
     db.prepare<unknown[]>(
       `INSERT INTO observations (
          id, created_by_run, summary, why, user_authored, window_start, relevant_until,
-         claims_json, state, noted_scores_json, would_push_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?)`,
+         claims_json, state, noted_scores_json, would_push_at, created_at, updated_at, temporal_pair_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?, ?)`,
     ).run(
       input.id,
       input.createdByRun,
@@ -174,9 +177,18 @@ export function createObservation(
       input.wouldPushAt ?? null,
       now,
       now,
+      temporalPair ? JSON.stringify(temporalPair) : null,
     );
     replaceCitations(db, input.id, input.citations ?? []);
     replaceRelatedLoops(db, input.id, input.relatedLoopIds ?? []);
+    if (temporalPair) {
+      // Both entries' task links govern visibility and deletion, even when
+      // the model omits them. Copy them from the validated writer snapshot.
+      db.prepare(
+        `INSERT OR IGNORE INTO observation_related_loops (observation_id, loop_id)
+         SELECT ?, loop_id FROM temporal_annotation_loops WHERE annotation_id IN (?, ?)`,
+      ).run(input.id, temporalPair[0].id, temporalPair[1].id);
+    }
   })();
   const created = getObservation(db, input.id);
   if (!created) throw new Error(`observation ${input.id} vanished mid-create`);
@@ -197,7 +209,8 @@ export function staleObservationSql(alias: "s" | "observations") {
   // Legacy links have no generation. Only treat them as out of date if
   // a known correction arrived after the note. Each seek starts at one
   // observation, never at a shared source or the whole change queue.
-  return `(${alias}.close_reason='stale' OR EXISTS(
+  return `(${alias}.close_reason IS 'stale' OR
+    (${alias}.temporal_pair_json IS NOT NULL AND NOT ${currentTemporalPairSql(`${alias}.temporal_pair_json`)}) OR EXISTS(
     SELECT 1 FROM knowledge_nodes n
     WHERE n.kind='observation' AND n.owner_id=${alias}.id AND n.validity='stale'
   ) OR EXISTS(

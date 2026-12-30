@@ -36,6 +36,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
@@ -43,6 +44,7 @@ import {
   agentTerminalFailureSchema,
   assertNever,
   atomicWriteFile,
+  fsyncDir,
   createLogger,
   ownedProcessCleanupReceipt,
   pMap,
@@ -306,9 +308,15 @@ export interface ConversationStore {
   cleanupFailure?(): unknown;
   /** Close admission and join this store before its owning process exits. */
   close?(): Promise<void>;
-  save(rec: ConversationRecord): Promise<void>;
-  load(id: string): Promise<ConversationRecord | null>;
-  list(): Promise<ConversationSummary[]>;
+  /** Revalidate queued input under the store lock before publishing it. */
+  save(
+    rec: ConversationRecord,
+    assertCurrent?: () => void,
+    checkStaged?: () => Promise<void>,
+  ): Promise<void>;
+  /** Mutations must distinguish a missing record from an incomplete read. */
+  load(id: string, options?: { requireReadable: boolean }): Promise<ConversationRecord | null>;
+  list(options?: { requireReadable: boolean }): Promise<ConversationSummary[]>;
   delete(id: string): Promise<boolean>;
   /**
    * Discover a bounded batch for background retention without materialising
@@ -443,14 +451,18 @@ export class FsConversationStore implements ConversationStore {
     return new ConversationCleanupScanner(this.dir, this.cleanupScanner);
   }
 
-  async save(rec: ConversationRecord): Promise<void> {
+  async save(
+    rec: ConversationRecord,
+    assertCurrent?: () => void,
+    checkStaged?: () => Promise<void>,
+  ): Promise<void> {
     const body = JSON.stringify(rec, null, 2);
     const summary = summaryForRecord(rec);
     await this.withIndexLock(async () => {
       const index = await this.loadedIndex();
       await mkdir(this.dir, { recursive: true });
       const path = this.pathFor(rec.id);
-      await this.publish(path, body);
+      await this.publish(path, body, assertCurrent, checkStaged);
       try {
         index.set(rec.id, { fileIdentity: await this.fileIdentityOf(rec.id), summary });
       } catch (err) {
@@ -462,7 +474,10 @@ export class FsConversationStore implements ConversationStore {
     });
   }
 
-  async load(id: string): Promise<ConversationRecord | null> {
+  async load(
+    id: string,
+    options?: { requireReadable: boolean },
+  ): Promise<ConversationRecord | null> {
     if (!isSafeId(id)) return null;
     let body: string;
     try {
@@ -473,13 +488,16 @@ export class FsConversationStore implements ConversationStore {
     } catch (err) {
       const e = err as NodeJS.ErrnoException;
       if (e.code === "ENOENT") return null;
+      if (options?.requireReadable) throw err;
       log.warn(`failed to load conversation ${id}: ${e.message ?? e}`);
       return null;
     }
-    return parseConversationRecord(id, body);
+    const record = parseConversationRecord(id, body);
+    if (!record && options?.requireReadable) throw new Error("Invalid conversation record");
+    return record;
   }
 
-  async list(): Promise<ConversationSummary[]> {
+  async list(options?: { requireReadable: boolean }): Promise<ConversationSummary[]> {
     return this.withIndexLock(async () => {
       const index = await this.loadedIndex();
       const files = await this.conversationFiles();
@@ -490,12 +508,18 @@ export class FsConversationStore implements ConversationStore {
           changed = true;
         }
       }
+      let unreadable = false;
       const stale = [...files].filter(([id, identity]) => index.get(id)?.fileIdentity !== identity);
       await pMap(
         stale,
         async ([id, identity]) => {
           const read = await this.readForIndex(id);
-          if (read.kind === "unreadable") return;
+          if (read.kind === "unreadable") {
+            // Discovery of a unique thread must not create a second one
+            // because a transient read omitted it from the summary index.
+            unreadable = true;
+            return;
+          }
           index.set(id, {
             fileIdentity: identity,
             summary: read.kind === "record" ? summaryForRecord(read.record) : null,
@@ -505,6 +529,7 @@ export class FsConversationStore implements ConversationStore {
         { concurrency: FILE_READ_CONCURRENCY },
       );
       if (changed) await this.persistIndex(index);
+      if (unreadable && options?.requireReadable) throw new Error("Incomplete conversation list");
       const out: ConversationSummary[] = [];
       for (const entry of index.values()) {
         if (entry.summary) out.push(structuredClone(entry.summary));
@@ -791,7 +816,33 @@ export class FsConversationStore implements ConversationStore {
   }
 
   /** Transcript contents and summaries have the same private publication boundary. */
-  private async publish(path: string, body: string): Promise<void> {
+  private async publish(
+    path: string,
+    body: string,
+    assertCurrent?: () => void,
+    checkStaged?: () => Promise<void>,
+  ): Promise<void> {
+    if (assertCurrent || checkStaged) {
+      // A morning message can lose evidence while the thread is being
+      // serialized to disk. Stage against its real logical destination and
+      // leave no await between the last check and the single rename.
+      assertCurrent?.();
+      const tmp = `${path}.tmp-${process.pid}-${randomUUID()}`;
+      try {
+        if (!(await this.protectedFiles.publishProtected(tmp, body, path)))
+          await atomicWriteFile(tmp, body, { mode: 0o600 });
+        if (checkStaged) await checkStaged();
+        assertCurrent?.();
+        renameSync(tmp, path);
+      } catch (error) {
+        await unlink(tmp).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ENOENT") log.warn(`Could not discard staged conversation: ${err.code}`);
+        });
+        throw error;
+      }
+      await fsyncDir(dirname(path));
+      return;
+    }
     if (await this.protectedFiles.publishProtected(path, body)) return;
     if (process.platform === "win32") {
       await atomicWriteFile(path, body, { mode: 0o600 });

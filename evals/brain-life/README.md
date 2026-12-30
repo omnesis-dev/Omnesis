@@ -701,6 +701,6 @@ NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive
 
 ## Which records belong together?
 
-[Everyday decisions](decisions/) tests whether an older requirement changes a current choice. It checks the writer's source selection separately from the reader's ability to quote every necessary record on the first turn.
+[Everyday decisions](decisions/) tests whether an older requirement changes a current choice. It checks the writer's source selection separately from the reader's ability to quote every necessary record on the first turn. Its paired histories also test whether changing one earlier fact changes the choice and whether a shorter lookup still supports the answer.
 
-[Noticing](noticing/) compares how well the planner and a reader with short previews pick two originals worth reading together. [Names and references](referents/) measures whether an earlier name assignment helps the interactive agent open the right later announcement. Both include deliberately unanswerable histories, deterministic replays and separate opt-in model stages.
+[Noticing](noticing/) compares how well the planner and a reader with short previews pick two originals worth reading together. Separate readers review the resulting observations for missing premises. [Names and references](referents/) measures whether an earlier name assignment helps the interactive agent open the right later announcement. Both include deliberately unanswerable histories, deterministic replays and separate opt-in model stages.

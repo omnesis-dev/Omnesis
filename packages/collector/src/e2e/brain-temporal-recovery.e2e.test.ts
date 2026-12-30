@@ -5,6 +5,7 @@ import "./synth-env.js";
 import { expect, test } from "vitest";
 import {
   BrainBench,
+  call,
   compressCognitionCadences,
   seedHistory,
   waitFor,
@@ -41,7 +42,8 @@ test("a live final overlap attempt survives the sweep, then recovers once after 
     brain: {
       bootstrap: { enabled: false },
       derivationBarrier: "0s",
-      excludedSources: ["synthetic:keys"],
+      // Tasks remains enabled in the Lab. The background review cannot use it.
+      excludedSources: ["synthetic:keys", "open-loops"],
       collision: {
         enabled: true,
         cadenceHours: 1,
@@ -54,7 +56,12 @@ test("a live final overlap attempt survives the sweep, then recovers once after 
       behaviors: [
         {
           flavour: "synthesis.collision.temporal",
-          plan: { calls: [], finalText: "time-overlap ta_courier ta_roof unrelated" },
+          plan: {
+            calls: [
+              call("temporal_query", { from: iso(boot + 6 * hour), origins: ["annotation"] }),
+            ],
+            finalText: "time-overlap ta_courier ta_roof unrelated",
+          },
         },
       ],
     },
@@ -187,8 +194,9 @@ test("a live final overlap attempt survives the sweep, then recovers once after 
     ]);
     expect(await reviews(liveKey)).toHaveLength(2);
     const calls = bench.puppetCalls.filter((c) => c.flavour === "synthesis.collision.temporal");
-    expect(calls.map((c) => c.runId)).toEqual([oldId, successor.id]);
+    expect([...new Set(calls.map((c) => c.runId))]).toEqual([oldId, successor.id]);
     expect(calls[1]!.prompt).toContain("The roof inspection needs no escort.");
+    expect(calls[1]!.prompt).not.toContain("open_loop_search");
     for (const call of bench.puppetCalls) {
       expect(call.runId).not.toBe(deferred[0]!.id);
       expect(call.prompt).not.toContain(hidden);
@@ -196,6 +204,124 @@ test("a live final overlap attempt survives the sweep, then recovers once after 
     }
   } finally {
     release.resolve();
+    await bench.destroy();
+  }
+}, 300_000);
+
+test("a refused overlap observation leaves the same revisions pending until the retry saves it", async () => {
+  const key = "synthesis:collision:ta_fitting,ta_lesson";
+  const summary = "Move the fitting to attend the lesson.";
+  const sources = [
+    { id: "doc_fitting", content: "The fitting is booked for 14:00." },
+    { id: "doc_lesson", content: "The lesson is booked for 14:00." },
+  ];
+  const at = boot + 6 * hour;
+  const bench = await BrainBench.start({
+    experimental: true,
+    universe: "e2e-minimal",
+    syncSources: false,
+    clock: "virtual",
+    initialClockMs: boot,
+    brain: {
+      bootstrap: { enabled: false },
+      derivationBarrier: "0s",
+      collision: {
+        enabled: true,
+        cadenceHours: 1,
+        maxPerSweep: 1,
+        annotationContradictions: { enabled: false },
+      },
+    },
+    behaviors: {
+      behaviors: [
+        {
+          flavour: "synthesis.collision.temporal",
+          plan: ({ attempt }) => ({
+            calls: [
+              call("temporal_query", { from: iso(at), origins: ["annotation"] }),
+              call("open_loop_search", { query: "lesson" }),
+              call("fetch_many", { documents: sources.map(({ id }) => ({ documentId: id })) }),
+              call("observation_list"),
+              call("observation_note", {
+                summary,
+                citations: sources.map(({ id }) => id),
+                claims: sources.map(({ id, content }, i) => ({
+                  docId: id,
+                  quote: attempt === 1 && i === 0 ? "The fitting is booked for noon." : content,
+                })),
+              }),
+            ],
+            finalText: "time-overlap ta_fitting ta_lesson actionable",
+          }),
+        },
+      ],
+    },
+  });
+  const pass = async (time: number) => {
+    await bench.clock.set(time);
+    await bench.markers.waitFor("collision_last_run_at", (v) => v === String(time));
+  };
+  const reviews = async () =>
+    (await bench.obs.runs({ kind: "synthesis" })).items.filter((run) => run.dedupeKey === key);
+  try {
+    await pass(boot);
+    for (const source of sources) {
+      const doc = seedHistory(bench, {
+        ...source,
+        title: source.content,
+        at: boot,
+        sourceId: "synthetic:bookings",
+      });
+      const entry = doc.replace(/^doc_/, "ta_");
+      bench.withWriteHandle((db) => {
+        db.prepare(
+          `INSERT INTO temporal_annotations
+          (id,interval_start_ms,interval_end_ms,sentence,precision,kind,created_by_run,created_at,updated_at)
+          VALUES (?,?,?,?,'range','appointment','run_seed',?,?)`,
+        ).run(entry, at, at + hour, source.content, boot, boot);
+        db.prepare(
+          "INSERT INTO temporal_annotation_documents (annotation_id,document_id) VALUES (?,?)",
+        ).run(entry, doc);
+      });
+    }
+    bench.withWriteHandle((db) => {
+      db.prepare(
+        `INSERT INTO observations (id,created_by_run,summary,state,created_at,updated_at,closed_at,shipped_at)
+         VALUES ('obs_other','run_seed','The paint order arrived.','shipped',?,?,?,?)`,
+      ).run(boot, boot, boot, boot);
+    });
+    await pass(boot + hour);
+    // Seeding originals also queues independent wiki work. Wait for this
+    // refusal to settle while the virtual clock holds the retry in the future.
+    const first = await waitFor("the refused overlap observation", async () => {
+      const [run] = await reviews();
+      return run && run.attempts > 0 && !run.running ? run : null;
+    });
+    expect(first).toMatchObject({ attempts: 1, status: "pending", running: false });
+    const tools = await bench.obs.executedTools(first.id, 1);
+    expect(tools.find((step) => step.tool === "observation_list")?.result).toMatchObject({
+      resultType: "observation.list",
+      data: { observations: [], recentlyShipped: [], nextCursor: null },
+    });
+    expect(tools.at(-1)).toMatchObject({
+      tool: "observation_note",
+      result: { kind: "error", code: "evidence_not_found" },
+    });
+    expect(await bench.obs.observationsMatching(summary)).toEqual([]);
+    await bench.clock.set(Date.parse(first.nextAttemptAt!));
+    await waitFor("the corrected overlap observation", async () =>
+      (await bench.obs.run(first.id)).run.status === "completed" ? true : null,
+    );
+    await pass(boot + 2 * hour);
+    expect(await reviews()).toMatchObject([{ id: first.id, attempts: 2, status: "completed" }]);
+    expect(await bench.obs.observationsMatching(summary)).toMatchObject([
+      {
+        createdByRun: first.id,
+        citations: sources.map(({ id }) => id),
+        relevantUntil: iso(at + hour + 1),
+      },
+    ]);
+  } finally {
     await bench.destroy();
   }
 }, 300_000);

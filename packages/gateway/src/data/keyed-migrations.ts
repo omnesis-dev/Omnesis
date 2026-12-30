@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { createMorningDeliveryTable } from "../brain/storage/morning-delivery.js";
 import { createRootChangeIndex } from "../brain/knowledge/root-changes.js";
 import {
   createOrientationDeadlineIndex,
@@ -598,6 +599,22 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         !hasColumn(db, "observation_citations", "source_generation")
       )
         db.exec("ALTER TABLE observation_citations ADD COLUMN source_generation INTEGER");
+    },
+  },
+  {
+    key: "2026-12-30-morning-delivery",
+    description:
+      "Bind a published morning message to its original selection across interrupted sends",
+    invalidatesSourceCursors: false,
+    up: createMorningDeliveryTable,
+  },
+  {
+    key: "2026-12-30-observation-temporal-pair",
+    description: "Keep the time entries and supporting links behind an overlap observation",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (tableExists(db, "observations") && !hasColumn(db, "observations", "temporal_pair_json"))
+        db.exec("ALTER TABLE observations ADD COLUMN temporal_pair_json TEXT");
     },
   },
 ];

@@ -368,16 +368,21 @@ it("reveals a source revision only to same-turn deduplication after a body reach
     ...ctx,
     deliverDocumentRead: (_id: string, commit: () => void) => callbacks.push(commit),
   };
+  expect(reads.pinOriginal(ctx, "one", result("one").readSnapshot)).toBeUndefined();
   reads.record(ctx, result("one"), false, { offset: 0, length: 0 });
   expect(check()).toBeUndefined();
   reads.record(staged, result("one"), false, { offset: 0, length: 4 });
   expect(check()).toBeUndefined();
   callbacks[0]!();
   expect(check()).toBe("host-only");
+  const pending = reads.pinOriginal(ctx, "one");
+  expect(pending?.revision).toBe("host-only");
+  expect(pending?.current()).toBe(true);
   expect(reads.deliveredSourceRevision(ctx, "one", "whole")).toBeUndefined();
   expect(reads.deliveredSourceRevision({ ...ctx, sessionId: "parallel" }, "one")).toBeUndefined();
   expect(JSON.stringify(reads.snapshot(ctx))).not.toContain("host-only");
   reads.record(ctx, result("one", "newer"), false);
+  expect(pending?.current()).toBe(false);
   expect(check()).toBeUndefined();
   reads.record(ctx, result("one", "newer"), true);
   expect(check()).toBe("host-only");

@@ -317,6 +317,9 @@ open_loop_delete(id)                          -> {loopId, deletedObservationIds}
 # `reason` (else error reason_required) and is recorded as a PROPOSAL, not applied.
 
 observation_list()                            -> {observations: [...], recentlyShipped: [...]}
+# On a versioned time-overlap review with Tasks enabled, only this pair and
+# observations sharing its evidence or loops appear. Call observation_list({cursor})
+# with each returned nextCursor until null before calling observation_note.
 observation_note(summary, why?, citations, claims?: [{docId, quote}], relatedLoopIds?,
                  windowStart?, relevantUntil?, supersedes?)
                                               -> {id, userAuthored, superseded, scores?}

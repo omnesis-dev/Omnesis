@@ -322,3 +322,60 @@ more than 1.6 times ordinary input. The candidate gained 16 qualifying
 notes without losing any, yet it missed both the factuality and quiet
 requirements. It stays outside the runtime. These results do not
 estimate precision on other histories or after the morning recheck.
+
+## Can a second reader reject an unwarranted inference?
+
+We scored the same 49 stored notes from the two preceding experiments
+against their original independent judgments. This conditions on notes
+the writer actually saved. It cannot recover a missed note. One proposal
+had just one original. We kept it to test whether a reviewer would pass
+a single-source note. Each method saw each note once. The two pairs of
+methods used 196 calls to the same model in total. The readers never saw
+the judgments.
+
+| Review                                     | Kept | Qualified | Unsupported | On quiet histories |
+| ------------------------------------------ | ---: | --------: | ----------: | -----------------: |
+| None                                       |   49 |        30 |           7 |                 13 |
+| Direct support and usefulness              |   42 |        28 |           5 |                 10 |
+| Require every condition and both originals |   10 |         8 |           0 |                  1 |
+| Look for an objection in the citations     |   29 |        21 |           2 |                  5 |
+| Also check adjacent openings               |   33 |        25 |           2 |                  4 |
+
+A qualifying note needed both intended originals, factual support and a
+useful consequence. Quiet and unsupported counts can overlap. The strict
+review kept only eight of 30 qualifying notes. Nearby openings could
+disprove a link, never supply a missing premise. Showing them recovered
+four useful notes on balance but left two unsupported ones. No strategy
+met the requirement of zero unsupported notes and retention of at least 12
+and five qualifying notes in the respective experimental arms. These
+readers stay outside the product. [Relevance Does Not Imply Applicability](https://arxiv.org/abs/2609.33304)
+and [MemSafe](https://arxiv.org/abs/2609.32269) motivate checking both
+the scope and the sufficiency of the original evidence.
+
+For a new comparison, start with a completed generation run. Keep each
+study in its own private directory. For the two-explanation run set
+`bank=supper` and `prefix=supper`. For the two-decision run use
+`bank=weeknight` and an empty `prefix`. Quotes bind to the records in
+the chosen bank. The opaque identifier joins each proposal to its
+original judgments. Use the unchanged export from that run.
+
+```sh
+d=evals/brain-life/noticing
+mkdir -m 700 "$basic" "$more"
+node --import tsx "$d/pass.mts" $prefix review "$root" > "$basic/review.json"
+cp "$basic/review.json" "$more/review.json"
+node --import tsx "$d/adjudicate.mts" dry "$bank" "$basic"
+node --import tsx "$d/adjudicate.mts" objections dry "$bank" "$more"
+```
+
+Dry mode only plans the calls. The explicit model modes below incur
+cost. Use the same absolute quota guard as for generation. Interpret
+votes only on a complete report. Missing replies and malformed replies
+both count as invalid.
+
+```sh
+node --import tsx "$d/adjudicate.mts" --manual-gpt-6-luna "$bank" "$basic" "$guard"
+node --import tsx "$d/adjudicate.mts" objections --manual-gpt-6-luna "$bank" "$more" "$guard"
+node --import tsx "$d/adjudicate.mts" report "$bank" "$basic"
+node --import tsx "$d/adjudicate.mts" objections report "$bank" "$more"
+```

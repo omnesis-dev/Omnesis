@@ -9,7 +9,9 @@
  */
 
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
-import { transitionObservation } from "./observations.js";
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
+import { deliveredMorningEffects, morningRanking, sameMorningRanking } from "./morning-delivery.js";
+import { staleObservationSql, transitionObservation } from "./observations.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -41,6 +43,41 @@ function toItem(r: ItemRow): MorningBriefItem {
     conversationId: r.conversation_id,
     messageId: r.message_id,
   };
+}
+
+/** Revisit only the bounded morning selection. A source can be marked for
+ * removal before its row disappears or its revision ledger is updated. */
+export function currentMorningObservationIds(db: Db, ids: readonly string[], now: number) {
+  if (!ids.length) return new Set<string>();
+  const rows = db
+    .prepare<[string, number], { id: string }>(
+      `SELECT observations.id FROM json_each(?) selected
+       CROSS JOIN observations WHERE observations.id=selected.value
+       AND state IN ('live','held') AND (relevant_until IS NULL OR relevant_until>?)
+       AND ${knowledgeOwnerReadPredicate(db, "observations.id")}
+       AND NOT ${staleObservationSql("observations")}
+       AND NOT EXISTS (
+         SELECT 1 FROM observation_citations c WHERE c.observation_id=observations.id
+         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=c.doc_id${pendingRemovalClause(db)})
+       )`,
+    )
+    .all(JSON.stringify(ids), now);
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Compare the original ranking, including any items since withdrawn or
+ * erased, against one snapshot just before releasing a draft. */
+export function morningSelectionCurrent(
+  db: Db,
+  day: string,
+  expected: readonly string[] | undefined,
+  now: number,
+): boolean {
+  return db.transaction(() => {
+    const ids = morningRanking(db, day);
+    if (expected && !sameMorningRanking(ids, expected)) return false;
+    return currentMorningObservationIds(db, ids, now).size === ids.length;
+  })();
 }
 
 /**
@@ -111,12 +148,22 @@ export function markMorningBriefSent(
     runId: string;
     conversationId: string;
     messageId: string;
+    /** Read the selection bound to this persisted message, even after a retry. */
+    published?: boolean;
     referenceDocumentIds?: readonly string[];
+    omittedObservationIds?: readonly string[];
   },
   now: number,
 ): MarkMorningBriefSentResult {
   return db.transaction((): MarkMorningBriefSentResult => {
     if (morningBriefSent(db, input.day)) return { ok: false, reason: "already_sent" };
+    const delivery = input.published ? deliveredMorningEffects(db, input) : null;
+    const runId = delivery?.runId ?? input.runId;
+    if (input.published) {
+      // A retry may have ranked other observations before it found the old
+      // message. A legacy append without a receipt must affect none of them.
+      replaceMorningBriefItems(db, input.day, runId, delivery?.ranked ?? []);
+    }
     const items = db
       .prepare<[string], { observation_id: string }>(
         "SELECT observation_id FROM morning_brief_items WHERE day = ? ORDER BY rank",
@@ -125,18 +172,30 @@ export function markMorningBriefSent(
     db.prepare(
       `INSERT INTO morning_briefs (day, run_id, conversation_id, message_id, item_count, sent_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(input.day, input.runId, input.conversationId, input.messageId, items.length, now);
+    ).run(input.day, runId, input.conversationId, input.messageId, items.length, now);
+    db.prepare("DELETE FROM morning_brief_deliveries WHERE day=?").run(input.day);
     db.prepare<[string, string, string]>(
       "UPDATE morning_brief_items SET conversation_id = ?, message_id = ? WHERE day = ?",
     ).run(input.conversationId, input.messageId, input.day);
     const insertReference = db.prepare<[string, number, string]>(
       "INSERT INTO morning_brief_references (message_id, rank, document_id) VALUES (?, ?, ?)",
     );
-    [...new Set(input.referenceDocumentIds ?? [])].forEach((id, index) =>
+    const selection = input.published ? delivery : input;
+    [...new Set(selection?.referenceDocumentIds ?? [])].forEach((id, index) =>
       insertReference.run(input.messageId, index + 1, id),
     );
     const shippedObservationIds: string[] = [];
+    const omitted = new Set(selection?.omittedObservationIds);
     for (const row of items) {
+      if (omitted.has(row.observation_id)) {
+        transitionObservation(
+          db,
+          row.observation_id,
+          { state: "dropped", reason: "suppressed" },
+          now,
+        );
+        continue;
+      }
       if (
         transitionObservation(
           db,

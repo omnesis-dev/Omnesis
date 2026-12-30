@@ -34,6 +34,7 @@ import { z } from "zod";
 import { TEMPORAL_KINDS } from "@omnesis/core";
 import { summaryExcerpt } from "@omnesis/agent";
 import { raceAbort } from "../decision-call.js";
+import { brainTasksAllowed, taskAccessDenied } from "../task-isolation.js";
 import {
   observationReadRequired,
   observationReadRevisions,
@@ -82,6 +83,7 @@ import {
   staleObservationIds,
 } from "../storage/observations.js";
 import { searchOpenLoopsByIdentity } from "../reconcile/identity-candidates.js";
+import { overlapExpiry } from "../storage/temporal-observation.js";
 import { partitionPersonRefs, resolveLoopPersonRef } from "../person-refs.js";
 import { containsNormalizedForContent } from "../quote-match.js";
 import {
@@ -150,6 +152,7 @@ import type { InterestLookup } from "../interest/engine.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ObservationScoringInput, ObservationScoringResult } from "../observations/noting.js";
 import type { ConsumedAnnotationRef, RunConsumptionTracker } from "./consumption.js";
+import type { TemporalReview } from "../reconcile/temporal-review.js";
 import type { IdentityCandidate } from "../reconcile/identity-candidates.js";
 import type Database from "better-sqlite3";
 import type {
@@ -178,9 +181,10 @@ function summaryField(args: unknown, key: string): string | undefined {
   const value = (args as Record<string, unknown> | null)?.[key];
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
-function loopTitleSummary(db: Database.Database, args: unknown): string {
+function loopTitleSummary(deps: CognitionToolDeps, args: unknown): string {
+  if (!brainTasksAllowed(deps)) return "";
   const id = summaryField(args, "id");
-  return id ? (getOpenLoop(db, id)?.title ?? "") : "";
+  return id ? (getOpenLoop(deps.db, id)?.title ?? "") : "";
 }
 function docAnnotationSummary(db: Database.Database, args: unknown): string {
   const id = summaryField(args, "id");
@@ -249,6 +253,8 @@ export type CognitionWriteOps = Pick<
 export interface CognitionToolDeps {
   /** Restrict exploratory reflection to one grounded, additive observation. */
   noticing?: boolean;
+  /** At most one observation for this pair of temporal annotation revisions. */
+  temporalReview?: Pick<TemporalReview, "observationId" | "observationList" | "authorize">;
   tasksEnabled?: () => boolean;
   personProfileReads?: PersonProfileReads;
   /** Source-owned speaker/provenance check in addition to document quote matching. */
@@ -1355,6 +1361,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         ? (args as { query: string }).query
         : undefined,
     async invoke(rawArgs): Promise<ToolResult> {
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const parsed = openLoopSearchSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const limit = parsed.data.limit ?? 8;
@@ -1427,6 +1434,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         // (unscoped) search never sees open-loop documents.
         filters: { documentTypes: ["open-loop"] },
       });
+      // Never release the lexical matches or read retired tasks after a live opt-out.
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const externalIdStmt = db.prepare<[string], { external_id: string }>(
         "SELECT external_id FROM documents WHERE id = ?",
       );
@@ -1479,9 +1488,10 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "Fetch one open loop's full JSON — every field plus the complete " +
       "run-stamped ledger history and attached-observation summaries.",
     schema: openLoopFetchSchema,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     // eslint-disable-next-line @typescript-eslint/require-await -- sync sqlite reads behind the async ToolHandle contract
     async invoke(rawArgs): Promise<ToolResult> {
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const parsed = openLoopFetchSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const loop = getOpenLoop(db, parsed.data.id);
@@ -1771,7 +1781,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "importance and decay checks always apply directly.",
     schema: openLoopUpdateSchema,
     mutates: true,
-    summarize: (args) => summaryField(args, "title") ?? loopTitleSummary(db, args),
+    summarize: (args) => summaryField(args, "title") ?? loopTitleSummary(deps, args),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = openLoopUpdateSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -2077,7 +2087,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "partial work instead of duplicating it). Bumps last_update.",
     schema: ledgerAppendSchema,
     mutates: true,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = ledgerAppendSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -2133,7 +2143,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "are deleted with it.",
     schema: openLoopDeleteSchema,
     mutates: true,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = openLoopDeleteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -2165,10 +2175,13 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
   };
 
   // ---- observation_list ----
+  const singleObservationId = deps.noticing
+    ? `obs_reflection_${runId}`
+    : deps.temporalReview?.observationId;
   const observationListSchema = z.object({}).strict();
   const observationList: ToolHandle = {
     name: "observation_list",
-    description: deps.noticing
+    description: singleObservationId
       ? "Read waiting and recently shipped observations first. Skip subjects already covered."
       : "List the observations still waiting for a morning brief, plus those shipped in the " +
         "last three days. Read this before noting an observation so you never note the same " +
@@ -2179,12 +2192,13 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = observationListSchema.safeParse(rawArgs ?? {});
       if (!parsed.success) return invalidArgs(parsed.error);
+      const tasks = brainTasksAllowed(deps);
       const view = (o: ObservationRow) => ({
         id: o.id,
         summary: o.summary,
         why: o.why,
         state: o.state,
-        ...(deps.tasksEnabled?.() === false ? {} : { relatedLoopIds: o.relatedLoopIds }),
+        ...(tasks ? { relatedLoopIds: o.relatedLoopIds } : {}),
         citations: o.citations,
         windowStart: msToIso(o.windowStart),
         relevantUntil: msToIso(o.relevantUntil),
@@ -2195,11 +2209,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const recent = listObservations(db, { states: ["shipped"], limit: 50 }).filter(
         (o) => (o.shippedAt ?? 0) >= since,
       );
-      // Noticing uses this list to skip duplicates. Other callers
+      // Single-observation reviews use this list to skip duplicates. Other callers
       // still need the invalidated observations to review or replace.
-      const stale = deps.noticing ? staleObservationIds(db, [...open, ...recent]) : undefined;
+      const stale = singleObservationId ? staleObservationIds(db, [...open, ...recent]) : undefined;
       const include = (o: ObservationRow) =>
-        !stale?.has(o.id) && (deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0);
+        !stale?.has(o.id) && (tasks || o.relatedLoopIds.length === 0);
       return ok("observation.list", {
         observations: open.filter(include).map(view),
         recentlyShipped: recent.filter(include).map(view),
@@ -2248,17 +2262,17 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       annotationDependencies: annotationDependenciesField,
     })
     .strict();
-  let reflectionWriting = false;
+  let observationWriting = false;
   const observationNote: ToolHandle = {
     name: "observation_note",
-    description: deps.noticing
+    description: singleObservationId
       ? "Note one new observation for the morning brief to recheck. Read observation_list and each complete original first. Include a verbatim quote from every citation."
       : "Note something the user may want to hear in tomorrow's morning brief. Nothing you " +
         "note reaches the user directly: the morning run rechecks every observation, ranks " +
         "them, and decides what to say. Note only what the user probably does not already " +
         "know and would act on. Read observation_list first and supersede rather than " +
         "duplicate. Cite original sources; quote what establishes the observation.",
-    schema: deps.noticing
+    schema: singleObservationId
       ? observationNoteSchema.omit({ supersedes: true }).extend({
           claims: observationClaims.min(1),
         })
@@ -2272,7 +2286,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const dependencies = selectDeclaredDependencies(a.annotationDependencies);
       if (!dependencies.ok) return dependencies.result;
       const now = clock();
-      const relevantUntil = a.relevantUntil === undefined ? null : isoToMs(a.relevantUntil);
+      const review = deps.temporalReview?.authorize(a.citations);
+      if (review?.kind === "error") return review;
+      const requested = a.relevantUntil === undefined ? null : isoToMs(a.relevantUntil);
+      const relevantUntil = review
+        ? Math.min(requested ?? Infinity, overlapExpiry(review.pair))
+        : requested;
       if (relevantUntil !== null && relevantUntil <= now)
         return {
           kind: "error",
@@ -2280,24 +2299,24 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           message: "relevantUntil has already passed — do not note what no longer matters",
         };
       if (
-        deps.noticing &&
+        singleObservationId &&
         (a.supersedes !== undefined ||
           a.citations.some((id) => !a.claims.some((claim) => claim.docId === id)))
       ) {
         return {
           kind: "error",
           code: "invalid_args",
-          message: "Noticing requires one quote per citation and cannot replace observations.",
+          message: "This review requires one quote per citation and cannot replace observations.",
         };
       }
-      const reads = deps.noticing ? observationReadRevisions(context) : undefined;
-      if (deps.noticing && !reads) return observationReadRequired();
+      const reads = singleObservationId ? observationReadRevisions(context) : undefined;
+      if (singleObservationId && !reads) return observationReadRequired();
       const observationSources: Array<{ id: string; sourceId: string; revision: string }> = [];
       const citations: string[] = [];
       for (const docId of new Set(a.citations)) {
         const doc = isKnowledgeEvidenceReadable(db, docId) ? fetchEvidenceDoc(db, docId) : null;
         if (!doc) return notFound("document", docId);
-        if (deps.noticing) {
+        if (singleObservationId) {
           const source = db
             .prepare<[string], { source_id: string; harness: string | null }>(
               "SELECT source_id, json_extract(metadata,'$.extra.harness') AS harness FROM documents WHERE id=?",
@@ -2342,11 +2361,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           };
       }
       const loops = partitionLoopIds(db, a.relatedLoopIds ?? []);
-      const open = new Set(listOpenObservations(db).map((o) => o.id));
+      const open = new Set(a.supersedes?.length ? listOpenObservations(db).map((o) => o.id) : []);
       const superseded = (a.supersedes ?? []).filter((id) => open.has(id));
       // A retry gets the same primary key. The in-process guard also covers
       // multiple parallel tool calls while the write is awaiting its receipt.
-      const id = deps.noticing ? `obs_reflection_${runId}` : `obs_${idGen()}`;
+      const id = singleObservationId ?? `obs_${idGen()}`;
       const userAuthored = citationsAuthoredBySelf(db, citations);
       const windowStart = a.windowStart === undefined ? null : isoToMs(a.windowStart);
       const noted = deps.scoreObservation
@@ -2361,22 +2380,30 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             notedAt: now,
           })
         : { scores: null, wouldPushAt: null };
-      if (deps.noticing) {
+      const writeAt = review ? clock() : now;
+      if (singleObservationId) {
         if (!observationReadRevisions(context)) return observationReadRequired();
-        if (deps.sourceFence?.excludedDocuments(citations).size)
+        if (
+          deps.sourceFence?.excludedDocuments(citations).size ||
+          (review &&
+            (deps.tasksEnabled?.() === false ||
+              (relevantUntil !== null && relevantUntil <= writeAt) ||
+              deps.sourceFence?.excludedTemporalAnnotations(review.pair.map((side) => side.id))
+                .size))
+        )
           return {
             kind: "error",
             code: "revision_conflict",
             message: "The evidence changed while scoring. Re-read it first.",
           };
-        if (reflectionWriting || db.prepare("SELECT 1 FROM observations WHERE id=?").get(id)) {
+        if (observationWriting || db.prepare("SELECT 1 FROM observations WHERE id=?").get(id)) {
           return {
             kind: "error",
             code: "already_noted",
             message: "This pass already proposed an observation. Stop here.",
           };
         }
-        reflectionWriting = true;
+        observationWriting = true;
       }
       const result = await deps.writeGate
         .createObservation(
@@ -2396,12 +2423,13 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           },
           {
             ...dependencyContext(dependencies.refs),
-            ...(deps.noticing ? { observationSources } : {}),
+            ...(singleObservationId ? { observationSources } : {}),
+            ...(review ? { temporalPair: review.pair } : {}),
           },
-          now,
+          writeAt,
         )
         .finally(() => {
-          reflectionWriting = false;
+          observationWriting = false;
         });
       if (!result.ok)
         return result.conflict
@@ -3502,7 +3530,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     openLoopUpdate,
     openLoopLedgerAppend,
     openLoopDelete,
-    observationList,
+    deps.temporalReview?.observationList ?? observationList,
     observationNote,
     observationWithdraw,
     notesAppend,

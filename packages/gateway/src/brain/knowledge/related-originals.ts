@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readCaptionVisibility } from "../../data/document-captions.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
 import { messageReplies } from "./message-replies.js";
@@ -51,12 +52,7 @@ export type RelatedOriginals = (
 /** A constant number of indexed seeks per id. Catch removals even while
  * their document rows await cleanup, and include the source identity so
  * a moved document cannot inherit another record's read authority. */
-function originalLookup(db: Database.Database, snapshot = false) {
-  // A first picture description changes which words the reader can see
-  // without changing the original's revision. Match the bridge's exclusion.
-  const caption = snapshot
-    ? ", EXISTS(SELECT 1 FROM document_captions WHERE document_id=d.id) AS captioned"
-    : "";
+function originalLookup(db: Database.Database) {
   const source = knowledgeLookup<
     [string],
     {
@@ -65,12 +61,11 @@ function originalLookup(db: Database.Database, snapshot = false) {
       title: string | null;
       created: string | null;
       revision: string;
-      captioned?: number;
     }
   >(
     db,
     `SELECT d.source_id source,json_extract(d.metadata,'$.documentType') kind,substr(d.title,1,192) title,
-       d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision${caption}
+       d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
      WHERE d.id=? AND COALESCE(r.deleted,0)=0
        AND ${boundedOriginalHeaderSql}
@@ -86,8 +81,8 @@ function originalLookup(db: Database.Database, snapshot = false) {
 
 /** Deduplicate only within this synchronous snapshot. Delivery must perform
  * a fresh lookup after every asynchronous search or document read. */
-function originalRows(db: Database.Database, ids: readonly string[], snapshot: boolean) {
-  const read = originalLookup(db, snapshot);
+export function liveOriginals(db: Database.Database, ids: readonly string[]) {
+  const read = originalLookup(db);
   const collect = () => {
     const rows = new Map<string, NonNullable<ReturnType<typeof read>>>();
     for (const id of new Set(ids)) {
@@ -99,15 +94,24 @@ function originalRows(db: Database.Database, ids: readonly string[], snapshot: b
   return db.inTransaction ? collect() : db.transaction(collect)();
 }
 
-export function liveOriginals(db: Database.Database, ids: readonly string[]) {
-  return originalRows(db, ids, false);
-}
-
 export function originalSnapshot(db: Database.Database, ids: readonly string[]): string | null {
-  const live = originalRows(db, ids, true);
-  // A repeated hit occupies its own position but shares this read's eligibility check.
-  const rows = ids.map((id) => live.get(id));
-  return rows.every(Boolean) ? JSON.stringify(rows) : null;
+  const capture = () => {
+    const live = liveOriginals(db, ids);
+    const captions = readCaptionVisibility(db, live.keys());
+    // A repeated hit occupies its own position but shares this read's eligibility check.
+    const rows = ids.map((id) => {
+      const row = live.get(id);
+      return (
+        row && {
+          ...row,
+          captioned: Number(captions.has(id)),
+          captionVisible: captions.get(id) ?? false,
+        }
+      );
+    });
+    return rows.every(Boolean) ? JSON.stringify(rows) : null;
+  };
+  return db.inTransaction ? capture() : db.transaction(capture)();
 }
 
 /** An original can be named together with another original by a wiki

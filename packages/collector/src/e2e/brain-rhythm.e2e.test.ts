@@ -735,6 +735,7 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
   let D0_DAY = "";
   let bootDayNoon = 0;
   let collisionDocId = "";
+  let overlapTime = "";
   let loopIds: string[] = [];
 
   beforeAll(async () => {
@@ -835,10 +836,13 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
           },
           {
             flavour: "synthesis.collision.temporal",
-            plan: {
-              calls: [],
+            plan: () => ({
+              calls: [
+                call("temporal_query", { from: overlapTime, origins: ["annotation"] }),
+                call("open_loop_search", { query: "booking" }),
+              ],
               finalText: "time-overlap ta-bench-deadline ta-bench-trip unrelated",
-            },
+            }),
           },
         ],
       },
@@ -1008,6 +1012,7 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
     // Its read runs on the gateway's io worker over the live end-time index:
     // only the pair inside the forward window is offered.
     const at = localHour(bootDayNoon + 3 * DAY, 12);
+    overlapTime = new Date(at + 6 * DAY).toISOString();
     const entries: Array<[string, number, number]> = [
       ["ta-bench-trip", at + 5 * DAY, at + 8 * DAY],
       ["ta-bench-deadline", at + 6 * DAY, at + 6 * DAY + HOUR],

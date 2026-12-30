@@ -15,21 +15,34 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildBuiltinTools } from "@omnesis/agent";
-import { createLogger } from "@omnesis/core";
+import { createLogger, type DecisionCapability, type ToolResult } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { createGatewayDocumentPort } from "../../agent/ports.js";
+import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
+import {
+  insertTemporalAnnotation,
+  invalidateTemporalAnnotation,
+  updateTemporalAnnotation,
+} from "../../enrichment/temporal-annotations/storage.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { withKnowledgeSourceReadReceipts } from "../knowledge/source-read-receipts.js";
 import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
 import { advanceKnowledgeCascade } from "../knowledge/storage-invalidation.js";
-import { createOpenLoop } from "../storage/open-loops.js";
+import { ledgerScans, recordStatements } from "../knowledge/test-utils.js";
+import { recheckObservations } from "../observations/recheck.js";
+import { DEFAULT_SALIENCE_THRESHOLDS } from "../observations/salience.js";
+import { createTemporalReview } from "../reconcile/temporal-review.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
+import { currentMorningObservationIds } from "../storage/morning-brief-items.js";
+import { createOpenLoop, deleteOpenLoop } from "../storage/open-loops.js";
 import {
   createObservation,
   getObservation,
   transitionObservation,
 } from "../storage/observations.js";
+import { renderMorningBriefItemLines } from "./digest-inputs.js";
 import { createOpenLoopMirror } from "./mirror.js";
 import {
   buildCognitionOwnTools,
@@ -38,7 +51,6 @@ import {
 } from "./tools.js";
 import type { ObservationScoringInput } from "../observations/noting.js";
 import type { SearchPort, ToolHandle } from "@omnesis/agent";
-import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -194,6 +206,251 @@ describe("observation tools", () => {
     expect(COGNITION_MUTATING_TOOL_NAMES.has("observation_list")).toBe(false);
     expect(tool("observation_note").mutates).toBe(true);
     expect(tool("observation_withdraw").mutates).toBe(true);
+  });
+
+  describe("time overlap observations", () => {
+    const originals = [
+      doc("class", "The design class starts at noon."),
+      doc("pickup", "Collect the prints at noon."),
+    ];
+    async function startOverlap(indirect: boolean, overrides: Partial<CognitionToolDeps> = {}) {
+      upsertDocuments(db, originals);
+      const [first, second] = [docId("class"), docId("pickup")];
+      if (indirect) {
+        createOpenLoop(
+          db,
+          {
+            id: "loop_pickup",
+            title: "Collect the prints",
+            createdByRun: "seed",
+            confidence: 0.8,
+            importance: 0.5,
+            docs: [second],
+          },
+          nowMs,
+        );
+        db.prepare(
+          `INSERT INTO document_temporal_projections
+          (id, source_id, document_id, document_external_id, slot, start_ms, end_exclusive_ms,
+           start_canonical, end_canonical, precision, all_day, label, kind, modality, status, projected_at)
+          VALUES ('tp_class', 'gmail-test', ?, 'class','scheduled',?,?, '2026-07-02T12:00:00Z',
+            '2026-07-02T13:00:00Z','instant',0,'Class','event','scheduled','active','2026-07-01')`,
+        ).run(first, nowMs + 7_200_000, nowMs + 10_800_000);
+      }
+      for (const item of originals) {
+        const isClass = item.externalId === "class";
+        insertTemporalAnnotation(
+          db,
+          {
+            id: "ta_" + item.externalId,
+            createdByRun: "seed",
+            sentence: item.content,
+            precision: "range",
+            canonical: null,
+            intervalStartMs: nowMs + 7_200_000,
+            intervalEndMs: nowMs + (isClass ? 10_800_000 : 9_000_000),
+            documentIds: indirect ? [] : [docId(item.externalId)],
+            loopIds: indirect && !isClass ? ["loop_pickup"] : [],
+            projectionIds: indirect && isClass ? ["tp_class"] : [],
+          },
+          nowMs,
+        );
+      }
+      const sourceFence = createBrainSourceFence(db, () => []);
+      const review = createTemporalReview(
+        db,
+        {
+          focus: "collision",
+          temporalAnnotationIds: ["ta_class", "ta_pickup"],
+          temporalVersions: [1, 1],
+        },
+        sourceFence,
+        overrides.tasksEnabled ?? (() => true),
+        () => nowMs,
+      )!;
+      const temporal = new TemporalQueryService(db);
+      const readers = buildBuiltinTools({
+        experimental: true,
+        ports: {
+          search: emptySearch,
+          document: createGatewayDocumentPort(db),
+          temporal: { query: (input) => temporal.query(input) },
+        },
+      });
+      tools = review.wrap(
+        review.reads.wrap([
+          ...readers,
+          ...build({ sourceFence, ...overrides, temporalReview: review }),
+        ]),
+      );
+      await tool("temporal_query").invoke(
+        { from: "2026-07-02", timeZone: "UTC", origins: ["annotation"] },
+        CTX,
+      );
+      await tool("open_loop_search").invoke({ query: "prints" }, CTX);
+      await tool("observation_list").invoke({}, CTX);
+      return {
+        summary: "Move the pickup to attend class.",
+        citations: [first, second],
+        claims: originals.map((item) => ({ docId: docId(item.externalId), quote: item.content })),
+      };
+    }
+
+    test.each(["move", "delete", "edit and revert", "expiry", "tasks disabled", "queued change"])(
+      "rejects a pair that changes before commit (%s)",
+      async (change) => {
+        const gate = directWriteGate(db);
+        let tasks = true;
+        const scoreObservation = vi.fn(() => {
+          if (change === "move")
+            updateTemporalAnnotation(
+              db,
+              "ta_pickup",
+              { intervalStartMs: nowMs + DAY, intervalEndMs: nowMs + DAY },
+              nowMs,
+            );
+          if (change === "delete") invalidateTemporalAnnotation(db, "ta_class", nowMs);
+          if (change === "edit and revert") {
+            updateTemporalAnnotation(db, "ta_pickup", { sentence: "Collect next week." }, nowMs);
+            updateTemporalAnnotation(db, "ta_pickup", { sentence: originals[1]!.content }, nowMs);
+          }
+          if (change === "expiry") nowMs += 9_000_001;
+          if (change === "tasks disabled") tasks = false;
+          return Promise.resolve({ scores: null, wouldPushAt: null });
+        });
+        const args = await startOverlap(false, {
+          scoreObservation,
+          tasksEnabled: () => tasks,
+          writeGate: {
+            ...gate,
+            createObservation: (input, dependencies, at) => {
+              // Change an interval after all reader checks, even without a version bump.
+              if (change === "queued change")
+                db.exec(
+                  "UPDATE temporal_annotations SET interval_start_ms=interval_start_ms+1 WHERE id='ta_class'",
+                );
+              return gate.createObservation(input, dependencies, at);
+            },
+          },
+        });
+        expect(await note(args)).toMatchObject({ kind: "error", code: "source_read_required" });
+        await readOriginals(args.citations);
+        expect(await note(args)).toMatchObject({ kind: "error", code: "revision_conflict" });
+        expect(scoreObservation).toHaveBeenCalledOnce();
+        expect(db.prepare("SELECT id FROM observations").all()).toEqual([]);
+      },
+    );
+
+    test.each(["loop", "projection"])(
+      "requires an original through the %s, even with other quoted citations",
+      async (missing) => {
+        const args = await startOverlap(true);
+        const unrelated = docId("lease");
+        const keep = missing === "loop" ? 0 : 1;
+        const other = {
+          ...args,
+          citations: [args.citations[keep]!, unrelated],
+          claims: [args.claims[keep], { docId: unrelated, quote: "studio lease renewal form" }],
+        };
+        await readOriginals(other.citations);
+        expect(errorCode(await note(other))).toBe("source_read_required");
+        await readOriginals(args.citations);
+        expect(errorCode(await note(other))).toBe("invalid_args");
+        db.exec(
+          missing === "loop"
+            ? "DELETE FROM open_loop_docs"
+            : "DELETE FROM document_temporal_projections",
+        );
+        expect(errorCode(await note(args))).toBe("invalid_args");
+        expect(db.prepare("SELECT id FROM observations").all()).toEqual([]);
+      },
+    );
+
+    test("a task-backed overlap follows Tasks visibility and deletion even without explicit links", async () => {
+      const args = await startOverlap(true);
+      await readOriginals(args.citations);
+      const { id } = structured(await note(args)).data;
+      if (typeof id !== "string") throw new Error("missing observation");
+      const day = "2026-07-02";
+      const decide = vi.fn<DecisionCapability["decide"]>().mockResolvedValue({
+        model: "scripted-decision",
+        answers: {
+          consequence: { type: "score", score: 4 },
+          timing: { type: "score", score: 3 },
+          already_known: { type: "score", score: 0 },
+        },
+      });
+      const morning = (tasks: boolean) =>
+        recheckObservations(
+          {
+            db,
+            writes: directWriteGate(db),
+            tasksEnabled: () => tasks,
+            getDecision: () => ({ modelId: "scripted-decision", decide, dispose() {} }),
+            recordSpend: () => Promise.resolve(),
+            thresholds: () => DEFAULT_SALIENCE_THRESHOLDS,
+            clock: () => nowMs,
+            log,
+          },
+          { runId: "run_morning", day },
+        );
+
+      expect(await morning(false)).toEqual({ shipped: [], held: [id], dropped: [] });
+      expect(decide).not.toHaveBeenCalled();
+      expect((await morning(true)).shipped).toMatchObject([
+        { id, relatedLoopIds: ["loop_pickup"] },
+      ]);
+      expect(decide).toHaveBeenCalledOnce();
+      expect(renderMorningBriefItemLines(db, day, [], true)).toHaveLength(1);
+      expect(renderMorningBriefItemLines(db, day, [], false)).toEqual([]);
+
+      expect(deleteOpenLoop(db, "loop_pickup").deletedObservationIds).toEqual([id]);
+      expect(getObservation(db, id)).toBeNull();
+      expect(renderMorningBriefItemLines(db, day, [], true)).toEqual([]);
+    });
+
+    test.each(["move", "delete", "loop", "projection", "resolved task", "cancelled slot"])(
+      "rechecks the saved pair before the morning brief (%s)",
+      async (change) => {
+        const args = await startOverlap(change !== "move" && change !== "delete");
+        await readOriginals(args.citations);
+        const trace = recordStatements(db);
+        const { id } = structured(
+          await note({ ...args, relevantUntil: new Date(nowMs + DAY).toISOString() }),
+        ).data;
+        if (typeof id !== "string") throw new Error("missing observation");
+        const current = (at: number) => currentMorningObservationIds(db, [id], at).has(id);
+        expect(current(nowMs + 9_000_000)).toBe(true);
+        expect(current(nowMs + 9_000_001)).toBe(false);
+        trace.stop();
+        expect(
+          ledgerScans(db, trace.statements, [
+            "temporal_annotations",
+            "temporal_annotation_documents",
+            "temporal_annotation_evidence",
+            "temporal_annotation_loops",
+            "temporal_annotation_projections",
+            "document_temporal_projections",
+            "open_loops",
+            "open_loop_docs",
+          ]),
+        ).toEqual([]);
+        if (change === "move")
+          updateTemporalAnnotation(
+            db,
+            "ta_class",
+            { intervalStartMs: nowMs + DAY, intervalEndMs: nowMs + DAY },
+            nowMs,
+          );
+        if (change === "delete") invalidateTemporalAnnotation(db, "ta_pickup", nowMs);
+        if (change === "loop") db.exec("DELETE FROM open_loop_docs");
+        if (change === "projection") db.exec("DELETE FROM document_temporal_projections");
+        if (change === "resolved task") db.exec("UPDATE open_loops SET state='done'");
+        if (change === "cancelled slot")
+          db.exec("UPDATE document_temporal_projections SET status='cancelled'");
+        expect(current(nowMs)).toBe(false);
+      },
+    );
   });
 
   test("reflection refuses uncovered or generated evidence and cannot replace or post twice across retries", async () => {

@@ -2925,8 +2925,10 @@ text of the openings nor a conclusion about them enters the prompt.
 After a clean pass delivers both complete originals, a process-local cache
 of up to 128 fingerprints keeps that pair out of the shortlist for 48 hours.
 A changed version, matching feedback, retrieval event or Tasks setting can
-reopen it sooner. Partial reads, unsuccessful tool calls and suggestions
-the agent ignored earn no suppression. Restarting clears the cache.
+reopen it sooner. Pages of one version count together when delivery covers
+the entire text. Missing pages, dropped results, unsuccessful tool calls
+and suggestions the agent ignored earn no suppression. Restarting clears
+the cache.
 This does not affect discovery, owner searches or eligibility for other work.
 
 A citation in an observation remembers the source generation at the time
@@ -2994,10 +2996,25 @@ predate this session and be at least an hour old. The writer checks the same
 pending run again and records its failure and replacement together.
 
 An overlap by itself says nothing about whether the owner has a conflict.
-The agent checks the window and supporting sources. A versioned pair needs a
-final `time-overlap <first-id> <second-id> <outcome>` line, with `actionable`,
-`unrelated`, `duplicate`, `stale` or `uncertain`. A generic success cannot
-settle the pair. With Tasks off, the prompt asks only for the verdict.
+The agent checks both entries at the presented revisions and reads their
+supporting originals to completion. With Tasks available it searches related
+work. Before noting an overlap it checks for duplicates, starting with the
+exact pair and paging through related observations. The next cursor becomes
+usable only after that page reaches the model. An unrelated backlog cannot
+crowd out the check.
+
+A new observation needs evidence from both sides, including originals reached
+through a task or calendar projection. The writer rechecks the revisions,
+intervals and support in the save transaction. The observation expires with
+the overlap, and a change to either entry can invalidate it sooner.
+
+A versioned pair needs a final `time-overlap <first-id> <second-id> <outcome>`
+line after the final tool, with `actionable`, `unrelated`, `duplicate`, `stale`
+or `uncertain`. With Tasks off or excluded, a review can record only the
+verdict. Otherwise an actionable verdict or an attempted note needs a saved
+observation for this pair. Corrected reads and writes count in the same
+attempt. An incomplete review retries with backoff. An exhausted attempt
+budget leaves the failure visible until a revision changes.
 
 For automatic decay checks on eligible loops, the engine compares each
 pending schedule against its last update, check count, importance, deadline
@@ -3032,6 +3049,31 @@ removing a source invalidates the snapshot. If visibility changes during
 a read, the run defers or fails without exposing that snapshot. Before sending, the
 gateway repeats the bounded read for that same interval. A changed snapshot,
 a change in source scope or a failed check blocks that send.
+
+The owner's tasks come first within a deadline day and among overdue items.
+A pending suggestion can prompt a brief. Ignored, withheld, stale and
+unverified suggestions awaiting evidence review cannot. The owner can keep a
+task after the original that prompted it goes away. Excluding the task
+source hides task context and task-linked observations from background review.
+
+The morning recheck stops if access changes. A corrected original can
+invalidate an observation even when the quoted words survive. During
+composition the gateway tracks the ranking, displayed task changes,
+calendar originals and versions of additional references the composer read.
+It checks them again before publishing the message and before notifying
+devices. A stale draft waits for a fresh attempt.
+
+The conversation and observation ledger live in separate stores. Before a
+new append the writer records its message ID, ranked IDs, omissions and
+reference IDs. After a crash the gateway checks for that exact message
+before applying the original selection. A replacement ranking cannot ship
+or suppress observations under a previous draft. An unpublished message
+has no such effects. Pending records contain no brief text and retain up
+to seven daily selections. Recovery reads a shared transcript once per pass.
+An active session can defer an edit. Pending owner text left by a restart
+stays available for review across a change of day. Calendar projections
+are compared after staging the file. Push must be enabled both when
+submitting and when notifying.
 
 ### Resuming joint organization
 

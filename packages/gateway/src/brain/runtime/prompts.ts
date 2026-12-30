@@ -118,7 +118,11 @@ import {
   renderNearbyTimelineContext,
   type NearbyTimelineContext,
 } from "./nearby-timeline-context.js";
-import { buildSourceDeltaPrime, buildSynthesisDeltaPrime } from "./delta-prime.js";
+import {
+  buildSourceDeltaPrime,
+  buildSynthesisDeltaPrime,
+  type MorningTaskLines,
+} from "./delta-prime.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 import type Database from "better-sqlite3";
 import type { ClaimedCognitionRun, Clock } from "../storage/types.js";
@@ -393,6 +397,8 @@ export interface CognitionRunPromptDeps {
    * user's meetings.
    */
   digestHorizon?: DigestHorizon;
+  /** The exact task lines supplied to the composer, for a bounded recheck before sending. */
+  onMorningTasks?: (snapshot: MorningTaskLines) => void;
   /** Claim-time structured capture + bounded temporal context for changed addressed entries. */
   nearbyTimeline?: NearbyTimelineContext;
   /** The agent's standing memory, read at claim time and rendered into the run message's volatile tail. */
@@ -980,23 +986,21 @@ function buildDigestRunPrompt(
     timeZone: "UTC",
     truncated: false,
   };
-  const { horizonLines, itemLines, deltaPrime, autoAppliedLines, hasInputs } = readDigestInputs(
-    deps.db,
-    now,
-    deps.cfg,
-    horizon,
-    day,
-  );
+  const { horizonLines, itemLines, deltaPrime, autoAppliedLines, hasInputs, taskLines } =
+    readDigestInputs(deps.db, now, deps.cfg, horizon, day);
 
   // Recheck after preflight in case the eligible inputs disappeared before composition.
   if (!hasInputs)
     return `${parts.join("\n")}\nMorning brief for ${day}. There is nothing to say today. Finish without sending anything.`;
 
+  if (taskLines && (taskLines.lines.length || autoAppliedLines.length))
+    deps.onMorningTasks?.(taskLines);
   parts.push(
     "",
     `Morning brief for ${day}. Write the user's one message of the day and send it with morning_brief_send, exactly once. This is an EDITORIAL pass: the facts are gathered below; do not re-derive the world from the corpus (a quick search or fetch to clarify ONE detail is fine; broad research is not).`,
     "",
     "Include every ranked observation, in the given order: each already passed this morning's recheck. Leave one out only when the user's profile states a preference against that kind of item; pass its id in omittedObservationIds. Loops and inferred horizon lines are your own earlier interpretations: re-ground anything you state about them.",
+    "Lead with owned tasks. A suggestion has not been accepted. If it matters today, describe it as a possibility and never as a commitment. Leave out anything marked ignoredByUser or withheldByGate.",
     "",
     "Pass referenceDocumentIds to morning_brief_send for the original documents actually used in the message beyond the ranked observations. Include calendar documents from source-owned horizon lines and emails, conversations, files or other original documents you read with fetch_many to ground tasks or inferred entries. Do not cite every document in context: include only those supporting what you actually wrote. Ranked observations already carry their own citations. These additional references appear under Based on without observation reactions.",
     "",
@@ -1452,12 +1456,13 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
         `Time-overlap check. These distinct temporal annotations occupy overlapping time (${why}):`,
         ...lines,
         temporalDispositionInstruction(payload),
+        "Read both entries with temporal_query. If necessary, narrow by entityIds to these two IDs. Read all listed documents with fetch_many, following contentRange.nextOffset to the end. Retry a failed read before giving a verdict. Use uncertain only when the completed investigation is inconclusive.",
         deps.tasksEnabled === false
-          ? "Check the cited sources using fetch_many and the window using temporal_query. Determine whether the overlap matters. Record only your verdict."
-          : "This is a CANDIDATE relationship — interval arithmetic, not a conclusion. RE-GROUND first: fetch_many the cited sources, temporal_query the window, and open_loop_search for loops these times belong to. Judge whether the overlap is a real tension or synergy.",
+          ? "Determine whether the overlap matters. Record only your verdict."
+          : "This is a CANDIDATE relationship. Use open_loop_search for loops these times belong to. Judge whether the overlap is a real tension or synergy.",
         deps.tasksEnabled === false
           ? ""
-          : "If — and only if — the relation is real and actionable, note ONE observation (call observation_list first so you never duplicate), relating the open loops involved, citing the source documents and naming the single next action. Otherwise do nothing — a false collision is the expected common outcome (same-day-but-unrelated is normal life, not a conflict).",
+          : "If the relation is real and actionable, check observation_list for a duplicate first. Pass each nextCursor as cursor until null. For a new finding, call observation_note once with the related loops, citations and verbatim quotes from both sides and a single next action. Report actionable only after the observation is saved. Correct any refused call before finishing. Otherwise do nothing — a false collision is the expected common outcome.",
       );
       return parts.join("\n");
     }

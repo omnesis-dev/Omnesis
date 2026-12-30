@@ -260,6 +260,7 @@ const groups: Record<
     "live_voice_usage",
     "merge_candidates",
     "merge_rules",
+    "morning_brief_deliveries",
     "morning_brief_items",
     "morning_brief_references",
     "morning_briefs",

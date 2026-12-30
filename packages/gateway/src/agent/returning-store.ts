@@ -12,8 +12,10 @@ export interface OriginalRead {
   revision: string;
 }
 
+export const HIGHLIGHT_BODY_UNITS = 180;
+
 export interface OriginalFence {
-  (reads: readonly OriginalRead[]): string | undefined;
+  (reads: readonly OriginalRead[], mode?: "highlight"): string | undefined;
   links?: (reads: readonly OriginalRead[]) => string | undefined;
 }
 
@@ -69,8 +71,8 @@ function originalLinks(db: Database.Database) {
  * This is a conservative shortcut invalidator, never evidence of absence. */
 export function originalFence(db: Database.Database): OriginalFence {
   let list: Database.Statement<[], { id: string; version: number; count: number }> | undefined;
-  let available: Database.Statement<[string]> | undefined;
-  const sample = (reads: readonly OriginalRead[]) => {
+  let available: Database.Statement<[string, number]> | undefined;
+  const sample = (reads: readonly OriginalRead[], mode?: "highlight") => {
     list ??= db.prepare(`SELECT source_id id, dirty_version version, doc_count count
        FROM source_stats ORDER BY source_id LIMIT 257`);
     const sources = list.all();
@@ -81,15 +83,23 @@ export function originalFence(db: Database.Database): OriginalFence {
       if (reads.length > 3) return;
       // Bound automatic materialization before opening the original.
       // liveOriginals checks both source and stream removals below.
-      available ??= db.prepare<[string]>(`SELECT 1 FROM documents d
+      // Reject bodies that cannot fit without fetching them. UTF-8 uses
+      // at most three bytes per UTF-16 unit. Count code points only in
+      // the small uncertain band. The renderer still checks exact units.
+      available ??= db.prepare<[string, number]>(`SELECT 1 FROM documents d
         LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
         WHERE d.id=? AND (r.document_id IS NULL OR (r.deleted=0 AND r.content_hash=d.content_hash))
           AND NOT EXISTS(SELECT 1 FROM document_captions WHERE document_id=d.id)
           AND octet_length(d.content)<=6000
-          AND octet_length(d.title)+octet_length(d.metadata)<=16384`);
+          AND octet_length(d.title)+octet_length(d.metadata)<=16384
+          AND CASE WHEN ?=0 OR octet_length(d.content)<=${HIGHLIGHT_BODY_UNITS} THEN 1
+                   WHEN octet_length(d.content)>${HIGHLIGHT_BODY_UNITS * 3} THEN 0
+                   ELSE length(d.content)<=${HIGHLIGHT_BODY_UNITS} END`);
       if (
         !reads.every(
-          (r) => visible.some((s) => s.id === r.sourceId) && available!.get(r.documentId),
+          (r) =>
+            visible.some((s) => s.id === r.sourceId) &&
+            available!.get(r.documentId, Number(mode === "highlight")),
         )
       )
         return;
@@ -106,7 +116,8 @@ export function originalFence(db: Database.Database): OriginalFence {
     return JSON.stringify(visible);
   };
   const run = db.transaction(sample);
-  const fence: OriginalFence = (reads) => (db.inTransaction ? sample(reads) : run(reads));
+  const fence: OriginalFence = (reads, mode) =>
+    db.inTransaction ? sample(reads, mode) : run(reads, mode);
   fence.links = originalLinks(db);
   return fence;
 }

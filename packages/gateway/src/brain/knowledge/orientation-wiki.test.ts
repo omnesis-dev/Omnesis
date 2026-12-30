@@ -15,7 +15,7 @@ import { orientationWindow } from "./orientation-clock.js";
 import { KNOWLEDGE_CONTEXT_READS } from "./context-reads.js";
 import { captureOwnerOrientation } from "./owner-orientation.js";
 import { ownerLifeOverview } from "./orientation-root.js";
-import { wikiCandidates } from "./orientation-wiki.js";
+import { wikiCandidates as candidatesForBrief } from "./orientation-wiki.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { originalSnapshot } from "./related-originals.js";
 import { saveKnowledgeNode } from "./storage.js";
@@ -82,6 +82,11 @@ function page(
     id,
   );
   upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+}
+
+function wikiCandidates(...args: Parameters<typeof candidatesForBrief>) {
+  const { current, earlier } = candidatesForBrief(...args);
+  return [...current, ...(earlier?.() ?? [])];
 }
 
 const read = (excludedSources: string[] = []) =>
@@ -751,7 +756,10 @@ it("can consider an older topic via the cue index but cannot display it on its o
   const request = { ...window, query, rootMaxChars: 8000, proposeExcerpts: true };
   const candidates = () => db.transaction(() => wikiCandidates(db, request, () => {}))();
   expect(candidates()).toMatchObject([{ kind: "fact", text: statement }]);
+  const recording = recordStatements(db);
   const view = captureOwnerOrientation(db, request);
+  recording.stop();
+  expect([...recording.statements.keys()].join(" ")).not.toMatch(/SELECT content,content_hash/u);
   expect(view.briefs).toEqual({ today: [], week: [] });
   expect(view.text).not.toContain(statement);
   expect(view.excerpts).toBeUndefined();

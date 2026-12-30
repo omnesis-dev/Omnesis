@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { getKnowledgeClaims, getKnowledgeNode, listKnowledgeNodes } from "./storage-read.js";
+import {
+  getKnowledgeDependencies,
+  getKnowledgeNode,
+  listKnowledgeNodes,
+  readStoredKnowledgeClaims,
+} from "./storage-read.js";
 import { parseClaimMarkup } from "./claims.js";
 import { uncoveredKnowledgeSpans } from "./coverage.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
@@ -43,7 +48,10 @@ export function ownerLifeOverview(
     return true;
   };
   const render = (fields: object) => heading + counsel + JSON.stringify({ ...route, ...fields });
-  const claims = getKnowledgeClaims(db, root.id);
+  // The node was checked above. Use its stored structure only to match
+  // the independently verified proof below. Checking every claim here
+  // as well would traverse the same ancestors twice.
+  const claims = readStoredKnowledgeClaims(db, root.id, getKnowledgeDependencies(db, root.id));
   check();
   // A current page may still depend on an expired nested claim, an
   // unresolved challenge or a task that is no longer readable.
@@ -58,6 +66,7 @@ export function ownerLifeOverview(
   // A plain rendering loses attribution, validity intervals and modality.
   // Only whole, structurally covered observations can take that short path.
   const parsed = parseClaimMarkup(root.markdown);
+  const supported = new Set(verifiedSupport.map((v) => v.ref));
   const whole =
     parsed.text === root.plainText &&
     parsed.claims.length === claims.length &&
@@ -67,6 +76,7 @@ export function ownerLifeOverview(
     root.validity === "current" &&
     claims.every(
       (c) =>
+        supported.has(rootRef + "#claim:" + c.id) &&
         c.verification === "verified" &&
         c.epistemicStatus === "asserted" &&
         c.modality === "observation" &&

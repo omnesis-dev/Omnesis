@@ -75,16 +75,26 @@ function isGenerated(document: SourceIdentity) {
  * including those it did not cite. Discover optional schema once per pass
  * and reuse a single primary-key lookup for each source. */
 export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
+  const read = prepareKnowledgeEvidenceTarget(db);
+  return (documentId: string) => read(documentId)?.revision ?? null;
+}
+
+/** Resolve visibility, content identity for passages and current revision in
+ * the same seek. A revision alone is not a content hash after a correction. */
+export function prepareKnowledgeEvidenceTarget(db: Database.Database) {
   const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+    knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)")
       .all()
       .map((c) => c.name),
   );
   const source = columns.has("source_id");
   const metadata = source && columns.has("metadata");
-  const read = db.prepare<[string], SourceIdentity & { revision: string }>(
-    `SELECT ${joinedKnowledgeSourceRevisionSql()} revision,
+  const read = knowledgeLookup<
+    [string],
+    SourceIdentity & { revision: string; content_hash: string }
+  >(
+    db,
+    `SELECT d.content_hash, ${joinedKnowledgeSourceRevisionSql()} revision,
       ${source ? "d.source_id" : "NULL"} source_id,
       ${metadata ? "json_extract(d.metadata,'$.documentType')" : "NULL"} document_type
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
@@ -92,7 +102,7 @@ export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
   );
   return (documentId: string) => {
     const row = read.get(documentId);
-    return row && !isGenerated(row) ? row.revision : null;
+    return row && !isGenerated(row) ? row : undefined;
   };
 }
 

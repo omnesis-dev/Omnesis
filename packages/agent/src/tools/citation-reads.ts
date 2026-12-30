@@ -50,6 +50,7 @@ export class CitationReads {
       /** Optional live authority for a pre-opened body. Explicit reads stand alone. */
       valid?: () => boolean;
       sourceRevision?: string;
+      captionVisible?: boolean;
       bodyOnly?: true;
       projection?: true;
       captionDigest?: string;
@@ -93,9 +94,9 @@ export class CitationReads {
     return this.required.get(this.turn(ctx))?.has(documentId) ?? false;
   }
 
-  /** A follow-up can satisfy a historical read requirement with an ordinary
-   * fetch, without a new survey. Pin only that turn's delivered receipt.
-   * History also includes cited pages, which have their own authority. */
+  /** A direct fetch can stand alone or satisfy a historical read requirement.
+   * Pin only this turn's delivered receipt. A search-only page still needs a
+   * projection check, which grants no body read. */
   pinOriginal(
     ctx: Turn & Pick<ToolContext, "priorRecallIds">,
     documentId: string,
@@ -106,25 +107,24 @@ export class CitationReads {
     const ids = this.required.get(turn);
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
-    if (!historical && !ids?.has(documentId)) {
-      // The citation lookup also serves search-only cards. Recheck the
-      // actual projected view on publication without granting a body read.
-      if (!lookup?.projectionScope || lookup.documentId !== documentId) return;
+    const explicitFollowUp = !ids?.has(documentId);
+    if (!receipt) {
+      if (
+        historical ||
+        !explicitFollowUp ||
+        !lookup?.projectionScope ||
+        lookup.documentId !== documentId
+      )
+        return;
       return {
         explicitFollowUp: false,
         requiresBrain: false,
         projection: { ...lookup.projectionScope, version: lookup.version },
         revision: lookup.sourceRevision,
-        current: () =>
-          !this.requiresRead(ctx, documentId) &&
-          (!receipt ||
-            (receipt.version === lookup.version &&
-              this.reads.get(key) === receipt &&
-              (!receipt.valid || receipt.valid()))),
+        captionVisible: lookup.captionVisible,
+        current: () => !this.requiresRead(ctx, documentId),
       };
     }
-    if (!receipt) return;
-    const explicitFollowUp = !!historical && !ids?.has(documentId);
     // A focus can qualify a statement outside the ordinary document view.
     // Pin only the delivered digests, including those retained across rereads.
     // Neither the focused proof nor a historical read authorizes recall.
@@ -150,7 +150,9 @@ export class CitationReads {
       requiresBrain: !explicitFollowUp,
       projection,
       revision: receipt.sourceRevision,
+      captionVisible: receipt.captionVisible ?? lookup?.captionVisible,
       current: () =>
+        (!lookup || (lookup.documentId === documentId && receipt.version === lookup.version)) &&
         (!ids || this.required.get(turn) === ids) &&
         (!explicitFollowUp || !this.requiresRead(ctx, documentId)) &&
         this.reads.get(key) === receipt &&
@@ -171,18 +173,22 @@ export class CitationReads {
     };
   }
 
-  /** A search result, declined delivery or empty range cannot suppress
-   * a later read. The gateway compares this with the live revision after
-   * its searches finish. Citation resolution still checks the full view. */
-  deliveredSourceRevision(ctx: Turn, id: string, scope?: "whole"): string | undefined {
+  /** The last publication check must bind the visible body as well as its
+   * source revision. A search result or an empty range grants neither. */
+  deliveredSource(ctx: Turn, id: string, scope?: "whole") {
     const read = this.reads.get(this.key(ctx, id));
-    return read &&
+    return read?.sourceRevision &&
       (!read.valid || read.valid()) &&
       // A partial read may satisfy same-turn deduplication. It must
       // never earn automatic disclosure of the rest on another turn.
       (read.full || (scope !== "whole" && read.spans.some((span) => span.length > 0)))
-      ? read.sourceRevision
+      ? { revision: read.sourceRevision, captionVisible: read.captionVisible }
       : undefined;
+  }
+
+  /** A revision can suppress a redundant fetch. Citation checks still use the full view. */
+  deliveredSourceRevision(ctx: Turn, id: string, scope?: "whole"): string | undefined {
+    return this.deliveredSource(ctx, id, scope)?.revision;
   }
 
   /** Called once the whole turn settles, including cancellation. */
@@ -351,6 +357,7 @@ export class CitationReads {
       ...(valid ? { valid } : {}),
       ...(snapshot.bodyOnly || (same && prior.bodyOnly) ? { bodyOnly: true } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
+      captionVisible: snapshot.captionVisible,
       ...(snapshot.projection ? { projection: true } : {}),
       ...(snapshot.captionDigest ? { captionDigest: snapshot.captionDigest } : {}),
       ...(snapshot.projectionScope ? { projectionScope: snapshot.projectionScope } : {}),

@@ -27,6 +27,7 @@ import { PlanStore, selectSubagentTools, toolInputJsonSchema } from "@omnesis/ag
 import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
+import { insertTemporalAnnotation } from "../../enrichment/temporal-annotations/storage.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
 import { setLabFlag } from "../../lab/store.js";
 import { upsertDocuments } from "../../db.js";
@@ -136,7 +137,11 @@ interface ScriptStep {
  * looks the handle up in the turn's tool set and awaits `invoke`, then
  * ends the turn with fixed usage.
  */
-function toolCallingBackend(steps: ScriptStep[], invoked: ToolResult[] = []): ChatBackend {
+function toolCallingBackend(
+  steps: ScriptStep[],
+  invoked: ToolResult[] = [],
+  finalText = "",
+): ChatBackend {
   return {
     name: "scripted",
     model: "scripted-model",
@@ -154,6 +159,11 @@ function toolCallingBackend(steps: ScriptStep[], invoked: ToolResult[] = []): Ch
         });
         invoked.push(result);
       }
+      if (finalText)
+        yield {
+          type: "agent.text.delta",
+          payload: { sessionId: input.sessionId, messageId: input.messageId, delta: finalText },
+        };
       yield {
         type: "agent.message.end",
         payload: {
@@ -894,7 +904,10 @@ describe("createCognitionRuntime prompt wiring", () => {
       writeGate: directWriteGate(db),
       searchPipeline: { search } as unknown as CognitionRuntimeDeps["searchPipeline"],
       syncStatus: { get: () => undefined } as unknown as CognitionRuntimeDeps["syncStatus"],
-      analyticsDb: {} as unknown as CognitionRuntimeDeps["analyticsDb"],
+      analyticsDb: {
+        getTemporalProjectionCoverage: async () => [],
+        getTemporalSpecialistSources: async () => [],
+      } as unknown as CognitionRuntimeDeps["analyticsDb"],
       getSettings,
       getOperatorInstructions: () => operatorInstructions,
       clock: () => NOW,
@@ -905,6 +918,128 @@ describe("createCognitionRuntime prompt wiring", () => {
   function noticing() {
     return claimed({ kind: "synthesis", payload: { focus: "noticing", date: "2026-07-02" } });
   }
+
+  test("a time-overlap verdict requires the investigation and any proposed observation to land", async () => {
+    const originals = ["The fitting starts at eleven.", "The lesson starts at eleven."];
+    const documents = originals.map((quote, index) => {
+      const documentId = `doc_${index}`;
+      db.prepare(
+        `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES (?, 'fixture','calendar',?,?,?,?,'{}',?,?,?,?)`,
+      ).run(documentId, documentId, quote, quote, documentId, NOW, NOW, NOW, NOW);
+      insertTemporalAnnotation(
+        db,
+        {
+          id: `ta_${index}`,
+          intervalStartMs: NOW + 3_600_000,
+          intervalEndMs: NOW + 7_200_000,
+          precision: "range",
+          kind: "appointment",
+          canonical: null,
+          sentence: quote,
+          createdByRun: "seed",
+          documentIds: [documentId],
+        },
+        NOW,
+      );
+      return { documentId };
+    });
+    let excludedSources: string[] = [];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-overlap-"));
+    const transcripts = new FsCognitionTranscriptStore(join(dir, "t"));
+    const review = async (steps: ScriptStep[], verdict: string) => {
+      const invoked: ToolResult[] = [];
+      const driver = new CognitionRunDriver({
+        ...brain,
+        resolveBackend: () =>
+          toolCallingBackend(steps, invoked, `time-overlap ta_0 ta_1 ${verdict}`),
+        transcripts,
+        log,
+        clock: () => NOW,
+      });
+      const result = await driver.execute(
+        claimed({
+          kind: "synthesis",
+          payload: {
+            focus: "collision",
+            temporalAnnotationIds: ["ta_0", "ta_1"],
+            temporalVersions: [1, 1],
+          },
+        }),
+      );
+      return { result, invoked };
+    };
+    const step = (tool: string, args: unknown = {}): ScriptStep => ({ tool, args: () => args });
+    const time = step("temporal_query", {
+      from: "2026-07-02",
+      timeZone: "UTC",
+      origins: ["annotation"],
+    });
+    const loops = step("open_loop_search", { query: "lesson" });
+    const fetch = step("fetch_many", { documents });
+    const list = step("observation_list");
+    const note = (quote: string) =>
+      step("observation_note", {
+        summary: "Move the fitting to attend the lesson.",
+        citations: documents.map((doc) => doc.documentId),
+        claims: [
+          { docId: "doc_0", quote },
+          { docId: "doc_1", quote: originals[1] },
+        ],
+        annotationDependencies: [],
+      });
+    const investigate = [time, loops, fetch, list];
+    const refusal = note("This quote is absent.");
+    try {
+      const rejected = await review([...investigate, refusal], "actionable");
+      expect(rejected.invoked.at(-1)).toMatchObject({ kind: "error", code: "evidence_not_found" });
+      expect(rejected.result.ok).toBe(false);
+      expect((await review([...investigate, refusal], "uncertain")).result.ok).toBe(false);
+      expect((await review(investigate, "actionable")).result.ok).toBe(false);
+      const partial = step("fetch_many", { documents: [documents[0], { documentId: "missing" }] });
+      expect((await review([time, loops, partial], "uncertain")).result.ok).toBe(false);
+      const wrongWindow = step("temporal_query", { from: "2026-07-07", origins: ["annotation"] });
+      expect((await review([wrongWindow, loops, fetch], "uncertain")).result.ok).toBe(false);
+      expect((await review([loops, fetch], "unrelated")).result.ok).toBe(false);
+      expect((await review([time, fetch], "duplicate")).result.ok).toBe(false);
+      expect((await review([time, loops, fetch], "uncertain")).result.ok).toBe(true);
+      const badList = step("observation_list", { unknown: true });
+      expect((await review([time, loops, fetch, badList], "uncertain")).result.ok).toBe(false);
+      expect((await review([time, loops, fetch, badList, list], "duplicate")).result.ok).toBe(true);
+      setLabFlag(db, "tasks", false);
+      expect((await review([time, fetch], "actionable")).result.ok).toBe(true);
+      expect((await review([time], "uncertain")).result.ok).toBe(false);
+      expect(db.prepare("SELECT id FROM observations").all()).toHaveLength(0);
+      setLabFlag(db, "tasks", true);
+      excludedSources = ["open-loops"];
+      expect((await review([time, fetch], "unrelated")).result.ok).toBe(true);
+      expect((await review([time], "uncertain")).result.ok).toBe(false);
+      excludedSources = [];
+      const recovered = await review(
+        [
+          time,
+          loops,
+          partial,
+          list,
+          step("fetch_many", { documents: [documents[1]] }),
+          refusal,
+          note(originals[0]!),
+        ],
+        "actionable",
+      );
+      expect(recovered.invoked.at(-1)).toMatchObject({ resultType: "observation.noted" });
+      expect(recovered.result.ok).toBe(true);
+      // The write survived but the turn may have died before final settlement.
+      const retry = await review([...investigate, note(originals[0]!)], "actionable");
+      expect(retry.invoked.at(-1)).toMatchObject({ code: "already_noted" });
+      expect(retry.result.ok).toBe(true);
+      expect(db.prepare("SELECT id FROM observations").all()).toHaveLength(1);
+    } finally {
+      await transcripts.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test("Noticing suppresses a suggested comparison only after the same attempt received both originals", async () => {
     upsertDocuments(
@@ -932,13 +1067,74 @@ describe("createCognitionRuntime prompt wiring", () => {
     const agent = await runtime("");
     const first = noticing();
     expect(await agent.promptBuilder(first)).toContain("Suggested comparisons");
-    await agent.validateRun!(first, { modelId: "test", wholeReads: new Set(ids.slice(0, 1)) });
+    await agent.validateRun!(first, { modelId: "test", deliveredPages: new Set(ids.slice(0, 1)) });
     const second = noticing();
     expect(await agent.promptBuilder(second)).toContain("Suggested comparisons");
-    await agent.validateRun!(second, { modelId: "test", wholeReads: new Set(ids) });
+    const fetch = agent.buildTools(second).find((t) => t.name === "fetch_many")!;
+    await fetch.invoke(
+      { documents: ids.map((documentId) => ({ documentId })) },
+      { sessionId: "test", messageId: "test" },
+    );
+    await agent.validateRun!(second, { modelId: "test", deliveredPages: new Set(ids) });
     expect(await agent.promptBuilder(noticing())).not.toContain("Suggested comparisons");
     expect(await (await runtime("")).promptBuilder(noticing())).toContain("Suggested comparisons");
   });
+
+  test.each(["both", "gap", "cut", "changed", "unclean"] as const)(
+    "uses only complete, delivered and current pages to avoid repeating Noticing (%s)",
+    async (state) => {
+      dispute();
+      const ids = ["crane", "plumb"];
+      const put = db.prepare(`INSERT INTO documents
+        (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+         VALUES (?,'fixture','maker',?,?,?,?,'{}',?,?,?,?)`);
+      for (const [i, id] of ids.entries()) {
+        const at = new Date(NOW - (i ? 6 : 1) * 86400000).toISOString();
+        put.run(
+          id,
+          id,
+          i ? "Orchard clock proposal" : "Orchard clock commission",
+          i ? "Item one." : "r".repeat(10000),
+          "h" + i,
+          at,
+          at,
+          at,
+          at,
+        );
+      }
+      const agent = await runtime("");
+      const run = noticing();
+      expect(await agent.promptBuilder(run)).toContain("Suggested comparisons");
+      const fetch = agent.buildTools(run).find((t) => t.name === "fetch_many")!;
+      const read = async (id: string, offset = 0, deliver = true) => {
+        const pending: Array<() => void> = [];
+        const result = await fetch.invoke(
+          { documents: [{ documentId: id, contentOffset: offset }] },
+          {
+            sessionId: "test",
+            messageId: "test",
+            deliverDocumentRead(key, commit, index) {
+              if (key === id && index === 0) pending.push(commit);
+            },
+          },
+        );
+        expect(result).toMatchObject({ items: [{ kind: "document" }] });
+        if (deliver) for (const commit of pending) commit();
+      };
+      await read("plumb");
+      await read("crane");
+      await read("crane", state === "gap" ? 8193 : 8192, state !== "cut");
+      if (state === "changed")
+        db.prepare("UPDATE documents SET content_hash='v2' WHERE id='crane'").run();
+      await agent.validateRun!(run, {
+        modelId: "test",
+        ...(state === "unclean" ? {} : { deliveredPages: new Set(ids) }),
+      });
+      expect((await agent.promptBuilder(noticing())).includes("Suggested comparisons")).toBe(
+        state !== "both",
+      );
+    },
+  );
 
   function dispute() {
     createObservation(
@@ -1197,6 +1393,41 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(await fetch.invoke({ documents: documents.slice(0, 2) }, context)).toMatchObject({
       items: [{ kind: "document" }, { kind: "error" }],
     });
+  });
+
+  test("excluding the task source revokes retained tools and leaves user-directed tools alone", async () => {
+    let excludedSources: string[] = [];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    const run = claimed({
+      kind: "synthesis",
+      payload: { focus: "collision", temporalAnnotationIds: ["a", "b"] },
+    });
+    const issued = brain.buildTools(run);
+    const searchLoops = issued.find((t) => t.name === "open_loop_search")!;
+    const fetchLoop = issued.find((t) => t.name === "open_loop_fetch")!;
+    excludedSources = ["open-loops"];
+    const context = { sessionId: "test", messageId: "test" };
+    expect(await searchLoops.invoke({ query: "permit" }, context)).toMatchObject({
+      kind: "error",
+      code: "feature_disabled",
+    });
+    expect(await fetchLoop.invoke({ id: "loop" }, context)).toMatchObject({
+      kind: "error",
+      code: "feature_disabled",
+    });
+    expect(
+      brain
+        .buildTools(run)
+        .map((t) => t.name)
+        .join(" "),
+    ).not.toMatch(/open_loop_|entity_context|schedule_agent_run/);
+    expect(await brain.systemPrompt(run)).not.toMatch(/open_loop|loop_synthesis|task_update/);
+    expect(
+      await brain.preflight!(claimed({ kind: "time_based", payload: { loopId: "loop" } })),
+    ).toBe("defer");
+    expect(brain.buildOwnTools("interactive").map((t) => t.name)).toContain("open_loop_update");
+    excludedSources = [];
+    expect(brain.buildTools(run).map((t) => t.name)).toContain("open_loop_search");
   });
 
   test("Brain stays useful without task tools, prompts, or pending checks", async () => {

@@ -38,6 +38,10 @@ import {
 import { getDocAnnotation } from "./annotations.js";
 import { getPersonAnnotation } from "./person-annotations.js";
 import { transitionObservation } from "./observations.js";
+import {
+  temporalObservationCurrent,
+  type TemporalObservationPair,
+} from "./temporal-observation.js";
 import { enqueueCognitionRun } from "./run-queue.js";
 import type Database from "better-sqlite3";
 
@@ -88,6 +92,8 @@ export interface ConsumptionDependencyContext {
   outcomeFence?: OutcomeWriteFence;
   /** Noticing captures every original citation before asynchronous scoring. */
   observationSources?: readonly { id: string; sourceId: string; revision: string }[];
+  /** Two exact annotations and the original chosen to support each one. */
+  temporalPair?: TemporalObservationPair;
   priors: readonly {
     priorStore: ConsumptionPriorStore;
     priorAnnotationId: string;
@@ -152,11 +158,17 @@ export function mutateWithConsumptionDependencies<T>(
   mutate: () => T,
 ): ConsumptionMutationResult<T> {
   const txn = db.transaction((): ConsumptionMutationResult<T> => {
-    if (context.observationSources) {
+    if (context.observationSources || context.temporalPair) {
       // At most eight claims can be quoted by an observation. Seek only the
       // matching document, generation and source tombstone for each one.
       const sources = context.observationSources;
-      if (dependentKind !== "observation" || !sources.length || sources.length > 8)
+      if (
+        dependentKind !== "observation" ||
+        !sources?.length ||
+        sources.length > 8 ||
+        (context.temporalPair &&
+          !temporalObservationCurrent(db, context.temporalPair, sources, now))
+      )
         return { ok: false, dead: [], conflict: "evidence_changed" };
       const current = db.prepare<
         [string, string],

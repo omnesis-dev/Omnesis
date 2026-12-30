@@ -341,7 +341,8 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
      )
      AND NOT EXISTS (
        SELECT 1 FROM cognition_runs r INDEXED BY idx_cognition_runs_dedupe
-        WHERE r.kind = 'synthesis' AND r.status = 'completed'
+        WHERE r.kind = 'synthesis'
+          AND (r.status = 'completed' OR (r.status = 'failed' AND p.id IS NULL))
           AND r.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
           AND r.completed_at >= MAX(a.updated_at, b.updated_at)
           AND json_extract(r.payload_json,'$.temporalVersions[0]')=a.revision
@@ -384,8 +385,9 @@ export interface FindTemporalAnnotationCollisionCandidatesOptions {
  * carry no schedulable tension; pairs sharing a source document are the
  * SAME event seen twice (reconcile's problem, not a collision); pairs the
  * judge already settled re-enter only when an entry was updated since.
- * A pending review of these versions keeps its place unless its final
- * attempt was abandoned before this session and has aged out.
+ * A terminal failure spends these revisions' retry budget. An abandoned
+ * claim is also recorded as failed when replaced, so that history must not
+ * block recovery of its pending successor after another interruption.
  */
 export function findTemporalAnnotationCollisionCandidates(
   db: Db,

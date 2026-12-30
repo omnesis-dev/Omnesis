@@ -77,6 +77,7 @@ import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
 import type { HistoryCleanupOutcome } from "../storage/history-cleanup-types.js";
 import type { NoteHandoff } from "../brain/note-agent/handoffs.js";
+import type { MorningBriefAppendInput } from "../brain/observations/morning-brief.js";
 export type { VoiceAgentSession, VoiceTurnResult } from "./voice-session.js";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -1956,9 +1957,10 @@ export class AgentService {
             !this.deepResearchActive.has(sessionId) &&
             (!originals.length ||
               recheck(
-                originals.map((row) => ({
-                  ...row,
-                  revision: this.citationReads.deliveredSourceRevision(turn, row.documentId),
+                originals.map(({ documentId, sourceId }) => ({
+                  documentId,
+                  sourceId,
+                  ...this.citationReads.deliveredSource(turn, documentId),
                 })),
               )),
         };
@@ -2526,12 +2528,9 @@ export class AgentService {
    * The thread's origin records where each brief sits, which is what scopes
    * a reply's model context to the latest day.
    */
-  async appendMorningBrief(input: {
-    day: string;
-    runId: string;
-    text: string;
-    notify: boolean;
-  }): Promise<{ conversationId: string; messageId: string }> {
+  async appendMorningBrief(
+    input: MorningBriefAppendInput,
+  ): Promise<{ conversationId: string; messageId: string }> {
     this.assertConversationAdmission();
     if (!this.store) {
       throw new AgentError("agent_unconfigured", "no conversation store configured");
@@ -2541,14 +2540,25 @@ export class AgentService {
     return run;
   }
 
-  private async appendMorningBriefUnlocked(input: {
-    day: string;
-    runId: string;
-    text: string;
-    notify: boolean;
-  }): Promise<{ conversationId: string; messageId: string }> {
+  /** A prepared send may have failed before its transcript was published. */
+  async publishedMorningBriefs(conversationId: string): Promise<ReadonlyMap<string, string>> {
     this.assertConversationAdmission();
-    const existing = (await this.store!.list()).find(
+    const record = await this.store?.load(conversationId, { requireReadable: true });
+    const published = new Map<string, string>();
+    if (record?.origin?.kind === "daily_brief") {
+      for (const ref of record.origin.briefs) {
+        if (record.messages[ref.messageIndex]?.role === "assistant")
+          published.set(ref.day, ref.messageId);
+      }
+    }
+    return published;
+  }
+
+  private async appendMorningBriefUnlocked(
+    input: MorningBriefAppendInput,
+  ): Promise<{ conversationId: string; messageId: string }> {
+    this.assertConversationAdmission();
+    const existing = (await this.store!.list({ requireReadable: true })).find(
       (summary) => summary.origin?.kind === "daily_brief",
     );
     const id = existing?.id ?? this.sessionIdGen();
@@ -2559,48 +2569,69 @@ export class AgentService {
     if (!written.appended) return { conversationId: id, messageId };
     try {
       const arrival = await this.readState?.agentContentArrived(id, { messageId });
-      if (input.notify && arrival?.notify)
-        this.notifyConversationUnread(id, MORNING_BRIEF_TITLE, input.text);
+      if (input.notify && arrival?.notify) {
+        if (input.checkCalendar) await input.checkCalendar();
+        input.assertCurrent?.();
+        if (input.notify) this.notifyConversationUnread(id, MORNING_BRIEF_TITLE, input.text);
+      }
     } catch (err) {
-      log.warn(`read-state update failed for the morning brief: ${(err as Error).message ?? err}`);
+      log.warn(`morning brief read-state or notification failed: ${(err as Error).message ?? err}`);
     }
     log.info(`morning brief for ${input.day} appended to conversation ${id}`);
     return { conversationId: id, messageId };
+  }
+
+  /** A voice or research session can still hold a stale copy of this
+   * conversation between turns and later save it over the edit. */
+  private async releaseMorningBriefSession(id: string): Promise<void> {
+    const live = this.sessions.get(id);
+    if (!live) return;
+    if (!live.session.busy && !this.unsaved.has(id) && !this.conversationPersistenceCounts.has(id))
+      await this.evictSession(id);
+    if (this.sessions.has(id))
+      throw new AgentError("session_busy", "the Morning brief conversation is in use");
   }
 
   private async writeMorningBrief(
     id: string,
     exists: boolean,
     messageId: string,
-    input: { day: string; runId: string; text: string },
+    input: MorningBriefAppendInput,
   ): Promise<{ messageId: string; appended: boolean }> {
     const store = this.store!;
-    // A day already in the thread is never appended again: a morning run that
-    // stopped between appending and recording the send finds its message here.
-    const stored = exists ? await store.load(id) : null;
-    const already =
-      stored?.origin?.kind === "daily_brief"
-        ? stored.origin.briefs.find((ref) => ref.day === input.day)
-        : undefined;
-    if (already) return { messageId: already.messageId, appended: false };
-    const live = this.sessions.get(id);
-    if (live) {
-      if (live.session.busy || this.unsaved.has(id) || this.conversationPersistenceCounts.has(id)) {
-        throw new AgentError(
-          "session_busy",
-          "the Morning brief conversation is in the middle of a turn",
-        );
-      }
-      await this.evictSession(id);
-    }
-    const now = new Date().toISOString();
-    await this.enqueueConversationMutation(id, async () => {
+    await this.releaseMorningBriefSession(id);
+    return this.enqueueConversationMutation(id, async () => {
+      // Check the day on the same version we are about to extend. A listed
+      // thread that becomes unreadable must never start a new history.
       const record = exists ? await store.load(id) : null;
+      if (exists && (record?.id !== id || record.origin?.kind !== "daily_brief"))
+        throw new AgentError(
+          "agent_unavailable",
+          "The Morning brief conversation could not be loaded.",
+        );
+      const priorBriefs = record?.origin?.kind === "daily_brief" ? record.origin.briefs : [];
+      const already = priorBriefs.find((ref) => ref.day === input.day);
+      if (already) {
+        if (record?.messages[already.messageIndex]?.role !== "assistant")
+          throw new AgentError("agent_unavailable", "The stored Morning brief is incomplete.");
+        return { messageId: already.messageId, appended: false };
+      }
+      // Preserve pending text after a restart without submitting it in a
+      // new day's context.
+      const controls = record?.controls && restoreConversationControls(record.controls);
+      if (controls) {
+        for (const item of controls.submissions) {
+          if (item.status !== "queued") continue;
+          item.status = "failed";
+          item.error = "A new Morning brief arrived. Review your message before sending it again.";
+        }
+        delete controls.queuedFor;
+      }
+      const now = new Date().toISOString();
       const messages: ChatMessage[] = [
         ...(record?.messages ?? []),
         { role: "assistant", parts: [{ kind: "text", text: input.text }] },
       ];
-      const priorBriefs = record?.origin?.kind === "daily_brief" ? record.origin.briefs : [];
       const origin: DailyBriefConversationOrigin = {
         kind: "daily_brief",
         runId: input.runId,
@@ -2610,22 +2641,28 @@ export class AgentService {
         ].slice(-DAILY_BRIEF_REF_LIMIT),
       };
       const backend = record ? null : this.backendFactory("agent");
+      await input.prepare?.({ conversationId: id, messageId });
       // A new day is a fresh model context, so an earlier context-exhaustion
       // lock no longer applies; the thread is never left read-only.
-      await store.save({
-        id,
-        callerId: record?.callerId ?? MORNING_BRIEF_CALLER_ID,
-        model: record?.model ?? backend?.model ?? "",
-        backend: record?.backend ?? backend?.name ?? "",
-        createdAt: record?.createdAt ?? now,
-        updatedAt: now,
-        title: MORNING_BRIEF_TITLE,
-        pinned: record ? record.pinned : true,
-        origin,
-        messages,
-      });
+      await store.save(
+        {
+          id,
+          callerId: record?.callerId ?? MORNING_BRIEF_CALLER_ID,
+          model: record?.model ?? backend?.model ?? "",
+          backend: record?.backend ?? backend?.name ?? "",
+          createdAt: record?.createdAt ?? now,
+          updatedAt: now,
+          title: MORNING_BRIEF_TITLE,
+          pinned: record ? record.pinned : true,
+          ...(controls ? { controls } : {}),
+          origin,
+          messages,
+        },
+        input.assertCurrent,
+        input.checkCalendar,
+      );
+      return { messageId, appended: true };
     });
-    return { messageId, appended: true };
   }
 
   /**
@@ -2639,18 +2676,9 @@ export class AgentService {
     if (!this.store) return false;
     const store = this.store;
     const redacted = await this.withResumeGate(conversationId, async () => {
-      const live = this.sessions.get(conversationId);
-      if (live) {
-        if (
-          live.session.busy ||
-          this.unsaved.has(conversationId) ||
-          this.conversationPersistenceCounts.has(conversationId)
-        )
-          throw new AgentError("session_busy", "the Morning brief conversation is in a turn");
-        await this.evictSession(conversationId);
-      }
+      await this.releaseMorningBriefSession(conversationId);
       return this.enqueueConversationMutation(conversationId, async () => {
-        const record = await store.load(conversationId);
+        const record = await store.load(conversationId, { requireReadable: true });
         if (record?.origin?.kind !== "daily_brief") return false;
         const ref = record.origin.briefs.find((brief) => brief.messageId === messageId);
         const message = ref ? record.messages[ref.messageIndex] : undefined;

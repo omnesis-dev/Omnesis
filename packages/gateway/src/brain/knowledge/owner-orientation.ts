@@ -54,13 +54,10 @@ export function captureOwnerOrientation(
       const window = orientationWindow(request);
       const tasks = taskCandidates(db, window, check);
       const calendar = calendarCandidates(db, window, check);
-      const candidates = [
-        ...tasks,
-        ...calendar,
-        ...wikiCandidates(db, window, check, canOpen, calendar),
-      ];
+      const wiki = wikiCandidates(db, window, check, canOpen, calendar);
+      const candidates = [...tasks, ...calendar, ...wiki.current];
       check();
-      const rendered = renderOrientationBriefs(candidates, window);
+      const rendered = renderOrientationBriefs(candidates, window, wiki.earlier);
       const { text, briefs, proposals, timing, earlier } = rendered;
       const overview =
         root.text +

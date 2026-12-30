@@ -60,6 +60,36 @@ function save(overrides: Partial<SaveKnowledgeNodeInput> = {}) {
   return result;
 }
 
+it("matches separate reads when a nested premise changes under a sibling in the overview", () => {
+  save({ id: "detail", kind: "wiki" });
+  save({
+    markdown:
+      '<claim id="echo" refs="wiki:detail#claim:shape">The prism has six faces.</claim>\n\n<claim id="stand" refs="source:other">The stand is blue.</claim>',
+    inputVersions: { "wiki:detail#claim:shape": 1, "source:other": "v1" },
+  });
+  const reader = new KnowledgeReferenceReader(db, true, 20);
+  const ids = ["stand", "echo"];
+  const check = () => {
+    const views = reader.claimReferences("orientation", ids);
+    const individual = ids.map((id) => reader.reference("wiki:orientation#claim:" + id));
+    expect(views).toEqual(individual);
+    expect(views.map((v) => v[selectedReferenceAuthority])).toEqual(
+      individual.map((v) => v[selectedReferenceAuthority]),
+    );
+    return views.map((v) => v.verified && !v.stale);
+  };
+  expect(check()).toEqual([true, true]);
+  db.prepare("UPDATE documents SET content_hash='v2' WHERE id='record'").run();
+  expect(check()).toEqual([true, false]);
+  const overview = life().text;
+  expect(overview).toContain("The stand is blue.");
+  expect(overview).not.toContain("The prism has six faces.");
+  expect(reader.claimReferences("orientation", ["missing", "stand"]).map((v) => v.ref)).toEqual([
+    "wiki:orientation#claim:stand",
+  ]);
+  expect(reader.claimReferences("unavailable", ids)).toEqual([]);
+});
+
 it("preserves captured support across physical revision and unrelated navigation/sibling edits", () => {
   const captured = captureKnowledgeRootContext(db);
   expect(captured.support).toHaveLength(1);

@@ -1443,6 +1443,7 @@ describe("Brain run prompts", () => {
           cfg: resolveBrainSettings({ excludedSources }),
         });
       expect(read([])).toContain("Reserved easel");
+      expect(read([])).toContain(`(docs: ${doc})`);
       expect(read([])).toContain("time-overlap ta_one ta_two");
       if (!tasksEnabled) expect(read([])).not.toContain("open_loop_search");
       expect(read(["private"])).not.toContain("Reserved easel");

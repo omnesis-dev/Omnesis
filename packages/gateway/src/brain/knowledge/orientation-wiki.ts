@@ -25,9 +25,10 @@ export function wikiCandidates(
   canOpen = ownerRouteLookup(db).canOpen,
   calendar: readonly OrientationCandidate[] = [],
 ) {
-  if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return [];
+  const current: OrientationCandidate[] = [];
+  if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return { current };
   const pages = orientationPages(db, w, check);
-  if (!pages.length) return [];
+  if (!pages.length) return { current };
   type Claim = { id: string; logic: string; text: string };
   // A parent's text includes every child, whose qualifications and proof
   // are separate. Exclude parents before the shortlist. The independent
@@ -113,7 +114,6 @@ export function wikiCandidates(
     groups.flatMap((page) => page.candidates.flatMap((item) => item.all)),
   );
   const allowSourceRead = orientationSourceBudget(db, check);
-  const result: OrientationCandidate[] = [];
   type Witnesses = Map<string, { docs: string[]; at: number; joint?: boolean }>;
   const background: { id: string; prior: Witnesses }[] = [];
   const indirect: typeof background = [];
@@ -138,10 +138,10 @@ export function wikiCandidates(
       if (at >= w.weekStart) active.set(ref, { docs, at, joint });
       else if (terms.size >= 3 && docs.length === 1) possible.push({ ref, docs, at, text });
     }
-    const before = result.length;
-    if (active.size) append(page.id, active, "update");
+    const before = current.length;
+    if (active.size) append(current, page.id, active, "update");
     if (!possible.length || background.length >= historyLimit) continue;
-    const relevantPage = page.cued || result.length > before;
+    const relevantPage = page.cued || current.length > before;
     if (!relevantPage && !calendar.length) continue;
     bookings ??= calendar
       .filter((entry) => entry.kind === "scheduled")
@@ -150,7 +150,7 @@ export function wikiCandidates(
       .sort((a, b) => b.hits - a.hits)
       .slice(0, 4)
       .map(({ entry }) => entry);
-    const updates = result
+    const updates = current
       .slice(before)
       .filter((entry) => entry.refs.length === 2 && common(terms, words(entry.text)) >= 2);
     const anchors = [...bookings, ...updates];
@@ -176,13 +176,26 @@ export function wikiCandidates(
   // second pass can explain how an unfamiliar project connects to an
   // activity in the question. Never relabel it as news from this week.
   // Direct hits spend the four proof lookups first, even within one page.
-  for (const { id, prior } of [...background, ...indirect].slice(0, historyLimit)) {
-    check();
-    append(id, prior, "fact");
-  }
-  return result;
+  // Read this part only if a current highlight and a spare slot survive
+  // ranking. The caller still owns the same synchronous read snapshot.
+  return {
+    current,
+    earlier() {
+      const facts: OrientationCandidate[] = [];
+      for (const { id, prior } of [...background, ...indirect].slice(0, historyLimit)) {
+        check();
+        append(facts, id, prior, "fact");
+      }
+      return facts;
+    },
+  };
 
-  function append(pageId: string, active: Witnesses, kind: "update" | "fact") {
+  function append(
+    result: OrientationCandidate[],
+    pageId: string,
+    active: Witnesses,
+    kind: "update" | "fact",
+  ) {
     const support = readQualifiedKnowledgeSupport(db, pageId, {
       now: w.now,
       allowSourceRead,

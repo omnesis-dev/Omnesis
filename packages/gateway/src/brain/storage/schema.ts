@@ -16,6 +16,7 @@
  * queries by value stay JSON columns.
  */
 
+import { createMorningDeliveryTable } from "./morning-delivery.js";
 import { createRunAttributionTable } from "./run-attribution.js";
 import { createCognitionCoverageTable } from "./coverage.js";
 import { createSweepTallyTable } from "./sweep-tally.js";
@@ -154,7 +155,8 @@ export function createBriefsStorageTables(db: Db): void {
       user_action TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      closed_at INTEGER
+      closed_at INTEGER,
+      temporal_pair_json TEXT
     )
   `);
   db.exec(`
@@ -210,6 +212,7 @@ export function createBriefsStorageTables(db: Db): void {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_morning_brief_items_message ON morning_brief_items(message_id)",
   );
+  createMorningDeliveryTable(db);
   // One row per sent morning brief: at most one message a day.
   db.exec(`
     CREATE TABLE IF NOT EXISTS morning_briefs (

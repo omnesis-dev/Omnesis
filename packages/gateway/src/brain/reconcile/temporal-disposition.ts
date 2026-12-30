@@ -8,6 +8,7 @@ import {
 import type { ClaimedCognitionRun } from "../storage/types.js";
 
 const outcomes = ["actionable", "unrelated", "duplicate", "stale", "uncertain"] as const;
+export type TemporalDisposition = (typeof outcomes)[number];
 
 function pairPrefix(payload: CognitionSynthesisRunPayload): string | null {
   const ids = payload.temporalAnnotationIds;
@@ -26,17 +27,15 @@ export function temporalDispositionInstruction(payload: CognitionSynthesisRunPay
 
 /** A generic success cannot permanently settle an unexamined pair. Older
  * unversioned runs can finish, but cannot suppress a fresh versioned review. */
-export function temporalDispositionError(
+export function temporalDisposition(
   run: Pick<ClaimedCognitionRun, "kind" | "payload">,
   finalText: string,
-): string | null {
+): TemporalDisposition | "missing" | null {
   if (run.kind !== "synthesis") return null;
   const payload = parseCognitionSynthesisRunPayload(run.payload);
   if (!payload) return null;
   const prefix = pairPrefix(payload);
   if (!prefix) return null;
   const last = finalText.trim().split("\n").at(-1)?.trim();
-  return outcomes.some((outcome) => last === `${prefix} ${outcome}`)
-    ? null
-    : "Missing final disposition for the presented time-overlap pair.";
+  return outcomes.find((outcome) => last === `${prefix} ${outcome}`) ?? "missing";
 }

@@ -129,7 +129,7 @@ function history(db: Db, now: number, cfg: ResolvedBrainSettings, tasksEnabled: 
       { id: string; action: string | null; cited: string | null; creator: string | null }
     >(
       `WITH sample AS MATERIALIZED (
-      SELECT id,user_action,created_by_run,close_reason,created_at FROM observations INDEXED BY idx_observations_created_page
+      SELECT id,user_action,created_by_run,close_reason,created_at,temporal_pair_json FROM observations INDEXED BY idx_observations_created_page
       WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC,id DESC LIMIT 48
     )
     SELECT s.id,s.user_action AS action,a.workflow_id AS creator,

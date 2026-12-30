@@ -28,6 +28,8 @@
  * candidates the datum itself seeds (`open_loop_search`).
  */
 
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
+import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { deadlineDueDay } from "../deadlines.js";
 import { cognitionSpendDay } from "../storage/spend.js";
@@ -42,7 +44,7 @@ type Db = Database.Database;
 type PrimeCfg = Pick<
   ResolvedBrainSettings,
   "primeMaxLoops" | "primeLedgerChars" | "primeMaxDecisions" | "recencyWindowMs"
->;
+> & { excludedSources?: readonly string[] };
 
 /** The states a loop must be in to be part of the agent's live model. */
 const ACTIVE_LOOP_STATES = ["open", "snoozed"] as const;
@@ -88,8 +90,15 @@ function ageDays(at: number, now: number): string {
  * The ledger tail is the loop's most recent ledger note, truncated to the
  * `primeLedgerChars` cap — the agent's OWN note, never source content.
  */
-function renderLoopLine(db: Db, loop: PrimeLoopRow, cfg: PrimeCfg, now: number): string {
-  const attrs = [loop.state, `importance ${loop.importance.toFixed(2)}`];
+function renderLoopLine(
+  db: Db,
+  loop: PrimeLoopRow | MorningLoopRow,
+  cfg: PrimeCfg,
+  now: number,
+): string {
+  const attrs = [loop.state];
+  if ("owned" in loop) attrs.push(loop.owned ? "owned task" : "suggestion");
+  attrs.push(`importance ${loop.importance.toFixed(2)}`);
   const deadline = loop.deadline_json === null ? null : safeJson(loop.deadline_json);
   const due = deadline === null ? null : deadlineDueDay(deadline);
   if (due !== null) attrs.push(`due ${due}`);
@@ -142,12 +151,21 @@ function recentDecisions(db: Db, fromMs: number, toMs: number, cap: number): Pri
   return [...loops, ...observations].sort((a, b) => b.at - a.at).slice(0, cap);
 }
 
-/** Assemble the header + a loops section + a recent-decisions section. */
-function assemble(loopLines: string[], decisions: PrimeDecisionRow[], loopsLabel: string): string {
-  const parts: string[] = ["", PRIME_HEADER, "", loopsLabel];
+/** Only maintenance runs see the general decision history. */
+function assemble(
+  loopLines: string[],
+  decisions: PrimeDecisionRow[] | null,
+  loopsLabel: string,
+): string {
+  const header = decisions
+    ? PRIME_HEADER
+    : "Your current model of tasks and suggestions may be stale. Verify each item before using it.";
+  const parts: string[] = ["", header, "", loopsLabel];
   parts.push(...(loopLines.length > 0 ? loopLines.map((l) => `- ${l}`) : ["- (none)"]));
-  parts.push("", "Recent decisions in this window:");
-  parts.push(...(decisions.length > 0 ? decisions.map((d) => `- ${d.line}`) : ["- (none)"]));
+  if (decisions) {
+    parts.push("", "Recent decisions in this window:");
+    parts.push(...(decisions.length > 0 ? decisions.map((d) => `- ${d.line}`) : ["- (none)"]));
+  }
   return parts.join("\n");
 }
 
@@ -200,11 +218,107 @@ export interface DueSoonDeltaPrimeInput {
   cfg: PrimeCfg;
 }
 
+const OWNED_TASK = "(origin != 'brain' OR accepted = 1)";
+const MORNING_LOOP_COLUMNS = `id, title, state, importance, deadline_json, last_update,
+  ${OWNED_TASK} AS owned`;
+
+/** A deleted source queues a review before owner sync marks the mirror
+ * stale. An owner's task stands independently of the suggestion's evidence. */
+export function morningTaskFilter(db: Db, excluded: readonly string[] = []) {
+  const allowed = brainSourceInclusionSql(excluded, "d.source_id");
+  return {
+    params: allowed.params,
+    sql: `ignored = 0 AND ${knowledgeOwnerReadPredicate(db, "open_loops.id")}
+    AND (${OWNED_TASK} OR (
+      NOT EXISTS (SELECT 1 FROM knowledge_owner_changes c
+        WHERE c.kind='loop' AND c.owner_id=open_loops.id AND c.operation='review')
+      AND NOT EXISTS (SELECT 1 FROM knowledge_nodes n
+        WHERE n.id=open_loops.id AND n.validity='stale')
+      AND NOT EXISTS (SELECT 1 FROM open_loop_docs linked WHERE linked.loop_id=open_loops.id
+        AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=linked.doc_id
+          AND ${allowed.sql}${pendingRemovalClause(db)}))
+    ))`,
+  };
+}
+
+// The literal states match the active partial index.
+const MORNING_LOOP_FILTER = "state IN ('open', 'snoozed')";
+
+interface MorningLoopRow extends PrimeLoopRow {
+  owned: number;
+}
+
+const MORNING_ORDER = { approaching: 0, overdue: 1, recent: 2 };
+
+interface MorningCandidate {
+  row: MorningLoopRow;
+  group: keyof typeof MORNING_ORDER;
+  /** Only approaching deadlines are ordered by day. */
+  day: string;
+}
+
+function compareMorningLoops(a: MorningCandidate, b: MorningCandidate): number {
+  return (
+    MORNING_ORDER[a.group] - MORNING_ORDER[b.group] ||
+    a.day.localeCompare(b.day) ||
+    b.row.owned - a.row.owned ||
+    b.row.importance - a.row.importance ||
+    b.row.last_update - a.row.last_update ||
+    (a.row.id < b.row.id ? -1 : a.row.id === b.row.id ? 0 : 1)
+  );
+}
+
+export interface MorningTaskChange {
+  seq: number;
+  title: string;
+  throughSeq: number;
+}
+
+export interface MorningTaskLines {
+  now: number;
+  lines: Array<{ id: string; text: string }>;
+  autoApplied?: MorningTaskChange[];
+}
+
+/** Recheck only the displayed lines, using the composition clock for relative ages. */
+export function morningTaskLinesCurrent(
+  db: Db,
+  snapshot: MorningTaskLines,
+  cfg: PrimeCfg,
+): boolean {
+  const { sql: filter, params } = morningTaskFilter(db, cfg.excludedSources);
+  if (snapshot.autoApplied?.length) {
+    // The event is immutable. An undo appends a new event, even if the
+    // clock has not advanced. Seek only the displayed tasks' newer events.
+    const current = db.prepare<[number, string, number, ...string[]]>(
+      `SELECT 1 FROM open_loop_ledger e JOIN open_loops ON open_loops.id=e.loop_id
+       WHERE e.seq=? AND open_loops.title=?
+         AND NOT EXISTS (SELECT 1 FROM open_loop_ledger later
+           WHERE later.loop_id=e.loop_id AND later.seq>? AND later.event_json IS NOT NULL) AND ${filter}`,
+    );
+    if (
+      !snapshot.autoApplied.every(({ seq, title, throughSeq }) =>
+        current.get(seq, title, throughSeq, ...params),
+      )
+    )
+      return false;
+  }
+  const lookup = db.prepare<[string, ...string[]], MorningLoopRow>(
+    `SELECT ${MORNING_LOOP_COLUMNS} FROM open_loops
+      WHERE id = ? AND ${MORNING_LOOP_FILTER} AND ${filter}`,
+  );
+  return snapshot.lines.every(({ id, text }) => {
+    const row = lookup.get(id, ...params);
+    return row !== undefined && renderLoopLine(db, row, cfg, snapshot.now) === text;
+  });
+}
+
 /**
  * The due-soon delta-prime block, used by the morning digest: the
  * open/snoozed loops that are due-soon (deadline within `recencyWindowMs` of
  * now, overdue included) OR were touched in the last `recencyWindowMs`,
- * deadlines first, plus the recent decisions in that same trailing window.
+ * deadlines first. A separate decision history would repeat omitted and
+ * hidden tasks and bypass the morning recheck's selection of observations.
  * Reuses `recencyWindowMs` for both directions — no new timescale is invented.
  *
  * Narrower than the synthesis prime on purpose: a composition pass about
@@ -215,55 +329,61 @@ export function buildDueSoonDeltaPrime(db: Db, input: DueSoonDeltaPrimeInput): s
 }
 
 /** Count every eligible obligation before limiting the prompt. */
-export function readDueSoonDeltaPrime(
-  db: Db,
-  input: DueSoonDeltaPrimeInput,
-): { text: string; hasInputs: boolean; dueLoopCount: number; omittedDueCount: number } {
+export function readDueSoonDeltaPrime(db: Db, input: DueSoonDeltaPrimeInput) {
   const { now, cfg } = input;
   const windowStart = now - cfg.recencyWindowMs;
   const dueWindowEdgeDay = cognitionSpendDay(now + cfg.recencyWindowMs);
+  const filter = morningTaskFilter(db, cfg.excludedSources);
   const rows = db
-    .prepare<string[], PrimeLoopRow>(
-      `SELECT id, title, state, importance, deadline_json, last_update
-         FROM open_loops
-        WHERE ${knowledgeOwnerReadPredicate(db, "open_loops.id")} AND state IN (${ACTIVE_LOOP_STATES.map(() => "?").join(", ")})
-        ORDER BY importance DESC, last_update DESC, id`,
+    .prepare<[number, ...string[]], MorningLoopRow>(
+      `SELECT ${MORNING_LOOP_COLUMNS} FROM open_loops INDEXED BY idx_open_loops_active_importance_page
+        WHERE ${MORNING_LOOP_FILTER} AND (deadline_json IS NOT NULL OR last_update >= ?)
+          AND ${filter.sql}`,
     )
-    .all(...ACTIVE_LOOP_STATES);
+    .iterate(windowStart, ...filter.params);
   const today = cognitionSpendDay(now);
-  const upcoming: { row: PrimeLoopRow; day: string }[] = [];
-  const overdue: PrimeLoopRow[] = [];
-  const recent: PrimeLoopRow[] = [];
+  const relevant: MorningCandidate[] = [];
+  let upcoming = 0;
+  let overdue = 0;
   for (const row of rows) {
     const day = deadlineDueDay(row.deadline_json === null ? null : safeJson(row.deadline_json));
+    const candidate: MorningCandidate = { row, group: "recent", day: "" };
     if (day !== null && day <= dueWindowEdgeDay) {
-      if (day < today) overdue.push(row);
-      else upcoming.push({ row, day });
-    } else if (row.last_update >= windowStart) recent.push(row);
+      if (day < today) {
+        candidate.group = "overdue";
+        overdue++;
+      } else {
+        candidate.group = "approaching";
+        candidate.day = day;
+        upcoming++;
+      }
+    } else if (row.last_update < windowStart) continue;
+    // Count every deadline, retaining only the bounded prompt selection.
+    const index = relevant.findIndex((other) => compareMorningLoops(candidate, other) < 0);
+    if (index >= 0) relevant.splice(index, 0, candidate);
+    else relevant.push(candidate);
+    if (relevant.length > cfg.primeMaxLoops) relevant.pop();
   }
-  // Stable sort preserves importance within a day. Protect today's and
-  // approaching deadlines from a backlog of old, unresolved obligations.
-  upcoming.sort((a, b) => a.day.localeCompare(b.day));
-  const dueLoopCount = upcoming.length + overdue.length;
+  const dueLoopCount = upcoming + overdue;
   const omittedDueCount = Math.max(0, dueLoopCount - cfg.primeMaxLoops);
-  const relevant = [...upcoming.map((x) => x.row), ...overdue, ...recent].slice(
-    0,
-    cfg.primeMaxLoops,
-  );
-  const loopLines = relevant.map((l) => renderLoopLine(db, l, cfg, now));
+  const lines = relevant.map(({ row }) => ({
+    id: row.id,
+    text: renderLoopLine(db, row, cfg, now),
+  }));
+  const loopLines = lines.map((line) => line.text);
   if (omittedDueCount)
     loopLines.push(
       `${omittedDueCount} additional due or overdue loops omitted. Use open_loop_search for details on a specific obligation.`,
     );
-  const decisions = recentDecisions(db, windowStart, now, cfg.primeMaxDecisions);
   return {
-    hasInputs: loopLines.length > 0 || decisions.length > 0,
+    hasInputs: loopLines.length > 0,
     dueLoopCount,
     omittedDueCount,
+    taskLines: { now, lines },
     text: assemble(
       loopLines,
-      decisions,
-      `Loops due soon or recently touched (approaching: ${upcoming.length}, overdue: ${overdue.length}, then recent context):`,
+      null,
+      `Loops due soon or recently touched (approaching: ${upcoming}, overdue: ${overdue}, then recent context):`,
     ),
   };
 }

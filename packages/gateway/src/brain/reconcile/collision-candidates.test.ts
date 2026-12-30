@@ -549,6 +549,27 @@ describe("runCollisionSweepPass with temporal annotation candidates", () => {
     );
   });
 
+  test("a terminal failure spends only this pair's revision budget and frees the next sweep slot", () => {
+    const { id, at, opts } = interruptedPair();
+    failCognitionRun(db, id, {
+      terminal: true,
+      errorMessage: "Incomplete review",
+      now: at,
+      nextAttemptAt: at,
+    });
+    temporalAnnotation(db, "ta_next_a", NOW + 8 * DAY, NOW + 9 * DAY);
+    temporalAnnotation(db, "ta_next_b", NOW + 8 * DAY, NOW + 9 * DAY);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)[0]?.temporalAnnotationIds).toEqual([
+      "ta_next_a",
+      "ta_next_b",
+    ]);
+    updateTemporalAnnotation(db, "ta_b", { sentence: "Different appointment" }, at);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)[0]?.temporalAnnotationIds).toEqual([
+      "ta_a",
+      "ta_b",
+    ]);
+  });
+
   test.each(["settles", "is reclaimed", "is replaced"])(
     "a delayed sweep leaves the run alone if it %s before the write",
     async (change) => {

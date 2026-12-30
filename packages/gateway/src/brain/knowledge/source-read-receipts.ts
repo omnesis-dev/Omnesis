@@ -545,6 +545,9 @@ export function createKnowledgeSourceReadGuard(
           for (const [index, item] of result.items.entries()) {
             if (item.kind !== "document") continue;
             const id = item.ref.documentId;
+            // A receipt is for the requested position. A swapped result
+            // cannot complete another record's last missing interval.
+            if (!requested?.success || requested.data.documents[index]?.documentId !== id) continue;
             const prior = before.get(id);
             if (!prior) continue;
             if (!after.has(id)) after.set(id, snapshot(id));

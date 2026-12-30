@@ -14,6 +14,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createDatabase } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { ledgerScans, recordStatements } from "../knowledge/test-utils.js";
 import {
   getSentMorningBrief,
   latestSentMorningBrief,
@@ -23,6 +24,7 @@ import {
   clearMorningBriefMessageItems,
   markMorningBriefSent,
   morningBriefSent,
+  morningSelectionCurrent,
   replaceMorningBriefItems,
 } from "./morning-brief-items.js";
 import { createObservation, getObservation, transitionObservation } from "./observations.js";
@@ -86,6 +88,40 @@ describe("morning brief items", () => {
     ]);
     expect(replaceMorningBriefItems(db, DAY1, "run_c", [])).toBe(true);
     expect(listMorningBriefItems(db, DAY1)).toEqual([]);
+  });
+
+  test("revalidates just the ranked observations and their citations, even before removal completes", () => {
+    db.prepare(
+      `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,
+      source_created_at,source_updated_at,ingested_at,updated_at)
+      VALUES ('plan','p','files:fixture','plan','Plan','Workshop','h','2026','2026','2026','2026')`,
+    ).run();
+    createObservation(
+      db,
+      { id: "obs_plan", createdByRun: "r", summary: "Plan", citations: ["plan"] },
+      T0,
+    );
+    const ids = ["obs_plan", "obs_1"];
+    replaceMorningBriefItems(db, DAY1, "run_a", ids);
+    const trace = recordStatements(db);
+    expect(morningSelectionCurrent(db, DAY1, ids, T0)).toBe(true);
+    trace.stop();
+    expect(
+      ledgerScans(db, trace.statements, [
+        "morning_brief_items",
+        "observations",
+        "observation_citations",
+        "observation_related_loops",
+        "knowledge_nodes",
+        "knowledge_source_revisions",
+        "knowledge_owner_changes",
+        "documents",
+        "removed_documents",
+        "removed_sources",
+      ]),
+    ).toEqual([]);
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES('files:fixture',?)").run(T0);
+    expect(morningSelectionCurrent(db, DAY1, ids, T0)).toBe(false);
   });
 
   test("days are independent", () => {

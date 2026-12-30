@@ -8,13 +8,33 @@
  * brief, with that brief's items in the system prompt.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createLogger } from "@omnesis/core";
+import { createFreshTestMemoryDatabase } from "../testing/fresh-database.js";
+import {
+  sendMorningBrief,
+  recoverMorningDeliveries,
+  type MorningBriefSenderDeps,
+} from "../brain/observations/morning-brief.js";
+import {
+  pendingMorningDeliveries,
+  prepareMorningDelivery,
+} from "../brain/storage/morning-delivery.js";
+import {
+  markMorningBriefSent,
+  getSentMorningBrief,
+  listMorningBriefReferences,
+  listMorningBriefItemsForMessage,
+  replaceMorningBriefItems,
+} from "../brain/storage/morning-brief-items.js";
+import { createObservation, getObservation } from "../brain/storage/observations.js";
 import {
   AgentError,
   AgentService,
+  type AgentServiceDeps,
   MORNING_BRIEF_REDACTED_TEXT,
   MORNING_BRIEF_TITLE,
 } from "./service.js";
@@ -49,7 +69,7 @@ function capturingBackend(seen: TurnInput[]): ChatBackend {
   };
 }
 
-function makeService() {
+function makeService(options: Pick<AgentServiceDeps, "readState" | "notifyConversation"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-daily-brief-test-"));
   tempDirs.push(dir);
   const store = new FsConversationStore(dir);
@@ -62,8 +82,9 @@ function makeService() {
     sessionIdGen: () => `s_${++n}`,
     idleTimeoutMs: 60_000,
     store,
+    ...options,
   });
-  return { service, store, seen };
+  return { service, store, seen, dir };
 }
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -117,6 +138,212 @@ describe("Morning brief conversation", () => {
     expect(listed.filter((c) => c.origin?.kind === "daily_brief")).toHaveLength(1);
   });
 
+  it.each(["retry", "recovery", "unpublished"])(
+    "applies only the original delivery after interrupted publication (%s)",
+    async (mode) => {
+      const { service, store } = makeService();
+      const db = createFreshTestMemoryDatabase();
+      try {
+        const now = Date.parse("2026-03-10T07:00:00Z");
+        const day = "2026-03-10";
+        for (const id of ["presented", "omitted", "replacement"]) {
+          createObservation(db, { id, summary: id, createdByRun: "first" }, now - 1);
+        }
+        for (const id of ["earlier", "later"])
+          db.prepare(
+            `INSERT INTO documents
+          (id, provider_id, source_id, external_id, title, content, content_hash,
+           source_created_at, source_updated_at, ingested_at, updated_at)
+          VALUES (?, 'p', 'files:fixture', ?, 'One', 'Body', 'h', '2026-03-10', '2026-03-10', '2026-03-10', '2026-03-10')`,
+          ).run(id, id);
+        replaceMorningBriefItems(db, day, "first", ["presented", "omitted"]);
+        const deps: MorningBriefSenderDeps = {
+          db,
+          getPort: () => service,
+          clock: () => now,
+          getPushEnabled: () => false,
+          log: createLogger("test").child("receipt"),
+          prepare: async (input, ts) => prepareMorningDelivery(db, input, ts),
+          markSent: async (input, ts) => markMorningBriefSent(db, input, ts),
+        };
+        const save = store.save.bind(store);
+        if (mode === "unpublished")
+          store.save = async () => {
+            throw new Error("Interrupted");
+          };
+        await expect(
+          sendMorningBrief(
+            {
+              ...deps,
+              markSent: async () => {
+                throw new Error("Interrupted");
+              },
+            },
+            {
+              day,
+              runId: "first",
+              text: "First schedule.",
+              omittedObservationIds: ["omitted"],
+              referenceDocumentIds: ["earlier"],
+            },
+          ),
+        ).rejects.toThrow("Interrupted");
+        store.save = save;
+        expect(pendingMorningDeliveries(db)).toHaveLength(1);
+        expect(getObservation(db, "presented")?.state).toBe("live");
+        expect(getSentMorningBrief(db, day)).toBeNull();
+        replaceMorningBriefItems(db, day, "second", ["replacement"]);
+        if (mode !== "retry") await recoverMorningDeliveries(db, service, deps.markSent);
+        if (mode === "unpublished") expect(getSentMorningBrief(db, day)).toBeNull();
+        else if (mode === "recovery") expect(getSentMorningBrief(db, day)?.runId).toBe("first");
+        await sendMorningBrief(deps, {
+          day,
+          runId: "second",
+          text: "Second schedule.",
+          referenceDocumentIds: ["later"],
+        });
+        const result = getSentMorningBrief(db, day)!;
+        const original = mode !== "unpublished";
+        expect(result.runId).toBe(original ? "first" : "second");
+        expect(pendingMorningDeliveries(db)).toEqual([]);
+        const record = await store.load(result.conversationId);
+        expect(record?.messages).toEqual([
+          {
+            role: "assistant",
+            parts: [{ kind: "text", text: original ? "First schedule." : "Second schedule." }],
+          },
+        ]);
+        expect(listMorningBriefReferences(db, result)).toEqual([original ? "earlier" : "later"]);
+        expect(
+          listMorningBriefItemsForMessage(db, result.messageId).map((item) => item.observationId),
+        ).toEqual(original ? ["presented", "omitted"] : ["replacement"]);
+        expect(getObservation(db, "presented")?.state).toBe(original ? "shipped" : "live");
+        expect(getObservation(db, "omitted")?.state).toBe(original ? "dropped" : "live");
+        expect(getObservation(db, "replacement")?.state).toBe(original ? "live" : "shipped");
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it("recovers multiple pending days with one read and retains a backdated retry", async () => {
+    const { service, store } = makeService();
+    const db = createFreshTestMemoryDatabase();
+    try {
+      const first = await service.appendMorningBrief(brief("2026-03-01"));
+      const { conversationId } = first;
+      for (const d of [2, 3, 4, 5, 6, 7, 8, 1]) {
+        expect(
+          prepareMorningDelivery(
+            db,
+            {
+              day: "2026-03-0" + d,
+              messageId: d === 1 ? first.messageId : "not-published-" + d,
+              conversationId,
+              runId: "run_" + d,
+              rankedObservationIds: [],
+            },
+            d,
+          ),
+        ).toBe(true);
+      }
+      expect(pendingMorningDeliveries(db)).toHaveLength(7);
+      const load = store.load.bind(store);
+      let reads = 0;
+      store.load = async (id, options) => {
+        reads++;
+        return load(id, options);
+      };
+      await recoverMorningDeliveries(db, service, async (input, ts) =>
+        markMorningBriefSent(db, input, ts),
+      );
+      expect(reads).toBe(1);
+      expect(getSentMorningBrief(db, "2026-03-01")?.messageId).toBe(first.messageId);
+      expect(pendingMorningDeliveries(db)).toHaveLength(6);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("checks the calendar after writing the draft, discards it on change and can retry", async () => {
+    const { service, store, dir } = makeService();
+    const first = await service.appendMorningBrief(brief("2026-03-10"));
+    const staged = () => readdirSync(dir).filter((file) => file.includes(".tmp-"));
+    const next = brief("2026-03-11");
+    await expect(
+      service.appendMorningBrief({
+        ...next,
+        async checkCalendar() {
+          expect(staged()).toHaveLength(1);
+          throw new Error("Event moved");
+        },
+      }),
+    ).rejects.toThrow("Event moved");
+    expect(staged()).toEqual([]);
+    expect((await store.load(first.conversationId))?.messages).toHaveLength(1);
+    await service.appendMorningBrief(next);
+    expect((await store.load(first.conversationId))?.messages).toHaveLength(2);
+  });
+
+  it("checks the draft inside the store lock before publishing the conversation", async () => {
+    const { service, store } = makeService();
+    const first = await service.appendMorningBrief(brief("2026-03-10"));
+    const save = store.save.bind(store);
+    let changed = false;
+    store.save = (record, assertCurrent) => {
+      // An unrelated store operation is ahead of the draft in the queue.
+      void store.runExclusive(async () => {
+        changed = true;
+      });
+      return save(record, assertCurrent);
+    };
+    const next = brief("2026-03-11");
+    await expect(
+      service.appendMorningBrief({
+        ...next,
+        assertCurrent: () => {
+          if (changed) throw new Error("Draft changed");
+        },
+      }),
+    ).rejects.toThrow("Draft changed");
+    expect((await store.load(first.conversationId))!.messages).toHaveLength(1);
+    await service.appendMorningBrief(next);
+    expect((await store.load(first.conversationId))!.messages).toHaveLength(2);
+  });
+
+  it("does not push a stored message that became outdated before notification", async () => {
+    let changed = false;
+    const pushed: string[] = [];
+    const { service, store } = makeService({
+      readState: {
+        agentContentArrived: async () => {
+          changed = true;
+          return { notify: true };
+        },
+        markSeen: async () => undefined,
+        expectContentViewed: () => undefined,
+        finishExpectedContent: () => undefined,
+        isViewing: () => false,
+        unreadAmong: () => new Set(),
+        forget: async () => undefined,
+        viewingTtlMs: () => 1000,
+      },
+      notifyConversation: (message) => {
+        pushed.push(message.body);
+      },
+    });
+    const { conversationId } = await service.appendMorningBrief({
+      ...brief("2026-03-10"),
+      notify: true,
+      assertCurrent: () => {
+        if (changed) throw new Error("Source corrected");
+      },
+    });
+    expect(changed).toBe(true);
+    expect((await store.load(conversationId))!.messages).toHaveLength(1);
+    expect(pushed).toEqual([]);
+  });
+
   it("keeps a user's unpin across later briefs", async () => {
     const { service, store } = makeService();
     const { conversationId } = await service.appendMorningBrief(brief("2026-03-10"));
@@ -145,6 +372,74 @@ describe("Morning brief conversation", () => {
     const again = await service.appendMorningBrief(brief("2026-03-10"));
     expect(again).toEqual(first);
     expect((await store.load(first.conversationId))!.messages).toHaveLength(1);
+  });
+
+  it("refuses the append when the listed thread cannot be loaded and retries the same day safely", async () => {
+    const { service, store } = makeService();
+    const first = await service.appendMorningBrief(brief("2026-03-10"));
+    const load = store.load.bind(store);
+    const original = await load(first.conversationId);
+    let reads = 0;
+    store.load = async (id) => (++reads === 1 ? null : load(id));
+    await expect(service.appendMorningBrief(brief("2026-03-10"))).rejects.toMatchObject({
+      code: "agent_unavailable",
+    });
+    expect(await load(first.conversationId)).toEqual(original);
+    expect(await service.appendMorningBrief(brief("2026-03-10"))).toEqual(first);
+    expect(reads).toBe(2);
+    await service.appendMorningBrief(brief("2026-03-11"));
+    expect(reads).toBe(3);
+    expect((await load(first.conversationId))?.messages).toHaveLength(2);
+  });
+
+  it("waits for an idle voice session to release the brief before a rollover or redaction", async () => {
+    const { service, store } = makeService();
+    const { conversationId, messageId } = await service.appendMorningBrief(brief("2026-03-10"));
+    const voice = await service.openVoiceSession("token:t1", { conversationId });
+    try {
+      await expect(service.appendMorningBrief(brief("2026-03-11"))).rejects.toMatchObject({
+        code: "session_busy",
+      });
+      await expect(service.redactMorningBrief(conversationId, messageId)).rejects.toMatchObject({
+        code: "session_busy",
+      });
+      expect((await store.load(conversationId))?.messages).toHaveLength(1);
+    } finally {
+      await voice.close();
+    }
+    expect(await service.redactMorningBrief(conversationId, messageId)).toBe(true);
+    await service.appendMorningBrief(brief("2026-03-11"));
+    const record = await store.load(conversationId);
+    expect(record?.messages).toHaveLength(2);
+    expect(record?.messages[0]?.parts).toEqual([
+      { kind: "text", text: MORNING_BRIEF_REDACTED_TEXT },
+    ]);
+  });
+
+  it("keeps an interrupted owner message for review without sending it under a new day", async () => {
+    const { service, store, seen } = makeService();
+    const { conversationId } = await service.appendMorningBrief(brief("2026-03-10"));
+    const original = (await store.load(conversationId))!;
+    const saved = {
+      id: "m1",
+      clientMessageId: "m1",
+      mode: "queue" as const,
+      text: "Which option did we pick?",
+      status: "queued" as const,
+    };
+    await store.save({
+      ...original,
+      controls: { queuedFor: { kind: "operator" }, submissions: [saved] },
+    });
+    await service.appendMorningBrief(brief("2026-03-11"));
+    await service.createSession("token:t1", {
+      resumeFromId: conversationId,
+      caller: { kind: "operator" },
+    });
+    expect(service.conversationControls(conversationId).queuedMessages).toMatchObject([
+      { id: saved.id, text: saved.text, status: "failed", error: expect.any(String) },
+    ]);
+    expect(seen).toHaveLength(0);
   });
 
   it("redacts one brief and keeps the others", async () => {

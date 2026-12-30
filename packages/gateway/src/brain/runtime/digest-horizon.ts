@@ -205,7 +205,7 @@ export function renderDigestHorizonLines(horizon: DigestHorizon): string[] {
 }
 
 /** The documents grounding an item, whichever origin it came from. */
-function documentIdsOf(item: TemporalItem): string[] {
+export function documentIdsOf(item: TemporalItem): string[] {
   if (item.annotation) return item.annotation.documentIds;
   return item.projection?.documentId ? [item.projection.documentId] : [];
 }

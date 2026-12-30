@@ -3,20 +3,22 @@
 
 // Month names in the languages a library is commonly written in, including
 // unaccented spellings. A month only dates a heading next to a day or a year.
+const EAST_MONTH = String.raw`(?:1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])月`;
 const MONTHS = [
+  EAST_MONTH,
   // English, with abbreviations
   "january|february|march|april|may|june|july|august|september|october|november|december",
   "jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec",
   // French
   "janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre",
   // German
-  "januar|februar|märz|maerz|juni|juli|oktober|dezember",
+  "januar|februar|märz|marz|maerz|juni|juli|oktober|dezember",
   // Spanish
   "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre",
   // Italian
   "gennaio|febbraio|aprile|maggio|giugno|luglio|settembre|ottobre|dicembre",
   // Portuguese
-  "janeiro|fevereiro|março|marco|maio|junho|julho|setembro|outubro|dezembro",
+  "janeiro|fevereiro|março|marco|maio|junho|julho|setembro|outubro|novembro|dezembro",
   // Dutch
   "januari|februari|maart|mei|augustus",
 ].join("|");
@@ -34,6 +36,8 @@ const DATE_PATTERNS = [
   ),
   // August 2026, agosto de 2026
   new RegExp(String.raw`(?<!\p{L})(?:${MONTHS})\.?\s+(?:de\s+)?\d{4}(?!\p{N})`, "iu"),
+  // 10月30日, 十月三十日
+  new RegExp(String.raw`(?<!\d)${EAST_MONTH}(?:\d{1,2}|[一二三四五六七八九十]{1,3})日`, "u"),
   // 2026-09-07
   /(?<!\p{N})\d{4}-\d{1,2}-\d{1,2}(?!\p{N})/u,
   // 07/09/2026, 7.9.26
@@ -76,15 +80,17 @@ export function weekday(word: string) {
 // A weekday or a month alone can label an event. These literal cues
 // confer no knowledge of the year, date of arrival or time zone.
 const monthWord = new RegExp(`^(?:${MONTHS})$`, "u");
-export function calendarLabels(text: string) {
+export function calendarWords(text: string) {
   return (
     text
       .normalize("NFKC")
       .toLowerCase()
-      .match(/[\p{L}]+(?:-[\p{L}]+)?/gu) ?? []
-  )
-    .filter((t) => weekday(t) !== undefined || monthWord.test(t))
-    .map(monthTerm);
+      .match(/(?<!\d)(?:1[0-2]|0?[1-9])月|[\p{L}]+(?:-[\p{L}]+)?/gu) ?? []
+  ).filter((t) => weekday(t) !== undefined || monthWord.test(t));
+}
+
+export function calendarLabels(text: string) {
+  return calendarWords(text).map(monthTerm);
 }
 
 // A month in a title can match a question in a different language.

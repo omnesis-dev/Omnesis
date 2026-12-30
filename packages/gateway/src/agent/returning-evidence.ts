@@ -247,12 +247,12 @@ export class ReturningEvidence {
     const day = new Intl.DateTimeFormat("en-CA", {
       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
     });
-    const stamp = (rows: OriginalRead[]) => {
+    const stamp = (rows: OriginalRead[], purpose?: "highlight") => {
       const generation = reads.contextErasureGeneration?.();
       if (!Number.isSafeInteger(generation) || generation! < 0 || !allowed()) return;
       const { excludedSources } = source.settings();
       if (rows.some((r) => isBrainExcludedSource(excludedSources, r.sourceId))) return;
-      const corpus = fence(rows);
+      const corpus = fence(rows, purpose);
       if (!corpus) return;
       return key(
         JSON.stringify([
@@ -301,7 +301,7 @@ export class ReturningEvidence {
         );
       });
     const generation = this.generation;
-    const current = (rows: OriginalRead[], mode?: "inherited") => {
+    const current = (rows: OriginalRead[], mode?: "inherited", purpose?: "highlight") => {
       try {
         return (
           generation === this.generation &&
@@ -311,7 +311,7 @@ export class ReturningEvidence {
           // Even a continuation must recheck these exact source versions.
           // Only the *new* instructions and quotes also depend on all the
           // other sources having stayed still throughout the tool call.
-          (mode === "inherited" ? !!stamp(rows) : stamp(rows) === scope)
+          (mode === "inherited" ? !!stamp(rows, purpose) : stamp(rows, purpose) === scope)
         );
       } catch {
         return false;
@@ -356,7 +356,7 @@ export class ReturningEvidence {
                 signal,
                 documents,
                 citations,
-                (rows, mode) => current(rows, mode) && selected(mode),
+                (rows, mode) => current(rows, mode, "highlight") && selected(mode),
                 view.candidates,
                 view,
               );

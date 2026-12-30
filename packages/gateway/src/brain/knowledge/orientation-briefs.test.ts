@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { BRIEF_CHARACTERS, renderOrientationBriefs } from "./orientation-briefs.js";
+import { calendarLocales, calendarWords, monthTerm, namesCalendarDate } from "./calendar-cues.js";
 import { orientationWindow } from "./orientation-clock.js";
 import type { OrientationCandidate } from "./orientation-types.js";
 
@@ -28,6 +29,31 @@ function event(o: Partial<OrientationCandidate> = {}): OrientationCandidate {
   };
 }
 describe("owner highlights", () => {
+  it("only verifies older evidence when a current activity has room to use it", () => {
+    let reads = 0;
+    const older = () => {
+      reads++;
+      return [];
+    };
+    const w = view("Where is the studio listening slot?", "UTC", Date.parse("2027-01-12T12:00Z"));
+    const rows = [
+      "Acorn rehearsal",
+      "Canvas pickup",
+      "Sundial fitting",
+      "Tea blending",
+      "Plum recital",
+      "Pine seminar",
+    ].map((text, i) => {
+      const at = w.now + (i < 3 ? 0 : 86400000) + i * 3600000;
+      return event({ text, refs: ["source:r" + i], at, until: at + 1800000 });
+    });
+    const full = renderOrientationBriefs(rows, w, older);
+    expect(full.briefs.today).toHaveLength(3);
+    expect(full.briefs.week).toHaveLength(3);
+    expect(reads).toBe(0);
+    renderOrientationBriefs([rows[0]!], w, older);
+    expect(reads).toBe(1);
+  });
   it("uses both offsets for a repeated hour and the local week rather than seven elapsed days", () => {
     const w = view();
     expect((w.weekEnd - w.weekStart) / 3600000).toBe(169);
@@ -201,6 +227,9 @@ describe("a named occurrence of a recurring booking", () => {
   it.each([
     "Which room for ceramics induction on Friday?",
     "Which room for Friday’s ceramics induction?",
+    "Where is Friday’s ceramics induction?",
+    "What time is Friday's ceramics induction?",
+    "When is Friday’s ceramics induction?",
     "Ceramics induction le vendredi",
     "À quelle heure est Ceramics induction le vendredi ?",
     "Ceramics induction am Freitag",
@@ -214,6 +243,29 @@ describe("a named occurrence of a recurring booking", () => {
       expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
     }
   });
+  it("recognizes every spelled month used in localized booking dates", () => {
+    for (const locale of calendarLocales) {
+      const formatter = new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long" });
+      for (let i = 0; i < 12; i++) {
+        const name = formatter.format(Date.UTC(2026, i, 1)).toLowerCase();
+        expect(calendarWords(name)).toEqual([name]);
+        expect(monthTerm(name)).toEqual("month:" + i);
+        expect(namesCalendarDate(name.endsWith("月") ? name + "12日" : "12 " + name)).toBe(true);
+      }
+    }
+  });
+  it.each(["November", "novembre", "noviembre", "novembro"])(
+    "a month by itself cannot open a different subject (%s)",
+    (month) => {
+      const item = event({ text: month + " quilt awards" });
+      const ids = (q: string) =>
+        renderOrientationBriefs([item], { ...view(q), proposeExcerpts: true }).proposals.map(
+          (p) => p.documentId,
+        );
+      expect(ids("Induction in " + month)).toEqual([]);
+      expect(ids("Quilt awards in " + month)).toEqual(["room"]);
+    },
+  );
   it("uses the owner's Friday even while the UTC label is Thursday", () => {
     const rows = series.map((row) => {
       const at = row.at - 10 * 3600000;
@@ -325,6 +377,9 @@ describe("a named occurrence of a recurring booking", () => {
       "Les deux séances de ceramics induction le vendredi",
       "The two rooms for ceramics induction on Friday",
       "Friday lunch and ceramics induction",
+      "Can you compare Friday’s ceramics induction?",
+      "Is the lunch before Friday’s ceramics induction?",
+      "When is next Friday's ceramics induction?",
       "Which room for induction on Friday?",
     ])
       expect(ids(query)).toEqual(ordinary);

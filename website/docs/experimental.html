@@ -1594,8 +1594,20 @@
           sees approaching deadlines first, then overdue work. If the selection is incomplete, it
           sees how many due items were omitted and whether more calendar pages remain unread. It
           cannot infer free time from those gaps. Before sending, the gateway checks the calendar
-          again. A changed or unavailable calendar holds back that attempt.
-          <code>brain.digest.push</code> sends one notification when the brief is written.
+          again. A changed or unavailable calendar holds back that attempt. It also checks the
+          observations, displayed tasks and cited originals. A correction can invalidate an
+          observation even if the quoted words still appear. An edit or undo while the brief is
+          being written can stop the draft and trigger a fresh check.
+          <code>brain.digest.push</code> must be on both when the brief is submitted and when the
+          agent sends the notification. After a restart, a pending reply to a previous day stays
+          available to review before you send it again.
+        </p>
+        <p>
+          Your own tasks come first within each day and among overdue items. A suggested task can
+          prompt a brief and is labeled as a suggestion. Ignored or withheld suggestions and those
+          awaiting evidence review stay out. A task you created or accepted can remain in the brief
+          after its original source is removed. Turning off Tasks or excluding the task source also
+          leaves out observations linked to those tasks.
         </p>
         <p>
           The conversation reads by day: a separator names each day, and each brief shows when it
@@ -3278,7 +3290,8 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
                   Daily check for loops that share a person, document or day, and for overlapping
                   dated notes up to 60 days ahead. Brain checks whether the overlap matters and can
                   review the pair again when either entry changes. It skips the check once the
-                  overlap ends.
+                  overlap ends. A reminder about an overlap needs an original for each entry. It
+                  expires when the overlap ends and can become stale earlier if the entries change.
                   <code>annotationContradictions</code> (on, 2 per sweep) looks for notes that
                   contradict each other.
                 </td>

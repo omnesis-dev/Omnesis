@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as core from "@omnesis/core";
 
+import { ManagedTextFiles } from "../managed-text-files.js";
 import { FsConversationStore, deriveTitle, type ConversationRecord } from "./conversation-store.js";
 import {
   originIsPermanent,
@@ -98,6 +99,40 @@ describe("FsConversationStore", () => {
       }
     },
   );
+
+  it("revalidates a guarded message after staging bytes and before replacing the previous transcript", async () => {
+    const store = fresh();
+    const dir = join(dirs[0]!, "conversations");
+    await store.save(rec({ title: "Original" }));
+    const index = await readFile(join(dir, ".summary-index.v4"), "utf8");
+    let withdrawn = false;
+    const save = ManagedTextFiles.prototype.publishProtected;
+    const staged = vi
+      .spyOn(ManagedTextFiles.prototype, "publishProtected")
+      .mockImplementationOnce(async function (
+        this: ManagedTextFiles,
+        ...args: Parameters<typeof save>
+      ) {
+        const written = await save.apply(this, args);
+        withdrawn = true;
+        return written;
+      });
+    try {
+      await expect(
+        store.save(rec({ title: "Out of date" }), () => {
+          if (withdrawn) throw new Error("The observation was withdrawn");
+        }),
+      ).rejects.toThrow("withdrawn");
+    } finally {
+      staged.mockRestore();
+    }
+    expect((await store.load("s_one"))?.title).toBe("Original");
+    expect(await readFile(join(dir, ".summary-index.v4"), "utf8")).toBe(index);
+    expect((await readdir(dir)).sort()).toEqual([".summary-index.v4", "s_one.json"]);
+    await store.save(rec({ title: "Revised" }), () => {});
+    expect((await store.load("s_one"))?.title).toBe("Revised");
+    await store.close();
+  });
 
   it("Windows private publication failure preserves the previous transcript and summary", async () => {
     const dir = tmpDir();

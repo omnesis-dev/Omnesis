@@ -649,6 +649,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "cognition.observationDropForLoop", priority: "background" },
   { name: "cognition.observationPrune", priority: "background" },
   { name: "cognition.morningBriefItems", priority: "background" },
+  { name: "cognition.morningDelivery", priority: "background" },
   { name: "cognition.morningBriefSent", priority: "background" },
   // Recording what the user did about an observation rides a conversation
   // turn the user is waiting on, so user priority.

@@ -163,7 +163,10 @@ function qualifiedSupport(
       at,
       options.allowSourceRead,
       rechecks,
-    ).references(claims.slice(0, 16).map((claim) => `${prefix}:${nodeId}#claim:${claim.id}`));
+    ).claimReferences(
+      nodeId,
+      claims.slice(0, 16).map((claim) => claim.id),
+    );
     for (const view of views) {
       if (!view.verified || view.stale) continue;
       const claim = claims.find((claim) => view.ref === `${prefix}:${nodeId}#claim:${claim.id}`)!;

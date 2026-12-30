@@ -94,6 +94,55 @@ describe("CognitionRunDriver", () => {
     });
   }
 
+  test.each([true, false])(
+    "a time-overlap verdict counts only after the final tool (after=%s)",
+    async (after) => {
+      const ack = "time-overlap ta_a ta_b unrelated";
+      const backend = scriptedBackend((input) => {
+        const ids = { sessionId: input.sessionId, messageId: input.messageId };
+        const [start, prelude, end] = happyScript(after ? "Checking the calendars." : ack)(input);
+        return [
+          start!,
+          prelude!,
+          {
+            type: "agent.tool.start",
+            payload: { ...ids, toolCallId: "list", tool: "observation_list", args: {} },
+          },
+          {
+            type: "agent.tool.result",
+            payload: {
+              ...ids,
+              toolCallId: "list",
+              result: { kind: "structured", resultType: "observations", data: [] },
+            },
+          },
+          ...(after ? [happyScript(ack)(input)[1]!] : []),
+          end!,
+        ];
+      });
+      const seen: string[] = [];
+      const result = await makeDriver({
+        resolveBackend: () => backend,
+        validateRun: (_run, context) => {
+          if (context?.temporalReview) seen.push(context.temporalReview.outcome);
+          return null;
+        },
+      }).execute(
+        claimed({
+          kind: "synthesis",
+          payload: {
+            focus: "collision",
+            temporalAnnotationIds: ["ta_a", "ta_b"],
+            temporalVersions: [1, 2],
+          },
+        }),
+      );
+      expect(result.ok).toBe(after);
+      expect(seen).toEqual(after ? ["unrelated"] : []);
+      if (!after) expect(result.errorMessage).toContain("Missing final disposition");
+    },
+  );
+
   describe("HTTP maintenance tool offers", () => {
     const frontier = "knowledge_next_frontier";
     const sourceTools = [
@@ -352,6 +401,24 @@ describe("CognitionRunDriver", () => {
     );
     expect(outcome).toMatchObject({ ok: true, modelId: null, usage: null });
     expect(resolutions).toBe(0);
+  });
+
+  test("shutdown reaches preflight and stops the turn even if preflight would continue", async () => {
+    const controller = new AbortController();
+    let received: AbortSignal | undefined;
+    const driver = makeDriver({
+      preflight: async (_run, signal) => {
+        received = signal;
+        controller.abort(new Error("shutting down"));
+        return "continue";
+      },
+      resolveBackend: () => {
+        throw new Error("must not resolve");
+      },
+    });
+    const outcome = await driver.execute(claimed(), { signal: controller.signal });
+    expect(received).toBe(controller.signal);
+    expect(outcome).toMatchObject({ ok: false, modelId: null, errorMessage: "shutting down" });
   });
 
   test("defers incomplete deterministic inputs without a model attempt", async () => {
@@ -1187,7 +1254,7 @@ describe("CognitionRunDriver", () => {
     const outcome = await makeDriver({
       resolveBackend: () => backend,
       validateRun: (_run, context) => {
-        receipts.push(context.wholeReads);
+        receipts.push(context.deliveredPages);
         return null;
       },
     }).execute(claimed());
@@ -1239,7 +1306,7 @@ describe("CognitionRunDriver", () => {
     const driver = makeDriver({
       resolveBackend: () => backend,
       validateRun: (_run, context) => {
-        receipts.push([...context.wholeReads!]);
+        receipts.push([...context.deliveredPages!]);
         return null;
       },
       buildTools: () => [
@@ -1274,7 +1341,8 @@ describe("CognitionRunDriver", () => {
     deliverFirst = false;
     const retry = await driver.execute(claimed({ kind: "bootstrap", attempts: 2 }));
     expect(retry).toMatchObject({ ok: true, openedDocIds: [] });
-    expect(receipts).toEqual([["intact"], []]);
+    // The first page was delivered. It is not a whole document for bootstrap.
+    expect(receipts).toEqual([["paged", "intact"], []]);
   });
 
   test("derives the handoff threshold from a reported limit, else the fallback", () => {

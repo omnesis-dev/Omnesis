@@ -3,8 +3,8 @@
 
 import { z } from "zod";
 import { BRIEF_HEADER, BRIEF_CHARACTERS } from "../brain/knowledge/orientation-briefs.js";
+import { HIGHLIGHT_BODY_UNITS, type OriginalRead } from "./returning-store.js";
 import type { HighlightContext, HighlightCandidate } from "../brain/knowledge/orientation-types.js";
-import type { OriginalRead } from "./returning-store.js";
 import type { CitationReads, DocumentPort, ToolContext, DocumentPortResult } from "@omnesis/agent";
 
 type Turn = Pick<ToolContext, "sessionId" | "messageId">;
@@ -33,7 +33,7 @@ const opened =
 function opensWithTitle(title: string, content: string) {
   if (content.startsWith("# ")) return content.split(/\r?\n/u, 1)[0] === "# " + title;
   if (!content.startsWith(title)) return false;
-  return content.length === title.length || /^[\s:.,;–—(\-]/u.test(content.slice(title.length));
+  return content.length === title.length || /^[\s:.,;–—(-]/u.test(content.slice(title.length));
 }
 
 function withoutTiming(text: string, timing: HighlightContext["timing"]) {
@@ -53,7 +53,7 @@ function fillRow(
     line.at(-1) !== "source:" + documentId ||
     !line[2] ||
     (line[2] !== content && !(scheduled && title === line[2] && opensWithTitle(title, content))) ||
-    content.length > 180 ||
+    content.length > HIGHLIGHT_BODY_UNITS ||
     /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(scheduled ? content.replace(/\r?\n/gu, "") : content)
   )
     return;
@@ -93,6 +93,9 @@ function placeGroup(reads: Opened[], view: HighlightContext) {
     );
     if (
       !match ||
+      // A repeated source can match the statement verbatim without
+      // establishing that every original behind it was reopened.
+      match.joint ||
       match.alternativeId ||
       (match.companionId && !reads.some((x) => x.row.documentId === match.companionId))
     )
@@ -150,7 +153,10 @@ function jointSection(highlights: string, view: HighlightContext, rows: Original
     if (reads.length !== refs.length) return;
     const originals = [];
     for (const [i, { passage }] of reads.entries()) {
-      if (passage.content.length > 180 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(passage.content))
+      if (
+        passage.content.length > HIGHLIGHT_BODY_UNITS ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(passage.content)
+      )
         return;
       originals.push(row(refs[i]!, new Date(passage.created).toISOString(), passage.content));
     }
@@ -213,8 +219,15 @@ export async function openOriginals(
   if (joint && !group) return;
   const admitted = current(rows);
   if (!admitted && (!view || joint)) return;
+  const eligible = rows.map((row) => admitted || current([row]));
   const results = await Promise.allSettled(
-    rows.map((row) => (admitted || current([row]) ? readOriginal(documents, row) : undefined)),
+    rows.map(async (row, i) => {
+      if (!eligible[i]) return;
+      const candidate = view?.candidates[i];
+      const peer = candidate?.alternativeId ?? candidate?.companionId;
+      if (peer && !rows.some((other, j) => other.documentId === peer && eligible[j])) return;
+      return await readOriginal(documents, row);
+    }),
   );
   if (signal.aborted) return;
   const unchanged = current(rows);

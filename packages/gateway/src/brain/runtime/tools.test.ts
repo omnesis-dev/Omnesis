@@ -963,6 +963,45 @@ describe("Brain tools", () => {
     });
   });
 
+  test("the task source fence covers lexical results, retired tasks, details and summaries", async () => {
+    const id = await createLoop({ title: "Renew the workshop permit" });
+    const retired = await createLoop({ title: "Renew the parking permit" });
+    await findTool(tools, "open_loop_update").invoke({ id: retired, state: "done" }, CTX);
+    createObservation(
+      db,
+      { id: "obs", summary: "Permit requested", relatedLoopIds: [id], createdByRun: "seed" },
+      nowMs,
+    );
+    let excluded: string[] = [];
+    let searches = 0;
+    const background = buildTools({
+      sourceFence: createBrainSourceFence(db, () => excluded),
+      tasksEnabled: () => true,
+      searchPort: {
+        search({ query }) {
+          searches++;
+          excluded = ["open-loops"];
+          return Promise.resolve({ query, durationMs: 0, results: [] });
+        },
+      },
+    });
+    const search = () => findTool(background, "open_loop_search").invoke({ query: "permit" }, CTX);
+    const fetch = findTool(background, "open_loop_fetch");
+    // Access changes while semantic search runs, after the lexical lookup.
+    expect(await search()).toMatchObject({ kind: "error" });
+    expect(await search()).toMatchObject({ kind: "error" });
+    expect(searches).toBe(1);
+    expect(await fetch.invoke({ id }, CTX)).toMatchObject({ kind: "error" });
+    expect(fetch.summarize?.({ id })).toBe("");
+    expect(await findTool(background, "observation_list").invoke({}, CTX)).toMatchObject({
+      data: { observations: [] },
+    });
+    excluded = [];
+    expect(await fetch.invoke({ id }, CTX)).toMatchObject({
+      data: { title: "Renew the workshop permit" },
+    });
+  });
+
   test("open_loop_fetch returns the full ledger; unknown ids are clean errors", async () => {
     const loopId = await createLoop();
     await findTool(tools, "open_loop_ledger_append").invoke({ id: loopId, note: "n1" }, CTX);

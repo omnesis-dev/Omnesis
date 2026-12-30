@@ -3,6 +3,7 @@
 
 import {
   calendarLabels,
+  calendarWords,
   monthTerm,
   normalizeClockLabels,
   relativeDay as relative,
@@ -137,7 +138,7 @@ function sessionPeriods(text: string) {
 function qualifiers(text: string) {
   const s = normalizeClockLabels(text);
   // Keep clock and date components ordered, including a trailing meridiem.
-  const numbers = s.match(/\p{Nd}+(?:(?:[.:/\-]|\s*h\s*)\p{Nd}+)*(?: [ap]m)?/gu) ?? [];
+  const numbers = s.match(/\p{Nd}+(?:(?:[.:/-]|\s*h\s*)\p{Nd}+)*(?: [ap]m)?/gu) ?? [];
   const seasons = s.match(/(?<!\p{L})(?:spring|summer|autumn|fall|winter)(?!\p{L})/gu) ?? [];
   return new Set([...numbers, ...seasons, ...calendarLabels(s)]);
 }
@@ -546,7 +547,7 @@ export function proposeOriginals(
   const references = codes(query);
   // A title can mention a weekday without being scheduled on it. Use
   // the same word segmentation and plural handling on both sides.
-  const days = new Set(calendarLabels(question).flatMap((label) => [...words(label)]));
+  const days = new Set(calendarWords(question).flatMap((label) => [...words(label)]));
   const eligible = (pair?.prior ? [pair.prior, ...chosen] : chosen).filter(
     (r) =>
       (r.entry.kind === "scheduled" || r.entry.kind === "update" || r.entry.kind === "fact") &&

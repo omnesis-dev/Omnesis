@@ -113,6 +113,8 @@ export interface CitationSourceRead {
   documentId: string;
   sourceId: string;
   revision?: string;
+  /** A visible picture description can remove a device line without a source edit. */
+  captionVisible?: boolean;
   explicitFollowUp?: true;
   projection?: ProjectionScope & {
     version: string;
@@ -154,6 +156,8 @@ export interface DocumentPortResult {
     version: string;
     /** Optional source version for avoiding a repeated read. Never grants a citation. */
     sourceRevision?: string;
+    /** Effective picture-description visibility, even if the tool omits the description. */
+    captionVisible?: boolean;
     /** Host-only visibility and proof settings used for a maintained document. */
     projectionScope?: ProjectionScope;
     /** Server-bound qualified page authority, usable only after a complete page read. */

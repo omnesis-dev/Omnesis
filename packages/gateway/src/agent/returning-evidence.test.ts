@@ -979,7 +979,9 @@ it.each(["rooms", "mirrored", "long", "failed", "several", "repeat", "repeatSeve
     expect(view.systemPromptSection).toContain(other);
     expect(view.systemPromptSection).not.toContain("overlap by");
     expect(fetch).toHaveBeenCalledTimes(
-      kind === "several" || kind === "repeat" || kind === "repeatSeveral" ? 0 : 2,
+      kind === "several" || kind === "repeat" || kind === "repeatSeveral" || kind === "long"
+        ? 0
+        : 2,
     );
     const packet = view.sourcePassages?.();
     if (kind !== "rooms" && kind !== "mirrored") {
@@ -1045,7 +1047,7 @@ it.each(["oversized", "excluded", "failed", "too long", "removed during read"] a
     });
     const ctx = await f.prepare(question);
     expect(observed.mock.calls.some(([key]) => key === id)).toBe(
-      reason !== "oversized" && reason !== "excluded",
+      reason !== "oversized" && reason !== "excluded" && reason !== "too long",
     );
     const inherited = ctx.guardStart!("inherited");
     const packet = ctx.sourcePassages!()!;
@@ -1796,6 +1798,25 @@ it("accepts different opening words in a Spanish question about the same person"
     (await f.prepare("¿Cuál es la entrada del taller de Leonor?")).sourcePassages?.()?.section,
   ).toContain("puerta verde");
 });
+it("can reopen a cited original longer than a highlight without reading it for that highlight", async () => {
+  const f = bookings();
+  const title = "Azure screen printing";
+  const body = "Use the studio door. " + "墨".repeat(181);
+  const ask = "Where do I meet for Azure screen printing?";
+  const id = f.book("printing", title, body);
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const first = await f.prepare(ask);
+  expect(first.systemPromptSection).toContain(id);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(first.sourcePassages?.()).toBeUndefined();
+  await f.learn([id], { query: ask });
+  fetch.mockClear();
+  const packet = (await f.prepare(ask)).sourcePassages?.();
+  expect(packet?.replaces).toBeUndefined();
+  expect(packet?.section).toContain(body);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("reopens a cited booking in its own brief row without appending a second copy", async () => {
   const f = bookings();
   const title = "Indigo flute class";
@@ -1821,6 +1842,35 @@ it("reopens a cited booking in its own brief row without appending a second copy
   f.access.excluded = [doc.ref.sourceId];
   expect(ctx.sourcePassages?.()).toBeUndefined();
   expect(f.citations.resolve(next, doc, body)).toBeNull();
+});
+
+it("does not mark a joint claim open when a repeat recalled only its last source", async () => {
+  const f = highlights();
+  const peer = f.ids[1]!;
+  const { source: sourceId, revision } = liveOriginals(db, [peer]).get(peer)!;
+  const opened = (await f.documents.fetch(f.documentId))!;
+  const unseen = (await f.documents.fetch(peer))!;
+  await f.learn([f.documentId], { query: question });
+  const line = [...f.line.slice(0, 4), "source:" + peer, "source:" + f.documentId];
+  f.view.candidates = [
+    { documentId: peer, sourceId, revision: revision!, line, scheduled: false, joint: true },
+    { ...f.candidate, line, joint: true },
+  ];
+  f.view.highlights = BRIEF_HEADER + JSON.stringify({ Today: [line], "This week": [] });
+  f.view.text = "Life overview" + f.view.highlights;
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const ctx = await f.prepare(question);
+  const packet = ctx.sourcePassages!()!;
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(packet.replaces).toBeUndefined();
+  expect(packet.section).toContain(content);
+  expect(packet.section).not.toContain(peer);
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toHaveLength(1);
+  expect(f.citations.resolve(next, opened, content)).toEqual({ quote: content });
+  expect(
+    f.citations.resolve(next, unseen, "The speckled clay sample for XZ482 uses slow cooling."),
+  ).toBeNull();
 });
 
 it.each(["full", "partial", "changed", "alternative", "independent", "short"] as const)(
@@ -1921,7 +1971,8 @@ it.each([
         return { ...r, document: { ...r.document, sourceEvidenceAuthority: {} } };
       });
     }
-    const probe = kind === "wide" ? vi.spyOn(f.documents, "fetch") : undefined;
+    const probe =
+      kind === "wide" || kind === "too long" ? vi.spyOn(f.documents, "fetch") : undefined;
     expect(f.view.highlights.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
     const ctx = await f.prepare(question);
     if (probe) expect(probe).not.toHaveBeenCalled();

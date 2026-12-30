@@ -66,7 +66,7 @@ import { permittedSourceIds } from "../access/permitted-sources.js";
 import { documentAccessGrant } from "../access/document-inclusion.js";
 import { decideDocumentAccess } from "../access/filter-decision.js";
 import { withCaptions } from "../data/caption-view.js";
-import { readLabelledDescriptions } from "../data/document-captions.js";
+import { readCaptionVisibility, readLabelledDescriptions } from "../data/document-captions.js";
 import { matchDocumentIdPrefix } from "../data/like-prefix-seek.js";
 import {
   reconstructBoundDocumentRef,
@@ -171,7 +171,17 @@ function citationSourcesCurrent(
        AND ${unsuppressedOriginalSql}`,
         )
       : undefined;
-    return reads.every(({ documentId, sourceId, revision, explicitFollowUp, projection }) => {
+    const captions = readCaptionVisibility(
+      db,
+      reads.map((row) => row.documentId),
+    );
+    // A batch may quote the same page many times. Share only the host's
+    // current digests in this transaction, never a citation's verdict.
+    const pages = new Map<string, { nodeId: string; version: string }>();
+    const proofs = new Map<string, ReadonlyMap<string, string>>();
+    return reads.every((receipt) => {
+      const { documentId, sourceId, revision, captionVisible, explicitFollowUp, projection } =
+        receipt;
       const direct = explicitFollowUp || projection;
       if (
         direct &&
@@ -181,17 +191,36 @@ function citationSourcesCurrent(
         return false;
       const row = direct ? ordinary?.get(documentId) : automatic.get(documentId);
       if (!revision || row?.source !== sourceId || row.revision !== revision) return false;
+      if (captionVisible !== undefined && captionVisible !== (captions.get(documentId) ?? false))
+        return false;
       if (!projection) return true;
       if (!knowledgeReads || projection.tasks !== labFeatureEnabled(db, "tasks")) return false;
-      const current = documentView(db, documentId, projection);
-      if (!current?.knowledgeContext || current.version !== projection.version) return false;
+      const scope = JSON.stringify([
+        documentId,
+        projection.allowVerifiedAnswers,
+        projection.maxStoredDocumentBytes,
+      ]);
+      let current = pages.get(scope);
+      if (!current) {
+        const view = documentView(db, documentId, projection);
+        if (!view?.knowledgeContext) return false;
+        current = { nodeId: view.knowledgeContext.nodeId, version: view.version };
+        pages.set(scope, current);
+      }
+      if (current.version !== projection.version) return false;
       const focused = projection.focusedAuthorities;
       if (!focused?.size) return true;
       if (!projection.allowVerifiedAnswers) return false;
-      const live = revalidateFocusedAuthorities(db, current.knowledgeContext.nodeId, [
-        ...focused.keys(),
-      ]);
-      return !!live && [...focused].every(([ref, digest]) => live.get(ref) === digest);
+      const refs = [...focused.keys()].sort();
+      const selection = JSON.stringify([current.nodeId, refs]);
+      let live = proofs.get(selection);
+      if (!live) {
+        live = revalidateFocusedAuthorities(db, current.nodeId, refs);
+        if (!live) return false;
+        proofs.set(selection, live);
+      }
+      for (const [ref, digest] of focused) if (live.get(ref) !== digest) return false;
+      return true;
     });
   };
   return db.inTransaction ? check() : db.transaction(check)();
@@ -795,6 +824,7 @@ function documentView(
     .digest("hex");
   return {
     document: !originalsOnly && caption ? { ...document, caption } : document,
+    captionVisible: !!caption,
     row,
     metadata,
     knowledgeContext,
@@ -906,6 +936,7 @@ export function createGatewayDocumentPort(
           sourceCreatedAt: row.sourceCreatedAt,
         });
         result.readSnapshot = {
+          captionVisible: view.captionVisible,
           ...(knowledgeContext && !authorization
             ? {
                 projectionScope: {
