@@ -254,7 +254,7 @@ internal sealed class TrailLine
     private Windows.UI.Color Shade(string? shade)
     {
         if (shade is not null) return Pictures.ColorFrom(shade);
-        int quiet = Element.ActualTheme == ElementTheme.Dark ? Palette.Decorative.Dark : Palette.Decorative.Light;
+        uint quiet = Element.ActualTheme == ElementTheme.Dark ? Palette.Decorative.Dark : Palette.Decorative.Light;
         return Pictures.ColorFrom($"#{quiet:x6}");
     }
 }

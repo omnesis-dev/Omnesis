@@ -104,7 +104,6 @@ internal abstract class TextField
         Note.SetWrap(true);
         Note.SetWrapMode(Pango.WrapMode.WordChar);
         Note.AddCssClass("caption");
-        Note.AddCssClass("omn-field-note");
         Note.SetVisible(false);
     }
 
@@ -191,11 +190,9 @@ internal class LineField : TextField
             editable.SetWidthChars(1);
         }
 
-        control.AddCssClass("omn-control");
         title.SetXalign(0);
         title.SetWrap(true);
         title.SetWrapMode(Pango.WrapMode.WordChar);
-        title.AddCssClass("omn-control-title");
         title.SetMnemonicWidget(text);
         line.Append(control);
         Lines.Append(title);
