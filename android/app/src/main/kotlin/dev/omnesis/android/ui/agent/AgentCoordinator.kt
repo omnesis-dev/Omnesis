@@ -20,7 +20,6 @@ import dev.omnesis.android.transport.dto.DailyBriefItemsDto
 import dev.omnesis.android.transport.dto.DailyBriefReactionKind
 import dev.omnesis.android.transport.dto.DailyBriefReactionReceiptDto
 import dev.omnesis.android.transport.dto.DailyBriefMessageRef
-import dev.omnesis.android.transport.dto.formatLine
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.CursorPagingState
 import kotlinx.coroutines.CancellationException
@@ -373,6 +372,9 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         val canCompose: Boolean
             get() = hasClient && !transcriptLoading && fatalError == null &&
                 terminalFailure == null && liveSessionMissingReason == null
+
+        /** The gateway no longer has the conversation on screen: it was deleted, here or on another device. */
+        val conversationMissing: Boolean get() = sessionId != null && fatalError is GatewayException.NotFound
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -561,8 +563,27 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
      * conversation the user never sends in. Mirrors the iOS `newConversation()`.
      */
     fun newConversation() {
+        _state.value.takeIf { it.conversationMissing }?.sessionId?.let(::carryUnsent)
         sessionChoice++
         resetToEmptySession()
+    }
+
+    /** Moves the question not sent yet in [id], which the gateway no longer has, into the blank conversation. */
+    private fun carryUnsent(id: String) {
+        val left = composerStore.read(composerAccount, id)
+        composerStore.remove(composerAccount, id)
+        val unsent = (left.pending.map { it.text } + left.text).filter { it.isNotBlank() }
+        if (unsent.isEmpty()) return
+        val blank = composerStore.read(composerAccount, null)
+        // Words already waiting there follow.
+        composerStore.write(
+            composerAccount,
+            null,
+            blank.copy(
+                text = (unsent + blank.text).filter { it.isNotBlank() }.joinToString("\n"),
+                commandId = left.commandId ?: blank.commandId,
+            ),
+        )
     }
 
     /**
@@ -735,9 +756,12 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                         // missing, show the conversation from storage rather than
                         // an error page over history the gateway still serves.
                         if (blankWhenMissing && e is GatewayException.NotFound) {
+                            carryUnsent(id)
                             newConversation()
                         } else if (!isMissingLiveSession(e) || !loadReadOnlyTranscript(id, choice)) {
                             _state.update { it.copy(transcriptLoading = false, fatalError = e) }
+                            // The list still offers a conversation that is gone.
+                            if (e is GatewayException.NotFound) refreshConversations()
                         }
                     } else {
                         discardSnapshotHandoff(handoff)
@@ -865,7 +889,11 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                 session.origin,
                 startIndex = (session.messageCount - messages.size).coerceAtLeast(0),
             ),
-        )
+            busy = session.busy,
+        ).let {
+            // A failure on record with the question last is that question's, whose answer never began.
+            if (session.lastTurnFailure == null || session.busy) it else AgentReducer.openAnswerThatNeverBegan(it, messageId = null)
+        }
         val lastAssistantIndex = rebuilt.turns.indexOfLast { it is AgentTurn.Assistant }
         val lastTurnFailure = session.lastTurnFailure
         // The record's own account of how the last turn died, which carries the provider's
@@ -885,7 +913,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                             failure = AgentTurnFailure(
                                 message = AgentTurnBuilder.failureSentence(lastTurnFailure.message, truncated),
                                 code = lastTurnFailure.code,
-                                providerDetail = lastTurnFailure.provider?.formatLine(),
+                                provider = lastTurnFailure.provider,
                             ),
                         )
                     },

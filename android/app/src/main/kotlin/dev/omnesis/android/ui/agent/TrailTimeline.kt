@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
+import dev.omnesis.android.ui.document.linkTypeWords
 import dev.omnesis.android.designsystem.components.FileTypeIcon
 import dev.omnesis.android.designsystem.components.MiddleEllipsisText
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -232,7 +233,7 @@ object TrailTimelineFormat {
         return time.format(dt)
     }
 
-    /** Verb phrase for a related-edge `linkType`, direction-aware. Unknown types pass through. */
+    /** Verb phrase for a related-edge `linkType`, direction-aware. Another type is said in its own words. */
     fun phraseForLinkType(linkType: String, direction: String): String {
         if (linkType == "url" && direction == "in") return "cited by"
         return when (linkType) {
@@ -245,7 +246,7 @@ object TrailTimelineFormat {
             "same-picture" -> "same picture as"
             "same-resource" -> "another representation of"
             "near-duplicate" -> "near-duplicate of"
-            else -> linkType
+            else -> linkTypeWords(linkType)
         }
     }
 

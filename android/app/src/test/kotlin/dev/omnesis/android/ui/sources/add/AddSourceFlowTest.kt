@@ -127,6 +127,31 @@ class AddSourceFlowTest {
     }
 
     @Test
+    fun `it goes on by itself once a computer can collect`() = runTest {
+        val gateway = gateway(offer.copy(hosts = emptyList()))
+        val flow = flow(gateway)
+        flow.start()
+        settle()
+        assertEquals(AddSourceFlow.Stage.NoComputer, flow.stage)
+        flow.lookForComputer()
+        assertEquals("still none", AddSourceFlow.Stage.NoComputer, flow.stage)
+        gateway.failures = mapOf("devices" to GatewayException.Network(IOException("timeout")))
+        flow.lookForComputer()
+        assertEquals("a failed look changes nothing", AddSourceFlow.Stage.NoComputer, flow.stage)
+
+        gateway.failures = emptyMap()
+        gateway.catalogue = gateway.catalogue.copy(offers = listOf(offer))
+        gateway.records = listOf(finished("me"))
+        flow.lookForComputer()
+        settle()
+        assertEquals("studio", gateway.added.single().deviceId)
+        assertEquals(offer.hosts, flow.offer.hosts)
+        val asked = gateway.calls.size
+        flow.lookForComputer()
+        assertEquals("nothing left to look for", asked, gateway.calls.size)
+    }
+
+    @Test
     fun `the form is checked here, then on the computer`() = runTest {
         val gateway = gateway(
             offer.copy(

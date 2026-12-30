@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
 
 /**
  * Pure SSE-event reducer for the agent chat. Faithful port of the iOS
@@ -286,7 +287,7 @@ object AgentReducer {
             is AgentEvent.MessageEnd -> {
                 val failure = event.failure
                 val withReason =
-                    state.updateLastAssistant {
+                    openAnswerThatNeverBegan(state, event.messageId).updateLastAssistant {
                         it.copy(
                             stopReason = event.stopReason,
                             failure =
@@ -294,7 +295,7 @@ object AgentReducer {
                                     AgentTurnFailure(
                                         message = failure.message,
                                         code = failure.code,
-                                        providerDetail = failure.provider?.formatLine(),
+                                        provider = failure.provider,
                                     )
                                 } else {
                                     it.failure
@@ -330,12 +331,12 @@ object AgentReducer {
                 // The code stays a separate field rather than a prefix on the sentence: the
                 // renderer prints the humanized message and the machine-readable code (plus any
                 // provider disposition) on their own lines.
-                val withError = state.updateLastAssistant {
+                val withError = openAnswerThatNeverBegan(state, event.messageId).updateLastAssistant {
                     it.copy(
                         failure = AgentTurnFailure(
                             message = event.message.ifBlank { event.code },
                             code = event.code.takeIf { code -> code.isNotBlank() },
-                            providerDetail = event.provider?.formatLine(),
+                            provider = event.provider,
                         ),
                     )
                 }
@@ -351,6 +352,20 @@ object AgentReducer {
 
             is AgentEvent.Unknown -> state
         }
+    }
+
+    /**
+     * A turn that is stopped or fails before its answer begins gets an empty answer of its own, so its end is
+     * never written on the answer before the question. [messageId] is the turn that ended, where it is known.
+     */
+    fun openAnswerThatNeverBegan(state: AgentChatState, messageId: String?): AgentChatState {
+        if (state.turns.lastOrNull() !is AgentTurn.User) return state
+        val answers = state.turns.filterIsInstance<AgentTurn.Assistant>()
+        if (answers.any { it.id == messageId }) return state
+        // An answer still running keeps its end, even with a queued question below it.
+        if (answers.lastOrNull()?.isComplete == false) return state
+        val id = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        return state.copy(turns = state.turns + AgentTurn.Assistant(id = id))
     }
 
     /** Preserve queued prose/citations before removing interrupted transient tool progress. */

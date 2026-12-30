@@ -21,11 +21,13 @@ class DocumentPreviewDecodeTest {
     )
 
     @Test fun `a search result carries its picture, its badge and its image rank`() {
-        val item = hit(""","preview":$preview,"imageMatch":true,"scoreBreakdown":{"imageRank":2,"finalScore":0.5}""")
+        val item = hit(""","preview":$preview,"imageMatch":true,"scoreBreakdown":{"imageRank":2,"imageStrength":0.418,"temporalRank":3,"finalScore":0.5}""")
         assertEquals("/documents/doc-1/preview", item.preview?.url)
         assertEquals(1.5f, item.preview?.aspectRatio)
         assertTrue(item.imageMatch)
         assertEquals(2, item.scoreBreakdown?.imageRank)
+        assertEquals(0.418, item.scoreBreakdown?.imageStrength)
+        assertEquals(3, item.scoreBreakdown?.temporalRank)
     }
 
     @Test fun `a result from a gateway without pictures decodes as before`() {

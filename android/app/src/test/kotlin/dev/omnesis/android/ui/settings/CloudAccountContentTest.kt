@@ -111,6 +111,12 @@ class CloudAccountContentTest {
         compose.onNodeWithText("Open sign-in").assertDoesNotExist()
     }
 
+    @Test fun `registering allows for the minutes it can take`() {
+        show(fresh.copy(enabled = true, enrollment = CloudRelayEnrollment("enrolling")))
+        compose.onNodeWithText("Registering this gateway…").assertExists()
+        compose.onNodeWithText("This can take a few minutes.", substring = true).assertExists()
+    }
+
     @Test fun `not connected offers both ways in and each sends its intent`() {
         val intents = mutableListOf<String>()
         show(fresh, actions = CloudAccountActions(connect = { intent, _ -> intents += intent }))

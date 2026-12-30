@@ -174,4 +174,49 @@ class AgentReducerFailureDetailTest {
         assertEquals("budget_exhausted", card.failureCode)
         assertNull(card.failureProviderDetail)
     }
+
+    /** A finished answer, then a question whose answer has not begun. */
+    private val asked = AgentChatState(
+        turns = listOf(
+            AgentTurn.User("u1", "When is the review?"),
+            AgentTurn.Assistant("m1", parts = listOf(AgentPart.Text("On Thursday.")), stopReason = "end_turn"),
+            AgentTurn.User("u2", "Who is coming?"),
+        ),
+        busy = true,
+    )
+
+    private fun error(messageId: String) = AgentEvent.ErrorEvent(sessionId = "s1", messageId = messageId, code = "http_request_error", message = "Unreachable.")
+
+    @Test
+    fun a_question_that_fails_before_its_answer_begins_gets_an_answer_of_its_own() {
+        val state = AgentReducer.reduce(asked, error("m2"))
+        assertEquals(asked.turns, state.turns.dropLast(1))
+        assertEquals("m2", lastAssistant(state).id)
+        assertEquals("http_request_error", lastAssistant(state).failure?.code)
+        assertFalse(state.busy)
+        // The gateway can report the same end twice.
+        assertEquals(state.turns.size, AgentReducer.reduce(state, error("m2")).turns.size)
+    }
+
+    @Test
+    fun an_end_with_no_answer_id_is_still_the_questions_own() {
+        val state = AgentReducer.reduce(asked, error(""))
+        assertEquals(asked.turns, state.turns.dropLast(1))
+        assertEquals("http_request_error", lastAssistant(state).failure?.code)
+    }
+
+    @Test
+    fun a_question_stopped_before_its_answer_begins_leaves_the_one_before_alone() {
+        val state = AgentReducer.reduce(asked, AgentEvent.MessageEnd(sessionId = "s1", messageId = "m2", stopReason = "canceled"))
+        assertEquals(asked.turns, state.turns.dropLast(1))
+        assertEquals("canceled", lastAssistant(state).stopReason)
+    }
+
+    @Test
+    fun an_answer_still_running_above_a_queued_question_keeps_its_end() {
+        val running = asked.copy(turns = asked.turns.map { if (it is AgentTurn.Assistant) it.copy(stopReason = null) else it })
+        val state = AgentReducer.reduce(running, error("m1"))
+        assertEquals(running.turns.map { it.id }, state.turns.map { it.id })
+        assertEquals("http_request_error", (state.turns[1] as AgentTurn.Assistant).failure?.code)
+    }
 }

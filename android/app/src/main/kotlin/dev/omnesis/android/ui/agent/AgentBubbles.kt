@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.components.MarkdownText
-import dev.omnesis.android.designsystem.components.OmFailureDetailLine
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmFonts
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -113,6 +111,8 @@ fun AssistantTurn(
      */
     citations: List<AgentCitation> = emptyList(),
     isStreaming: Boolean = false,
+    /** Opens the page of AI models, which a failed answer may point to. */
+    onOpenModels: (() -> Unit)? = null,
 ) {
     val pillRuns = remember(turn.parts) { computeCitationPillRuns(turn.parts) }
     val lastAnswerIndex = remember(turn.parts) { lastAnswerTextIndex(turn.parts) }
@@ -165,7 +165,7 @@ fun AssistantTurn(
             }
         }
 
-        turn.failure?.let { failure -> AssistantErrorRow(failure) }
+        turn.failure?.let { failure -> AnswerFailureCard(failure, onOpenModels) }
         turn.stopped?.let { stopped -> AssistantStoppedRow(stopped) }
 
         // The verified-report artifact hangs below the streamed report prose —
@@ -252,31 +252,6 @@ private fun AgentCitingPill(count: Int) {
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
             color = OmTheme.colors.textMuted,
         )
-    }
-}
-
-/**
- * Per-turn assistant error — a triangle-alert + 12-sp danger text on a `danger @ 0.08` chip,
- * with the failure's code and any provider disposition on a quiet monospaced line beneath it.
- * The sentence is what happened; the second line is what to quote when reporting it.
- */
-@Composable
-private fun AssistantErrorRow(failure: AgentTurnFailure) {
-    Column(
-        Modifier
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(OmTheme.colors.danger.copy(alpha = 0.08f))
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = OmTheme.colors.danger, modifier = Modifier.size(13.dp))
-            Text(failure.message, style = MaterialTheme.typography.labelMedium, color = OmTheme.colors.danger)
-        }
-        OmFailureDetailLine(failure.code, failure.providerDetail, Modifier.padding(start = 19.dp))
     }
 }
 

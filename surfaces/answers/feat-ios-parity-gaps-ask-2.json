@@ -1,6 +1,6 @@
 {
   "journeys": ["ask"],
-  "owed": {
-    "android": "Say that an opened conversation no longer exists, offer a new one and keep the unsent question."
+  "notNeeded": {
+    "android": "It already explains a failed answer by its reason, says when a conversation is gone and offers a new one, and names link types in words."
   }
 }
