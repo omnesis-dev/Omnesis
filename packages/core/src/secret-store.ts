@@ -62,6 +62,9 @@ const SECRET_COLLECTION_IFACE = "org.freedesktop.Secret.Collection";
 /** A locked keyring makes `secret-tool` wait on its unlock prompt, which nobody may be there to see. */
 const SECRET_PROMPT_TIMEOUT_MS = 120_000;
 const SECRET_LOGIN_COLLECTION = "/org/freedesktop/secrets/collection/login";
+const SECRET_SEARCH_ATTEMPTS = 4;
+/** How `busctl` and `gdbus` print an unknown-method reply. */
+const SECRET_SEARCH_DROPPED = /SearchItems is not implemented|DBus\.Error\.UnknownMethod/u;
 
 export const SECRET_STORE_BACKENDS = [
   "auto",
@@ -775,10 +778,28 @@ class SecretServiceSecretStore implements SecretStore {
     return found === "absent";
   }
 
-  /** Asks the service for matching items, locked ones included, never for their secrets. */
+  /**
+   * Asks the service for matching items, locked ones included, never for their secrets.
+   *
+   * gnome-keyring now and then loses track of a client that has only just connected, and answers
+   * its search as if it had no such method. The next connection gets a real answer.
+   */
   private async search(name: string): Promise<"present" | "absent" | "unknown"> {
     if (/['"\\]/u.test(name + this.service)) throw new Error("Invalid secret entry name");
-    let result = await this.runCommand("busctl", [
+    let result = await this.searchOnce(name);
+    for (let attempt = 1; attempt < SECRET_SEARCH_ATTEMPTS; attempt++) {
+      if (result.code === 0 || !SECRET_SEARCH_DROPPED.test(result.stderr)) break;
+      result = await this.searchOnce(name);
+    }
+    if (result.code !== 0) return "unknown";
+    if (result.stdout.includes(`${SECRET_SERVICE_OBJECT}/`)) return "present";
+    return /^(?:aoao 0 0|\((?:@ao )?\[\], (?:@ao )?\[\]\))\s*$/u.test(result.stdout)
+      ? "absent"
+      : "unknown";
+  }
+
+  private async searchOnce(name: string): Promise<SecretCommandResult> {
+    const result = await this.runCommand("busctl", [
       "--user",
       "call",
       "org.freedesktop.secrets",
@@ -792,23 +813,18 @@ class SecretServiceSecretStore implements SecretStore {
       this.nameAttribute,
       name,
     ]);
-    if (result.code === 127)
-      result = await this.runCommand("gdbus", [
-        "call",
-        "--session",
-        "--dest",
-        "org.freedesktop.secrets",
-        "--object-path",
-        SECRET_SERVICE_OBJECT,
-        "--method",
-        `${SECRET_SERVICE_IFACE}.SearchItems`,
-        `{'service': '${this.service}', '${this.nameAttribute}': '${name}'}`,
-      ]);
-    if (result.code !== 0) return "unknown";
-    if (result.stdout.includes(`${SECRET_SERVICE_OBJECT}/`)) return "present";
-    return /^(?:aoao 0 0|\((?:@ao )?\[\], (?:@ao )?\[\]\))\s*$/u.test(result.stdout)
-      ? "absent"
-      : "unknown";
+    if (result.code !== 127) return result;
+    return this.runCommand("gdbus", [
+      "call",
+      "--session",
+      "--dest",
+      "org.freedesktop.secrets",
+      "--object-path",
+      SECRET_SERVICE_OBJECT,
+      "--method",
+      `${SECRET_SERVICE_IFACE}.SearchItems`,
+      `{'service': '${this.service}', '${this.nameAttribute}': '${name}'}`,
+    ]);
   }
 
   private async loginCollectionProblem(): Promise<string | null> {
