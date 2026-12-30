@@ -1,0 +1,6 @@
+{
+  "journeys": ["models"],
+  "owed": {
+    "android": "On the Image search page: Read all pictures again, the small copies of each source with Delete copies, and the setup steps with Show me how. A phone deletes another device's copies with DELETE /admin/image-search/copies, which GET /admin/image-search announces as deletesCopies."
+  }
+}
