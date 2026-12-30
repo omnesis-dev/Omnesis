@@ -160,7 +160,7 @@ struct DesktopSafariCaptureTile: View {
     var body: some View {
         let detail = capture.progress.isOn ? "On" : capture.progress.detail
         DesktopIconTile(
-            title: "Capture pages you read in Safari",
+            title: "Capture from Safari",
             detail: detail,
             art: DesktopSafariArt.art,
             selected: capture.progress.isOn,

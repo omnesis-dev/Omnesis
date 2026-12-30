@@ -44,7 +44,9 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
         let (data, response) = try await session.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return path == "fixture-context-status" ? try XCTUnwrap(body["requests"] as? [[String: Any]]) : []
+        guard path == "fixture-context-status" else { return [] }
+        // The page also asks how search stands, by itself.
+        return try XCTUnwrap(body["requests"] as? [[String: Any]]).filter { $0["path"] as? String != "/search/readiness" }
     }
 
     private func assertFits(
@@ -104,8 +106,10 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
                 let requests = try await self.control(fixture, path: "fixture-context-status", session: session)
                 XCTAssertEqual(requests.count, sent + 1, "One press sends exactly one search")
                 XCTAssertEqual((requests.last?["body"] as? [String: Any])?["text"] as? String, query)
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented guidance line", in: hosting),
-                               "The library's own wording never reaches the page")
+                XCTAssertFalse(
+                    try DesktopAccessibilityDriver.contains("Invented guidance line", in: hosting),
+                    "The library's own wording never reaches the page"
+                )
 
                 let input = try DesktopAccessibilityDriver.element("library-search-input", in: hosting)
                 let submit = try DesktopAccessibilityDriver.element("library-search-submit", in: hosting)

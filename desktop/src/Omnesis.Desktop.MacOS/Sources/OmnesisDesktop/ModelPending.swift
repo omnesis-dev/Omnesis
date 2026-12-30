@@ -34,16 +34,11 @@ struct DesktopModelPendingCard<Actions: View>: View {
 
     var body: some View {
         if let headline = pending.headline {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                DesktopStatusCard(kind: kind, title: problem?.title ?? headline, message: message, actions: actions)
-                    .accessibilityIdentifier("model-pending")
-                if let fraction = pending.fraction {
-                    ProgressView(value: fraction)
-                        .tint(pending.state == .paused ? DesktopTheme.warning : DesktopTheme.accent)
-                        .accessibilityLabel(headline)
-                        .accessibilityValue(pending.progress ?? "")
-                }
-            }
+            DesktopStatusCard(
+                kind: kind, title: problem?.title ?? headline, message: message,
+                progress: pending.fraction.map { DesktopStatusProgress(fraction: $0, text: pending.progress) }, actions: actions
+            )
+            .accessibilityIdentifier("model-pending")
         }
     }
 }

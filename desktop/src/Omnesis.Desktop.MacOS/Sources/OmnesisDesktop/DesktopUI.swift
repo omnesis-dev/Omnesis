@@ -47,7 +47,15 @@ extension DesktopPage where Accessory == EmptyView {
         scrolls: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.init(title: title, subtitle: subtitle, icon: icon, width: width, scrolls: scrolls, accessory: { EmptyView() }, content: content)
+        self.init(
+            title: title,
+            subtitle: subtitle,
+            icon: icon,
+            width: width,
+            scrolls: scrolls,
+            accessory: { EmptyView() },
+            content: content
+        )
     }
 }
 
@@ -143,7 +151,9 @@ struct DesktopStatusBadge: View {
         HStack(spacing: 5) {
             Image(systemName: kind.symbol).font(.system(size: compact ? 11 : 12, weight: .semibold))
                 .symbolEffect(.pulse, isActive: !reduceMotion && kind == .working)
-            Text(label).font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata.weight(.medium))
+            Text(label)
+                .font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata
+                    .weight(.medium))
                 .lineLimit(1)
         }
         .foregroundStyle(kind.color)
@@ -153,12 +163,14 @@ struct DesktopStatusBadge: View {
     }
 }
 
-/// A problem or state that needs the person: icon, plain title, at most one sentence, one action.
+/// A problem or state that needs the person: icon, plain title, at most one sentence, one action. Work whose extent is
+/// known has a bar under its words.
 struct DesktopStatusCard<Actions: View>: View {
     let kind: DesktopStatusKind
     let title: String
     var message: String?
     var icon: AnyView?
+    var progress: DesktopStatusProgress?
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
@@ -176,13 +188,27 @@ struct DesktopStatusCard<Actions: View>: View {
                     Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let progress {
+                    ProgressView(value: progress.fraction)
+                        .tint(kind == .attention ? DesktopTheme.warning : DesktopTheme.accent)
+                        .accessibilityLabel(title)
+                        .accessibilityValue(progress.text ?? "")
+                }
             }
-            Spacer(minLength: DesktopDesignTokens.Space.regular)
-            HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
+            .frame(maxWidth: progress == nil ? nil : .infinity, alignment: .leading)
+            if progress == nil {
+                Spacer(minLength: DesktopDesignTokens.Space.regular)
+                HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
+            } else {
+                // In no stack of their own: an empty one would still take a gap, and the bar would stop short of the card's margin.
+                actions()
+            }
         }
         .padding(DesktopDesignTokens.Space.regular)
-        .background(kind == .attention ? DesktopTheme.warningSurface : DesktopTheme.elevated,
-                    in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .background(
+            kind == .attention ? DesktopTheme.warningSurface : DesktopTheme.elevated,
+            in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
+        )
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(
             kind == .ready || kind == .off || kind == .paused ? DesktopTheme.border : kind.color.opacity(0.45)
         ))
@@ -190,9 +216,17 @@ struct DesktopStatusCard<Actions: View>: View {
     }
 }
 
+/// How far some work has got.
+struct DesktopStatusProgress: Equatable {
+    /// From 0 to 1.
+    let fraction: Double
+    /// The same in words, such as "310 of 1,240", where the card's title does not say it.
+    var text: String?
+}
+
 extension DesktopStatusCard where Actions == EmptyView {
-    init(kind: DesktopStatusKind, title: String, message: String? = nil, icon: AnyView? = nil) {
-        self.init(kind: kind, title: title, message: message, icon: icon, actions: { EmptyView() })
+    init(kind: DesktopStatusKind, title: String, message: String? = nil, icon: AnyView? = nil, progress: DesktopStatusProgress? = nil) {
+        self.init(kind: kind, title: title, message: message, icon: icon, progress: progress, actions: { EmptyView() })
     }
 }
 
@@ -282,8 +316,8 @@ private struct UniformTileTextKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private extension EnvironmentValues {
-    var uniformTileText: Bool {
+extension EnvironmentValues {
+    fileprivate var uniformTileText: Bool {
         get { self[UniformTileTextKey.self] }
         set { self[UniformTileTextKey.self] = newValue }
     }
@@ -345,7 +379,10 @@ struct DesktopIconTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
             .padding(DesktopDesignTokens.Space.medium)
-            .background(hovered ? DesktopTheme.hover : DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .background(
+                hovered ? DesktopTheme.hover : DesktopTheme.surface,
+                in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
+            )
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
                 .strokeBorder(selected ? DesktopTheme.success.opacity(0.5) : DesktopTheme.border))
             .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
@@ -416,7 +453,10 @@ struct DesktopListRow<Trailing: View>: View {
             }
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
-        .background(hovered && action != nil ? DesktopTheme.hover : Color.clear, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+        .background(
+            hovered && action != nil ? DesktopTheme.hover : Color.clear,
+            in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium)
+        )
         .contentShape(Rectangle())
         .onTapGesture { action?() }
         .onHover { hovered = $0 }
@@ -518,7 +558,8 @@ extension View {
         key: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
-    ) -> some View {
+    )
+        -> some View {
         modifier(DesktopPagePresenter(isPresented: isPresented, key: key, destination: content))
             .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
                 if wasShown, !isShown { onDismiss?() }
@@ -544,7 +585,8 @@ extension View {
         key: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> some View
-    ) -> some View {
+    )
+        -> some View {
         // A key path keeps the derived binding equal to itself from one update to the next, so the
         // stack does not see a new destination each time the presenting page is drawn again.
         desktopPage(isPresented: item.desktopPagePresented, key: key, onDismiss: onDismiss) {
@@ -564,7 +606,7 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
     @State private var requested = false
     @State private var appeared = false
 
-    @ViewBuilder func body(content: Content) -> some View {
+    func body(content: Content) -> some View {
         if let navigator {
             content.onChange(of: isPresented, initial: true) {
                 let appearing = !appeared
@@ -625,9 +667,9 @@ private struct DesktopItemPage<Item: Identifiable, Page: View>: View {
     }
 }
 
-private extension Optional {
+extension Optional {
     /// Whether a page is shown for this item; setting it to false closes the page.
-    var desktopPagePresented: Bool {
+    fileprivate var desktopPagePresented: Bool {
         get { self != nil }
         set { if !newValue { self = nil } }
     }

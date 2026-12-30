@@ -1,0 +1,6 @@
+{
+  "journeys": ["phone-sources/safari"],
+  "notNeeded": {
+    "ios": "Only the title of the tile on the Mac's Setup page is shorter, so that it fits one line like the tiles beside it."
+  }
+}

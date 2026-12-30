@@ -1,0 +1,9 @@
+{
+  "journeys": ["models", "sources/history"],
+  "notNeeded": {
+    "portal": "Only the place of the bar in the Mac app's own notice card changes. It shows the same progress, and each of the others draws it in its own component.",
+    "ios": "Only the place of the bar in the Mac app's own notice card changes. It shows the same progress, and each of the others draws it in its own component.",
+    "android": "Only the place of the bar in the Mac app's own notice card changes. It shows the same progress, and each of the others draws it in its own component.",
+    "linux-windows": "Only the place of the bar in the Mac app's own notice card changes. It shows the same progress, and each of the others draws it in its own component."
+  }
+}
