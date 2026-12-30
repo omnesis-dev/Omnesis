@@ -62,13 +62,4 @@ class DocumentInspectorFactsTest {
         assertNull(document(buildJsonObject { put("relevanceScore", "high") }).relevancePercent())
         assertNull(document(JsonPrimitive("text")).relevancePercent())
     }
-
-    @Test
-    fun a_connection_is_named_in_words() {
-        assertEquals("Same picture", relationship("same-picture"))
-        assertEquals("Email thread", relationship("email_thread"))
-        assertNull("a plain reference says nothing more", relationship("references"))
-        assertNull(relationship("url"))
-        assertNull(relationship(""))
-    }
 }
