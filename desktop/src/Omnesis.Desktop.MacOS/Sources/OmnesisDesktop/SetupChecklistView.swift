@@ -66,6 +66,7 @@ struct DesktopSetupChecklist: View {
                             selected: model?.configured == true && model?.available == true,
                             symbolTint: DesktopTheme.violet, action: openAISettings
                         )
+                        .accessibilityValue(modelDetail)
                         .accessibilityIdentifier("setup-models")
                     }
                     DesktopIconTile(
@@ -84,6 +85,7 @@ struct DesktopSetupChecklist: View {
                             return false
                         }(), symbolTint: DesktopTheme.rose
                     ) { store.destination = .assistants }
+                        .accessibilityValue(assistantDetail)
                         .accessibilityIdentifier("setup-link")
                     // Optional, like the phone and assistants: never part of "You're all set".
                     if store.api != nil, store.safariCapture.progress.available {

@@ -112,6 +112,13 @@ final class DesktopGalleryPage {
         }
     }
 
+    /// Waits until one control says a text, where another part of the window says it too.
+    func shows(_ text: String, in id: String) async throws {
+        try await wait("“\(text)” in \(id)") {
+            $0.contains { $0.accessibilityIdentifier() == id && ($0.accessibilityTextValue() ?? "").contains(text) }
+        }
+    }
+
     func shows(id: String) async throws {
         try await wait(id) { $0.contains { $0.accessibilityIdentifier() == id } }
     }
@@ -152,25 +159,34 @@ final class DesktopGalleryPage {
         try await settle()
     }
 
-    /// Chooses an entry of a button's menu, without opening it: an open menu holds the main thread.
+    /// Opens a button's menu and chooses an entry of it. An open menu holds the main thread, so the entry is chosen
+    /// from within the menu's own loop, and a menu without it closes again.
     func choose(_ title: String, from id: String) async throws {
-        func popUps(_ view: NSView) -> [NSPopUpButton] {
-            ((view as? NSPopUpButton).map { [$0] } ?? []) + view.subviews.flatMap(popUps)
-        }
         try await shows(id: id)
-        // The toolbar's menus are beside the content, in the window's frame.
-        let content = try XCTUnwrap(window.contentView)
-        let menus = popUps(content.superview ?? content).compactMap(\.menu)
-            + (window.toolbar?.items ?? []).compactMap { ($0 as? NSMenuToolbarItem)?.menu }
-        for menu in menus {
-            menu.delegate?.menuNeedsUpdate?(menu)
-            menu.update()
-            guard let index = menu.items.firstIndex(where: { $0.title == title }) else { continue }
-            menu.performActionForItem(at: index)
-            return try await settle()
+        let button = try XCTUnwrap(elements().first { $0.accessibilityIdentifier() == id })
+        let chosen = Locked<Bool?>(nil)
+        let offered = Locked<[String]>([])
+        let opening = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
+        ) { notification in
+            guard let menu = notification.object as? NSMenu else { return }
+            RunLoop.main.perform(inModes: [.eventTracking, .common]) {
+                MainActor.assumeIsolated {
+                    let index = menu.items.firstIndex { $0.title == title }
+                    offered.withLock { $0 = menu.items.map(\.title) }
+                    chosen.withLock { $0 = index != nil }
+                    menu.cancelTrackingWithoutAnimation()
+                    if let index { menu.performActionForItem(at: index) }
+                }
+            }
         }
-        let offered = menus.map { $0.items.map(\.title).joined(separator: ", ") }.joined(separator: "; ")
-        throw DesktopAccessibilityDriver.Failure("No menu offers “\(title)”, only: \(offered)")
+        defer { NotificationCenter.default.removeObserver(opening) }
+        _ = button.accessibilityPerformPress()
+        try await settle()
+        guard chosen.withLock({ $0 }) == true else {
+            let menu = chosen.withLock { $0 } == nil ? "no menu opened" : offered.withLock { $0.joined(separator: ", ") }
+            throw DesktopAccessibilityDriver.Failure("\(id) did not offer “\(title)”: \(menu)")
+        }
     }
 
     func type(_ text: String, into id: String) async throws {
@@ -328,6 +344,7 @@ final class DesktopGalleryPage {
         configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
+        configuration.includeChildWindows = false
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }
 

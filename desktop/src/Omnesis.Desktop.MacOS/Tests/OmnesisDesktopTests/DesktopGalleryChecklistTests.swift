@@ -175,7 +175,7 @@ final class DesktopGalleryChecklistStepsTests: XCTestCase {
             "GET /admin/models": .json(Library.models.replacingOccurrences(of: #""available":true"#, with: #""available":false"#)),
         ]) { page in
             try await page.shows("Your phone needs to reconnect")
-            try await page.shows("Your model needs you")
+            try await page.shows("Your model needs you", in: "setup-models")
             try await page.reveal("setup-iphone")
         }
         try await photograph("phone-offline", [
@@ -199,6 +199,7 @@ final class DesktopGalleryChecklistStepsTests: XCTestCase {
              "expiresAt":null,"lastUsedAt":\(now - 60000)}]}]}]}
         """
         try await photograph("steps-done", ["GET /admin/devices": Self.connected, "GET /admin/access": .json(access)]) { page in
+            try await page.shows("Connected", in: "setup-link")
             try await page.reveal("setup-link")
         }
     }
