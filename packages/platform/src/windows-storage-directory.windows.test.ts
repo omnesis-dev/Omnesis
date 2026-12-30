@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
@@ -131,17 +131,18 @@ async function driveLifecycle(run: string): Promise<void> {
     ]);
     const tDetach = performance.now();
     let attempts = 0;
-    let freed = false;
-    while (performance.now() - tDetach < 60_000) {
-      attempts++;
-      try {
-        rmSync(folder, { recursive: true });
-        freed = true;
-        break;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-    }
+    const freed = await vi
+      .waitFor(
+        () => {
+          attempts++;
+          rmSync(folder, { recursive: true });
+        },
+        { timeout: 60_000, interval: 250 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     const tEnd = performance.now();
     console.error(
       `[vhd-timing] ${run} summary: setup=${Math.round(tSetup - t0)} body=${Math.round(tBody - tSetup)} ` +
