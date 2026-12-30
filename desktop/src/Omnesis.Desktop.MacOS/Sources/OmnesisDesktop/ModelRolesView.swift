@@ -231,10 +231,12 @@ struct DesktopModelCapabilityPage: View {
             let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
             let native = model.overview?.inference.assignments[role]?.nativeRuntime != nil
             let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
+            let starting = model.starting(role)
             DesktopStatusCard(
-                kind: display.available ? .ready : .attention,
-                title: display.available ? "Using \(name) · \(provider)" : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
-                message: display.available ? choice ?? location : [
+                kind: display.available ? .ready : starting ? .working : .attention,
+                title: display.available ? "Using \(name) · \(provider)" : starting ? "Starting \(name) · \(provider)"
+                    : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
+                message: display.available || starting ? choice ?? location : [
                     choice,
                     native ? "Choose another model below, or set \(name) up on your library’s computer."
                         : "Choose another model below, or reconnect \(provider).",
@@ -361,7 +363,9 @@ struct DesktopModelCapabilityPage: View {
             if assigned?.kind == "anthropic" { return choice.backend == "anthropic" && usesModel(named: choice.model, display) }
             if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
-            if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
+            if let assigned, ["codex", "claude-code"].contains(assigned.kind) {
+                return value == assigned.kind + "/" + (assigned.model ?? display.modelName)
+            }
             return value == display.providerId + "/" + display.modelName
         case .activate(let id, _):
             return model.overview?.inference.assignments[role]?.model == id || usesModel(named: choice.model, display)

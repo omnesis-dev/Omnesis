@@ -73,7 +73,7 @@ struct DesktopAIServerPage: View {
         guard name.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]*$", options: .regularExpression) != nil else {
             return "Use letters, numbers, dots and dashes in the name."
         }
-        if overview?.inference.backends[name] != nil || ["local", "codex", "anthropic"].contains(name) {
+        if overview?.inference.backends[name] != nil || ["local", "codex", "claude-code", "anthropic"].contains(name) {
             return "Another service already uses this name."
         }
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false else {

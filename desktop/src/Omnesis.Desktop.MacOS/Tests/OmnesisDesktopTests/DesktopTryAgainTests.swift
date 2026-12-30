@@ -45,11 +45,12 @@ final class DesktopTryAgainTests: XCTestCase {
     }
 
     func testATimelineThatWasNotBuiltIsBuiltAgainAndLeadsToItsDocuments() async throws {
-        try await open("timeline-tried-again", [
-            document: found, trail: unavailable, "GET /documents/doc-4": DesktopGalleryDocumentTests.document(
+        let answers = DesktopGalleryDocumentTests.connected.merging([
+            trail: unavailable, "GET /documents/doc-4": DesktopGalleryDocumentTests.document(
                 "doc-4", source: "notes:local", title: "Planning meeting notes", content: "David Lin asked for the figures.", type: "note"
             ),
-        ]) { page, library in
+        ]) { $1 }
+        try await open("timeline-tried-again", answers) { page, library in
             try await page.press(titled: "Timeline")
             try await page.shows("timeline could not be built")
             library.answer(trail, DesktopGalleryDocumentTests.trail)

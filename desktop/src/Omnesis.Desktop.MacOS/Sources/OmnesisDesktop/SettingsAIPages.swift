@@ -342,6 +342,10 @@ struct DesktopAIMoreServicesPage: View {
         let all = featured + DesktopAIProviderCatalog.more(
             overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
         )
+        + [DesktopAIProvider(
+            kind: .server(preset: nil), name: "Another server",
+            detail: "Any server that speaks the OpenAI format, such as one you run yourself", brandId: "", symbol: "server.rack"
+        )]
         let words = query.trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(words) }
     }

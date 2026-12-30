@@ -136,6 +136,7 @@ struct DesktopModelsView: View {
         if let readiness = model.readiness {
             switch readiness.state {
             case .ready: EmptyView()
+            case .unavailable where model.starting("agent"): EmptyView()
             case .unavailable:
                 DesktopStatusCard(
                     kind: .attention,
@@ -201,7 +202,7 @@ struct DesktopModelsView: View {
             DesktopRowList(items: DesktopAIRolePresentation.visible(overview)) { capability in
                 DesktopAICapabilityRow(
                     capability: capability, overview: overview, setup: model.setupLine(for: capability.role),
-                    progress: progress(capability.role), failing: failing(capability.role)
+                    progress: progress(capability.role), failing: failing(capability.role), starting: model.starting(capability.role)
                 ) {
                     route = .capability(capability.role)
                 }
@@ -248,6 +249,7 @@ struct DesktopAIProviderPage: View {
     var body: some View {
         switch provider.kind {
         case .chatGPT: DesktopChatGPTSignInPage(model: model)
+        case .claudeCode: DesktopClaudeCodePage(model: model)
         case .credential(let fileKey): DesktopAIKeyPage(provider: provider, target: .credential(fileKey), model: model)
         case .preset(let id): DesktopAIKeyPage(provider: provider, target: .preset(id), model: model)
         case .local: DesktopAILocalModelsPage(model: model, title: provider.name)
@@ -286,6 +288,8 @@ struct DesktopAICapabilityRow: View {
     var progress: String?
     /// The work itself is not getting done, though its model is listed as available.
     var failing = false
+    /// The model was just chosen and is still loading.
+    var starting = false
     let action: () -> Void
 
     private var assigned: ModelDisplay? {
@@ -302,6 +306,7 @@ struct DesktopAICapabilityRow: View {
 
     private var status: (DesktopStatusKind, String)? {
         if capability.unresolvedModelReason(in: overview) != nil { return (.attention, "Unavailable") }
+        if starting { return (.working, "Starting") }
         if let assigned { return assigned.available && !failing ? nil : (.attention, "Not responding") }
         return setup?.setup.settingUp == true ? (.working, "Setting up") : nil
     }

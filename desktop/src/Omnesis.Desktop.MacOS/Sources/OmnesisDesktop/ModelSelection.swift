@@ -240,6 +240,7 @@ enum DesktopModelSelection {
                 ))
             }
         }
+        choices += claudeCodeChoices(for: role, overview: overview)
         var seen = Set<String>()
         return choices.filter { seen.insert($0.id).inserted }
     }
@@ -343,6 +344,8 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
     enum Kind: Hashable {
         /// Sign in with a ChatGPT plan.
         case chatGPT
+        /// Claude Code on the library's computer, under the sign-in its owner made there.
+        case claudeCode
         /// A provider whose key Omnesis keeps in its credential store, with catalog models.
         case credential(fileKey: String)
         /// An OpenAI-compatible provider preset, connected as a backend with a key.
@@ -370,6 +373,7 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
     var id: String {
         switch kind {
         case .chatGPT: "chatgpt"
+        case .claudeCode: "claude-code"
         case .credential(let key): "credential-" + key
         case .preset(let id): "preset-" + id
         case .local: "local"
@@ -401,6 +405,13 @@ enum DesktopAIProviderCatalog {
             tiles.append(.init(
                 kind: .chatGPT, name: "ChatGPT", detail: "Sign in with your plan", brandId: "openai",
                 symbol: "bubble.left.fill", connected: codex.loggedIn
+            ))
+        }
+        // The app's own library never runs Claude Code; one kept on another computer can.
+        if let claudeCode = overview.inference.claudeCode, !libraryOnThisMac {
+            tiles.append(.init(
+                kind: .claudeCode, name: "Claude Code", detail: "Use your Claude plan", brandId: "claude-code",
+                symbol: "asterisk", connected: claudeCode.loggedIn == true
             ))
         }
         if let claude = claudeCredential(credentials), !claudeModels(overview).isEmpty {
@@ -487,6 +498,8 @@ enum DesktopAIProviderCatalog {
             switch provider.kind {
             case .chatGPT:
                 return DesktopModelSelection.chatGPTRoles.contains(role)
+            case .claudeCode:
+                return role == "agent"
             case .credential:
                 guard let catalogRole else { return false }
                 return overview.catalog.contains { $0.kind == "anthropic-api" && $0.roles.contains(catalogRole) }
@@ -520,6 +533,7 @@ enum DesktopAIProviderCatalog {
     static func groupName(for provider: DesktopAIProvider, overview: ModelsOverview) -> String {
         switch provider.kind {
         case .chatGPT: "ChatGPT"
+        case .claudeCode: "Claude Code"
         case .credential: "Claude"
         case .preset(let id): plainProviderName(overview.presets.first { $0.id == id }?.name ?? id)
         case .local: "Private model"
