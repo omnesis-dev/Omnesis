@@ -875,6 +875,7 @@ export class Gallery {
             }),
           },
           ui.remark({
+            name: "gallery-remark",
             text: "Says when to arrive: https://example.com",
             spans: [
               { text: "Says when to arrive: " },

@@ -60,7 +60,7 @@ internal sealed class TextRowView : GtkView<TextRowProps>
     }
 
 #if AUTOMATION
-    protected override Gtk.Widget Aim => Field.Input;
+    protected override Gtk.Widget Aim => Field.Aim;
 #endif
 
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
@@ -121,6 +121,9 @@ internal abstract class TextField
 
     /// <summary>The part with the text, which has the keyboard focus.</summary>
     public abstract Gtk.Widget Input { get; }
+
+    /// <summary>What a pointer finds where the text is.</summary>
+    public virtual Gtk.Widget Aim => Input;
 
     /// <summary>Help, or what is wrong with the text.</summary>
     public Gtk.Label Note { get; } = Gtk.Label.New(null);
@@ -280,6 +283,7 @@ internal sealed class DateField : LineField
 internal sealed class ParagraphField : TextField
 {
     private readonly Gtk.Widget frame;
+    private readonly Gtk.Overlay overlay = Gtk.Overlay.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.TextView view = Gtk.TextView.New();
@@ -303,7 +307,6 @@ internal sealed class ParagraphField : TextField
         placeholder.AddCssClass("dim-label");
         placeholder.SetWrap(true);
 
-        Gtk.Overlay overlay = Gtk.Overlay.New();
         frame = TextLayout.Scroll(view, minimumHeight: whole ? 320 : 72, maximumHeight: whole ? 560 : 260);
         overlay.SetChild(frame);
         overlay.AddOverlay(placeholder);
@@ -347,6 +350,8 @@ internal sealed class ParagraphField : TextField
     public override Gtk.Widget Frame => frame;
 
     public override Gtk.Widget Input => view;
+
+    public override Gtk.Widget Aim => overlay;
 
     public override string Text
     {

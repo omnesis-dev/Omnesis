@@ -317,20 +317,23 @@ export class SettingsEditor extends Model {
     });
     if (!draft && (!own || field.required)) return [node];
     return [
-      node,
       ui.stack(
-        { key: `${name}-back`, direction: "horizontal", justify: "end" },
-        ui.button({
-          name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
-          title: draft ? "Undo" : "Use Inherited Value",
-          tooltip: draft
-            ? `Undo the change to “${field.label}”`
-            : `Use the inherited value for “${field.label}”`,
-          style: "link",
-          disabled: this.#saving,
-          onActivate: () =>
-            this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
-        }),
+        { key: `${name}-own`, gap: "none" },
+        node,
+        ui.stack(
+          { direction: "horizontal" },
+          ui.button({
+            name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
+            title: draft ? "Undo" : "Use Inherited Value",
+            tooltip: draft
+              ? `Undo the change to “${field.label}”`
+              : `Use the inherited value for “${field.label}”`,
+            style: "link",
+            disabled: this.#saving,
+            onActivate: () =>
+              this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
+          }),
+        ),
       ),
     ];
   }
