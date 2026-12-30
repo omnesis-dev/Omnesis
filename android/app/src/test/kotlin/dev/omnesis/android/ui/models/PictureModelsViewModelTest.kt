@@ -182,7 +182,7 @@ class PictureModelsViewModelTest {
     }
 
     private fun search(state: String, images: Int) =
-        """{"state":"$state","sources":[{"sourceId":"photos:phone","images":$images,"bytes":9000}],"olderPictures":[]}"""
+        """{"state":"$state","sources":[{"sourceId":"photos:phone","images":$images,"bytes":9000}],"olderPictures":[],"deletesCopies":true}"""
 
     @Test fun copies_say_which_sources_a_device_sends() = runBlocking {
         answers["GET /admin/image-search"] = search("ready", 4)

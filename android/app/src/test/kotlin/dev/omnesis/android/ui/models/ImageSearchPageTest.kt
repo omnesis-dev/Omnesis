@@ -8,6 +8,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -125,7 +128,7 @@ class ImageSearchPageTest {
 
         compose.onNodeWithTag("models.pictureCopies.delete.photos:phone").performScrollTo().performClick()
         compose.onNodeWithText("New copies are controlled on the device that sends them", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Delete copies").performClick()
+        compose.onNode(hasText("Delete copies") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertEquals(listOf("delete photos:phone"), done)
     }

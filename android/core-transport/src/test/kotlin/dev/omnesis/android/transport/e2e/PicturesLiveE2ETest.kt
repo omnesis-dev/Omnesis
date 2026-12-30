@@ -13,8 +13,8 @@ import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.cancelContentPass
 import dev.omnesis.android.transport.client.describeImagesWith
 import dev.omnesis.android.transport.client.imageCaptions
+import dev.omnesis.android.transport.client.imageSearch
 import dev.omnesis.android.transport.client.modelPending
-import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.retryFailedDescriptions
