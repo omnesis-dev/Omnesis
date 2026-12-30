@@ -1319,19 +1319,23 @@ confers permission to cite a source.
 - Up to three entries per horizon share 1,350 UTF-16 code units including
   headings, instructions and references. Whole entries compete by urgency,
   time, distinctive terms in the question and overlap with other entries.
-  A precise reference number can beat generic word overlap. On a crowded
-  day a strong match reduces the space spent on incidental details. Two
+  A precise reference number can beat generic word overlap, including
+  when sorting a pool of up to 48 claims on a page found by a matching
+  cue. At most eight reach the usual support checks. On a crowded day
+  a strong match reduces the space spent on incidental details. Two
   optional timing lines explain overlaps or equal clock labels across a
   clock change, using whole-minute scheduled intervals displayed together.
   The result is selective. A missing event does not prove availability.
   Page and source handles lead to the normal read and citation checks.
 
-For a repeated booking, naming its full title beside a single weekday,
-ISO date or relative day such as tomorrow can bring that occurrence forward.
+Naming a booking's full title beside a single weekday, ISO date or relative
+day such as tomorrow can bring that occurrence forward. A single distinctive
+term of at least five characters can qualify when it is the entire title.
 The date must fall within the owner's local week. Other days stay as links,
-even if the requested occurrence is missing. A weekday already past in the
-current week, a comparison or multiple dates leave the ordinary ranking
-in place. The date alone cannot qualify an original for opening.
+even if only one appointment remains and it is on a different day.
+A weekday already past in the current week, a comparison or multiple dates
+leave the ordinary ranking in place. The date alone cannot qualify an
+original for opening.
 
 When an older observation helps explain a current item, one **Earlier**
 row can use an otherwise empty slot. It keeps its original local date

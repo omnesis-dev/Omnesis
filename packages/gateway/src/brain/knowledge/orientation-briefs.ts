@@ -187,20 +187,19 @@ export function renderOrientationBriefs(
   const ranked = rows.filter((r) => r.entry.kind !== "fact");
 
   // A distant occurrence can lose every slot to nearer repetitions.
-  // Give its date weight only within an explicitly named series. Other
+  // Check even a single named event. Its siblings may be gone. Other
   // days can still appear as links without using the three original reads.
   const named =
     query.size < 2
       ? []
-      : ranked.filter((row) => bookingSource(row.entry) && namesBooking(query, row.surface));
-  const requested = named.length > 1 && !comparesOptions(w.query.slice(0, 1024)) && bookingDay(w);
+      : ranked.filter((row) => bookingSource(row.entry) && namesBooking(query, row.surface, true));
+  const requested = named.length > 0 && !comparesOptions(w.query.slice(0, 1024)) && bookingDay(w);
   const preferred = new Set<(typeof rows)[number]>();
   const deferred = new Set<(typeof rows)[number]>();
   if (requested) {
     const series = named.filter((r) => requested.matches(r.entry.text));
     const onDay = series.filter((r) => localDay(r.entry.at, w.timeZone) === requested.day);
     if (
-      series.length > 1 &&
       onDay.length < series.length &&
       new Set(series.map((r) => r.entry.text.toLowerCase())).size === 1 &&
       series.every(

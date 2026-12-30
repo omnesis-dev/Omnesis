@@ -406,6 +406,61 @@ it("can follow a fresh supporting record beyond both the page and claim windows 
   expect(read()).toEqual([]);
 });
 
+it("keeps an exact reference ahead of ordinary matches on a crowded page", () => {
+  const id = "workshop";
+  const current = "Pickup ZX-421.";
+  const claims = [
+    ...Array.from({ length: 9 }, (_, n) => ({
+      key: "a" + n,
+      text: "Previous kiln workshop booking ZX-" + (510 + n) + ".",
+    })),
+    { key: "pickup", text: current },
+  ];
+  for (const { key, text } of claims)
+    original(key, key === "pickup" ? earlier : "2026-01-02T10:00:00Z", text);
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      id,
+      kind: "wiki",
+      title: "Kiln workshop",
+      expectedRevision: 0,
+      markdown: claims
+        .map(({ key, text }) => `<claim id="${key}" refs="source:${key}">${text}</claim>`)
+        .join("\n"),
+      inputVersions: Object.fromEntries(claims.map(({ key }) => ["source:" + key, "body"])),
+    },
+    now - 1,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  // Move the support beyond the bounded date window and the page beyond
+  // recent edits. Only a live cue can now bring this observation back.
+  buryPage();
+  for (let n = 0; n < 41; n++) original("prior" + n, "2026-07-08T14:20:17Z");
+  const lookup = (excludedSources: string[] = []) =>
+    db.transaction(() =>
+      wikiCandidates(
+        db,
+        {
+          ...window,
+          query: "When is the kiln workshop ZX421?",
+          excludedSources,
+        },
+        () => {},
+      ).filter((c) => c.kind === "update"),
+    )();
+  expect(lookup()).toEqual([]);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(lookup()).toMatchObject([{ text: current, refs: ["wiki:workshop", "source:pickup"] }]);
+  expect(lookup(["fixture:pickup"])).toEqual([]);
+  db.prepare("UPDATE documents SET content_hash='v2' WHERE id='pickup'").run();
+  expect(lookup()).toEqual([]);
+});
+
 it("uses a distinctive query to reach a current page missed by both chronological windows", () => {
   const phrase = "The ceramic turntable now uses a graphite bearing.";
   original("parts", earlier, phrase);

@@ -482,8 +482,11 @@ const weak = new Set(
 
 // A broad request about today's schedule should not cause more reads
 // just because several similarly labelled calendars are connected.
-export function namesBooking(query: Set<string>, title: Set<string>) {
-  return [...title].filter((t) => query.has(t) && !relative.test(t) && !weak.has(t)).length >= 2;
+export function namesBooking(query: Set<string>, title: Set<string>, withDay = false) {
+  const cues = [...title].filter((t) => query.has(t) && !relative.test(t) && !weak.has(t));
+  // For date selection the caller also checks the complete adjacent title.
+  // Keep the stronger threshold for opening multiple copies or comparing them.
+  return cues.length >= 2 || (withDay && title.size === 1 && (cues[0]?.length ?? 0) >= 5);
 }
 
 // With an explicit comparison, both sources can be needed even if one

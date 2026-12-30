@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isBrainExcludedSource } from "../source-exclusion.js";
+import { isRoutingReference } from "./routing-terms.js";
 import { common, descriptiveConnection, words } from "./orientation-openings.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { orientationPages } from "./orientation-pages.js";
@@ -44,7 +45,13 @@ export function wikiCandidates(
     eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
   );
   const terms = words(w.query.slice(0, 1024));
-  const matches = (row: Claim) => common(terms, words(row.text));
+  const references = new Set([...terms].filter(isRoutingReference));
+  const matches = (row: Claim) => {
+    const tokens = words(row.text);
+    // A shared identifier outranks any number of ordinary matches.
+    // This only orders the small pool before the usual support checks.
+    return common(terms, tokens) + terms.size * common(references, tokens);
+  };
   function shortlist({ id, cued, hints }: (typeof pages)[number]) {
     const params = [id, id, w.now, w.now] as const;
     const likely = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];

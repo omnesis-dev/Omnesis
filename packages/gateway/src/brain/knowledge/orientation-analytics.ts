@@ -83,12 +83,13 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
     const { at, until, item, text } = row;
     const terms = query.size ? words(text) : undefined;
     const identifiers = terms ? common(references, terms) : 0;
-    if (terms && (identifiers || namesBooking(query, terms))) {
+    const specificDay =
+      !!requested && requested.matches(text) && localDay(at, w.timeZone) === requested.day;
+    if (terms && (identifiers || namesBooking(query, terms, specificDay))) {
       const key = bookingKey(row);
       const group = named.get(key) ?? {
         identifiers,
-        specificDay:
-          !!requested && requested.matches(text) && localDay(at, w.timeZone) === requested.day,
+        specificDay,
         items: [],
       };
       group.items.push(item);

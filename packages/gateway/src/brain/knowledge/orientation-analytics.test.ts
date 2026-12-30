@@ -435,16 +435,19 @@ it("keeps a meeting under way while the doorway fills with shorter appointments"
   );
   expect(keys.map((row) => row.externalId)).toContain("open-studio");
 });
-it.each(["Badge repairs", "Badge    repairs"])(
+it.each(["Badge repairs", "Badge    repairs", "Weaving"])(
   "reaches a named date among several days of appointments with the same title (%s)",
   async (label) => {
     const now = Date.parse("2026-03-04T14:00:00Z");
+    const booking = label.replace(/\s+/g, " ");
     const meetings = Array.from({ length: 36 }, (_, i) =>
       projection({
         id: "repair-" + i,
         documentExternalId: "repair-" + i,
-        label: "Badge repairs",
-        ...canonicalizeInterval({ start: new Date(now + i * 600000).toISOString() }),
+        label: i === 35 ? "Open studio" : booking,
+        ...canonicalizeInterval({
+          start: i === 35 ? "2026-03-06T12:00:00Z" : new Date(now + i * 600000).toISOString(),
+        }),
       }),
     );
     const friday = projection({
@@ -459,7 +462,7 @@ it.each(["Badge repairs", "Badge    repairs"])(
       .mockResolvedValueOnce([...meetings.slice(24), friday]);
     const keys = await readAnalyticsSchedule(
       { queryTemporalProjections },
-      { ...request, now, query: "What time is Badge repairs on Friday?" },
+      { ...request, now, query: `What time is ${booking} on Friday?` },
       new AbortController().signal,
     );
     expect(keys.map((row) => row.externalId)).toContain("friday");

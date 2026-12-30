@@ -226,6 +226,37 @@ describe("a named occurrence of a recurring booking", () => {
     // In UTC none of the four appointments is on Friday.
     expect(show(question, rows, "UTC").proposals).toEqual([]);
   });
+  it("keeps a lone mismatch as a link, even when a wiki update cites that booking", () => {
+    const tuesday = series[0]!;
+    const duplicate = event({
+      at: monday,
+      kind: "update",
+      text: "Details for ceramics induction",
+      refs: ["wiki:notice", "source:kiln27"],
+    });
+    for (const query of ["Ceramics induction on Friday", "Ceramics induction on 2026-10-30"]) {
+      const only = show(query, [tuesday]);
+      expect(only.briefs.week[0]?.refs).toEqual(["source:kiln27"]);
+      expect(only.proposals).toEqual([]);
+      expect(ids(query, [duplicate, tuesday])).toEqual([]);
+      expect(ids(query, [series[3]!])).toEqual(["kiln30"]);
+    }
+    expect(ids("Ceramics induction tomorrow", [tuesday])).toEqual(["kiln27"]);
+    expect(ids("Ceramics induction", [tuesday])).toEqual(["kiln27"]);
+  });
+  it("uses an exact one-word title with a day, even after every sibling disappears", () => {
+    const rows = series.map((r) => ({ ...r, text: "Weaving" }));
+    expect(ids("Where is weaving on Friday?", rows)).toEqual(["kiln30"]);
+    expect(ids("Weaving on Friday", rows.slice(0, 1))).toEqual([]);
+    expect(ids("Weaving on Friday", rows.slice(-1))).toEqual(["kiln30"]);
+    expect(ids("Weaving next Friday", rows)).toEqual(ids("Weaving", rows));
+    expect(
+      ids(
+        "Where is weaving on Friday?",
+        rows.map((r) => ({ ...r, text: "Weaving practice" })),
+      ),
+    ).toEqual(["kiln27", "kiln28", "kiln29"]);
+  });
   it("keeps other days as leads when the named occurrence is missing", () => {
     for (const query of ["Ceramics induction on Saturday", "Ceramics induction on 2026-10-31"]) {
       const result = show(query);
