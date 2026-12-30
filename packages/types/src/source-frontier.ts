@@ -15,6 +15,12 @@
 export interface SourceFrontierSupport {
   /** The source can establish that nothing the service knew is missing. */
   vouches: boolean;
+  /**
+   * How long the service itself ordinarily takes to have something new to read,
+   * when that is longer than the sync interval. A source is called stopped only
+   * after missing several of its ordinary delays.
+   */
+  normalDelayMs?: number;
 }
 
 /** One device's report about one source. Every instant is on that device's clock. */

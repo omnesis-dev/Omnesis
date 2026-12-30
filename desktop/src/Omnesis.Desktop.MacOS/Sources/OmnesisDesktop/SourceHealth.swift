@@ -65,7 +65,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceId, deviceId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName
+        case sourceId, deviceId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName, currency
     }
 
     /// While this device collects: what it said before that, which this attempt has yet to prove or end.
@@ -97,6 +97,12 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         let title: String
         let detail: String?
         let steps: [String]?
+        /// The answers the notice asks its owner for.
+        var actions: DesktopNoticeActions?
+        var decisions: [DesktopWaitingDecision] {
+            actions?.decisions ?? []
+        }
+
         var id: String {
             kind + ":" + title
         }
@@ -131,6 +137,13 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     let remediation: Remediation?
     /// The provider's noun for one item, as the collecting device reported it.
     let unitName: String?
+    /// Through when the source is known to be complete; older gateways do not say.
+    let currency: DesktopSourceCurrency?
+    /// The source has stopped moving, so its last completed sync does not mean that it is current.
+    var isBehind: Bool {
+        currency?.stopped == true && ["synced", "completed", "idle"].contains(state)
+    }
+
     var needsAccessRecovery: Bool {
         ["permission-degraded", "background-access-missing"].contains(state) ||
             remediation?.access?.status == "denied" ||
@@ -239,7 +252,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
                 }
                 return Notice(
                     kind: notice.kind, severity: notice.severity, title: Self.safeText(notice.title),
-                    detail: notice.detail.map(Self.safeText), steps: notice.steps.map(Self.ownerSteps)
+                    detail: notice.detail.map(Self.safeText), steps: notice.steps.map(Self.ownerSteps),
+                    actions: notice.actions
                 )
             }
         }
@@ -254,6 +268,11 @@ struct DesktopSourceHealth: Decodable, Identifiable {
             return [Notice(kind: "error", severity: "error", title: "Collection needs attention", detail: errorMessage, steps: nil)]
         }
         return []
+    }
+
+    /// The notices that only inform. One that asks for an answer is shown with its device's dates.
+    var collectionNotes: [Notice] {
+        displayNotices.filter(\.decisions.isEmpty)
     }
 
     private static let retryNotice = Notice(

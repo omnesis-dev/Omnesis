@@ -530,6 +530,44 @@ export default defineSource({
           boundary, <code>snapshot</code> for a completed consistent listing, or
           <code>best-effort-scan</code> for a completed listing that may race concurrent changes.
         </p>
+        <p id="how-current">
+          Separately, the collector reports
+          <a href="operating#how-current">how current the source is</a>, dated from when the read
+          <em>began</em>. Most sources declare nothing and get the weaker date, “last looked”. The
+          <code>frontier</code> field on a sync page adds what only the source knows:
+        </p>
+        <ul>
+          <li>
+            <code>upstreamRead: false</code> when the sync answered from what it already held and
+            asked the service nothing. No date moves.
+          </li>
+          <li>
+            <code>vouchedThrough</code> on the final page when everything the service knew by that
+            instant is in this cycle's pages: <code>"read-start"</code> for a change feed followed
+            to its end, or an instant the service stated itself. It takes effect only when the
+            definition declares <code>frontier: { vouches: true }</code>.
+          </li>
+          <li>
+            <code>gaps</code>, naming what the read could not reach, such as a folder or a calendar.
+            A run with a gap never vouches. Something the source never covers, such as a file over
+            its size limit, is not a gap: one that cannot close would hold watches for ever.
+          </li>
+          <li>
+            <code>cycleStartedAt</code> when a cycle can span several runs. The cursor keeps the
+            start and the gaps, because a run that resumes did not look again at what an earlier one
+            had passed; <code>openReadCycle</code> and <code>readCycleFrontier</code> do both.
+          </li>
+        </ul>
+        <p>
+          Declare <code>vouches</code> only when the service's own protocol proves completeness. A
+          search, a sliding time window, a list ordered by a date the service can backfill, a queue
+          of live messages, or a local copy another app maintains does not, however reliable it is
+          in practice: watches and answers treat the claim as proof that something did not happen. A
+          source that reads several folders or calendars one after another vouches only through the
+          start of its previous cycle, since an item moved between two of them can be missed by both
+          reads and is found by the next. A service that itself publishes late declares
+          <code>normalDelayMs</code>, so that an ordinary wait is not reported as a stopped source.
+        </p>
 
         <h3 id="local-sources">Local sources</h3>
         <p>

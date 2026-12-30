@@ -367,6 +367,26 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           recover. It survives gateway restarts and clears only when the affected collector confirms
           recovery.
         </p>
+        <p id="how-current">
+          A successful sync does not by itself mean that nothing is missing, so Omnesis keeps two
+          dates for every source on every device that reads it. <strong>Last looked</strong> is when
+          the last finished read of the service <em>began</em>; anything newer had not been seen.
+          <strong>Everything through</strong> is stronger: everything the service knew by then is in
+          Omnesis. Only a source whose service hands over a complete list of changes can say that. A
+          source that searches a service, or reads what another app keeps on the device, can only
+          say that it looked. When a read could not reach a folder or an account, the source keeps
+          its earlier <em>Everything through</em> date and names what was missed. A phone and a
+          browser also say how much they hold and have not sent yet.
+        </p>
+        <p>
+          The dates are on the source's page in the portal and the apps, and under each device in
+          <code>omnesis sources show</code>. A source that has not been fully read for three times
+          its ordinary delay, and at least a day, is marked as possibly behind, with the watches it
+          holds up; <code>omnesis doctor</code> names it too. The agent, and an agent you connected
+          with direct access, see the same dates, so an answer about something that is
+          <em>not</em> there says how far each source had been read. A collector or app from before
+          these dates existed keeps working as it did and shows none.
+        </p>
         <p>
           When the gateway does not have the memory to keep its semantic search index, the output
           adds a <strong>Semantic Search Degraded</strong> block with the reason; see

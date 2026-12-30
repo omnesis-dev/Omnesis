@@ -133,9 +133,9 @@ export const ko: Record<GatewayI18nKey, string> = {
   "push.sourcePerm.body": "{deviceName}의 {sourceName} — {label}: {impact} {remediation}",
   "push.sourceStopped.title": "소스에서 데이터가 오지 않습니다",
   "push.sourceStopped.body":
-    "{deviceName}의 {sources}에서 평소보다 오랫동안 데이터가 오지 않았습니다. 최근 데이터가 빠져 있을 수 있습니다.",
+    "{deviceName}의 {sources}을(를) 평소보다 오랫동안 모두 확인하지 못했습니다. 최근 데이터가 빠져 있을 수 있습니다.",
   "push.sourceStopped.holdingBody":
-    "{deviceName}의 {sources}에서 평소보다 오랫동안 데이터가 오지 않았습니다. 대기 중: {watches}.",
+    "{deviceName}의 {sources}을(를) 평소보다 오랫동안 모두 확인하지 못했습니다. 대기 중: {watches}.",
   "push.quietDevice.title": "{deviceName}을(를) 아직 사용하시나요?",
   "push.quietDevice.body":
     "2주 동안 아무것도 보내지 않았으며 Omnesis가 계속 기다리고 있습니다. 해당 기기에서 Omnesis를 열어 동기화하거나 소스에서 대기를 중단하세요.",

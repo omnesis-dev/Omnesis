@@ -137,9 +137,9 @@ export const ja: Record<GatewayI18nKey, string> = {
   "push.sourcePerm.body": "{deviceName}の{sourceName} — {label}: {impact} {remediation}",
   "push.sourceStopped.title": "ソースからの受信が止まっています",
   "push.sourceStopped.body":
-    "{deviceName}の{sources}から、通常より長い間データが届いていません。新しいデータが欠けている可能性があります。",
+    "{deviceName}の{sources}を、通常より長い間すべて確認できていません。新しいデータが欠けている可能性があります。",
   "push.sourceStopped.holdingBody":
-    "{deviceName}の{sources}から、通常より長い間データが届いていません。待機中: {watches}。",
+    "{deviceName}の{sources}を、通常より長い間すべて確認できていません。待機中: {watches}。",
   "push.quietDevice.title": "{deviceName}はまだ使っていますか？",
   "push.quietDevice.body":
     "2週間データが送られておらず、Omnesisはまだ待っています。その端末でOmnesisを開いて同期するか、「ソース」で待機をやめてください。",

@@ -150,6 +150,8 @@ export interface CycleCounts {
   unreadable: number;
   readableMessages?: number;
   blankMessages?: number;
+  /** The first few servers and channels the cycle could not read, by name. */
+  unreadNames?: string[];
 }
 
 export interface DiscordCursor extends SyncCursor {
@@ -192,6 +194,7 @@ export function isDiscordCursor(v: unknown): v is DiscordCursor {
     if (typeof cy?.readable !== "number" || typeof cy.unreadable !== "number") return false;
     if (cy.readableMessages !== undefined && typeof cy.readableMessages !== "number") return false;
     if (cy.blankMessages !== undefined && typeof cy.blankMessages !== "number") return false;
+    if (cy.unreadNames !== undefined && !Array.isArray(cy.unreadNames)) return false;
   }
   return true;
 }

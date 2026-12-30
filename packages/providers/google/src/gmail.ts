@@ -47,6 +47,7 @@ import {
   applyDataCutoff,
   decodeBoundedBase64,
   readAttachmentWithPicture,
+  readCycleFrontier,
   canReadContent,
 } from "@omnesis/source-sdk";
 import {
@@ -649,6 +650,17 @@ export class GmailSource {
             },
           })
         : await this.incrementalSync(state);
+      // The page that ends the walk of the whole mailbox read its messages over
+      // many requests, some before the history anchor; the next sync's history
+      // is what says nothing since is missing.
+      // It is dated from the walk's start, which its end leaves as the watermark.
+      if (bootstrapping) {
+        const { lastSyncAt } = result.cursor as GmailSyncCursor;
+        result.frontier = result.hasMore
+          ? undefined
+          : readCycleFrontier(lastSyncAt ? { startedAt: lastSyncAt } : undefined);
+      }
+      const mailUnfinished = result.hasMore;
       const draftRun = opts?.membershipInventory ? opts.run?.id : undefined;
       const draftsRead = await this.attachDrafts(
         state,
@@ -673,6 +685,8 @@ export class GmailSource {
         );
         result.hasMore = false;
       }
+      // Paused with mail still to read: the sync ends here, the read does not.
+      if (mailUnfinished && !result.hasMore) result.frontier = { upstreamRead: false };
       if (!result.hasMore) this.budget = undefined;
       if (
         this.lastRateLimitAt === undefined ||
@@ -854,11 +868,13 @@ export class GmailSource {
         drafts = synced.drafts;
         draftDates = synced.draftDates;
         draftsRetired = synced.draftsRetired;
+        if (synced.unread) result.frontier = { ...result.frontier, gaps: ["Drafts"] };
       } catch (error: unknown) {
         const reason = mapGoogleApiError(error).message;
         log.warn(
           `Gmail drafts not synced for ${this.accountLabel}, keeping known drafts: ${reason}`,
         );
+        result.frontier = { ...result.frontier, gaps: ["Drafts"] };
       }
     }
     // Do not let history retire an older message id still anchoring an active draft.
@@ -893,6 +909,13 @@ export class GmailSource {
    * that refuses drafts (403/404) keeps what it had and loses nothing else, and
    * a draft that cannot be read keeps what was indexed of it. Any other failure
    * to list, and a rate limit anywhere, throws.
+   *
+   * `unread` says that drafts this source follows were not read this time: one
+   * Gmail failed to serve, or all of them on a mailbox whose drafts were
+   * indexed before. What no later sync would change is not covered by the
+   * source's claim of completeness, and does not set it: drafts the account
+   * never gave access to, drafts past the limit, and a draft Gmail serves in a
+   * form that holds no readable message.
    */
   private async syncDrafts(
     known: Record<string, string>,
@@ -907,6 +930,7 @@ export class GmailSource {
     drafts: Record<string, string>;
     draftDates: NonNullable<GmailSyncCursor["draftDates"]>;
     draftsRetired: Record<string, string>;
+    unread: boolean;
   }> {
     const unchanged = {
       documents: [],
@@ -914,6 +938,7 @@ export class GmailSource {
       drafts: known,
       draftDates: priorDates,
       draftsRetired: priorRetired,
+      unread: Object.keys(known).length > 0,
     };
     const listed = new Map<string, string>();
     let complete = true;
@@ -1077,6 +1102,7 @@ export class GmailSource {
             (matchingVersions !== undefined && !matchingVersions.has(identities[id]!))))
       );
     });
+    let unread = false;
     const fetched = await pMap(
       toFetch,
       async ([id]) => {
@@ -1085,6 +1111,7 @@ export class GmailSource {
         } catch (error: unknown) {
           if (isRateLimit(error)) throw error;
           const reason = isDraftAccessDenied(error) ? "unavailable" : "unreadable";
+          if (mapGoogleApiError(error).kind !== "unknown") unread = true;
           log.warn(`Gmail draft ${id} ${reason} for ${this.accountLabel}: skipping it`);
           return "denied" as const;
         }
@@ -1190,7 +1217,7 @@ export class GmailSource {
     if (complete) {
       for (const id of Object.keys(identities)) if (!listed.has(id)) delete identities[id];
     }
-    return { documents, deletedExternalIds, drafts, draftDates, draftsRetired };
+    return { documents, deletedExternalIds, drafts, draftDates, draftsRetired, unread };
   }
 
   /** Raw legacy draft ids also name mail: a missing draft alone cannot retire them. */
@@ -1839,7 +1866,11 @@ export class GmailSource {
     // Only a 404 from `history.list` itself means that: a message deleted
     // between being listed in the history and being fetched 404s too, and is
     // handled where it is fetched.
-    const historyStartedAt = state.historyStartedAt ?? new Date().toISOString();
+    //
+    // A pagination already under way that recorded no start stays without one:
+    // when it began is not known, so it moves neither the watermark nor a date.
+    const historyStartedAt =
+      state.historyStartedAt ?? (state.historyPageToken ? undefined : new Date().toISOString());
     const res = await this.request("historyList", () =>
       this.gmail.users.history.list({
         userId: "me",
@@ -1925,10 +1956,20 @@ export class GmailSource {
         historyStartedAt: nextHistoryPageToken ? historyStartedAt : undefined,
         // Advanced with the historyId: until the last page lands, the corpus
         // is only known to hold the mailbox up to the watermark it had.
-        lastSyncAt: nextHistoryPageToken ? state.lastSyncAt : historyStartedAt,
+        lastSyncAt: nextHistoryPageToken
+          ? state.lastSyncAt
+          : (historyStartedAt ?? state.lastSyncAt),
         coverage: state.coverage,
       } satisfies GmailSyncCursor,
       hasMore: !!nextHistoryPageToken,
+      // The history is followed to its end, so every change made before its
+      // first page was asked for is in these pages.
+      frontier: nextHistoryPageToken
+        ? undefined
+        : readCycleFrontier(
+            historyStartedAt ? { startedAt: historyStartedAt } : undefined,
+            "read-start",
+          ),
       // Restated, not recomputed. An incremental page sees one history delta
       // and cannot tell how far back the mailbox was walked; going silent
       // instead would leave whatever was last said standing forever, which

@@ -18,7 +18,12 @@ type Row = {
   displayCount?: number;
   documentCount?: number;
   unitName?: string | null;
-  syncStatus?: { state?: string; lastSyncAt?: string; unitName?: string } | null;
+  syncStatus?: {
+    state?: string;
+    lastSyncAt?: string;
+    unitName?: string;
+    currency?: { stopped?: boolean };
+  } | null;
 };
 
 const row = (id: string, state: string, count: number, extra: Partial<Row> = {}): Row => ({
@@ -169,4 +174,16 @@ describe("state words", () => {
     expect(sourceStateLabel("auth-expiring")).toBe("expiring");
     expect(sourceStateLabel("synced")).toBe("synced");
   });
+});
+
+test("a source not heard from for too long is behind, unless its state already says more", () => {
+  const stopped = (state: string) =>
+    row("steps:local", state, 1, { syncStatus: { state, currency: { stopped: true } } });
+  expect(sourceRowState(stopped("synced"))).toBe("behind");
+  expect(sourceStateLabel("behind")).toBe("may be behind");
+  expect(sourceRowState(stopped("error"))).toBe("error");
+  expect(sourceRowState(stopped("syncing"))).toBe("syncing");
+  const [group] = groupSourceRows([stopped("synced"), row("steps:other", "synced", 1)]);
+  expect(group.states[0]).toEqual({ state: "behind", count: 1 });
+  expect(group.attention).toBe(true);
 });

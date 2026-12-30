@@ -34,7 +34,7 @@ export interface SourceCurrency {
   sourceId: string;
   /** The strictest standard among the devices that count. */
   standard: FrontierStandard;
-  /** Every device's part is its own, so the slowest one is how current the source is. */
+  /** Each device brings its own part, so the slowest one is how current the source is. */
   partitioned: boolean;
   /** Paired devices that contribute and are not set aside. */
   contributors: FrontierContributor[];
@@ -53,9 +53,26 @@ function standardOf(
   if (announced) return announced.vouches ? "vouched" : "read";
   // A collector that stops announcing was downgraded, and will not report again.
   if (device.kind === "collector") return "clock";
-  return frontier && (frontier.checkedThrough !== null || frontier.queuedCount > 0)
-    ? "read"
-    : "clock";
+  return frontier ? "read" : "clock";
+}
+
+/**
+ * Whether a device's word counts for a source: it hosts the source, or it is
+ * one of several browsers, phones or agents that push into the same one. What
+ * a collector reads is spoken for by its hosts alone.
+ */
+export function speaksFor(
+  source: Pick<SourceRecord, "deviceId" | "multiDeviceMode">,
+  device: Pick<DeviceRecord, "id" | "kind">,
+  isMember: boolean,
+  owner: Pick<DeviceRecord, "kind"> | undefined,
+): boolean {
+  if (isMember || source.deviceId === device.id) return true;
+  return (
+    source.multiDeviceMode === "exclusive" &&
+    device.kind !== "collector" &&
+    owner?.kind !== "collector"
+  );
 }
 
 export interface CurrencyInputs {
@@ -70,7 +87,9 @@ export interface CurrencyInputs {
 
 export function sourceCurrency(input: CurrencyInputs): SourceCurrency {
   const { source } = input;
-  const partitioned = source.multiDeviceMode === "partitioned";
+  // Several browsers can feed a source one of them owns, each with its own pages.
+  const partitioned =
+    source.multiDeviceMode === "partitioned" || source.multiDeviceMode === "exclusive";
   const byDevice = new Map(input.frontiers.map((row) => [row.deviceId, row]));
   const active: FrontierContributor[] = [];
   const setAside: FrontierContributor[] = [];

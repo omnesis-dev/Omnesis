@@ -131,9 +131,9 @@ export const ru: Record<GatewayI18nKey, string> = {
   "push.sourcePerm.body": "{sourceName} на {deviceName} — {label}: {impact} {remediation}",
   "push.sourceStopped.title": "Источник перестал отвечать",
   "push.sourceStopped.body":
-    "Из {sources} на {deviceName} дольше обычного ничего не поступает. Свежих данных может не хватать.",
+    "Omnesis дольше обычного не удаётся полностью проверить {sources} на {deviceName}. Свежих данных может не хватать.",
   "push.sourceStopped.holdingBody":
-    "Из {sources} на {deviceName} дольше обычного ничего не поступает. Ждут данных: {watches}.",
+    "Omnesis дольше обычного не удаётся полностью проверить {sources} на {deviceName}. Ждут данных: {watches}.",
   "push.quietDevice.title": "{deviceName} ещё используется?",
   "push.quietDevice.body":
     "Устройство две недели ничего не отправляло, и Omnesis всё ещё его ждёт. Откройте на нём Omnesis, чтобы данные обновились, или перестаньте ждать его в разделе «Источники».",

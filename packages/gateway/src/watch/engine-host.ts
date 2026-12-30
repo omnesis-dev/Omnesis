@@ -76,7 +76,7 @@ import {
   THREW_NOTE,
   type WatchLayerHealth,
 } from "./health.js";
-import { watchNotificationCopy } from "./push-copy.js";
+import { watchLabel, watchNotificationCopy } from "./push-copy.js";
 import {
   LiveOntology,
   type OntologyCoverage,
@@ -258,6 +258,7 @@ export interface EngineHostDeps {
 /** A watch with a deadline that has passed and is not settled yet. */
 export interface HeldWatch {
   readonly watchId: string;
+  /** The owner's request, or the watch's own name when it carries none. */
   readonly name: string;
   readonly holds: readonly WatchHold[];
 }
@@ -610,9 +611,10 @@ export class WatchEngineHost {
    * of the last pass over each.
    */
   heldWatches(): HeldWatch[] {
+    if (this.deps.enabled && !this.deps.enabled()) return [];
     return [...this.held].flatMap(([watchId, holds]) => {
       const stored = this.deps.definitions.get(watchId);
-      return stored?.status === "active" ? [{ watchId, name: stored.name, holds }] : [];
+      return stored?.status === "active" ? [{ watchId, name: watchLabel(stored), holds }] : [];
     });
   }
 

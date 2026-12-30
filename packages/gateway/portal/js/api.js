@@ -1408,6 +1408,14 @@ export const detachSourceMember = (sourceId, deviceId) =>
     `/admin/sources/${encodeURIComponent(sourceId)}/members/${encodeURIComponent(deviceId)}`,
   );
 
+/** Whether to go on waiting for a device that went quiet: "keep-waiting" or "stop-waiting". */
+export const decideSourceWaiting = (sourceId, deviceId, decision) =>
+  request(
+    "POST",
+    `/admin/sources/${encodeURIComponent(sourceId)}/devices/${encodeURIComponent(deviceId)}/waiting`,
+    { body: { decision } },
+  );
+
 export const getSourceDebug = (sourceId) =>
   request("GET", `/admin/sources/${encodeURIComponent(sourceId)}/debug`);
 

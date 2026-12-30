@@ -182,6 +182,8 @@ export interface DocumentServiceDeps {
   indexerWake?: () => void;
   /** A device's report on a source is stored, and the data it speaks for announced. */
   onFrontierCommitted?: (sourceId: string, deviceId: string) => void;
+  /** Resolves once documents still being made from data a source already pushed are stored. */
+  settlePushedData?: (sourceId: string) => Promise<void>;
   onDocumentsUpserted?: (sourceId: string, count: number) => void;
   /**
    * The preview store, whose rows go with their documents on every delete
@@ -271,6 +273,8 @@ interface CursorUpsertRequest {
     watermark?: UpsertWithCursorArgs["watermark"];
     /** What the page's run says about how current it leaves the source. */
     frontier?: SourceFrontierReport;
+    /** Lists a host publishes between its pages, which are no part of its walk. */
+    filterLists?: readonly unknown[];
     meta?: UpsertWithCursorArgs["meta"];
     /** The source version the host sent with the page; absent from a host that sends none. */
     sourceVersion?: number;
@@ -1280,9 +1284,10 @@ export class DocumentService {
         pendingPageId: body.pendingPageId,
         consentExpiresAt: body.consentExpiresAt,
         watermark: body.hasMore ? undefined : body.watermark,
-        frontier: args.reporterDeviceId
-          ? { deviceId: args.reporterDeviceId, report: body.frontier }
-          : undefined,
+        frontier:
+          args.reporterDeviceId && (body.frontier || !body.filterLists?.length)
+            ? { deviceId: args.reporterDeviceId, report: body.frontier }
+            : undefined,
         meta,
       },
       getUrlCanonicalizerSpecs(),
@@ -2064,6 +2069,7 @@ export class DocumentService {
     // A source nobody added yet has nothing to be current about.
     if (!deviceId || !getSource(this.deps.db, id) || isSourceRemoved(this.deps.db, id))
       return false;
+    await this.deps.settlePushedData?.(sourceId);
     await this.deps.writeGate.commitSourceFrontier({
       sourceId,
       deviceId,

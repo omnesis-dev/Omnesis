@@ -3,16 +3,15 @@
 
 import { STORAGE_REFUSED_MESSAGE, isStorageRefusalMessage } from "@omnesis/core";
 import { isActionableMobilePermissionState } from "@omnesis/types/mobile-permission-health";
-import {
-  SourceId,
-  tryDeviceId,
-} from "@omnesis/types";
+import { SourceId, tryDeviceId } from "@omnesis/types";
 import { syncErrorRemediationCodec } from "./data/json-columns.js";
-import type { SourceCurrencyView,
+import type {
+  SourceCurrencyView,
   DeviceId,
   SyncRemediation,
   SyncIssueStatus,
-  SourceNotice } from "@omnesis/types";
+  SourceNotice,
+} from "@omnesis/types";
 import type { MobilePermissionHealth } from "@omnesis/types/mobile-permission-health";
 import type { SyncStateSummary } from "./data/repositories/SyncStateRepository.js";
 

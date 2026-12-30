@@ -12,7 +12,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -224,5 +224,19 @@ describe("runDigestEnqueuePass", () => {
     // boundary resolves, and the marker already covers a later day).
     now = new Date(2026, 6, 2, 6, 0, 0).getTime();
     expect((await runDigestEnqueuePass(deps())).fired).toBe(false);
+  });
+
+  test("waits a few minutes for sources about to be read, and no longer", async () => {
+    setCognitionEngineState(db, COGNITION_DAILY_LAST_RUN_DAY_KEY, TODAY);
+    const boundary = new Date(2026, 6, 2, 7, 0, 0).getTime();
+    const isAwaitingSources = vi.fn(() => true);
+    now = boundary + 4 * 60_000;
+    expect(await runDigestEnqueuePass(deps({ isAwaitingSources }))).toEqual({
+      fired: false,
+      reason: "waiting",
+    });
+    expect(isAwaitingSources).toHaveBeenCalledWith(boundary, now);
+    now = boundary + 5 * 60_000;
+    expect(await runDigestEnqueuePass(deps({ isAwaitingSources }))).toEqual({ fired: true });
   });
 });

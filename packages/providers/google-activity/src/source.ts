@@ -24,7 +24,11 @@ import type { Resource } from "./resources.js";
 import type { PortabilityClient } from "./portability-api.js";
 import type { StagedRecord } from "./families.js";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
-import type { SourceAnalyticsAccess, StructuredSyncResult } from "@omnesis/source-sdk";
+import type {
+  SourceAnalyticsAccess,
+  StructuredSyncResult,
+  SyncFrontier,
+} from "@omnesis/source-sdk";
 import type { AccessTokenSource, FetchLike, StoredGrant } from "./tokens.js";
 
 const log = createLogger("source:google-activity");
@@ -34,6 +38,11 @@ const DAY_MS = 24 * HOUR_MS;
 
 /** Google accepts one export of a resource per 24 hours. */
 const EXPORT_SPACING_MS = DAY_MS;
+/**
+ * How long this source ordinarily goes between two things to read: the spacing
+ * of its exports, and the hours Google takes to build one.
+ */
+export const EXPORT_DELAY_MS = EXPORT_SPACING_MS + 12 * HOUR_MS;
 /**
  * How far before the last export's end the next one starts. The two windows
  * overlap so a record Google filed late is not missed; a record read twice
@@ -72,6 +81,11 @@ export interface GoogleActivitySourceOptions {
 }
 
 type Page = StructuredSyncResult<GoogleActivityCursor>;
+
+function clearFailure(state: ResourceState): void {
+  delete state.lastFailure;
+  delete state.lastFailureKind;
+}
 
 /**
  * One Google account's data, read through Data Portability exports.
@@ -166,12 +180,14 @@ export class GoogleActivitySource {
 
       staged.next += 1;
       if (staged.next >= staged.chunks) {
-        state.storedThrough = staged.coversThrough;
+        if (staged.coversThrough) state.storedThrough = staged.coversThrough;
         delete state.staged;
         delete state.job;
-        delete state.lastFailure;
+        clearFailure(state);
         await this.staging.remove(staged.stageId);
-        log.info(`Stored the ${resource} export through ${state.storedThrough}`);
+        log.info(
+          `Stored the ${resource} export through ${staged.coversThrough || "an unknown time"}`,
+        );
       }
       return this.page(cur, grant, {
         hasMore: true,
@@ -247,11 +263,11 @@ export class GoogleActivitySource {
           return this.page(cur, grant, { hasMore: true });
         }
         if (status.state === "FAILED" || status.state === "CANCELLED") {
-          this.giveUp(state, now, `Google could not build the export (${status.state}).`);
+          this.giveUp(state, now, "export", `Google could not build the export (${status.state}).`);
           continue;
         }
         if (now.getTime() - Date.parse(job.requestedAt) > JOB_ABANDON_MS) {
-          this.giveUp(state, now, "Google did not finish the export within a week.");
+          this.giveUp(state, now, "export", "Google did not finish the export within a week.");
         }
         continue;
       }
@@ -280,13 +296,13 @@ export class GoogleActivitySource {
       } else if (outcome.kind === "existing") {
         // Asked for by an earlier connection of this account. It is read as if
         // this one had asked, and at once, since Google has already built it.
-        state.job = { id: outcome.jobId, requestedAt: nowIso, retries: 0 };
+        state.job = { id: outcome.jobId, requestedAt: nowIso, retries: 0, existing: true };
         state.nextExportAt = outcome.retryAt;
         log.info(`Google already has a ${resource} export; reading that one`);
       } else if (outcome.kind === "too-soon") {
         state.nextExportAt = outcome.retryAt;
       } else {
-        this.giveUp(state, now, "Google says this was not shared with Omnesis.");
+        this.giveUp(state, now, "not-shared", "Google says this was not shared with Omnesis.");
       }
       // Returned at once, so a failure further down the list cannot lose the
       // job id Google just issued.
@@ -305,14 +321,51 @@ export class GoogleActivitySource {
     const latest = await this.options.tokens.grant();
     return this.page(cur, latest, {
       hasMore: false,
+      frontier: this.frontier(cur, latest),
       issues: [...this.failureIssues(cur, latest), ...this.consentIssue(latest, now)],
     });
   }
 
-  private giveUp(state: ResourceState, now: Date, reason: string): void {
+  /**
+   * What a finished cycle says about how current the source is. An export holds
+   * what Google had when it was taken, so the source reaches no further than the
+   * resource read longest ago, and a cycle that did not move that time forward
+   * has read nothing new. A resource Google says was never shared is not part of
+   * what this account shares; its issue says so. Any other resource whose last
+   * export failed is a gap for as long as it stays failed, and the source is
+   * then dated from what it holds, not from a cycle that read nothing.
+   */
+  private frontier(cur: GoogleActivityCursor, grant: StoredGrant): SyncFrontier {
+    let through = Infinity;
+    const gaps: string[] = [];
+    for (const resource of sharedResources(grant.consents)) {
+      const state = cur.resources[resource];
+      if (state?.storedThrough) through = Math.min(through, Date.parse(state.storedThrough));
+      else if (!state?.lastFailure) return { upstreamRead: false };
+      else if (state.lastFailureKind === "not-shared") continue;
+      if (state.lastFailure) gaps.push(resourceLabel(resource));
+    }
+    if (!Number.isFinite(through)) return { upstreamRead: false };
+    const vouchedThrough = new Date(through).toISOString();
+    if (gaps.length > 0) {
+      delete cur.reportedThrough;
+      return { cycleStartedAt: vouchedThrough, gaps };
+    }
+    if (vouchedThrough === cur.reportedThrough) return { upstreamRead: false };
+    cur.reportedThrough = vouchedThrough;
+    return { vouchedThrough };
+  }
+
+  private giveUp(
+    state: ResourceState,
+    now: Date,
+    kind: NonNullable<ResourceState["lastFailureKind"]>,
+    reason: string,
+  ): void {
     delete state.job;
     delete state.staged;
     state.lastFailure = reason;
+    state.lastFailureKind = kind;
     const soonest = now.getTime() + EXPORT_SPACING_MS;
     const planned = state.nextExportAt ? Date.parse(state.nextExportAt) : 0;
     state.nextExportAt = new Date(Math.max(soonest, planned)).toISOString();
@@ -385,17 +438,21 @@ export class GoogleActivitySource {
       this.giveUp(
         state,
         this.options.now(),
+        "export",
         `The export held no file Omnesis can read (it held: ${names}).`,
       );
       return [];
     }
 
-    const coversThrough = exportTime ?? job?.requestedAt ?? this.options.now().toISOString();
+    // An export reaches at least the moment it was asked for. One Google
+    // already had was asked for earlier, at a time nothing says, so without an
+    // export time it moves no date and the next export starts where this one did.
+    const coversThrough = exportTime ?? (job && !job.existing ? job.requestedAt : "");
     if (chunks === 0) {
       await this.staging.remove(stageId);
-      state.storedThrough = coversThrough;
+      if (coversThrough) state.storedThrough = coversThrough;
       delete state.job;
-      delete state.lastFailure;
+      clearFailure(state);
     } else {
       state.staged = { stageId, chunks, next: 0, coversThrough };
     }
@@ -428,6 +485,8 @@ export class GoogleActivitySource {
           kind: "unknown" as const,
           count: 1,
           subject: label,
+          // Never read, so nothing Omnesis holds has fallen behind.
+          ...(state.storedThrough ? {} : { severity: "info" as const }),
           message:
             `${label} is not up to date. ${state.lastFailure} Omnesis asks Google ` +
             "for a new export once a day.",
@@ -451,6 +510,8 @@ export class GoogleActivitySource {
         kind: "auth",
         count: 1,
         code: "consent-expiring",
+        // Nothing is missing yet: the access still works until that day.
+        severity: "info",
         message: `Google ends this access on ${until}. Renew it before then to keep this source up to date.`,
         remediation: {
           summary: `Renew the access before ${until}`,

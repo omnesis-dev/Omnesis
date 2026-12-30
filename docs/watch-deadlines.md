@@ -30,6 +30,19 @@ for H17 at 17:00 UTC wins over the timer. Other orders keep their own schedules.
 Once a timer has fired or been cancelled, a new arm starts a new lifecycle.
 A cancellation does not create a permanent ban on that key.
 
+## When a deadline counts as passed
+
+A deadline says something did not happen, so the clock reaching it is not
+enough: every source on the wait's inputs must be known to have been read past
+it. A source that vouches must have vouched past the deadline, and a source that
+can only look must have finished a read that began after it. Until then the
+deadline is held, with no time limit, and `omnesis sources show` lists the watch
+under the source it waits for. A cancel whose event time precedes the deadline
+still cancels, whenever it arrives. A source whose devices never announced how
+current they are is judged by the clock. `packages/watch/src/runtime/silence.ts`
+decides which sources a deadline depends on, and
+`packages/gateway/src/source-frontiers/` whether they are current.
+
 ## Deadline rules
 
 - Each ordinary arm must project the same named, non-null field on its output.

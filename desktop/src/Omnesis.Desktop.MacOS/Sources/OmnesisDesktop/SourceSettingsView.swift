@@ -239,6 +239,7 @@ struct DesktopSourceSettingsView: View {
                     )
                 }
             }
+            if !policy(source).historical { currency(source) }
             if !recent.isEmpty { recentItems }
             if flow.snapshot == nil {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
@@ -266,7 +267,7 @@ struct DesktopSourceSettingsView: View {
         guard health != nil, let report else { return false }
         let reports = report.members?.isEmpty == false ? report.members ?? [] : [report]
         if status?.kind == .working || reports.count > 1 { return true }
-        return status?.problem == nil && reports.contains { !$0.displayNotices.isEmpty }
+        return status?.problem == nil && reports.contains { !$0.collectionNotes.isEmpty }
     }
 }
 
@@ -353,6 +354,15 @@ extension DesktopSourceSettingsView {
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func currency(_ source: DesktopSource) -> some View {
+        let parts = DesktopSourceCurrencyView.parts(source: source, status: report, name: deviceName)
+        if !parts.isEmpty {
+            DesktopSourceCurrencyView(parts: parts) { decision, deviceId in
+                try await library { try await $0.decideWaiting(decision, sourceId: source.id, deviceId: deviceId) }
+            }
+        }
     }
 
     private var recentItems: some View {

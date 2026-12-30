@@ -191,6 +191,8 @@ async function drain(
   byTable: Record<string, Record<string, unknown>[]>;
   documents: Array<{ externalId: string; title: string; content: string }>;
   cursor: CoinbaseCursor;
+  /** What the cycle's final page reported. */
+  frontier: StructuredSyncResult<CoinbaseCursor>["frontier"];
 }> {
   const byTable: Record<string, Record<string, unknown>[]> = {};
   const documents: Array<{ externalId: string; title: string; content: string }> = [];
@@ -208,7 +210,7 @@ async function drain(
     cursor = page.cursor;
     if (++guard > 80) throw new Error("phase machine did not terminate");
   } while (page.hasMore);
-  return { byTable, documents, cursor };
+  return { byTable, documents, cursor, frontier: page.frontier };
 }
 
 describe("CoinbaseSnapshotSource", () => {
@@ -334,6 +336,9 @@ describe("CoinbaseSnapshotSource", () => {
     expect(idle.hasMore).toBe(false);
     expect(rowsFor(idle, "coinbase_balances")).toEqual([]);
     expect(client.accountsCalls.length).toBe(callsBefore); // no extra fetch
+    // Coinbase was read by the first cycle and not by this one.
+    expect(first.frontier).toBeUndefined();
+    expect(idle.frontier).toEqual({ upstreamRead: false });
   });
 
   test("paginates the balances walk across multiple pages, holding one snapshot_date", async () => {

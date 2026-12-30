@@ -58,6 +58,12 @@ export interface SyncFrontier {
    */
   upstreamRead?: false;
   /**
+   * When the walk this page ends began, for a source that keeps it in its
+   * cursor (see `ReadCycle`). The read is dated from it when it is earlier than
+   * the run's own start, as when another device or an earlier run began it.
+   */
+  cycleStartedAt?: string;
+  /**
    * Everything the service knew by this instant is in the pages of this cycle.
    * `"read-start"` is the claim of a source that follows a change feed to its
    * end; an instant is one a relaying service stated itself. Only a source

@@ -21,19 +21,25 @@ interface FrontierPage {
  */
 export class CycleFrontier {
   private readonly startedAt: string;
+  private readonly normalDelayMs: number | undefined;
   private readonly gaps = new Set<string>();
 
   constructor(
     private readonly source: Pick<RegisteredSource, "id" | "frontier">,
-    private readonly normalDelayMs?: number,
+    syncIntervalMs?: number,
     private readonly now: () => number = Date.now,
   ) {
+    const declared = source.frontier?.normalDelayMs;
+    this.normalDelayMs =
+      declared === undefined ? syncIntervalMs : Math.max(declared, syncIntervalMs ?? 0);
     this.startedAt = new Date(now()).toISOString();
   }
 
   /** The report a page carries, or undefined when the service was not asked. */
   report(page: FrontierPage): SourceFrontierReport | undefined {
     if (page.frontier?.upstreamRead === false) return undefined;
+    const readStartedAt = this.readStart(page.frontier?.cycleStartedAt);
+    if (readStartedAt === undefined) return undefined;
     for (const gap of page.frontier?.gaps ?? []) this.gaps.add(gap);
     // A part the run had to skip is a gap, whether or not the source also
     // named it: a claim of completeness beside it would be false. One unreadable
@@ -47,21 +53,35 @@ export class CycleFrontier {
       .slice(0, SOURCE_FRONTIER_LIMITS.gaps)
       .map((gap) => gap.slice(0, SOURCE_FRONTIER_LIMITS.gapLength));
     return {
-      readStartedAt: this.startedAt,
+      readStartedAt,
       sentAt: new Date(this.now()).toISOString(),
-      ...(page.hasMore || gaps.length > 0 ? {} : this.vouched(page.frontier)),
+      ...(page.hasMore || gaps.length > 0 ? {} : this.vouched(page.frontier, readStartedAt)),
       ...(gaps.length > 0 ? { gaps } : {}),
       ...(this.normalDelayMs === undefined ? {} : { normalDelayMs: this.normalDelayMs }),
     };
   }
 
-  private vouched(frontier: SyncFrontier | undefined): { vouchedThrough?: string } {
+  /**
+   * The earlier of this run's start and the start the source kept for its walk.
+   * Undefined when that one cannot be read, since the walk then has no date.
+   */
+  private readStart(cycleStartedAt: string | undefined): string | undefined {
+    if (cycleStartedAt === undefined) return this.startedAt;
+    const at = Date.parse(cycleStartedAt);
+    if (Number.isNaN(at)) return undefined;
+    return new Date(Math.min(at, Date.parse(this.startedAt))).toISOString();
+  }
+
+  private vouched(
+    frontier: SyncFrontier | undefined,
+    readStartedAt: string,
+  ): { vouchedThrough?: string } {
     const claim = frontier?.vouchedThrough;
     if (claim === undefined || !this.source.frontier?.vouches) return {};
-    if (claim === "read-start") return { vouchedThrough: this.startedAt };
+    if (claim === "read-start") return { vouchedThrough: readStartedAt };
     const at = Date.parse(claim);
     if (Number.isNaN(at)) return {};
     // A relay's own statement can be newer than the read that carried it.
-    return { vouchedThrough: new Date(Math.min(at, Date.parse(this.startedAt))).toISOString() };
+    return { vouchedThrough: new Date(Math.min(at, Date.parse(readStartedAt))).toISOString() };
   }
 }

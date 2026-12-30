@@ -321,6 +321,8 @@ export interface WalkSummary {
   failed: number;
   excluded: number;
   reconcilePending: boolean;
+  /** Messages lost in an outage or an update gap are still to be fetched. */
+  missedPending: boolean;
 }
 
 interface ChatRow {
@@ -1164,13 +1166,21 @@ export class TelegramArchive {
          LIMIT 1`,
       )
       .get();
+    const requested = this.getMeta("reconcile_requested") === "1";
+    const missed = this.db
+      .prepare(
+        `SELECT 1 FROM chats WHERE walk_state IN ('walking', 'done')
+           AND reconcile_from_id IS NOT NULL LIMIT 1`,
+      )
+      .get();
     return {
       pending: counts.pending ?? 0,
       walking: counts.walking ?? 0,
       done: counts.done ?? 0,
       failed: counts.failed ?? 0,
       excluded: counts.excluded ?? 0,
-      reconcilePending: !!reconcile || this.getMeta("reconcile_requested") === "1",
+      reconcilePending: !!reconcile || requested,
+      missedPending: !!missed || requested,
     };
   }
 

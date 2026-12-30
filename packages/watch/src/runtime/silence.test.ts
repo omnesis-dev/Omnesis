@@ -59,6 +59,14 @@ function noReply(extra: object = {}, wait: object = {}) {
   };
 }
 
+const waitOn = (cancel: string) => ({
+  id: "quiet",
+  type: "stateful.wait",
+  inputs: { sent: { role: "arm", key }, [cancel]: { role: "cancel", key } },
+  duration: "2 hours",
+  on_collision: "reset",
+});
+
 const at = (hour: number) => new Date(Date.UTC(2028, 0, 10, hour)).toISOString();
 const ms = (hour: number) => Date.parse(at(hour));
 
@@ -253,6 +261,62 @@ describe("a schedule that reads data", () => {
     });
     await pass([], 20, heardThrough(null));
     expect((await pass([], 23, heardThrough(null))).fired).toEqual([at(22)]);
+  });
+});
+
+describe("a query that polls", () => {
+  const nothingYet: AnalyticsPort = {
+    query: () => Promise.resolve({ columns: ["fires"], rows: [{ fires: false }] }),
+  };
+  const poll = (extra: object) => ({
+    id: "count",
+    type: "sql",
+    inputs: { sent: { role: "arm", key } },
+    query: "SELECT count(*) > 100 AS fires FROM daily_steps",
+    timer: "1 hour",
+    ...extra,
+  });
+
+  it.each(["infinite", "12 hours"])(
+    "cancels a wait without holding it past its deadline (%s)",
+    async (deadline) => {
+      const { pass } = host(
+        noReply({ nodes: [mail("sent", "created"), poll({ deadline }), waitOn("count")] }),
+        nothingYet,
+      );
+      await pass([event("created", "a", 8)], 9, heardThrough(9));
+      expect((await pass([], 10, heardThrough(9))).fired).toEqual([]);
+      expect((await pass([], 11, heardThrough(11))).fired).toEqual([at(10)]);
+    },
+  );
+
+  // Judgements that accumulate drain one boundary at a time, and a boundary
+  // that belongs to a held instance never clears.
+  it("does not spin on the end of an instance that is waiting", async () => {
+    const watch = {
+      ...noReply(),
+      nodes: [
+        mail("sent", "created"),
+        poll({ deadline: "3 hours" }),
+        {
+          id: "judge",
+          type: "llm",
+          inputs: { sent: { role: "arm", key } },
+          mode: "judge",
+          proposition: "It is urgent",
+          output_schema: { why: "string" },
+          on_collision: "accumulate",
+          deadline: "1 day",
+        },
+      ],
+      sink: { input: "judge" },
+    };
+    const { pass } = host(watch, nothingYet);
+    await pass([event("created", "a", 8)], 8, heardThrough(8));
+    // Before the head an ordinary event past the end must be read through.
+    const held = await pass([event("created", "b", 14)], 15, heardThrough(null));
+    expect(held.holds.map((hold) => hold.nodeId)).toContain("count");
+    expect((await pass([], 20, heardThrough(20))).holds).toEqual([]);
   });
 });
 

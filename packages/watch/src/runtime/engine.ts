@@ -3966,9 +3966,13 @@ export class WatchEngine {
    */
   private async catchUpAssessments(untilMs: number): Promise<void> {
     const end = Math.min(this.horizonMs ?? Infinity, untilMs);
+    // A drain leaves behind only what waits for silence, so each boundary is
+    // visited once: what is still there at or before it has been tried.
+    let tried = -Infinity;
     while (!this.paused && this.store.isActive(this.watchId)) {
-      const due = this.nextTimerDueAt();
+      const due = this.nextTimerDueAt(tried);
       if (due === null || due > end) return;
+      tried = due;
       const result = await this.transact(async () => {
         await this.drainTimers(due);
         return this.paused ? "stop" : "continue";
@@ -4029,7 +4033,7 @@ export class WatchEngine {
     if (!plan || plan.kind !== timer.kind || !this.options.silence) return false;
     if (this.atJournalHead) {
       const verdict = this.options.silence.established(plan.subjects, timer.dueAtMs);
-      if (verdict.established && !this.stillWeighing(plan)) return false;
+      if (verdict.established && !this.stillWeighing(plan, timer.dueAtMs)) return false;
       this.heldDeadlines.set(instanceOf(timer), {
         nodeId: timer.nodeId,
         key: timer.key,
@@ -4041,23 +4045,29 @@ export class WatchEngine {
     return true;
   }
 
-  /** Something that arrived may yet cancel, and has not been judged. */
-  private stillWeighing(plan: SilencePlan): boolean {
+  /** Something that arrived by the deadline may yet cancel, and has not been judged. */
+  private stillWeighing(plan: SilencePlan, deadlineMs: number): boolean {
     if (plan.weighing.size === 0) return false;
     return (
       this.parkedQueue().some((parked) => plan.weighing.has(parked.row.nodeId)) ||
-      this.store
-        .dueTimers(this.watchId, Number.MAX_SAFE_INTEGER)
-        .some((timer) => timer.kind === "poll" && plan.weighing.has(timer.nodeId))
+      this.store.dueTimers(this.watchId, Number.MAX_SAFE_INTEGER).some(
+        (timer) =>
+          timer.kind === "poll" &&
+          plan.weighing.has(timer.nodeId) &&
+          // A model asked again owes an answer about something that arrived.
+          // A query always has a next look, and one past the deadline can
+          // say nothing about it.
+          (this.nodes.get(timer.nodeId)?.type !== "sql" || timer.dueAtMs <= deadlineMs),
+      )
     );
   }
 
   /** The earliest timer a drain before the journal head could fire. */
-  private nextTimerDueAt(): number | null {
-    return this.store.nextTimerDueAt(
-      this.watchId,
-      [...this.silencePlans].map(([nodeId, plan]) => ({ nodeId, kind: plan.kind })),
-    );
+  private nextTimerDueAt(afterMs?: number): number | null {
+    return this.store.nextTimerDueAt(this.watchId, {
+      except: [...this.silencePlans].map(([nodeId, plan]) => ({ nodeId, kind: plan.kind })),
+      afterMs,
+    });
   }
 
   /** A deadline from before the horizon that has not been settled. */

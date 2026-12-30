@@ -64,6 +64,7 @@ import {
   type DeviceForgetOptions,
 } from "../../data/repositories/DeviceRetirementRepository.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
+import { speaksFor } from "../../source-frontiers/currency.js";
 import { sourceWireFloor } from "../../data/repositories/SourceWireContractRepository.js";
 import {
   isStalePairingWriteError,
@@ -141,7 +142,8 @@ import {
   type SourceModeTransitionAdoption,
 } from "./SourceModeTransitionCoordinator.js";
 import type { SourceFrontierService } from "../../source-frontiers/service.js";
-import type { SourceNoticeAction,
+import type {
+  SourceNoticeAction,
   ContentPassStatus,
   MultiDeviceMode,
   PendingContentPass,
@@ -149,7 +151,8 @@ import type { SourceNoticeAction,
   ResyncContentSupport,
   ResyncMode,
   DeviceRecord,
-  Scope } from "@omnesis/types";
+  Scope,
+} from "@omnesis/types";
 import type { DeleteDeviceResult } from "../../push/mobile-permission-operations.js";
 import type { LegacyOwnershipAction, LegacyOwnershipTable } from "../../analytics-db.js";
 import type { AccountDescriptor } from "@omnesis/source-sdk";
@@ -903,8 +906,10 @@ export class SourceService {
 
   /** Record whether the owner still waits for a device's part of a source. */
   async decideWaiting(id: SourceId, deviceId: DeviceId, decision: SourceNoticeAction) {
-    const known = this.deps.sourceFrontiers?.views().get(id)?.devices.has(deviceId);
-    if (!known) throw new NotFoundError("device does not contribute to this source");
+    const part = this.deps.sourceFrontiers?.views(id).get(id)?.devices.get(deviceId);
+    // Nothing waits for a device that reports nothing.
+    if (!part || part.standard === "clock")
+      throw new NotFoundError("device does not contribute to this source");
     const now = Date.now();
     const { writeGate } = this.deps;
     if (decision === "stop-waiting") {
@@ -1586,6 +1591,21 @@ export class SourceService {
     }
     this.assertSourceExecutionContract(device, source);
     return hasPerDeviceCursor(mode) ? device.id : "";
+  }
+
+  /** Refuse a device whose word about how current a source is would not count. */
+  assertSpeaksFor(sourceId: string, auth: { deviceId: DeviceId | null }): void {
+    this.cursorRowFor(sourceId, auth);
+    const parsed = trySourceId(sourceId);
+    const source = parsed ? getSource(this.deps.db, parsed) : null;
+    // One that is not configured has nothing to be current about; the report
+    // is dropped rather than refused.
+    if (!source || !auth.deviceId) return;
+    const device = getDevice(this.deps.db, auth.deviceId);
+    const isMember = isSourceMember(this.deps.db, source.id, auth.deviceId);
+    const owner = getDevice(this.deps.db, source.deviceId) ?? undefined;
+    if (!device || !speaksFor(source, device, isMember, owner))
+      throw new HttpError(403, "FORBIDDEN", `Forbidden: device does not host ${sourceId}`);
   }
 
   /** Re-read after acquiring the data fence; a queued request may predate adoption. */
@@ -3690,7 +3710,7 @@ export class SourceService {
       registered,
       listMobilePermissionHealthForSource(this.deps.db, id),
       Date.now(),
-      this.deps.sourceFrontiers?.views().get(id),
+      this.deps.sourceFrontiers?.views(id).get(id),
     );
   }
 
@@ -3806,6 +3826,10 @@ export class SourceService {
     for (const p of rows) if (p.device_id !== "") memberIds.add(p.device_id);
     for (const permission of permissions) memberIds.add(permission.deviceId);
     for (const deviceId of issuesBy.keys()) memberIds.add(deviceId);
+    // A phone can report without ever storing a cursor, and a question about
+    // it needs somewhere to be asked.
+    for (const [deviceId, part] of currency?.devices ?? [])
+      if (part.standard !== "clock" || part.setAside) memberIds.add(deviceId);
     // A legacy member may be offline or refused before publishing any status.
     // Its durable membership still needs to explain why it cannot contribute.
     if (registered && (issuesBy.size > 0 || sourceWireFloor(this.deps.db, sourceId) > 0)) {

@@ -17,8 +17,21 @@ const notice = z.looseObject({
   title: z.string(),
   detail: z.string().nullish(),
   steps: z.array(z.string()).nullish(),
+  /** Answers the owner can give in place. */
+  actions: z.array(z.string()).nullish(),
 });
 export type HealthNotice = z.infer<typeof notice>;
+
+/** How current a source, or one device's part of it, is. */
+const currency = z.looseObject({
+  standard: z.string(),
+  checkedThrough: z.string().nullish(),
+  vouchedThrough: z.string().nullish(),
+  /** Nothing was heard for much longer than is ordinary for it. */
+  stopped: z.boolean().nullish(),
+  setAside: z.boolean().nullish(),
+});
+export type SourceCurrency = z.infer<typeof currency>;
 
 const report = z.looseObject({
   sourceId: z.string(),
@@ -35,6 +48,8 @@ const report = z.looseObject({
     })
     .nullish(),
   notices: z.array(notice).nullish(),
+  /** Absent from an older library. */
+  currency: currency.nullish().catch(null),
   errorMessage: z.string().nullish(),
   erroredAt: z.string().nullish(),
   remediation: z

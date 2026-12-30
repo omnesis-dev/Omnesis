@@ -15,6 +15,7 @@
       "components/content-passes.js",
       "components/resync-modal.js",
       "components/source-account-header.js",
+      "components/source-currency.js",
       "components/source-notices.js",
       "components/source-page-actions.js",
       "components/sync-progress.js"

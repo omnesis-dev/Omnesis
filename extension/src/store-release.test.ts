@@ -71,6 +71,7 @@ describe("Chrome Web Store release contract", () => {
       { method: "POST", path: "/documents", authenticated: true },
       { method: "POST", path: "/analytics/ingest", authenticated: true },
       { method: "PUT", path: "/documents/preview", authenticated: true },
+      { method: "POST", path: "/sync-state/:sourceId/frontier", authenticated: true },
       { method: "POST", path: "/browser/notes/authorization", authenticated: true },
       { method: "GET", path: "/browser/notes/authorization/:id", authenticated: true },
       { method: "GET", path: "/browser/notes", authenticated: true },

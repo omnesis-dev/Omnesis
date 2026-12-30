@@ -20,7 +20,12 @@ export interface GatewayCapabilities {
   subscriptions: boolean;
   /** Privacy-policy contract revision the Watch surfaces speak. */
   watchPrivacyPolicy?: number;
+  /** Present when the gateway takes reports of how current a source is. */
+  sourceFrontiers?: true;
 }
+
+/** The version of the source frontier report this runtime sends. */
+const FRONTIER_PROTOCOL = 1;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -42,6 +47,9 @@ export function parseGatewayCapabilities(health: unknown): GatewayCapabilities {
   }
   const capabilities = isPlainObject(health.capabilities) ? health.capabilities : null;
   const compat = isPlainObject(health.compat) ? health.compat : null;
+  const frontiers = isPlainObject(capabilities?.sourceFrontiers)
+    ? capabilities.sourceFrontiers
+    : null;
   return {
     ...(typeof health.version === "string" ? { version: health.version } : {}),
     // A gateway that predates the capability names no capabilities at all. On
@@ -53,6 +61,12 @@ export function parseGatewayCapabilities(health: unknown): GatewayCapabilities {
     ...(typeof compat?.watchPrivacyPolicy === "number"
       ? { watchPrivacyPolicy: compat.watchPrivacyPolicy }
       : {}),
+    ...(typeof frontiers?.min === "number" &&
+    typeof frontiers.max === "number" &&
+    frontiers.min <= FRONTIER_PROTOCOL &&
+    frontiers.max >= FRONTIER_PROTOCOL
+      ? { sourceFrontiers: true as const }
+      : {}),
   };
 }
 
@@ -60,12 +74,13 @@ export async function readGatewayCapabilities(
   gatewayUrl: string,
   tls?: GatewayTrust,
   timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<GatewayCapabilities> {
   const health = await new PinnedGatewayHttpClient(gatewayUrl, "", tls).requestJson(
     "GET",
     "/health",
     undefined,
-    undefined,
+    signal,
     timeoutMs === undefined ? undefined : { timeoutMs },
   );
   return parseGatewayCapabilities(health);

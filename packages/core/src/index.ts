@@ -1177,6 +1177,7 @@ export {
 } from "./agent-protocol.js";
 
 export type {
+  SourceCurrencyFact,
   KnownAgentErrorCode,
   DocBody,
   DocRef,

@@ -27,6 +27,8 @@ export interface StoredSourceFrontier {
   /** What the last completed read could not reach. */
   gaps: string[];
   normalDelayMs: number | null;
+  /** A walk of the service is part-way: its pages arrive and none has ended it. */
+  walking: boolean;
   queuedCount: number;
   queuedOldestAt: number | null;
   /** When a report last arrived, whatever it said. */
@@ -57,6 +59,7 @@ interface FrontierRow {
   quiet_asked_at: number | null;
   quiet_kept_at: number | null;
   set_aside_at: number | null;
+  wiped_at: number | null;
 }
 
 export function createSourceFrontiersTable(db: Db): void {
@@ -77,6 +80,7 @@ export function createSourceFrontiersTable(db: Db): void {
       quiet_asked_at INTEGER,
       quiet_kept_at INTEGER,
       set_aside_at INTEGER,
+      wiped_at INTEGER,
       PRIMARY KEY (source_id, device_id)
     )
   `);
@@ -136,7 +140,9 @@ export function commitSourceFrontier(db: Db, page: SourceFrontierPage, now = Dat
     return;
   }
   const started = onGatewayClock(report.readStartedAt, report.sentAt, now);
-  const cycleStarted = started === null ? 0 : Math.min(row?.pending_started_at ?? started, started);
+  // A read that began before its data was wiped may speak for data that is gone.
+  const datable = started !== null && started >= (row?.wiped_at ?? 0);
+  const cycleStarted = datable ? Math.min(row?.pending_started_at ?? started, started) : 0;
   const cycleGaps = mergeGaps(row ? parseGaps(row.pending_gaps) : [], report.gaps ?? []);
   let checked = row?.checked_through ?? null;
   let vouched = row?.vouched_through ?? null;
@@ -202,6 +208,7 @@ export function listSourceFrontiers(db: Db, sourceId?: string): StoredSourceFron
     vouchedThrough: row.vouched_through,
     gaps: parseGaps(row.gaps),
     normalDelayMs: row.normal_delay_ms,
+    walking: row.pending_started_at !== null,
     queuedCount: row.queued_count,
     queuedOldestAt: row.queued_oldest_at,
     reportedAt: row.reported_at,
@@ -239,6 +246,26 @@ export function markSourceFrontier(
     `INSERT INTO source_frontiers (source_id, device_id, reported_at, ${column}) VALUES (?, ?, ?, ?)
      ON CONFLICT(source_id, device_id) DO UPDATE SET ${column} = excluded.${column}`,
   ).run(sourceId, deviceId, now, at);
+}
+
+/**
+ * The stored data of a source, or of one device's stream of it, was wiped and
+ * is about to be read again. Which devices report stays known, so nothing
+ * falls back to trusting the clock while they are still reading.
+ */
+export function resetSourceFrontiers(
+  db: Db,
+  sourceId: string,
+  deviceId?: string,
+  now = Date.now(),
+): void {
+  db.prepare(
+    `UPDATE source_frontiers
+        SET checked_through = NULL, vouched_through = NULL, gaps = '[]',
+            pending_started_at = NULL, pending_gaps = '[]',
+            reported_at = $now, wiped_at = $now
+      WHERE source_id = $source AND ($device IS NULL OR device_id = $device)`,
+  ).run({ now, source: sourceId, device: deviceId ?? null });
 }
 
 export function deleteSourceFrontiers(db: Db, sourceId: string, deviceId?: string): void {

@@ -1554,8 +1554,7 @@ export function mountSyncStateRoutes(
       const sourceId = requireSourceId(c.req.param("sourceId"));
       const auth = c.get("auth");
       enforceWriteScopeForSource(auth.scopes, sourceId);
-      // Refuses a device that does not host the source.
-      sourceService.cursorRowFor(sourceId, auth);
+      sourceService.assertSpeaksFor(sourceId, auth);
       const stored = await documentService.reportFrontier(
         sourceId,
         auth.deviceId,

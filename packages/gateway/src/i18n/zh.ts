@@ -120,9 +120,9 @@ export const zh: Record<GatewayI18nKey, string> = {
   "push.sourcePerm.body": "{deviceName} 上的 {sourceName}，{label}：{impact} {remediation}",
   "push.sourceStopped.title": "有来源停止了响应",
   "push.sourceStopped.body":
-    "{deviceName} 上的 {sources} 已超过平常时间没有新数据，较新的数据可能缺失。",
+    "Omnesis 已超过平常时间未能完整检查 {deviceName} 上的 {sources}，较新的数据可能缺失。",
   "push.sourceStopped.holdingBody":
-    "{deviceName} 上的 {sources} 已超过平常时间没有新数据。正在等待它的监视：{watches}。",
+    "Omnesis 已超过平常时间未能完整检查 {deviceName} 上的 {sources}。正在等待它的监视：{watches}。",
   "push.quietDevice.title": "{deviceName} 还在使用吗？",
   "push.quietDevice.body":
     "它已两周没有发送任何数据，Omnesis 仍在等待。请在该设备上打开 Omnesis 以完成同步，或在“来源”中停止等待。",

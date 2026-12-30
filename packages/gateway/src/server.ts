@@ -224,6 +224,7 @@ import {
 import { mountAgentMessagesRoutes } from "./http/routes/agent-messages.js";
 import {
   bootAgentConversations,
+  isHarnessSource,
   type AgentConversationsRuntime,
 } from "./sources/agent-conversations/index.js";
 import { mountSearchRoutes } from "./http/routes/search.js";
@@ -1179,6 +1180,9 @@ export function createServer(
     indexerWake: opts?.indexerControl?.wake,
     onDocumentsUpserted: opts?.onDocumentsUpserted,
     onFrontierCommitted: (sourceId, deviceId) => sourceFrontiers.committed(sourceId, deviceId),
+    settlePushedData: async (sourceId) => {
+      if (isHarnessSource(sourceId)) await agentConversationsRuntime.flushAll();
+    },
     // Low-disk ingestion guard. Inert unless both the DB path and a
     // threshold are wired (production always wires both; most tests omit).
     gatewayDbPath: dbPath,

@@ -72,6 +72,7 @@ import { OMNESIS_CHAT_PROVIDER_ID, OMNESIS_CHAT_SOURCE_ID } from "../sources/omn
 import { mergeFilters } from "../search/filters.js";
 import { graphContextPolicy } from "../search/graph-context-policy.js";
 import { parseQuery, type ParsedFilterToken } from "../search/query-parser.js";
+import { sourceFactsForSearch } from "../source-frontiers/facts.js";
 import { withActivity } from "../observability/main-activity.js";
 import { runWithPriority } from "../priority.js";
 import { hydrateBrowserRecord } from "./record-browser-urls.js";
@@ -247,6 +248,14 @@ export function createGatewaySearchPort(
       // embedding, a worker's statement) finishes on its own. Never release a
       // result after the HTTP/MCP caller has gone away.
       signal?.throwIfAborted();
+      const sources = db
+        ? sourceFactsForSearch(db, {
+            permitted: (id) => !permitted || permitted.has(id),
+            partial: (id) =>
+              authorization?.scopePolicies.some((policy) => policy.sourceId === id) ?? false,
+            named: requestedFilters?.sourceIds ?? parseQuery(input.query).filters.sourceIds ?? [],
+          })
+        : [];
       // Adjacency-aware retrieval: the agent sees the refCount connectedness
       // hint, and either graph context on the leading hits or, with graph
       // context off, the auto-attached top-hit breadcrumb.
@@ -288,6 +297,7 @@ export function createGatewaySearchPort(
       return {
         query: input.query,
         ...(coverage ? { coverage } : {}),
+        ...(sources.length > 0 ? { sources } : {}),
         durationMs: response.timing.totalMs ?? Date.now() - t0,
         // A filtered search's candidate counts are taken before its results
         // are checked against the corpus, so they are not reported.

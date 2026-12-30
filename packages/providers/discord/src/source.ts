@@ -72,6 +72,8 @@ const MAX_DAYS_PER_CALL = 100;
 /** Quiet channels visited in one `sync()` call before the cursor is handed back. */
 const DEFAULT_CHANNELS_PER_CALL = 25;
 
+/** Unreadable servers and channels a cycle names; an account can have hundreds. */
+const MAX_UNREAD_NAMES = 20;
 /** Archived-thread pages (of 100) enumerated per parent channel per cycle. */
 const MAX_ARCHIVED_THREAD_PAGES = 5;
 
@@ -242,11 +244,13 @@ export class DiscordSource {
 
     let startedCycle = false;
     if (!cur.queue) {
-      const queue = await this.enumerate(signal);
+      const { queue, unread } = await this.enumerate(signal);
       log.info(`Cycle start: ${queue.length} channels to visit`);
-      if (queue.length === 0) return syncPage([], { v: 1, channels: cur.channels });
+      if (queue.length === 0) {
+        return syncPage([], { v: 1, channels: cur.channels }, unreadReport(unread));
+      }
       cur.queue = queue;
-      cur.cycle = { readable: 0, unreadable: 0 };
+      cur.cycle = { readable: 0, unreadable: 0, unreadNames: unread };
       startedCycle = true;
     }
     cur.cycle ??= { readable: 0, unreadable: 0 };
@@ -261,8 +265,11 @@ export class DiscordSource {
       if (out.done) {
         cur.queue.shift();
         if (out.access === "ok") cur.cycle.readable++;
-        else if (out.access === "forbidden") cur.cycle.unreadable++;
-        else delete cur.channels[ref.id];
+        else if (out.access === "forbidden") {
+          cur.cycle.unreadable++;
+          const names = (cur.cycle.unreadNames ??= []);
+          if (names.length < MAX_UNREAD_NAMES) names.push(`#${ref.name} in ${ref.guildName}`);
+        } else delete cur.channels[ref.id];
       }
       // Hand work back as soon as there is any; a channel mid-drain stays at the head.
       if (out.docs.length > 0 || out.deleted.length > 0 || !out.done) break;
@@ -281,8 +288,10 @@ export class DiscordSource {
       );
     }
 
+    let report: Pick<SyncResult, "issues" | "frontier"> = {};
     if (cur.queue.length === 0) {
       const { readable, unreadable } = cur.cycle;
+      report = unreadReport(cur.cycle.unreadNames ?? []);
       delete cur.queue;
       delete cur.cycle;
       if (readable === 0 && unreadable > 0) {
@@ -301,6 +310,7 @@ export class DiscordSource {
     return syncPage(applyDataCutoff(docs, this.cutoffDayStart, log, "conversations"), cur, {
       hasMore: cur.queue !== undefined,
       deletedExternalIds: deleted,
+      ...report,
     });
   }
 
@@ -486,8 +496,14 @@ export class DiscordSource {
     return this.channelList;
   }
 
-  /** Every channel the bot can read across the selected guilds. */
-  private async enumerate(signal: AbortSignal | undefined): Promise<ChannelRef[]> {
+  /**
+   * Every channel the bot can read across the selected guilds, and the names of
+   * the guilds it could not list.
+   */
+  private async enumerate(
+    signal: AbortSignal | undefined,
+  ): Promise<{ queue: ChannelRef[]; unread: string[] }> {
+    const unread: string[] = [];
     const guilds = await this.opts.client.listGuilds(signal);
     const wanted = this.opts.guildIds;
     const selected = wanted ? guilds.filter((g) => wanted.includes(g.id)) : guilds;
@@ -495,6 +511,7 @@ export class DiscordSource {
       for (const id of wanted) {
         if (!guilds.some((g) => g.id === id)) {
           log.warn(`Guild ${id} is configured but the bot is not a member of it`);
+          unread.push(`Server ${id}`);
         }
       }
     }
@@ -525,6 +542,7 @@ export class DiscordSource {
           log.warn(`Skipping guild ${guild.name} (${guild.id}): ${err.message}`);
           refused = err;
           refusedCount++;
+          unread.push(guild.name);
           continue;
         }
         throw err;
@@ -538,7 +556,7 @@ export class DiscordSource {
       );
     }
     this.channelList = list;
-    return queue;
+    return { queue, unread };
   }
 
   /** The guild's channels to visit; the channels a day can be filed under go on `list`. */
@@ -596,6 +614,29 @@ export class DiscordSource {
     list.push(...listed);
     return refs;
   }
+}
+
+/**
+ * What a finished cycle says about the servers and channels it could not read.
+ * Always assessed, so an empty list reports that access was restored. A bot is
+ * often kept out of some channels on purpose, hence only information.
+ */
+function unreadReport(names: readonly string[]): Pick<SyncResult, "issues" | "frontier"> {
+  if (names.length === 0) return { issues: [] };
+  return {
+    issues: [
+      {
+        code: "discord-unread",
+        scope: "partition",
+        kind: "permission",
+        count: names.length,
+        severity: "info",
+        message: `The bot cannot read ${names.join(", ")}; messages there are not indexed.`,
+        remediation: PERMISSION_REMEDIATION,
+      },
+    ],
+    frontier: { gaps: [...names] },
+  };
 }
 
 function utcDayStart(ms: number): number {

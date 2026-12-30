@@ -18,4 +18,4 @@ export {
   type PushMessageInput,
 } from "./wiring.js";
 export type { AgentMessageRow, Bucket } from "./storage.js";
-export { isKnownHarness, KNOWN_HARNESSES } from "./meta.js";
+export { isHarnessSource, isKnownHarness, KNOWN_HARNESSES } from "./meta.js";

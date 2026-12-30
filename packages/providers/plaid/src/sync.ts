@@ -168,6 +168,9 @@ export class PlaidSyncSource {
         analytics: { tableName: table.tableName, records: [], schema: table },
         cursor: onFailure,
         hasMore: onFailure.phase !== "incremental",
+        frontier: {
+          gaps: [cursor.phase === "snapshot-holdings" ? "Investment holdings" : "Account balances"],
+        },
       };
     }
   }

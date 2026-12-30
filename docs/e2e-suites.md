@@ -52,6 +52,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `device-roster.e2e.test.ts` (the universe's device roster is what the gateway sees: every seed source is owned by, and syncs as, the device the manifest attributes it to).
 
+- `source-frontiers.e2e.test.ts` (on `MultiCollectorHarness` with Watches on: watches for something that did not happen share one deadline over a source that vouches, one that can only look, and one hosted by a collector that announces nothing; only the last fires on the clock, the others are held and named on the source they wait for, a gateway restart keeps them held, a read with a gap settles nothing, a read-only source settles by a read that began after the deadline, and recovery fires the watches nobody answered while a reply sent before the deadline and read after it keeps its watch quiet)
+
 - `source-membership.e2e.test.ts` (two collectors on a `replicated` source: a second add joins instead of 409, member-scoped snapshots and fan-out, Sync now on every member, per-member cursor rows that adopt the shared one, detach and owner hand-over, and a per-device resync that resets one member's cursor only).
 
 - `needs-auth-reminder.e2e.test.ts` (on `SyntheticE2EHarness` with fake APNs: a collector reporting `needs-auth` earns one reminder per provider connection per device, backed off on the persisted ladder and reset only by that device's own recovery — a sibling member's successful sync leaves a lapsed member's reminder in place).

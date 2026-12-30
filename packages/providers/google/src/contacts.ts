@@ -12,15 +12,23 @@ import {
   normalizePhone,
   countryNameToISO2,
 } from "@omnesis/core";
-import { makeCursorValidator } from "@omnesis/source-sdk";
+import { makeCursorValidator, openReadCycle, readCycleFrontier } from "@omnesis/source-sdk";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { mapGoogleApiError } from "./api-error.js";
 import { GOOGLE_PAGE_SIZE, CONTACTS_PERSON_FIELDS } from "./constants.js";
-import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
+import type { ReadCycle, SyncCursor, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, FilterListItem, PersonMention } from "@omnesis/types";
 import type { CountryCode } from "libphonenumber-js";
 
 const log = createLogger("source:google-contacts");
+
+/**
+ * How far behind the start of a read its claim of completeness stays. Google
+ * documents that a write can take several minutes to reach sync requests, so
+ * a change made just before the read may be missing from it. The next read
+ * has it.
+ */
+const CONTACTS_PROPAGATION_MS = 15 * 60 * 1000;
 
 /** Google's system contact group for starred contacts. */
 const STARRED_CONTACT_GROUP = "contactGroups/starred";
@@ -69,6 +77,8 @@ export function contactGroupItems(
 export interface ContactsSyncCursor extends SyncCursor {
   syncToken?: string;
   pageToken?: string;
+  /** When the listing `pageToken` belongs to began; set while it is. */
+  cycle?: ReadCycle;
   /**
    * The field set `syncToken` and `pageToken` were issued for, as
    * {@link PERSON_FIELDS_SIGNATURE}. Google requires every call that uses a
@@ -216,6 +226,7 @@ export class GoogleContactsSource {
   }
 
   private async bootstrapSync(state: ContactsSyncCursor): Promise<SyncResult> {
+    const cycle = openReadCycle(state.cycle, state.pageToken !== undefined);
     const documents: DocumentInput[] = [];
     let syncToken: string | undefined;
     let nextPageToken: string | undefined;
@@ -281,10 +292,12 @@ export class GoogleContactsSource {
       cursor: {
         syncToken,
         pageToken: nextPageToken,
+        cycle: hasMore ? cycle : undefined,
         processedThisCycle: hasMore ? processedThisCycle : undefined,
         personFieldsSignature: PERSON_FIELDS_SIGNATURE,
       } satisfies ContactsSyncCursor,
       hasMore,
+      frontier: hasMore ? undefined : readCycleFrontier(cycle),
       progress: {
         phase: "bootstrap",
         processed: processedThisCycle,
@@ -293,6 +306,7 @@ export class GoogleContactsSource {
   }
 
   private async incrementalSync(state: ContactsSyncCursor): Promise<SyncResult> {
+    const cycle = openReadCycle(state.cycle, state.pageToken !== undefined);
     const documents: DocumentInput[] = [];
     const deletedExternalIds: string[] = [];
 
@@ -344,10 +358,19 @@ export class GoogleContactsSource {
         cursor: {
           syncToken: newSyncToken,
           pageToken: nextPageToken,
+          cycle: hasMore ? cycle : undefined,
           processedThisCycle: hasMore ? processedThisCycle : undefined,
           personFieldsSignature: PERSON_FIELDS_SIGNATURE,
         } satisfies ContactsSyncCursor,
         hasMore,
+        // The change stream was followed to its end.
+        frontier: hasMore
+          ? undefined
+          : readCycleFrontier(
+              cycle,
+              cycle &&
+                new Date(Date.parse(cycle.startedAt) - CONTACTS_PROPAGATION_MS).toISOString(),
+            ),
         progress: {
           phase: "incremental",
           processed: processedThisCycle,

@@ -27,6 +27,8 @@ const DAY = 24 * HOUR;
 /** How many of its own ordinary delays a source may miss before it counts as stopped. */
 const STOPPED_AFTER_DELAYS = 3;
 const STOPPED_AFTER_AT_LEAST = DAY;
+/** A long walk of a service moves no date until it ends, so one under way is given this long. */
+const WALK_MAY_TAKE = 7 * DAY;
 /** A phone or browser waits for its owner to use it. */
 const CARRIED_NORMAL_DELAY = DAY;
 /** How long a passed deadline may wait on a source before that is worth an interruption. */
@@ -71,8 +73,19 @@ export function isQuiet(
   );
 }
 
+/** When any source last finished a sync, which older hosts leave as their only trace. */
+function latestSync(db: Db): number {
+  const row = db
+    .prepare<[], { at: number | string | null }>("SELECT MAX(last_synced_at) AS at FROM sync_state")
+    .get();
+  return row?.at == null ? Number.NEGATIVE_INFINITY : new Date(row.at).getTime();
+}
+
 export class SourceFrontierService {
   private readonly settling = new FrontierSettling();
+  private readonly startedAt: number;
+  /** How long this gateway was away before it started, when that was long enough to matter. */
+  private readonly awayFor: number;
   /** The device whose turn it is to read a source that is handed over. */
   leaseHolderOf: LeaseHolderOf = () => null;
   heldWatches: () => readonly HeldWatch[] = () => [];
@@ -84,9 +97,13 @@ export class SourceFrontierService {
     // What was stored before this process counts once the journal has found
     // everything an earlier one left out.
     const at = this.now();
-    for (const row of listSourceFrontiers(db)) {
-      this.settling.announced(row.sourceId, row.deviceId, row, at);
-    }
+    this.startedAt = at;
+    const rows = listSourceFrontiers(db);
+    for (const row of rows) this.settling.announced(row.sourceId, row.deviceId, row, at);
+    // Whatever last reached it was the last sign that it was up.
+    const lastHeard = Math.max(...rows.map((row) => row.reportedAt), latestSync(db));
+    const away = at - lastHeard;
+    this.awayFor = Number.isFinite(away) && away > HOUR ? away : 0;
   }
 
   /** A report is stored, and the data it speaks for has been announced. */
@@ -111,13 +128,13 @@ export class SourceFrontierService {
     });
   }
 
-  sources(): SourceWithCurrency[] {
-    return readSourceCurrencies(this.db, this.leaseHolderOf);
+  sources(only?: string): SourceWithCurrency[] {
+    return readSourceCurrencies(this.db, this.leaseHolderOf, only);
   }
 
   /** The watches with a passed deadline that wait to hear from a source. */
-  watchesWaitingOn(sourceId: string): WaitingWatch[] {
-    return this.heldWatches().flatMap((watch) => {
+  watchesWaitingOn(sourceId: string, held = this.heldWatches()): WaitingWatch[] {
+    return held.flatMap((watch) => {
       const due = watch.holds
         .filter((hold) => hold.waitingOn.includes(sourceId))
         .map((hold) => hold.dueAtMs);
@@ -127,43 +144,56 @@ export class SourceFrontierService {
     });
   }
 
+  /** How long a device had to say something new. Nobody could while the gateway was away. */
+  private silentFor(from: number, now: number): number {
+    return now - from - (from < this.startedAt ? Math.min(this.awayFor, this.startedAt - from) : 0);
+  }
+
   /** Every device's part of a source that should have been heard from by now. */
-  stopped(): StoppedPart[] {
+  stopped(sources = this.sources(), held = this.heldWatches()): StoppedPart[] {
     const now = this.now();
-    return this.sources().flatMap((entry) => {
+    return sources.flatMap((entry) => {
       const { source, currency } = entry;
       if (!source.enabled) return [];
-      const waiting = this.watchesWaitingOn(source.id);
+      const waiting = this.watchesWaitingOn(source.id, held);
       const parts = currency.contributors.filter((c) => c.standard !== "clock");
       // Devices that read the same account cover for each other, so one of
       // them being behind is only a problem when all of them are.
       const covered = (through: number) =>
-        !currency.partitioned && parts.some((c) => reaches(c) >= through);
+        !currency.partitioned && parts.some((c) => reaches(c) > through);
       return parts.flatMap((contributor): StoppedPart[] => {
         const reached = reaches(contributor);
         const since = Number.isFinite(reached) ? reached : null;
         // One that never produced evidence is timed from when it was first missed.
         const from = since ?? contributor.frontier?.reportedAt ?? now;
         const usual = normalDelayOf(contributor);
-        const allowed = Math.max(STOPPED_AFTER_DELAYS * usual, STOPPED_AFTER_AT_LEAST);
+        const silent = Math.max(STOPPED_AFTER_DELAYS * usual, STOPPED_AFTER_AT_LEAST);
+        const row = contributor.frontier;
+        const walking = row?.walking === true && now - row.reportedAt < silent;
+        const allowed = walking ? Math.max(silent, WALK_MAY_TAKE) : silent;
         const watches = waiting.filter(
           (watch) => from < watch.dueAt && now - watch.dueAt >= HELD_WATCH_PATIENCE,
         );
-        const late = now - from >= allowed && !covered(now - allowed);
-        const holding = watches.length > 0 && now - from >= usual + HELD_WATCH_PATIENCE;
+        const silentFor = this.silentFor(from, now);
+        const late = silentFor >= allowed && !covered(now - allowed);
+        const holding = watches.length > 0 && silentFor >= usual + HELD_WATCH_PATIENCE;
         return late || holding ? [{ source, contributor, since, watches: waiting }] : [];
       });
     });
   }
 
   /** What status responses say about each source, and about each device's part of it. */
-  views(): Map<string, SourceCurrencyView & { devices: Map<string, SourceCurrencyView> }> {
+  views(
+    only?: string,
+  ): Map<string, SourceCurrencyView & { devices: Map<string, SourceCurrencyView> }> {
     const now = this.now();
-    const stopped = this.stopped();
+    const sources = this.sources(only);
+    const held = this.heldWatches();
+    const stopped = this.stopped(sources, held);
     return new Map(
-      this.sources().map((entry) => {
+      sources.map((entry) => {
         const { source, currency } = entry;
-        const waiting = this.watchesWaitingOn(source.id);
+        const waiting = this.watchesWaitingOn(source.id, held);
         const stoppedHere = stopped.filter((part) => part.source.id === source.id);
         const viewOf = (contributor: FrontierContributor, setAside: boolean) => {
           const row = contributor.frontier;

@@ -65,7 +65,7 @@ export class SourceStoppedNotifier {
   private async tellStopped(): Promise<number> {
     const untold = this.options.frontiers.stopped().filter((part) => {
       const told = part.contributor.frontier?.stoppedToldAt ?? null;
-      return (told === null || told < (part.since ?? 0)) && !this.options.toldElsewhere(part);
+      return (told === null || told <= (part.since ?? 0)) && !this.options.toldElsewhere(part);
     });
     const byDevice = new Map<string, StoppedPart[]>();
     for (const part of untold) {

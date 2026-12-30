@@ -139,9 +139,9 @@ export const es: Record<GatewayI18nKey, string> = {
   "push.sourcePerm.body": "{sourceName} en {deviceName} — {label}: {impact} {remediation}",
   "push.sourceStopped.title": "Una fuente ha dejado de responder",
   "push.sourceStopped.body":
-    "No llega nada de {sources} en {deviceName} desde hace más tiempo de lo habitual. Pueden faltar datos recientes.",
+    "Omnesis no ha podido comprobar por completo {sources} en {deviceName} desde hace más tiempo de lo habitual. Pueden faltar datos recientes.",
   "push.sourceStopped.holdingBody":
-    "No llega nada de {sources} en {deviceName} desde hace más tiempo de lo habitual. A la espera: {watches}.",
+    "Omnesis no ha podido comprobar por completo {sources} en {deviceName} desde hace más tiempo de lo habitual. A la espera: {watches}.",
   "push.quietDevice.title": "¿Sigues usando {deviceName}?",
   "push.quietDevice.body":
     "No ha enviado nada en dos semanas y Omnesis sigue esperándolo. Abre Omnesis en él para que se ponga al día o deja de esperarlo en Fuentes.",

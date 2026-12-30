@@ -71,6 +71,7 @@ export interface SearchPortFilters {
 
 export interface SearchPortResult {
   coverage?: Extract<ToolResult, { kind: "search.results" }>["coverage"];
+  sources?: Extract<ToolResult, { kind: "search.results" }>["sources"];
   query: string;
   durationMs: number;
   totalCandidates?: number;
