@@ -143,6 +143,18 @@ describe("privacy policy schema", () => {
     expect(parsePrivacyPolicySchema(disabled)!.credentialApprovalEnabled).toBe(false);
   });
 
+  it.each([
+    ["indented", `  ${PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE}`],
+    ["a list item", `- ${PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE}`],
+    ["followed by the owner's words", `${PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE} Ask me first.`],
+  ])("removes a credential clause edited by hand: %s", (_name, line) => {
+    const edited = GUARDED.replace(PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE, line);
+    const disabled = applyPrivacyPolicySchemaEdit(edited, { credentialApprovalEnabled: false })!;
+    // The deterministic gate matches the clause anywhere in the text.
+    expect(disabled).not.toContain(PRIVACY_POLICY_CREDENTIAL_APPROVAL_CLAUSE);
+    if (line.endsWith("Ask me first.")) expect(disabled).toContain("Ask me first.");
+  });
+
   it("never leaves the policy claiming credentials are both approvable and not", () => {
     const blocked = applyPrivacyPolicySchemaEdit(GUARDED, { credentialApprovalEnabled: false })!;
     expect(blocked).toContain(PRIVACY_POLICY_CREDENTIAL_DENY_SENTENCE);

@@ -50,6 +50,7 @@ import { httpStatus, probeVision, retryAfterMs } from "./vision-probe.js";
 import type { Db } from "../data/types.js";
 import type { DocumentPreviewStore } from "../previews/store.js";
 import type { WriteGate } from "../write-gate.js";
+import type { CaptionStateClient } from "./client.js";
 import type { CaptionCounts, CaptionState, CaptionStateName, PictureToDescribe } from "./state.js";
 
 const log = createLogger("gateway:image-captions");
@@ -58,6 +59,8 @@ const CONCURRENCY = 2;
 const BATCH = 8;
 /** Pictures looked up per step; each step is a few milliseconds of the main thread. */
 const PAGE = 200;
+/** Descriptions looked up at a time in a store whose pages may not be in memory yet. */
+const RECONCILE_PAGE = 50;
 const RETRY_MIN_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 /** The longest a service that names its own pause is left alone. */
@@ -106,6 +109,8 @@ export interface ImageCaptionDeps {
   /** The document store, for reading. */
   db: Db;
   store: DocumentPreviewStore;
+  /** Lists the kept pictures without holding the main thread. */
+  client: CaptionStateClient;
   writeGate: Pick<
     WriteGate,
     "setDocumentCaption" | "hideReplacedCaptions" | "touchDocumentCaptions"
@@ -283,6 +288,7 @@ export class ImageCaptionService {
     this.closing.abort();
     this.retire();
     clearTimeout(this.retryTimer);
+    await this.deps.client.close();
     await Promise.allSettled([this.running, this.sorting]);
   }
 
@@ -515,8 +521,12 @@ export class ImageCaptionService {
    * there, as after the document store was restored from a backup.
    */
   private async reconcile(): Promise<void> {
+    if (this.state.counts(null).described === 0) {
+      this.reconciled = true;
+      return;
+    }
     for (let after = ""; ;) {
-      const page = this.state.pictures(after, PAGE);
+      const page = await this.deps.client.index.pictures(after, RECONCILE_PAGE);
       if (page.length === 0) break;
       const described = page.filter(({ state }) => state === "described");
       const stored = readStoredCaptions(
@@ -532,6 +542,7 @@ export class ImageCaptionService {
       await this.step();
     }
     this.reconciled = true;
+    await this.deps.client.rest();
   }
 
   /**

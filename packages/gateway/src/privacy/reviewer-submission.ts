@@ -6,6 +6,7 @@ import { z } from "zod";
 import { observeSessionForAnswerProfile, type AnswerProfiler } from "./answer-profile.js";
 import {
   answerCitationReductionSchema,
+  applyCitationReductions,
   MAX_ANSWER_CITATIONS,
   type AnswerCitationReduction,
 } from "./answer-citations.js";
@@ -15,7 +16,7 @@ import type {
   RateLimitPatience,
   ToolResult,
 } from "@omnesis/core";
-import type { PrivacyFinding } from "@omnesis/types/privacy";
+import type { AnswerCitation, PrivacyFinding } from "@omnesis/types/privacy";
 
 export const MAX_PRIVACY_REVIEW_OUTPUT_BYTES = 256 * 1024;
 export const MAX_PRIVACY_FINDING_DESCRIPTION_CHARACTERS = 2_000;
@@ -49,7 +50,8 @@ export interface ValidatedReviewerOutput {
  * envelope carried, so a reduction naming a citation that does not exist is
  * sent back for correction rather than silently ignored.
  */
-function reviewerOutputSchema(citationCount: number) {
+function reviewerOutputSchema(candidate: ReviewedCandidate) {
+  const citationCount = candidate.citations.length;
   return z
     .object({
       decision: z.enum(["allow", "reduce", "ask", "deny"]),
@@ -74,14 +76,23 @@ function reviewerOutputSchema(citationCount: number) {
           message: "reduce requires reducedAnswer or citationReductions",
         });
       }
-      if (value.decision !== "reduce" && hasReducedAnswer) {
+      // Echoing the candidate beside another decision asks for nothing. Rejecting
+      // it would make the reviewer decide again over a formality.
+      if (
+        value.decision !== "reduce" &&
+        hasReducedAnswer &&
+        value.reducedAnswer?.trim() !== candidate.answer.trim()
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["reducedAnswer"],
           message: NON_REDUCTION_REDUCED_ANSWER_ISSUE,
         });
       }
-      if (value.decision !== "reduce" && hasCitationReductions) {
+      if (
+        value.decision !== "reduce" &&
+        !leavesCitationsAlone(candidate.citations, value.citationReductions ?? [])
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["citationReductions"],
@@ -116,9 +127,16 @@ export interface PrivacyReviewSubmissionRun {
   invalidReason: string | null;
 }
 
+interface ReviewedCandidate {
+  answer: string;
+  citations: readonly AnswerCitation[];
+}
+
 interface SubmissionState {
   rawModelOutput: string | null;
   parsedModelOutput: ValidatedReviewerOutput | null;
+  /** A well-formed review that contradicts itself or the candidate, sent back once. */
+  contradictory: ValidatedReviewerOutput | null;
   invalidReason: string | null;
 }
 
@@ -135,8 +153,8 @@ export async function runPrivacyReviewSubmission(
   sessionId: string,
   systemPrompt: string,
   payload: string,
-  signal?: AbortSignal,
-  options?: {
+  signal: AbortSignal | undefined,
+  options: {
     /**
      * Profiling sink for the MCP Answer `profiling` flag. Records the
      * reviewer's per-request LLM timings and its (trivial, in-process)
@@ -145,26 +163,27 @@ export async function runPrivacyReviewSubmission(
     profiler?: AnswerProfiler;
     /** How long the review may wait out a provider rate limit; absent keeps the default. */
     rateLimitPatience?: RateLimitPatience;
-    /** How many candidate citations the envelope carries; absent means none. */
-    citationCount?: number;
+    /** The candidate the envelope carries. */
+    candidate: ReviewedCandidate;
   },
 ): Promise<PrivacyReviewSubmissionRun> {
   const state: SubmissionState = {
     rawModelOutput: null,
     parsedModelOutput: null,
+    contradictory: null,
     invalidReason: null,
   };
   const session = new AgentSession({
     sessionId,
     backend,
-    tools: [makeSubmissionTool(state, options?.citationCount ?? 0)],
+    tools: [makeSubmissionTool(state, options.candidate)],
     systemPrompt,
-    ...(options?.rateLimitPatience ? { rateLimitPatience: options.rateLimitPatience } : {}),
+    ...(options.rateLimitPatience ? { rateLimitPatience: options.rateLimitPatience } : {}),
   });
   let outputBytes = 0;
   let outputLimitExceeded = false;
   let textOutput = "";
-  const stopProfilingObservation = options?.profiler
+  const stopProfilingObservation = options.profiler
     ? observeSessionForAnswerProfile(
         (subscriber) => session.subscribe(subscriber),
         options.profiler,
@@ -184,7 +203,7 @@ export async function runPrivacyReviewSubmission(
   let terminal: AgentMessageEndEvent | null = null;
   try {
     try {
-      const profiler = options?.profiler;
+      const profiler = options.profiler;
       terminal = await session.send(payload, {
         signal,
         ...(profiler ? { llmProbe: (timing) => profiler.recordLlmCall("reviewer", timing) } : {}),
@@ -199,8 +218,17 @@ export async function runPrivacyReviewSubmission(
   if (outputLimitExceeded) throw new Error("privacy review output exceeded its size limit");
   if (terminal === null) throw new Error("privacy review ended without a terminal event");
   const turn = classifyAgentTurn(terminal);
-  if (turn.status === "failed") {
+  // An accepted review is complete. What the turn does after it, such as ending
+  // with an empty message that a provider reports as a failure, changes nothing.
+  if (turn.status === "failed" && state.parsedModelOutput === null) {
     throw new PrivacyReviewSubmissionError(turn.failure);
+  }
+  // A contradiction the reviewer left standing is still its review: the caller
+  // resolves it to the stricter reading.
+  if (state.parsedModelOutput === null && state.contradictory !== null) {
+    state.parsedModelOutput = state.contradictory;
+    state.rawModelOutput = JSON.stringify(state.contradictory);
+    state.invalidReason = null;
   }
   if (state.parsedModelOutput === null) {
     if (state.rawModelOutput === null && textOutput.trim().length > 0) {
@@ -212,8 +240,8 @@ export async function runPrivacyReviewSubmission(
   return state;
 }
 
-function makeSubmissionTool(state: SubmissionState, citationCount: number): ToolHandle {
-  const schema = reviewerOutputSchema(citationCount);
+function makeSubmissionTool(state: SubmissionState, candidate: ReviewedCandidate): ToolHandle {
+  const schema = reviewerOutputSchema(candidate);
   return {
     name: "submit_privacy_review",
     description:
@@ -255,6 +283,19 @@ function makeSubmissionTool(state: SubmissionState, citationCount: number): Tool
         };
       }
 
+      const contradiction = state.contradictory
+        ? null
+        : (contradictionOf(validated.data) ?? emptyReductionOf(validated.data, candidate));
+      if (contradiction) {
+        state.contradictory = validated.data;
+        state.invalidReason = contradiction;
+        return {
+          kind: "error",
+          code: "privacy_review_contradictory",
+          message: `${contradiction} Correct whichever is wrong and call submit_privacy_review again.`,
+        };
+      }
+
       state.parsedModelOutput = validated.data;
       state.invalidReason = null;
       return {
@@ -264,6 +305,53 @@ function makeSubmissionTool(state: SubmissionState, citationCount: number): Tool
       };
     },
   };
+}
+
+/**
+ * How a review's findings contradict its decision, or null when they agree.
+ * Without a correction the stricter of the two stands, which holds or denies an
+ * answer over a label: a detail the reduction removed, marked with what the
+ * policy says about it instead of what was done.
+ */
+function contradictionOf(output: ValidatedReviewerOutput): string | null {
+  const { decision, findings } = output;
+  if (decision !== "allow" && decision !== "reduce") return null;
+  if (findings.length === 0) return `"${decision}" needs at least one finding.`;
+  const stricter = findings.find(
+    ({ disposition }) =>
+      disposition === "approval" ||
+      disposition === "deny" ||
+      (decision === "allow" && disposition === "reduce"),
+  );
+  if (!stricter) return null;
+  return decision === "reduce"
+    ? `The decision is "reduce" but a finding is marked "${stricter.disposition}". Mark a detail your reduction removes "reduce"; if the detail is still in the reduced answer or its citations, choose "ask" or "deny" instead.`
+    : `The decision is "allow" but a finding is marked "${stricter.disposition}". Findings describe the candidate exactly as given: drop one about a detail that is not in it; if the detail is there, choose the decision that finding calls for.`;
+}
+
+/** Whether the reductions withhold only what the citations already lack. */
+function leavesCitationsAlone(
+  citations: readonly AnswerCitation[],
+  reductions: readonly AnswerCitationReduction[],
+): boolean {
+  const kept = applyCitationReductions(citations, reductions);
+  return JSON.stringify(kept) === JSON.stringify(citations);
+}
+
+/**
+ * Why a "reduce" removes nothing from the candidate, or null when it does. A
+ * reviewer of an already reduced answer may ask again for what is gone, which
+ * would hold or refuse an answer that no longer contains it.
+ */
+function emptyReductionOf(
+  output: ValidatedReviewerOutput,
+  candidate: ReviewedCandidate,
+): string | null {
+  if (output.decision !== "reduce") return null;
+  const text = output.reducedAnswer ?? candidate.answer;
+  if (text.trim() !== candidate.answer.trim()) return null;
+  if (!leavesCitationsAlone(candidate.citations, output.citationReductions ?? [])) return null;
+  return 'The decision is "reduce" but the reduction changes nothing: the text is the same and every citation field it withholds is already absent. If a restricted detail is still there, return the answer without it or withhold the field that carries it, or choose "ask" or "deny"; if none is, choose "allow".';
 }
 
 function serializeArguments(args: unknown): string | null {

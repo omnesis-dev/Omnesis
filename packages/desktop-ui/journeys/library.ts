@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+/**
+ * One request on a connection of its own. A kept one can be closed by a library that a busy computer
+ * held up for longer than it keeps them, just as the next request goes out on it.
+ */
+export async function request(url: URL, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("connection", "close");
+  try {
+    return await fetch(url, { ...init, headers });
+  } catch (error) {
+    const { cause } = error as { cause?: { code?: string; message?: string } };
+    const reason = cause?.code ?? cause?.message ?? String(error);
+    throw new Error(`${init.method ?? "GET"} ${url.pathname} got no answer: ${reason}`, {
+      cause: error,
+    });
+  }
+}
+
 async function ask(
   method: string,
   path: string,
@@ -9,7 +27,7 @@ async function ask(
 ): Promise<Response> {
   const { OMNESIS_GATEWAY_URL: url, OMNESIS_TOKEN: owner } = process.env;
   if (!url || !owner) throw new Error("OMNESIS_GATEWAY_URL and OMNESIS_TOKEN name no library.");
-  const response = await fetch(new URL(path, url), {
+  const response = await request(new URL(path, url), {
     method,
     headers: {
       authorization: `Bearer ${token ?? owner}`,

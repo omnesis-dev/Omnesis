@@ -2122,7 +2122,11 @@ describe("a connected app's watches", () => {
         question: "What landed?",
         conversationId: undefined,
         authorizationDigest: "digest-a",
+        approvalMode: "never" as const,
       };
+      expect(connectionFiringAnswerRequestId({ ...base, approvalMode: "allow" })).not.toBe(
+        connectionFiringAnswerRequestId(base),
+      );
       expect(connectionFiringAnswerRequestId(base)).toBe(connectionFiringAnswerRequestId(base));
       expect(connectionFiringAnswerRequestId({ ...base, question: "What else?" })).not.toBe(
         connectionFiringAnswerRequestId(base),

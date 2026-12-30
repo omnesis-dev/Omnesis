@@ -381,6 +381,26 @@ class PrivacyVocabularyTest {
     }
 
     @Test
+    fun anUnattendedRequestSaysWhenTheCheckItselfWasTheTrouble() {
+        fun refused(cause: String) = exchangeDecisionCopy(
+            exchange("not_shared").copy(
+                denialReason = "approval_not_available",
+                approval = null,
+                userDecision = null,
+                review = PrivacyExchangeReview(fallbackCause = cause),
+            ),
+        )
+
+        for (cause in listOf("request_failed", "output_truncated")) {
+            assertEquals(
+                "Omnesis could not verify this automatically. Nothing was shared.",
+                refused(cause),
+            )
+        }
+        assertTrue(refused("low_confidence").startsWith("The privacy check was not sure enough"))
+    }
+
+    @Test
     fun aSharedOutcomeWinsOverAContradictoryUnavailableApprovalReason() {
         val contradictory = exchange("shared").copy(
             denialReason = "approval_not_available",
@@ -440,6 +460,23 @@ class PrivacyVocabularyTest {
 
         assertTrue(reviewFindings(review).isEmpty())
         assertEquals("Automatic privacy check unavailable", privacyPauseCopy(review).title)
+    }
+
+    @Test
+    fun aCheckThatWasNotSureShowsItsFindingsAndItsOwnWords() {
+        val review = PrivacyExchangeReview(
+            fallbackCause = "low_confidence",
+            findings = listOf(finding("schedule", "exact", "user")),
+            rationale = "It is unclear whether the date is private.",
+        )
+
+        assertEquals(1, reviewFindings(review).size)
+        assertEquals("The privacy check was not sure", privacyPauseCopy(review).title)
+        assertEquals("It is unclear whether the date is private.", privacyPauseCopy(review).message)
+        assertEquals(
+            "Automatic privacy check unavailable",
+            privacyPauseCopy(review.copy(fallbackCause = "output_truncated")).title,
+        )
     }
 
     @Test

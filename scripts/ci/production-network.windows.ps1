@@ -107,9 +107,11 @@ Require-RecordedRefusal 'cares.windows-network-probe.example.test' $resolve
 Require-RecordedRefusal 'relay.omnesis.app' $lookup
 Require-RecordedRefusal 'telemetry.omnesis.app' $lookup
 Require-RecordedRefusal 'omnesis.dev' $lookup
-& node -e 'require("node:dns").lookup("github.com",e=>process.exit(e?1:0));setTimeout(()=>process.exit(2),5000).unref();'
+# A failed answer names its error code, and no answer at all says so, for the next diagnosis.
+$unrelated = 'const m=process.argv[1];require("node:dns")[m]("github.com",e=>{if(e)console.error(m,"github.com",e.code);process.exit(e?1:0)});setTimeout(()=>{console.error(m,"github.com","no-answer-within-5s");process.exit(2)},5000).unref();'
+& node -e $unrelated lookup
 if ($LASTEXITCODE -ne 0) { throw 'Unrelated DNS stopped working' }
-& node -e 'require("node:dns").resolve4("github.com",e=>process.exit(e?1:0));setTimeout(()=>process.exit(2),5000).unref();'
+& node -e $unrelated resolve4
 if ($LASTEXITCODE -ne 0) { throw 'Unrelated direct DNS stopped working' }
 & pwsh -NoLogo -NoProfile -NonInteractive -File $PSCommandPath negative-control
 if ($LASTEXITCODE) { throw 'DNS bypass refusal was not proven before tests' }

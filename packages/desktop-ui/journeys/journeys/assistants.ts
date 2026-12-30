@@ -94,7 +94,11 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.see("policy-rule-summary");
       await stage.picture("rule");
       await stage.back();
+      const sectionTitle = (await stage.see("policy-section-0")).props?.["title"];
+      if (typeof sectionTitle !== "string" || !sectionTitle)
+        throw new Error("The first policy section has no title.");
       await stage.click("policy-section-0");
+      await stage.front(sectionTitle);
       await stage.see("policy-section-text");
       await stage.picture("section");
       await stage.back();

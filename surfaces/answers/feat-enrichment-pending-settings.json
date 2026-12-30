@@ -1,8 +1,0 @@
-{
-  "journeys": ["settings"],
-  "notNeeded": {
-    "portal": "The Settings page itself is unchanged. Android's shared progress bar takes a modifier, and the Linux and Windows page tells its AI tab when it is in front, so that waiting work is read only then. The waiting work is in each app's models page.",
-    "ios": "The Settings page itself is unchanged. Android's shared progress bar takes a modifier, and the Linux and Windows page tells its AI tab when it is in front, so that waiting work is read only then. The waiting work is in each app's models page.",
-    "macos": "The Settings page itself is unchanged. Android's shared progress bar takes a modifier, and the Linux and Windows page tells its AI tab when it is in front, so that waiting work is read only then. The waiting work is in each app's models page."
-  }
-}

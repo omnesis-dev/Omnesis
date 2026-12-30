@@ -114,12 +114,7 @@ export function passesOutcome(filter: string, outcome: string): boolean {
   return filter === "all" || own === undefined || own === filter;
 }
 
-const CHECK_FELL_BACK = new Set([
-  "not_configured",
-  "request_failed",
-  "invalid_output",
-  "low_confidence",
-]);
+const CHECK_FELL_BACK = new Set(["not_configured", "request_failed", "invalid_output"]);
 const fellBack = (review: Review | null | undefined): boolean =>
   CHECK_FELL_BACK.has(review?.fallbackCause ?? "");
 const checkBroke = (review: Review | null | undefined): boolean =>
@@ -176,6 +171,11 @@ export function decisionText(exchange: Exchange): string {
       return "Omnesis is still checking this answer. Nothing has been shared.";
   }
   if (denialReason === "approval_not_available") {
+    if (checkBroke(review))
+      return "Omnesis could not verify this automatically. Nothing was shared.";
+    if (review?.fallbackCause === "low_confidence") {
+      return `The privacy check was not sure enough to decide, and ${name} can’t wait for your approval. Nothing was shared.`;
+    }
     return `The privacy check asked for your approval, but ${name} can’t wait for one. Nothing was shared.`;
   }
   switch (outcome) {
@@ -443,6 +443,9 @@ export function watchCheckText(
 ): string {
   if (fellBack(review)) {
     return "The automatic privacy check could not complete, so it left the decision to you.";
+  }
+  if (review.fallbackCause === "low_confidence") {
+    return "The privacy check was not sure enough to decide, so it left the decision to you.";
   }
   if (resolvedBy === "policy" && status === "approved") {
     return "Your privacy policy allows this watch.";

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { library } from "./library.js";
+import { library, request } from "./library.js";
 
 const RETURNS_TO = "http://127.0.0.1:48123/callback";
 
@@ -36,7 +36,7 @@ export class VisitingAssistant {
   static async asks(name: string): Promise<VisitingAssistant> {
     const library = process.env.OMNESIS_GATEWAY_URL;
     if (!library) throw new Error("OMNESIS_GATEWAY_URL does not name the library.");
-    const registered = await fetch(new URL("/oauth/register", library), {
+    const registered = await request(new URL("/oauth/register", library), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -60,23 +60,23 @@ export class VisitingAssistant {
       scope: "omnesis:access offline_access",
       state: randomBytes(16).toString("base64url"),
     }).toString();
-    const started = answered(await fetch(authorize, { redirect: "manual" }), 303);
+    const started = answered(await request(authorize, { redirect: "manual" }), 303);
     const consent = new URL(started.headers.get("location")!, authorize);
-    const page = await answered(await fetch(consent), 200).text();
+    const page = await answered(await request(consent), 200).text();
     const code = /data-user-code>([A-Z2-9]{4}-[A-Z2-9]{4})</u.exec(page)?.[1];
-    const request = consent.searchParams.get("request");
-    if (!code || !request) throw new Error("The sign-in page shows no code.");
-    return new VisitingAssistant(library, client, verifier, request, code);
+    const signIn = consent.searchParams.get("request");
+    if (!code || !signIn) throw new Error("The sign-in page shows no code.");
+    return new VisitingAssistant(library, client, verifier, signIn, code);
   }
 
   /** Goes on after the owner's decision and says whether it may use the library. */
   async mayUseLibrary(): Promise<boolean> {
     const complete = new URL("/oauth/authorize/complete", this.#library);
     complete.searchParams.set("request", this.#request);
-    const decided = answered(await fetch(complete, { redirect: "manual" }), 303);
+    const decided = answered(await request(complete, { redirect: "manual" }), 303);
     const code = new URL(decided.headers.get("location")!, complete).searchParams.get("code");
     if (!code) return false;
-    const exchanged = await fetch(new URL("/oauth/token", this.#library), {
+    const exchanged = await request(new URL("/oauth/token", this.#library), {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "authorization_code",
@@ -90,7 +90,7 @@ export class VisitingAssistant {
     const { access_token: token } = (await answered(exchanged, 200).json()) as {
       access_token: string;
     };
-    const greeted = await fetch(new URL("/mcp", this.#library), {
+    const greeted = await request(new URL("/mcp", this.#library), {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,

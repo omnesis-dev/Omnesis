@@ -51,10 +51,10 @@ final class PrivacyReviewCopyTests: XCTestCase {
         XCTAssertEqual(privacyReviewFindings(fallbackCause: .hardStop, findings: findings).count, 1)
     }
 
-    /// The gateway's full cause list decodes, and only the four causes that
-    /// mean the check never ran suppress its findings — the same four the
+    /// The gateway's full cause list decodes, and only the three causes that
+    /// mean the check never ran suppress its findings — the same three the
     /// portal and Android use, so no surface hides what the others show.
-    func testEveryReviewerFallbackCauseDecodesAndOnlyFourSuppressFindings() {
+    func testEveryReviewerFallbackCauseDecodesAndOnlyThreeSuppressFindings() {
         let decoded = [
             "not_configured", "request_failed", "context_window_exceeded", "output_truncated",
             "invalid_output", "low_confidence", "policy_requires_review", "hard_stop",
@@ -68,7 +68,7 @@ final class PrivacyReviewCopyTests: XCTestCase {
         let suppressing = decoded.filter { privacyReviewUnavailable($0) }
         XCTAssertEqual(
             suppressing,
-            [.notConfigured, .requestFailed, .invalidOutput, .lowConfidence]
+            [.notConfigured, .requestFailed, .invalidOutput]
         )
     }
 
@@ -96,6 +96,67 @@ final class PrivacyReviewCopyTests: XCTestCase {
             privacyPauseCopy(fallbackCause: .contextWindowExceeded, rationale: "Reviewer ran long.")
                 .message,
             "Reviewer ran long."
+        )
+    }
+
+    /// A check that ran but was not sure still found something: the owner sees
+    /// its findings and its own words, under a title that says so.
+    func testAnUnsureCheckKeepsItsFindingsAndSaysItWasNotSure() {
+        let findings = [finding(category: "schedule", disposition: .allow)]
+        XCTAssertEqual(
+            privacyReviewFindings(fallbackCause: .lowConfidence, findings: findings).count,
+            1
+        )
+        let copy = privacyPauseCopy(fallbackCause: .lowConfidence, rationale: "A date is unclear.")
+        XCTAssertEqual(copy.title, "The privacy check was not sure")
+        XCTAssertEqual(copy.message, "A date is unclear.")
+        XCTAssertTrue(copy.quotesTheReviewer)
+        XCTAssertEqual(
+            privacyPauseCopy(fallbackCause: .outputTruncated, rationale: "It ran long.").title,
+            "Automatic privacy check unavailable"
+        )
+    }
+
+    /// A request that cannot wait for approval names the check's own trouble,
+    /// instead of saying that the check recommended approval.
+    func testARefusalWithoutApprovalSaysWhenTheCheckItselfWasTheTrouble() {
+        for cause in [PrivacyReviewFallbackCause.requestFailed, .outputTruncated] {
+            XCTAssertEqual(
+                privacyExchangeDecisionCopy(refusedExchange(cause)),
+                "Omnesis could not verify this automatically. Nothing was shared."
+            )
+        }
+        XCTAssertTrue(
+            privacyExchangeDecisionCopy(refusedExchange(.lowConfidence))
+                .hasPrefix("The privacy check was not sure enough")
+        )
+    }
+
+    private func refusedExchange(_ cause: PrivacyReviewFallbackCause) -> PrivacyExchangePresentation {
+        PrivacyExchangePresentation(
+            taskId: "task-1",
+            conversationId: "conversation-1",
+            workflowId: "workflow-1",
+            externalAgent: PrivacyExternalAgent(displayName: "Atlas (openclaw)", source: .token),
+            workflow: PrivacyExchangeWorkflow(name: "Prepare itinerary", purpose: "Compare routes"),
+            question: "When is the user free?",
+            status: .denied,
+            outcome: .notShared,
+            createdAt: 100,
+            resolvedAt: 110,
+            sharedAnswer: nil,
+            draftAnswer: nil,
+            pendingCandidate: nil,
+            reductions: [],
+            approval: nil,
+            userDecision: nil,
+            denialReason: .approvalNotAvailable,
+            review: PrivacyExchangeReview(
+                fallbackCause: cause,
+                findings: [],
+                rationale: "An invented rationale."
+            ),
+            failure: nil
         )
     }
 

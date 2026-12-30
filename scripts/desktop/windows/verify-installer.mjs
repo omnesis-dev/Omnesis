@@ -12,8 +12,8 @@ import { smokeWindowsRuntime } from "./prepare-runtime.mjs";
 import { SHELL_PROGRAM } from "./publish-shell.mjs";
 
 /**
- * Installs Omnesis for this account, opens it, installs again under the open window, and removes
- * it. It uses the account's own folders, so it wants a disposable one, with a desktop:
+ * Installs Omnesis for this account, opens it, installs again under the open window, quits and
+ * opens it again at once, and removes it. It uses the account's own folders, so it wants a disposable one, with a desktop:
  *
  *   node scripts/desktop/windows/verify-installer.mjs --installer Omnesis-X.Y.Z-windows-x64.exe
  */
@@ -39,6 +39,7 @@ export function processesBelow(folder, listing) {
 const powershell = (command) =>
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     encoding: "utf8",
+    env: environment,
     maxBuffer: 64 * 1024 * 1024,
   });
 
@@ -96,6 +97,41 @@ function expectGone(places) {
   if (left.length > 0) throw new Error(`Removing Omnesis left:\n${left.join("\n")}`);
 }
 
+/**
+ * Quits the application, opens it again and gives the exit code of quitting. The new start comes
+ * `pause` milliseconds after the window went, or `latest` after quitting was asked for: a program
+ * needs a moment to ask, and one that asks at the same time can come first.
+ */
+const quitAndOpen = (program, id, { pause, latest }) =>
+  powershell(
+    [
+      `$running = Get-Process -Id ${id}`,
+      `$quit = Start-Process -FilePath '${program}' -ArgumentList '--quit' -PassThru`,
+      "$null = $quit.Handle",
+      "$asked = [Diagnostics.Stopwatch]::StartNew()",
+      `while (-not $running.HasExited -and $asked.ElapsedMilliseconds -lt ${latest}) { $running.Refresh(); if ($running.MainWindowHandle -eq 0) { break }; Start-Sleep -Milliseconds 5 }`,
+      `Start-Sleep -Milliseconds ${pause}`,
+      "$ends = if ($running.HasExited) { 'after its end' } else { 'while it ended' }",
+      `Start-Process -FilePath '${program}'`,
+      "$quit.WaitForExit()",
+      'Write-Output "$($quit.ExitCode) $ends"',
+    ].join("; "),
+  ).trim();
+
+/** An owner who opens the application right after quitting it finds it open, however far its end had come. */
+async function reopenAtOnce(folder) {
+  const rounds = [0, 50, 100, 150, 200, 300, 2000].map((pause) => ({ pause, latest: 30_000 }));
+  // Sooner than a busy application may have started to end.
+  rounds.unshift({ pause: 0, latest: 500 });
+  for (const round of rounds) {
+    const running = await openedWindow(folder);
+    const [code, ...when] = quitAndOpen(join(folder, SHELL_PROGRAM), running, round).split(" ");
+    if (code !== "10") throw new Error(`Quitting the open application ended with ${code}`);
+    if ((await openedWindow(folder)) === running) throw new Error("The application did not quit");
+    process.stdout.write(`Opened again ${round.pause} ms later, ${when.join(" ")}\n`);
+  }
+}
+
 export async function verifyInstaller(installer) {
   const { LOCALAPPDATA: local, APPDATA: roaming } = process.env;
   const folder = join(local, "Programs", "Omnesis");
@@ -116,11 +152,16 @@ export async function verifyInstaller(installer) {
     throw new Error("A silent installation opened the application, or left a program running");
 
   // The shortcut starts the application in its own folder.
-  spawn(join(folder, SHELL_PROGRAM), [], {
-    cwd: folder,
-    env: environment,
-    stdio: "ignore",
-  }).unref();
+  const start = (args) => {
+    const child = spawn(join(folder, SHELL_PROGRAM), args, {
+      cwd: folder,
+      env: environment,
+      stdio: "ignore",
+    });
+    child.unref();
+    return child;
+  };
+  start([]);
   const before = await openedWindow(folder);
   // As when the application opens the installer of an update: Windows moves no folder that a
   // running program, such as this installer, works in.
@@ -129,6 +170,7 @@ export async function verifyInstaller(installer) {
   if (after === before) throw new Error("The update did not replace the running application");
   expectGone([`${folder}.previous`]);
   await readRuntimeManifest(join(folder, "runtime"), "windows");
+  await reopenAtOnce(folder);
 
   // Whatever the library is, removing the application leaves it.
   const kept = join(library, "kept.txt");

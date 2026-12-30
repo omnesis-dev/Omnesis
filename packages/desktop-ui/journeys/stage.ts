@@ -288,13 +288,13 @@ export class Stage {
     const deadline = Date.now() + 2 * WAIT_MS;
     let turns = 0;
     while (Date.now() < deadline) {
-      const { nodes } = await this.look();
+      const { nodes, window } = await this.look();
       const node = named(name, nodes);
       const found = node?.parts.find((part) => part.title === title);
       if (found) return found.id;
       const page = node && around(node, nodes);
       if (page?.bounds && Date.now() > loaded && turns++ < SCROLLS) {
-        const { x, y } = await this.#onScreen(centre(page.bounds));
+        const { x, y } = onScreen(window, page.bounds);
         await this.#input.scroll(x, y, 4);
       }
       await delay(LOOK_MS);
@@ -354,14 +354,26 @@ export class Stage {
       if (attempt === CLICKS) throw new Error(`"${name}" kept moving away from the pointer.`);
   }
 
-  /** False when the control was still moving, so that the pointer missed it. */
+  /** False when the control moved before or during the press. */
   async #clickOnce(name: string, options: ClickOptions): Promise<boolean> {
-    const { node, bounds } = await this.#reach(name, options.part);
+    const { node: reached, bounds } = await this.#reach(name, options.part);
     const before = await this.#automation.events(0);
+    // The page can scroll another row while the event history arrives. Check the target and
+    // take the window position from the same snapshot, with no further requests before the press.
+    const ready = await this.look();
+    const node = named(name, ready.nodes);
+    const target = pointerTarget(node, options.part);
+    if (
+      node?.id !== reached.id ||
+      !target?.enabled ||
+      !target.bounds ||
+      !same(target.bounds, bounds)
+    )
+      return false;
     const heard = async (): Promise<boolean> =>
       (await this.#automation.events(before.length)).some((event) => event.node === node.id);
-    const shape = outline(await this.look());
-    const { x, y } = await this.#onScreen(centre(bounds));
+    const shape = outline(ready);
+    const { x, y } = onScreen(ready.window, bounds);
     await this.#input.click(x, y, options.button, options.count);
     const clicked = Date.now();
     while (Date.now() < clicked + this.#reactionMs) {
@@ -394,8 +406,8 @@ export class Stage {
 
   /** Replaces a field's text. */
   async fill(name: string, text: string): Promise<void> {
-    const { bounds } = await this.#reach(name);
-    const { x, y } = await this.#onScreen(centre(bounds));
+    const { bounds, window } = await this.#reach(name);
+    const { x, y } = onScreen(window, bounds);
     await this.#input.click(x, y);
     await this.#until(`"${name}" did not take the keyboard.`, ({ nodes }) =>
       named(name, nodes)?.focused ? true : undefined,
@@ -464,50 +476,45 @@ export class Stage {
   }
 
   /** Scrolls to a node, waits until it stands still and can be used. */
-  async #reach(name: string, part?: string): Promise<{ node: SeenNode; bounds: Bounds }> {
+  async #reach(
+    name: string,
+    part?: string,
+  ): Promise<{ node: SeenNode; bounds: Bounds; window: Snapshot["window"] }> {
     await this.see(name);
     const label = part ? `"${name}" (${part})` : `"${name}"`;
     let deadline = Date.now() + WAIT_MS;
     let last: Bounds | undefined;
+    let steady = 0;
     let turns = 0;
     let cleared = false;
     while (Date.now() < deadline) {
       const { nodes, window } = await this.look();
       const node = named(name, nodes);
-      const target: SeenNode | SeenPart | undefined = part
-        ? node?.parts.find((entry) => entry.id === part)
-        : node;
+      const target = pointerTarget(node, part);
       const bounds = target?.bounds;
-      // A place inside a node is only named while it is on screen, whatever the rest of the node is.
-      if (
-        node &&
-        (part || node.visible) &&
-        target?.enabled &&
-        bounds &&
-        bounds.width > 0 &&
-        bounds.height > 0
-      ) {
-        if (last && same(last, bounds)) {
+      if (node && target?.enabled && bounds && bounds.width > 0 && bounds.height > 0) {
+        steady = last && same(last, bounds) ? steady + 1 : 1;
+        last = bounds;
+        // A wheel scroll can pause between steps. Confirm the position once more after scrolling.
+        if (steady >= (turns > 0 || cleared ? 3 : 2)) {
           const page = around(node, nodes);
           if (cleared || !page?.bounds || centre(bounds).y < window.height - EDGE) {
-            return { node, bounds };
+            return { node, bounds, window };
           }
           // Once is enough: what stays at the end of the window belongs there.
           cleared = true;
           last = undefined;
-          const { x, y } = await this.#onScreen(centre(page.bounds));
+          const { x, y } = onScreen(window, page.bounds);
           await this.#input.scroll(x, y, 2);
-        } else {
-          last = bounds;
         }
       } else {
         last = undefined;
-        if (node && !(part ? target : node.visible)) {
+        if (node && !target) {
           const page = around(node, nodes);
           const opens = page?.parts.find(({ id }) => id === "open");
           if (opens) {
             // A narrow window keeps the sidebar behind a button.
-            const { x, y } = await this.#onScreen(centre(opens.bounds));
+            const { x, y } = onScreen(window, opens.bounds);
             await this.#input.click(x, y);
             // It slides in, and pressing again would close it.
             await this.#until("The sidebar did not open.", ({ nodes: now }) =>
@@ -516,7 +523,7 @@ export class Stage {
                 : true,
             );
           } else if (page?.bounds) {
-            const { x, y } = await this.#onScreen(centre(page.bounds));
+            const { x, y } = onScreen(window, page.bounds);
             // Down to the end first, then back up.
             await this.#input.scroll(x, y, turns++ < SCROLLS ? 4 : -4);
             // A long list on a slow computer takes longer than a control takes to appear.
@@ -527,14 +534,6 @@ export class Stage {
       await delay(LOOK_MS);
     }
     throw new Error(`${label} could not be reached: it is hidden, moving or disabled.`);
-  }
-
-  async #onScreen(point: { x: number; y: number }): Promise<{ x: number; y: number }> {
-    const { window } = await this.look();
-    // Without a position, a window that fills the screen ends at its lower right corner.
-    const left = window.x ?? window.screenWidth - window.width;
-    const top = window.y ?? window.screenHeight - window.height;
-    return { x: (left + point.x) * window.scale, y: (top + point.y) * window.scale };
   }
 
   async #until<T>(
@@ -594,6 +593,21 @@ const centre = ({ x, y, width, height }: Bounds): { x: number; y: number } => ({
   x: x + width / 2,
   y: y + height / 2,
 });
+
+/** A part is only named while it is on screen, even when it covers its own control. */
+const pointerTarget = (
+  node: SeenNode | undefined,
+  part?: string,
+): SeenNode | SeenPart | undefined =>
+  part ? node?.parts.find((entry) => entry.id === part) : node?.visible ? node : undefined;
+
+function onScreen(window: Snapshot["window"], bounds: Bounds): { x: number; y: number } {
+  const point = centre(bounds);
+  // Without a position, a window that fills the screen ends at its lower right corner.
+  const left = window.x ?? window.screenWidth - window.width;
+  const top = window.y ?? window.screenHeight - window.height;
+  return { x: (left + point.x) * window.scale, y: (top + point.y) * window.scale };
+}
 
 const same = (a: Bounds, b: Bounds): boolean =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;

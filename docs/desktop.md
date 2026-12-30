@@ -634,9 +634,9 @@ owner's profile folder and what it opens, the installer included, inherits that.
 
 `scripts/desktop/windows/verify-installer.mjs --installer <installer>` installs
 Omnesis, opens it, installs again under the open window, from the folder the
-application works in, and removes it, in the account that runs it. Use a
-disposable one. `windows-desktop.yml` runs it for both processors and publishes
-nothing.
+application works in, quits and opens it again at once, and removes it, in the
+account that runs it. Use a disposable one. `windows-desktop.yml` runs it for
+both processors and publishes nothing.
 
 ## Resource defaults and remediation
 
