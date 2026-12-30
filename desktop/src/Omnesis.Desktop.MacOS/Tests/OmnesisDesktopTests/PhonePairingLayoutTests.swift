@@ -467,7 +467,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             if scenario == "error" {
                 let create = try XCTUnwrap(create)
                 XCTAssertTrue(viewport.contains(create.accessibilityFrame()))
-                XCTAssertEqual(create.accessibilityLabel(), "Try again")
+                XCTAssertEqual(create.accessibilityLabel(), "Try Again")
             } else {
                 XCTAssertNil(create, "Only a real failure offers a button; the code or its progress stands alone")
             }

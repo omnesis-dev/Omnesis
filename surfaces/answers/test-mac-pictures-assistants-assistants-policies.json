@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants/policies"],
+  "notNeeded": {
+    "linux-windows": "policy-diff.ts already compares the words of a replaced line."
+  }
+}

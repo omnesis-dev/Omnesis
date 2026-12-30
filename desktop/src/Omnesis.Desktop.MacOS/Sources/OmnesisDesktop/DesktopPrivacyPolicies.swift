@@ -92,7 +92,7 @@ struct DesktopPrivacyPoliciesView: View {
         } content: {
             if let failure = actionFailure { DesktopInlineFailure(message: failure) }
             if let failure = model.failure {
-                DesktopInlineFailure(message: failure, retryTitle: "Try again") { readAttempt &+= 1 }
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
                     .disabled(store.apiContext == nil)
             } else if !model.loaded {
                 DesktopLoadingRows(count: 3)

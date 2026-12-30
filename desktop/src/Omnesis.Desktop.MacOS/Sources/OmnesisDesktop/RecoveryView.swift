@@ -39,7 +39,7 @@ struct DesktopRecoveryView: View {
                     kind: .failed,
                     title: DesktopFailureNotice.isPlain(failure) ? failure : "Omnesis couldn’t check your recovery key."
                 ) {
-                    Button("Check again") { store.command("recoveryStatus") }
+                    Button("Check Again") { store.command("recoveryStatus") }
                         .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                         .accessibilityIdentifier("recovery-check-again")
                 }

@@ -41,7 +41,7 @@ struct DesktopPrivacyPolicyView: View {
             if case let .failed(message) = actions.phase("policy") { DesktopInlineFailure(message: message) }
             if let notice = model.notice { noticeCard(notice) }
             if let failure = model.failure {
-                DesktopInlineFailure(message: failure, retryTitle: "Try again") { readAttempt &+= 1 }
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
                     .disabled(store.apiContext == nil)
             } else if !model.loaded {
                 DesktopLoadingRows(count: 4)

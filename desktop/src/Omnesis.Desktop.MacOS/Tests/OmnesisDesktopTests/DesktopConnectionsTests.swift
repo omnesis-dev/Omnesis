@@ -39,6 +39,23 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNil(model.failure)
     }
 
+    func testAReadThePageCancelledDoesNotHoldUpTheNextOne() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            request.url?.path == "/admin/access" ? Self.overviewJSON
+                : #"{"enabled":true,"publicMcp":{"ready":true,"url":"https://library.example.com/mcp"}}"#
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopConnections(), context = DesktopAPIContext(api: fixture.api, id: 1)
+        let shownBefore = Task { await model.load(context: context) }
+        await Task.yield()
+        shownBefore.cancel()
+        await model.load(context: context)
+        XCTAssertNotNil(model.overview)
+        XCTAssertNil(model.failure)
+        await shownBefore.value
+    }
+
     func testAssistantWaitsForAddressThenContinuesWithoutReopeningOrIssuingACode() async throws {
         let lock = NSLock()
         var reads = 0
@@ -1043,7 +1060,7 @@ extension DesktopConnectionsTests {
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invented assistant wants to use your library", in: host))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Try again", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Try Again", in: host))
         }
         XCTAssertFalse(script.requests.contains { $0.url?.path == "/admin/cloud-relay" })
     }

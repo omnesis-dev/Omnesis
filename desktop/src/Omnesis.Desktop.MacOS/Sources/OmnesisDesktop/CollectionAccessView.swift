@@ -123,7 +123,7 @@ struct DesktopCollectionAccessCard: View {
                 icon: icon
             ) {
                 if local, let api = store.api {
-                    Button("Check again") { Task { await flow.check(api: api) } }
+                    Button("Check Again") { Task { await flow.check(api: api) } }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("collection-access-retry")
                 }

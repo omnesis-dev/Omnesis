@@ -253,7 +253,7 @@ struct DesktopSourceSettingsView: View {
             manage(source)
         } else if let error = flow.error {
             DesktopStatusCard(kind: .failed, title: "Omnesis couldn’t open this source", message: error) {
-                DesktopActionButton(title: "Try again", workingTitle: "Opening…", primary: true) { await flow.load() }
+                DesktopActionButton(title: "Try Again", workingTitle: "Opening…", primary: true) { await flow.load() }
             }.accessibilityIdentifier("source-settings-error")
         } else {
             DesktopLoadingRows(count: 3).accessibilityIdentifier("source-settings-loading")

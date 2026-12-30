@@ -669,7 +669,7 @@ final class DesktopAskStateTests: XCTestCase {
             XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).accessibilityLabel(), "Choose a model")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).isAccessibilityEnabled())
             XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: view).isAccessibilityEnabled())
-            for retired in ["Set up answers", "Check model connection", "Check connection", "Check again"] {
+            for retired in ["Set up answers", "Check model connection", "Check connection", "Check Again"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
             }
         }
@@ -739,7 +739,7 @@ final class DesktopAskStateTests: XCTestCase {
                 size: CGSize(width: 860, height: 600)
             ) { view in
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reconnecting", in: view))
-                for retired in ["Check connection", "Reopen conversation", "Check again", "Choose a model"] {
+                for retired in ["Check connection", "Reopen conversation", "Check Again", "Choose a model"] {
                     XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
                 }
             }

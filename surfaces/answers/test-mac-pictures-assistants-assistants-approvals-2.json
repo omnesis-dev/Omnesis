@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/approvals"],
+  "owed": {
+    "portal": "Say on Approvals waiting that some requests could not be checked when a list could not be read, as approvals-page.ts does. The page says that nothing waits.",
+    "phones": "Say on Approvals waiting that some requests could not be checked when a list could not be read, as approvals-page.ts does. The page says that nothing waits."
+  }
+}

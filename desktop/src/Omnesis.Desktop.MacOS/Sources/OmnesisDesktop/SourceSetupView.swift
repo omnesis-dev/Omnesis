@@ -311,10 +311,10 @@ struct SourceSetupRecovery {
 
         var label: String {
             switch self {
-            case .signIn: "Try again"
+            case .signIn: "Try Again"
             case .credentials: "Check your access key"
             case .refusedCredentials: "Enter them again"
-            case .registration: "Try again"
+            case .registration: "Try Again"
             case .anotherAccount: "Use another account"
             }
         }

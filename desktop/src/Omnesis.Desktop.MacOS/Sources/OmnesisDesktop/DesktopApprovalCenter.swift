@@ -105,6 +105,8 @@ final class DesktopApprovalCenter {
     var features = DesktopApprovalFeatures()
     private(set) var working: Set<String> = []
     var failure: String?
+    /// The lists of requests whose last read failed: they may lack one that waits.
+    private var unread: Set<DesktopApprovalTopic> = []
     /// The item a notification, the sidebar or an arrival asked to open, until its page takes it.
     private(set) var opening: DesktopApprovalTarget?
     /// Grows with every list applied, so a page waiting to open an item looks again.
@@ -129,6 +131,11 @@ final class DesktopApprovalCenter {
     private var lastSignal: Date?
     private var featuresRead: Date?
     private var reads = DesktopApprovalReads()
+
+    /// Whether something may wait that no list shows.
+    var unchecked: Bool {
+        !unread.isEmpty
+    }
 
     var assistantCount: Int {
         answers.count + connections.count + watchRequests.count + watchChanges.count
@@ -215,6 +222,7 @@ final class DesktopApprovalCenter {
         seen = []
         baselined = []
         failure = nil
+        unread = []
         opening = nil
         lastSignal = nil
         featuresRead = nil
@@ -347,6 +355,9 @@ final class DesktopApprovalCenter {
         async let watches = topics.contains(.watches) ? Self.readWatches(context, enabled: features.watches) : nil
         let (page, access, devices, joinList, watchLists) = await (answerPage, overview, devicePage, joins, watches)
         guard isCurrent(context) else { return }
+        for (topic, failed) in [(DesktopApprovalTopic.answers, page == nil), (.access, access == nil)] where topics.contains(topic) {
+            if failed { unread.insert(topic) } else { unread.remove(topic) }
+        }
         // Keep the Sources suggestion on the same accepted snapshot as pending assistants.
         let pending = reads.accept(access.map { $0.overview.pendingRequests ?? [] }, for: .connection, read: read)
         if pending != nil, let access { canConnectFirstAssistant = access.canConnectFirstAssistant }

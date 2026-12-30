@@ -385,7 +385,7 @@ struct DesktopNotesView: View {
                             Text("Saving…")
                         }
                     } else {
-                        Text(model.saveFailure == nil || model.previousFailure != nil ? "Save note" : "Try again")
+                        Text(model.saveFailure == nil || model.previousFailure != nil ? "Save note" : "Try Again")
                     }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true))

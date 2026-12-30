@@ -215,7 +215,7 @@ struct DesktopSourcesView: View {
             summary
             if let actionFailure {
                 DesktopStatusCard(kind: .failed, title: actionFailure.title, message: actionFailure.message) {
-                    Button("Try again") { perform(actionFailure.action, on: actionFailure.source) }
+                    Button("Try Again") { perform(actionFailure.action, on: actionFailure.source) }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                 }
             }

@@ -445,7 +445,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertTrue(try self.text("ABCD-1234", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-cancel", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-open-page", in: view))
-            XCTAssertFalse(try self.text("Check again", in: view))
+            XCTAssertFalse(try self.text("Check Again", in: view))
         }
     }
 
@@ -677,7 +677,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-tab-general", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-library-status", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-startup", in: view))
-            XCTAssertFalse(try self.text("Check again", in: view))
+            XCTAssertFalse(try self.text("Check Again", in: view))
         }
     }
 

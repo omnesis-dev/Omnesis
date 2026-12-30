@@ -271,8 +271,7 @@ struct DesktopCodePairingView: View {
                 }
             }
             if kind == .cli {
-                Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopTextLink()
-                    .font(DesktopDesignTokens.Typography.secondary)
+                Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopButtonLink()
             } else if kind == .browser, let install = extensionInstall {
                 Button(install.label) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("pairing-install-extension")
@@ -289,7 +288,7 @@ struct DesktopCodePairingView: View {
                 }
             } else if advanced, !installAddressReady {
                 if let failure = installAddressFailure {
-                    DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { addressRetry += 1 })
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { addressRetry += 1 })
                         .accessibilityIdentifier("computer-address-failure")
                 } else {
                     DesktopStatusCard(
@@ -301,7 +300,7 @@ struct DesktopCodePairingView: View {
                 }
             } else if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
-                    Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Try Again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
             } else if let code = pairing.code {
                 codeCard(code)
@@ -366,7 +365,7 @@ struct DesktopCollectorInstallCommand: View {
         ) {
             HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
                 Text(Self.command(address: address)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(2).truncationMode(.middle).foregroundStyle(DesktopTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(DesktopTheme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DesktopCopyButton(title: "Copy", value: Self.command(address: address))
             }
@@ -396,7 +395,7 @@ struct DesktopPairingCodeCard: View {
                     .textSelection(.enabled).privacySensitive()
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("pairing-cli-command")
-                DesktopCopyButton(title: "Copy command", value: instruction)
+                DesktopCopyButton(title: "Copy Command", value: instruction)
                     .id(code.pairingCode)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -413,7 +412,8 @@ struct DesktopPairingCodeCard: View {
                         Text("Your library’s address").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
                             .foregroundStyle(DesktopTheme.secondary)
                         HStack(spacing: DesktopDesignTokens.Space.medium) {
-                            Text(address).font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            Text(address).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                             DesktopCopyButton(title: "Copy", value: address)
                         }
                     }
@@ -458,7 +458,7 @@ struct DesktopInlineCodePairing: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
-                    Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Try Again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }.accessibilityIdentifier("inline-pairing-error")
             } else if let code = pairing.code {
                 DesktopPairingCodeCard(code: code, address: address) { create() }
@@ -615,9 +615,9 @@ struct DesktopPhonePairingView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             step(1, kind == "android" ? "Install Omnesis from Google Play." : "Install Omnesis on your iPhone.") {
                 if kind == "android" {
-                    Link("Get Omnesis on Google Play", destination: DesktopStoreLinks.android).desktopTextLink()
+                    Link("Get Omnesis on Google Play", destination: DesktopStoreLinks.android).desktopButtonLink()
                 } else {
-                    Link("Get Omnesis on the App Store", destination: DesktopStoreLinks.iPhone).desktopTextLink()
+                    Link("Get Omnesis on the App Store", destination: DesktopStoreLinks.iPhone).desktopButtonLink()
                 }
             }
             step(2, repairing == nil ? "Open it and choose the option to scan a QR code." : "Open it and choose Reconnect.") { EmptyView() }
@@ -685,7 +685,7 @@ struct DesktopPhonePairingView: View {
                             }.buttonStyle(DesktopButtonStyle(primary: true))
                                 .accessibilityIdentifier("phone-pairing-setup")
                         }
-                        Button("Try again") { create(presentedPairing) }
+                        Button("Try Again") { create(presentedPairing) }
                             .buttonStyle(DesktopButtonStyle(primary: !repairHere)).disabled(pairing.preparing || context == nil)
                             .accessibilityIdentifier("phone-pairing-create")
                     }

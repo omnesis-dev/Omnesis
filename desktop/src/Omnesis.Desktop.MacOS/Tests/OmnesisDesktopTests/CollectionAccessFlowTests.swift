@@ -519,7 +519,7 @@ final class CollectionAccessFlowTests: XCTestCase {
                     XCTAssertTrue(buttons.isEmpty, "Settings on this Mac can’t grant access on another computer")
                 }
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for access", in: hosting))
-                for gone in ["Check access", "Restart collection", "Continue", "Open advanced setup", "Check again"] {
+                for gone in ["Check access", "Restart collection", "Continue", "Open advanced setup", "Check Again"] {
                     XCTAssertFalse(buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel() ?? "").hasPrefix(gone) })
                 }
                 XCTAssertEqual(flow.state, .denied, "Opening Settings is navigation, never a grant")
