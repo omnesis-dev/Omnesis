@@ -96,6 +96,8 @@ fun ModelPickerContent(
     var remoteImageModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
     // A model that would describe the pictures, waiting for the owner to agree.
     var describingModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
+    // A model that would search from now on, waiting for a yes.
+    var searchModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
     val applyAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
         provider = null
         onPick(option)
@@ -105,6 +107,7 @@ fun ModelPickerContent(
         when {
             cap.role == IMAGE_EMBEDDER_ROLE && recipient != null -> remoteImageModel = option
             cap.role == IMAGE_CAPTIONER_ROLE -> describingModel = option
+            cap.role == EMBEDDER_ROLE && !ModelManagement.isPicked(option, cap.role, overview) -> searchModel = option
             else -> applyAndReturn(option)
         }
     }
@@ -184,6 +187,16 @@ fun ModelPickerContent(
             onConfirm = { remoteImageModel = null; applyAndReturn(option) },
             onDismiss = { remoteImageModel = null },
         )
+    }
+
+    searchModel?.let { option ->
+        Confirm(
+            title = stringResource(R.string.models_search_confirm_title, option.label),
+            text = stringResource(R.string.models_search_confirm_body),
+            action = stringResource(R.string.models_search_confirm_action),
+            danger = false,
+            onDismiss = { searchModel = null },
+        ) { applyAndReturn(option) }
     }
 
     describingModel?.let { option ->

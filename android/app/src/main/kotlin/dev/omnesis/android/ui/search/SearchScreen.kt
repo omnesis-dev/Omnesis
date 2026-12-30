@@ -522,12 +522,15 @@ private fun snippet(text: String): String {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ScoreBreakdownStrip(breakdown: SearchScoreBreakdown, modifier: Modifier = Modifier) {
+internal fun ScoreBreakdownStrip(breakdown: SearchScoreBreakdown, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
+    val matchStrength = stringResource(R.string.search_score_match_strength)
     val chips = buildList {
         breakdown.bm25Rank?.let { add("bm25" to ChipValue("#$it", false)) }
         breakdown.vectorRank?.let { add("vec" to ChipValue("#$it", false)) }
+        breakdown.temporalRank?.let { add("time" to ChipValue("#$it", false)) }
         breakdown.imageRank?.let { add("img" to ChipValue("#$it", false)) }
+        breakdown.imageStrength?.let { add(matchStrength to ChipValue(fmt(it, 2), false)) }
         breakdown.rrfScore?.let { add("rrf" to ChipValue(fmt(it, 4), false)) }
         breakdown.rankBonus?.takeIf { it != 0.0 }?.let { add("rankBonus" to ChipValue(fmt(it, 3, signed = true), false)) }
         breakdown.typeBoost?.takeIf { it != 0.0 }?.let { add("typeBoost" to ChipValue(fmt(it, 3, signed = true), false)) }

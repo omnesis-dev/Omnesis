@@ -4,7 +4,6 @@
     "linux-windows": "A failure opens an answer of its own there (transcript.ts), and a stop before the answer began writes nothing on the one before."
   },
   "owed": {
-    "portal": "When a question is stopped or fails before its answer begins, the end is written on the answer before it (mutateLastAssistant in reducer.js, updateLastAssistant in AgentReducer.kt). Give it an empty answer of its own, as openAnswerThatNeverBegan in the iPhone app does.",
-    "android": "When a question is stopped or fails before its answer begins, the end is written on the answer before it (mutateLastAssistant in reducer.js, updateLastAssistant in AgentReducer.kt). Give it an empty answer of its own, as openAnswerThatNeverBegan in the iPhone app does."
+    "portal": "When a question is stopped or fails before its answer begins, the end is written on the answer before it (mutateLastAssistant in reducer.js). Give it an empty answer of its own, as openAnswerThatNeverBegan in the iPhone app does."
   }
 }

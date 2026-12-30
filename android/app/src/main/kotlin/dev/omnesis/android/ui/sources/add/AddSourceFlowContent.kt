@@ -108,6 +108,7 @@ internal fun AddSourceFlowContent(
                 SignInFailedContent(stage.problem, stage.problem.areCredentialsRejected && flow.offer.credentials != null, flow)
             is AddSourceFlow.Stage.Done -> ReportStage(stage.report, onAddAnother = onAddAnother, onDone = onDone)
             is AddSourceFlow.Stage.Notice -> Closing(NoteTone.INFO, stage.text, onLeave)
+            AddSourceFlow.Stage.NoComputer -> Closing(NoteTone.INFO, words(R.string.add_source_no_host, flow.offer.name), onLeave)
             is AddSourceFlow.Stage.Failed -> Closing(NoteTone.DANGER, stage.text, onLeave)
         }
     }

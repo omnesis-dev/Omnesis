@@ -171,7 +171,7 @@ class DocumentInspectorParityScreenshotTest {
             outbound = listOf(
                 OutboundRef(linkType = "intra-source", targetDocId = "d-notes-1", targetTitle = "Standup notes — Mar 9", targetSourceId = "notes:local"),
                 OutboundRef(linkType = "url", rawTarget = "https://example.com/invoices/in_1ABC", targetDocId = null),
-                OutboundRef(linkType = "attachment", rawTarget = "inv.pdf", targetDocId = null),
+                OutboundRef(linkType = "same-picture", rawTarget = "inv.pdf", targetDocId = null),
             ),
             inbound = listOf(
                 InboundRef(sourceDocId = "d-wa-1", sourceTitle = "Summer hike in the alps (group)", sourceSourceId = "whatsapp:demo", linkType = "url"),

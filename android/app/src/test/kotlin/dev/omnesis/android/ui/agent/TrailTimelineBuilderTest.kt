@@ -163,4 +163,9 @@ class TrailTimelineBuilderTest {
             AgentTimelineBuilder.buildUnifiedTimeline(citations = emptyList(), records = emptyList()),
         )
     }
+
+    @Test
+    fun another_link_type_is_said_in_words() {
+        assertEquals("calendar invite", TrailTimelineFormat.phraseForLinkType("calendar-invite", "out"))
+    }
 }

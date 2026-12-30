@@ -6,11 +6,13 @@ package dev.omnesis.android.ui.agent
 import dev.omnesis.android.transport.dto.AgentDocRef
 import dev.omnesis.android.transport.dto.AgentEvent
 import dev.omnesis.android.transport.dto.AgentPlanItem
+import dev.omnesis.android.transport.dto.AgentProviderFailureDetail
 import dev.omnesis.android.transport.dto.AgentToolResult
 import dev.omnesis.android.transport.dto.AgentTrailRecord
 import dev.omnesis.android.transport.dto.AgentUsage
 import dev.omnesis.android.transport.dto.DeepResearchPlanItem
 import dev.omnesis.android.transport.dto.DeepResearchVerification
+import dev.omnesis.android.transport.dto.formatLine
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 
@@ -45,21 +47,29 @@ sealed interface AgentTurn {
          */
         val reportArtifact: AgentReportArtifact? = null,
         val interrupted: Boolean = false,
-    ) : AgentTurn
+        /**
+         * Rebuilt from storage as a finished answer. Stored messages carry no reason for a normal end, so
+         * [stopReason] alone cannot say it.
+         */
+        val historyCompleted: Boolean = false,
+    ) : AgentTurn {
+        val isComplete: Boolean get() = stopReason != null || historyCompleted || failure != null
+    }
 }
 
 /**
  * Why one assistant turn ended badly, in the three pieces the transcript shows: the humanized
- * [message] the gateway wrote, the failure's [code], and the provider's [providerDetail] line
- * when the provider reported a disposition. Kept as separate fields — never one flattened
- * sentence — so the renderer can hold the explanation and the diagnostic apart, and so a
+ * [message] the gateway wrote, the failure's [code], and what the [provider] reported, when it did.
+ * Kept as separate fields — never one flattened sentence — so the renderer can hold the explanation and the diagnostic apart, and so a
  * gateway that carries no provider detail simply leaves that half empty.
  */
 data class AgentTurnFailure(
     val message: String,
     val code: String? = null,
-    val providerDetail: String? = null,
-)
+    val provider: AgentProviderFailureDetail? = null,
+) {
+    val providerDetail: String? get() = provider?.formatLine()
+}
 
 /**
  * The verified-report artifact for one completed Deep Research turn — the

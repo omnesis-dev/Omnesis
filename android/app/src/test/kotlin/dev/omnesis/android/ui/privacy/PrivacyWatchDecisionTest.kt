@@ -99,6 +99,18 @@ class PrivacyWatchDecisionTest {
         assertEquals(emptyList<PrivacyFinding>(), reviewFindings(review().copy(fallbackCause = "request_failed")))
     }
 
+    @Test
+    fun aCheckThatConcludedNothingLeavesItWaitingForTheOwner() {
+        val failed = review().copy(fallbackCause = "request_failed")
+        val unsure = review().copy(fallbackCause = "low_confidence")
+        assertEquals(PrivacyWatchDecision.POLICY_ASKED, decision("pending", review(), null))
+        assertEquals(PrivacyWatchDecision.WAITING, decision("pending", failed, null))
+        assertEquals(PrivacyWatchDecision.WAITING, decision("pending", unsure, null))
+        assertEquals(R.string.privacy_watch_check_incomplete, watchCheckInconclusive(failed))
+        assertEquals(R.string.privacy_watch_check_unsure, watchCheckInconclusive(unsure))
+        assertEquals(null, watchCheckInconclusive(review()))
+    }
+
     /**
      * A request opened after it was decided — from a notification, after another device or the
      * policy decided it — says what was decided; one still waiting, or with no known decider, adds

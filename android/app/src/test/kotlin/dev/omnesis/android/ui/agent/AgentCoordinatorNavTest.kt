@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.agent
 
 import dev.omnesis.android.transport.client.AgentClient
+import dev.omnesis.android.transport.client.ConversationSubmissionBody
 import dev.omnesis.android.transport.client.AgentEventSource
 import dev.omnesis.android.transport.client.AgentStreamItem
 import dev.omnesis.android.transport.dto.AgentConversationTerminalFailure
@@ -942,6 +943,50 @@ class AgentCoordinatorNavTest {
 
         assertTrue(await { coord.state.value.fatalError != null })
         assertEquals("s_target", coord.state.value.sessionId)
+    }
+
+    /** Opens a conversation that is gone, with [draft] left unsent in it. */
+    private fun missingWith(draft: ComposerRecord, store: AgentComposerStore, automatic: Boolean = false): AgentCoordinator {
+        server.dispatcher = routing(session = MockResponse().setResponseCode(404).setBody("""{"error":"no conversation"}"""))
+        store.write("", "s_target", draft)
+        val coord = AgentCoordinator(store).also { coordinators += it }
+        coord.attachForTesting(client(), eventSource(), AgentCoordinator.UiState(hasClient = true, sessionId = "s_other"))
+        coord.resumeConversation("s_target", automatic = automatic)
+        return coord
+    }
+
+    @Test
+    fun a_new_conversation_after_a_missing_one_keeps_the_question_not_sent_yet() {
+        val store = AgentComposerStore()
+        store.write("", null, ComposerRecord(text = "And the caterer?"))
+        val waiting = ConversationSubmissionBody("client-1", "Who confirmed the venue?")
+        val coord = missingWith(ComposerRecord(text = "When do we arrive?", pending = listOf(waiting)), store)
+        assertTrue(await { coord.state.value.conversationMissing })
+
+        coord.newConversation()
+
+        assertNull(coord.state.value.sessionId)
+        assertFalse(coord.state.value.conversationMissing)
+        assertEquals("Who confirmed the venue?\nWhen do we arrive?\nAnd the caterer?", coord.state.value.composer.text)
+        assertEquals("nothing is left behind", ComposerRecord(), store.read("", "s_target"))
+    }
+
+    @Test
+    fun an_automatic_return_to_a_missing_conversation_keeps_the_question_too() {
+        val coord = missingWith(ComposerRecord(text = "When do we arrive?"), AgentComposerStore(), automatic = true)
+        assertTrue(await { coord.state.value.sessionId == null })
+        assertEquals("When do we arrive?", coord.state.value.composer.text)
+    }
+
+    @Test
+    fun a_new_conversation_leaves_the_draft_of_one_that_still_exists() {
+        val store = AgentComposerStore()
+        store.write("", "s_other", ComposerRecord(text = "Not yet"))
+        val coord = AgentCoordinator(store).also { coordinators += it }
+        coord.attachForTesting(client(), eventSource(), AgentCoordinator.UiState(hasClient = true, sessionId = "s_other"))
+        coord.newConversation()
+        assertEquals("", coord.state.value.composer.text)
+        assertEquals("Not yet", store.read("", "s_other").text)
     }
 
     /** One stored page, in the shape `GET /agent/conversations/:id/messages` returns. */

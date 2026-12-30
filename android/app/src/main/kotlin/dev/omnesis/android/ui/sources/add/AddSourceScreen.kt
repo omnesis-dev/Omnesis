@@ -37,8 +37,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -58,6 +61,7 @@ import dev.omnesis.android.ui.devices.DevicesViewModel
 import dev.omnesis.android.ui.devices.PairDeviceHost
 import dev.omnesis.android.ui.sources.SourcePage
 import dev.omnesis.android.ui.sources.SourcePageColumn
+import kotlinx.coroutines.delay
 
 /** Adding a source: the catalogue, then the steps of the one picked. */
 @Composable
@@ -76,6 +80,7 @@ fun AddSourceScreen(
         vm.refresh()
         onPauseOrDispose {}
     }
+    LookAgainWhile(vm.waitsForComputer, vm::lookForComputer)
     val flow = vm.flow
     val listed = vm.listed
     val catalogue = (vm.catalogue as? Loadable.Content)?.value
@@ -115,6 +120,22 @@ fun AddSourceScreen(
         }
     }
     PairDeviceHost(pairing)
+}
+
+/** How soon the page notices a computer that can collect. */
+internal const val LOOK_AGAIN_MS = 5_000L
+
+/** Calls [look] every [LOOK_AGAIN_MS] while [waiting] is true and the screen is in front. */
+@Composable
+internal fun LookAgainWhile(waiting: Boolean, look: suspend () -> Unit) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val looks = waiting && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(looks) {
+        while (looks) {
+            delay(LOOK_AGAIN_MS)
+            look()
+        }
+    }
 }
 
 /** Calls [onEnd] each time the pairing sheet closes: a computer paired there brings its own sources. */

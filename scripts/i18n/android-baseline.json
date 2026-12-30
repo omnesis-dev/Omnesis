@@ -1,5 +1,5 @@
 {
-  "total": 344,
+  "total": 342,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 2,
@@ -57,7 +57,7 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/settings/SettingsScreen.kt": 5,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/settings/WatchSettingsSection.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/sources/SourceRecentScreen.kt": 7,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/sources/SourcesScreen.kt": 5,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/sources/SourcesScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/tasks/TaskDocuments.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/tasks/TaskSheets.kt": 9,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/tasks/TasksScreen.kt": 14,
