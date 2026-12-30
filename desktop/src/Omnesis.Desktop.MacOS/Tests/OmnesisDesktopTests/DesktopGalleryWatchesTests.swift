@@ -17,8 +17,8 @@ final class DesktopGalleryWatchesTests: XCTestCase {
     static func request(status: String = "pending") -> String {
         let decided = status == "pending" ? "" : #","resolvedAt":\#(Access.millis(-5)),"resolvedBy":"owner""#
         return #"""
-        "id":"request-1","subscriptionId":"subscription-1","workflowHandle":"ferry-news","integration":\#(DesktopGalleryApprovalsTests
-            .agent),
+        "id":"request-1","subscriptionId":"subscription-1","workflowHandle":"ferry-news",
+        "integration":{"displayName":"Desk helper","narrativeName":"Desk helper","clientName":"claude-code","source":"token"},
         "status":"\#(status)","interpretedCondition":{"summary":"Ferry times change","pushDetail":"existence"},
         "revisionId":"revision-1","revision":1,"createdAt":\#(Access.millis(-120)),"expiresAt":\#(Access.millis(7000))\#(decided)
         """#

@@ -91,6 +91,10 @@ final class DesktopGalleryCollectingTests: XCTestCase {
         try await photograph("reconnect", answers) { page, _ in
             try await page.shows(id: "collecting-reconnect")
         }
+        let removed = Devices.device("local", "Desk", "collector", online: false, removed: true)
+        try await photograph("removed", [Self.list: Devices.roster(removed)]) { page, _ in
+            try await page.shows(id: "collecting-reconnect")
+        }
         try await photograph("signing-in", answers) { page, bridge in
             try await page.shows(id: "collecting-reconnect")
             let envelope = #"""
@@ -117,7 +121,7 @@ final class DesktopGalleryCollectingTests: XCTestCase {
                 background.store.openSettings("general")
                 return background.scene
             } prepare: { page in
-                try await page.press("settings-collecting")
+                try await page.press(titled: "Collects from this Mac")
                 try await page.shows(id: id)
             }
         }
