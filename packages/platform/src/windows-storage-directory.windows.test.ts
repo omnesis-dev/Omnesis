@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -56,138 +57,35 @@ $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.
   );
   return result.stdout.trim();
 }
-/** Runs one diskpart script without blocking the event loop; logs when each output line arrived. */
-async function diskpartTimed(
-  label: string,
-  script: string,
-  lines: string[],
-): Promise<{ status: number | null; stdout: string; ms: number }> {
-  writeFileSync(script, lines.join("\r\n"));
-  const started = performance.now();
-  const child = spawn("diskpart", ["/s", script], { windowsHide: true });
-  let stdout = "";
-  const marks: string[] = [];
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => {
-    stdout += chunk;
-    for (const line of chunk
-      .split(/\r?\n/)
-      .filter((l) => /DiskPart|Virtual|percent|error/i.test(l)))
-      marks.push(`${Math.round(performance.now() - started)}ms ${line.trim().slice(0, 60)}`);
-  });
-  const status = await new Promise<number | null>((resolve) => {
-    const timer = setTimeout(() => child.kill(), 120_000);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve(code);
-    });
-  });
-  const ms = Math.round(performance.now() - started);
-  console.error(`[vhd-timing] ${label}: ${ms}ms status=${status}\n  ${marks.join("\n  ")}`);
-  return { status, stdout, ms };
-}
-
-async function driveLifecycle(run: string, variant: "A" | "B" | "C" = "A"): Promise<void> {
-  const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
-    disk = join(folder, "disk.vhdx"),
-    mount = join(folder, "disk.txt");
-  const t0 = performance.now();
-  const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
-  const made = await diskpartTimed(`${run} setup`, mount, [
-    `create vdisk file="${disk}" maximum=64 type=expandable`,
-    `select vdisk file="${disk}"`,
-    "attach vdisk",
-    "create partition primary",
-    "format fs=ntfs quick",
-    `assign letter=${letter}`,
-  ]);
-  const tSetup = performance.now();
-  try {
-    expect(made.status, made.stdout).toBe(0);
-    const top = `${letter}:\\`,
-      library = join(top, "library"),
-      directory = join(library, "data");
-    execFileSync(
-      join(process.env.SystemRoot!, "System32", "icacls.exe"),
-      [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
-      { windowsHide: true, timeout: 10_000 },
-    );
-    prepareWindowsPrivateStorageDirectorySync(library);
-    prepareWindowsPrivateStorageDirectorySync(directory);
-    expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
-    mkdirSync(join(top, "shared"));
-    expect(() =>
-      prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
-    ).toThrow();
-  } finally {
-    const tBody = performance.now();
-    if (variant === "A") {
-      await diskpartTimed(`${run} remove letter`, mount, [
-        `select volume ${letter}`,
-        `remove letter=${letter} dismount`,
-      ]);
-      await diskpartTimed(`${run} detach`, mount, [
-        `select vdisk file="${disk}"`,
-        "detach vdisk noerr",
-      ]);
-    } else if (variant === "B") {
-      await diskpartTimed(`${run} detach only`, mount, [
-        `select vdisk file="${disk}"`,
-        "detach vdisk",
-      ]);
-    } else {
-      const started = performance.now();
-      const ps = spawnSync(
-        windowsPowerShellExecutable(),
-        [
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          `Dismount-DiskImage -ImagePath '${disk}' | Out-Null; 'ok'`,
-        ],
-        { encoding: "utf8", windowsHide: true, timeout: 60_000 },
-      );
-      console.error(
-        `[vhd-timing] ${run} Dismount-DiskImage: ${Math.round(performance.now() - started)}ms status=${ps.status} ${ps.stdout.trim()} ${ps.stderr.trim().slice(0, 300)}`,
-      );
-    }
-    const tDetach = performance.now();
-    let attempts = 0;
-    const errors = new Map<string, number>();
-    const freed = await vi
-      .waitFor(
-        () => {
-          attempts++;
-          try {
-            rmSync(disk);
-          } catch (error) {
-            const key = `vhdx ${(error as NodeJS.ErrnoException).code}`;
-            errors.set(key, (errors.get(key) ?? 0) + 1);
-            throw error;
-          }
-        },
-        { timeout: 120_000, interval: 250 },
-      )
-      .then(
-        () => true,
-        () => false,
-      );
-    try {
-      rmSync(folder, { recursive: true });
-    } catch (error) {
-      errors.set(`folder ${(error as NodeJS.ErrnoException).code}`, 1);
-    }
-    console.error(
-      `[vhd-timing] ${run} variant ${variant} errors: ${[...errors].map(([k, v]) => `${k}x${v}`).join(", ")}`,
-    );
-    const tEnd = performance.now();
-    console.error(
-      `[vhd-timing] ${run} summary: setup=${Math.round(tSetup - t0)} body=${Math.round(tBody - tSetup)} ` +
-        `release=${Math.round(tDetach - tBody)} free=${Math.round(tEnd - tDetach)} (${attempts} tries, freed=${freed}) ` +
-        `total=${Math.round(tEnd - t0)}`,
-    );
-  }
+/** Upper bounds for the virtual disk steps, each several times what it took on hosted Windows. */
+const SETUP_LIMIT_MS = 30_000,
+  DETACH_LIMIT_MS = 15_000,
+  RELEASE_LIMIT_MS = 10_000;
+/**
+ * Runs one program without blocking the event loop, so the test's own timers keep running. Says
+ * what went wrong, naming the step, or returns undefined when it ended with status 0.
+ */
+async function runStep(
+  step: string,
+  command: string,
+  args: readonly string[],
+  limitMs: number,
+): Promise<string | undefined> {
+  const child = spawn(command, args, { windowsHide: true });
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill();
+  }, limitMs);
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  }).finally(() => clearTimeout(timer));
+  if (timedOut) return `"${step}" did not finish within ${limitMs} ms: ${output}`;
+  return status === 0 ? undefined : `"${step}" ended with ${status}: ${output}`;
 }
 describe.runIf(process.platform === "win32")("private Windows storage directories", () => {
   beforeEach(() => {
@@ -235,17 +133,98 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
   });
+  it("names a disk step that does not finish instead of waiting for the test to time out", async () => {
+    // The program would sleep for longer than the test may take: only the step's limit ends it.
+    const outcome = await runStep(
+      "wait forever",
+      windowsPowerShellExecutable(),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 120"],
+      1_000,
+    );
+    expect(outcome).toMatch(/^"wait forever" did not finish within 1000 ms/);
+  });
+  // Making, formatting, mounting and detaching the disk took 4–7 s in all on hosted Windows. The
+  // budget is the sum of the step limits, so a slow step fails naming itself before the test times out.
   it(
     "accepts the top folder of a drive that every account may modify, and no folder below it",
-    { timeout: 300_000 },
+    { timeout: SETUP_LIMIT_MS + DETACH_LIMIT_MS + RELEASE_LIMIT_MS + 10_000, repeats: 7 },
     async () => {
-      await driveLifecycle("test B", "B");
+      const t0 = performance.now();
+      // Apart from the other files: the disk is a file of its own folder. Its long path, because
+      // Windows knows an attached disk by that path: selected through an 8.3 short name, such as the
+      // hosted runner's `RUNNER~1` temporary folder, the same file reads as already detached.
+      const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "storage-disk-"))),
+        disk = join(folder, "disk.vhdx"),
+        script = join(folder, "disk.txt");
+      const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
+      const diskpart = (step: string, limitMs: number, ...lines: string[]) => {
+        writeFileSync(script, lines.join("\r\n"));
+        const started = performance.now();
+        return runStep(step, "diskpart", ["/s", script], limitMs).then((outcome) => {
+          console.error(
+            `[vhd-timing] ${step}: ${Math.round(performance.now() - started)}ms ${outcome ?? "ok"}`,
+          );
+          return outcome;
+        });
+      };
+      const attached = await diskpart(
+        "make and mount the disk",
+        SETUP_LIMIT_MS,
+        `create vdisk file="${disk}" maximum=64 type=expandable`,
+        `select vdisk file="${disk}"`,
+        "attach vdisk",
+        "create partition primary",
+        "format fs=ntfs quick",
+        `assign letter=${letter}`,
+      );
+      let failure: unknown;
+      try {
+        expect(attached).toBeUndefined();
+        const top = `${letter}:\\`,
+          library = join(top, "library"),
+          directory = join(library, "data");
+        // Windows 11 lets every account modify a new drive; Windows Server does not.
+        execFileSync(
+          join(process.env.SystemRoot!, "System32", "icacls.exe"),
+          [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
+          { windowsHide: true, timeout: 10_000 },
+        );
+        // Only a folder inside the library counts as private: anyone may add to the top of the drive.
+        prepareWindowsPrivateStorageDirectorySync(library);
+        prepareWindowsPrivateStorageDirectorySync(directory);
+        expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
+        mkdirSync(join(top, "shared"));
+        expect(() =>
+          prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
+        ).toThrow();
+      } catch (error) {
+        failure = error;
+      }
+      // Detaching takes the volume and its letter with it. A disk left attached would hold its file
+      // and a drive letter until the machine restarts, so a refused detach fails the test.
+      const detached = await diskpart(
+        "detach the disk",
+        DETACH_LIMIT_MS,
+        `select vdisk file="${disk}"`,
+        "detach vdisk",
+      );
+      if (failure !== undefined) throw failure;
+      expect(detached).toBeUndefined();
+      // Windows may still be looking at the volume it just lost; the file is free once it lets go.
+      const t1 = performance.now();
+      let tries = 0;
+      await vi.waitFor(
+        () => {
+          tries++;
+          rmSync(folder, { recursive: true });
+        },
+        { timeout: RELEASE_LIMIT_MS, interval: 250 },
+      );
+      console.error(
+        `[vhd-timing] free: ${Math.round(performance.now() - t1)}ms (${tries} tries); total ${Math.round(performance.now() - t0)}ms`,
+      );
     },
   );
-  it("MEASUREMENT ONLY: repeats the virtual disk lifecycle", { timeout: 1_500_000 }, async () => {
-    for (const variant of ["A", "B", "C", "A", "B", "C"] as const)
-      await driveLifecycle(`round ${variant}`, variant);
-  });
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),
       alias = join(root, "alias");
