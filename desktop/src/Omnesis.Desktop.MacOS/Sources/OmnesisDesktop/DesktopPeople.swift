@@ -129,7 +129,8 @@ struct DesktopPeopleView: View {
                     Button("Review Possible Duplicates…") { reviewing = true }
                     Button("Merge Decisions…") { showingRules = true }
                 }
-                .fixedSize()
+                // Drawn as a button of the page, a menu has no arrow and does not open from the accessibility tools.
+                .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityIdentifier("people-merges")
             }
             if query.isEmpty {
