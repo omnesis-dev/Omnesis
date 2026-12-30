@@ -248,7 +248,7 @@ struct SourceSetupView: View {
                             Text(account == "local" ? computer : account).font(DesktopDesignTokens.Typography.body)
                         }
                     }
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.desktopCheckbox)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
                 }

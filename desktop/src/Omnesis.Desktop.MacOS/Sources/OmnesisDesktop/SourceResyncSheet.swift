@@ -154,9 +154,7 @@ struct DesktopSourceResyncSheet: View {
         let detail = choice.detail(source, name: name)
         return Button { chosen = choice } label: {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.decorative)
-                    .accessibilityHidden(true)
+                DesktopRadioMark(selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
                         .foregroundStyle(choice.deletes && selected ? DesktopTheme.danger : DesktopTheme.ink)

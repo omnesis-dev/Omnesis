@@ -136,7 +136,7 @@ struct DesktopSourceFilterPicker: View {
             .font(DesktopDesignTokens.Typography.secondary)
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
-        .toggleStyle(.checkbox)
+        .toggleStyle(.desktopCheckbox)
         .help(item.label)
     }
 }

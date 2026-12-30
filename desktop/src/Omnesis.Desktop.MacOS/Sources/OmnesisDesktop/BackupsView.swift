@@ -443,11 +443,10 @@ private struct DesktopExportPage: View {
                 }
             }
             DesktopSection(title: "Format") {
-                Picker("Format", selection: $format) {
-                    Text("Everything, as JSON").tag("json")
-                    Text("A list and numbers, as CSV").tag("csv")
-                }
-                .pickerStyle(.radioGroup).labelsHidden()
+                DesktopRadioGroup(title: "Format", selection: $format, choices: [
+                    DesktopRadioChoice(value: "json", title: "Everything, as JSON"),
+                    DesktopRadioChoice(value: "csv", title: "A list and numbers, as CSV"),
+                ])
                 .disabled(running)
                 .onChange(of: format) { requestedID = nil }
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")

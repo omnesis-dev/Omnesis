@@ -82,7 +82,7 @@ struct DesktopAccessSourcePicker: View {
                     Text("Also sources you add later").font(DesktopDesignTokens.Typography.body)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .toggleStyle(.checkbox)
+                .toggleStyle(.desktopCheckbox)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
                 .accessibilityIdentifier("\(identifier)-future")
@@ -142,7 +142,7 @@ struct DesktopAccessSourcePicker: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
-        .toggleStyle(.checkbox)
+        .toggleStyle(.desktopCheckbox)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
         .accessibilityIdentifier("\(identifier)-\(source.id)")

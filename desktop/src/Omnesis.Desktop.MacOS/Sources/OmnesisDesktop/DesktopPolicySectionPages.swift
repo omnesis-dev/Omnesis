@@ -136,15 +136,13 @@ struct DesktopPolicyRulePage: View {
     )
         -> some View {
         DesktopSection(title: column.title, footnote: column.note) {
-            Picker(column.title, selection: Binding(get: { row[column] }, set: { choose($0, column, row, policy) })) {
-                ForEach(policy.choices(for: row, column)) { decision in
-                    Text(
-                        "\(Text(decision.title))\n\(Text(decision.note).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary))"
-                    )
-                    .tag(decision)
+            DesktopRadioGroup(
+                title: column.title,
+                selection: Binding(get: { row[column] }, set: { choose($0, column, row, policy) }),
+                choices: policy.choices(for: row, column).map {
+                    DesktopRadioChoice(value: $0, title: $0.title, detail: $0.note)
                 }
-            }
-            .pickerStyle(.radioGroup).labelsHidden()
+            )
             .accessibilityIdentifier("policy-rule-\(column.rawValue)")
         }
     }

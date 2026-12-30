@@ -150,7 +150,7 @@ struct DesktopMergeCandidatesView: View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if status == .pending {
                 Toggle(isOn: Binding(get: { included }, set: { _ in model.toggle(person.id, in: cluster) })) { EmptyView() }
-                    .toggleStyle(.checkbox).labelsHidden()
+                    .toggleStyle(.desktopCheckbox).labelsHidden()
                     .accessibilityLabel("Include \(person.canonicalName)")
             }
             DesktopAvatar(name: person.canonicalName, size: 28)

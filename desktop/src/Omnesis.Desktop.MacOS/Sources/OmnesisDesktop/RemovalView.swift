@@ -141,9 +141,7 @@ struct DesktopRemovalView: View {
             store.removalPlan = nil
         } label: {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                Image(systemName: eraseData == erase ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(eraseData == erase ? DesktopTheme.accent : DesktopTheme.decorative)
-                    .accessibilityHidden(true)
+                DesktopRadioMark(selected: eraseData == erase)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
                         .foregroundStyle(erase && eraseData ? DesktopTheme.danger : DesktopTheme.ink)

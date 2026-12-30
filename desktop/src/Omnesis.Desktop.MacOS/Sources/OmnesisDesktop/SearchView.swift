@@ -128,7 +128,7 @@ struct DesktopSearchView: View {
                 if !sourceTypes.isEmpty || !selectedTypes.isEmpty { sourceFilters }
                 Spacer(minLength: 0)
                 Toggle("Show search diagnostics", isOn: $verbose)
-                    .toggleStyle(.checkbox).font(DesktopDesignTokens.Typography.metadata)
+                    .toggleStyle(.desktopCheckbox).font(DesktopDesignTokens.Typography.metadata)
                     .accessibilityIdentifier("library-search-diagnostics")
                     .onChange(of: verbose) {
                         diagnostics = nil

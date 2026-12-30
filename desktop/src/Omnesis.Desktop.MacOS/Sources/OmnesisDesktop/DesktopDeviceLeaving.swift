@@ -108,9 +108,7 @@ struct DesktopDeviceHistoryChoice: View {
         let selected = data == choice
         return Button { data = choice } label: {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.decorative)
-                    .accessibilityHidden(true)
+                DesktopRadioMark(selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice == .keep ? "Keep it" : "Delete it").font(DesktopDesignTokens.Typography.body.weight(.medium))
                         .foregroundStyle(choice == .delete && selected ? DesktopTheme.danger : DesktopTheme.ink)
