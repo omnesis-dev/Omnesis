@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -88,6 +89,7 @@ import dev.omnesis.android.transport.dto.SearchResultItem
 import dev.omnesis.android.transport.dto.SearchScoreBreakdown
 import dev.omnesis.android.transport.dto.SearchStageReport
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
+import dev.omnesis.android.ui.common.AutomaticPagingBoundary
 import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import dev.omnesis.android.ui.document.MatchedByImageBadge
@@ -128,6 +130,7 @@ fun SearchScreen(
         onToggleSource = vm::toggleSource,
         onImagesOnly = vm::showImagesOnly,
         onNarrow = vm::narrow,
+        onLoadMore = vm::loadMore,
         onOpenModels = onOpenModels,
         onOpenPerson = onOpenPerson,
     )
@@ -157,6 +160,7 @@ fun SearchContent(
     onToggleSource: (String) -> Unit = {},
     onImagesOnly: (Boolean) -> Unit = {},
     onNarrow: (key: String, value: String) -> Unit = { _, _ -> },
+    onLoadMore: () -> Unit = {},
     onOpenModels: () -> Unit = {},
     onOpenPerson: (id: String, name: String) -> Unit = { _, _ -> },
 ) {
@@ -220,16 +224,18 @@ fun SearchContent(
                 is SearchViewModel.Status.Results -> {
                     ImageMatchBar(status.response, state.imagesOnly, onImagesOnly)
                     if (status.items.isEmpty()) {
-                        NoResultsState(state.lastQuery)
+                        NoResultsState(state.lastQuery, ownerUnknown(status.response))
                     } else {
                         // Pull-to-refresh re-runs the current query (iOS `.refreshable`).
                         PullToRefresh(refreshing = status.refreshing, onRefresh = onSearch) {
                             ResultsList(
                                 items = status.items,
                                 response = status.response,
+                                paging = status.paging,
                                 catalog = catalog,
                                 onOpenDocument = onOpenDocument,
                                 onNarrow = onNarrow,
+                                onLoadMore = onLoadMore,
                                 people = guide.people,
                                 onOpenPerson = onOpenPerson,
                             )
@@ -350,7 +356,7 @@ private fun ImageMatchBar(response: SearchResponse?, imagesOnly: Boolean, onImag
 }
 
 @Composable
-private fun NoResultsState(lastQuery: String) {
+private fun NoResultsState(lastQuery: String, ownerUnknown: Boolean) {
     val c = OmTheme.colors
     Column(
         Modifier
@@ -362,7 +368,7 @@ private fun NoResultsState(lastQuery: String) {
         Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(36.dp))
         Text("No results", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         Text(
-            "Nothing matched “$lastQuery”.",
+            if (ownerUnknown) stringResource(R.string.search_owner_unknown) else "Nothing matched “$lastQuery”.",
             style = MaterialTheme.typography.bodySmall,
             color = c.textSecondary,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -370,24 +376,44 @@ private fun NoResultsState(lastQuery: String) {
     }
 }
 
+private const val MORE_RESULTS_KEY = "search-more"
+
+/** "First 30 results" while there may be more. */
+@Composable
+private fun ResultCount(count: Int, complete: Boolean) {
+    val number = NumberFormat.getIntegerInstance().format(count)
+    Text(
+        if (complete) pluralStringResource(R.plurals.search_results_count, count, number)
+        else stringResource(R.string.search_results_first, number),
+        style = MaterialTheme.typography.bodySmall,
+        color = OmTheme.colors.textSecondary,
+        modifier = Modifier.padding(bottom = OmSpacing.sm).testTag("search.count"),
+    )
+}
+
 @Composable
 private fun ResultsList(
     items: List<SearchResultItem>,
     response: SearchResponse?,
+    paging: SearchPaging?,
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
     onNarrow: (key: String, value: String) -> Unit,
+    onLoadMore: () -> Unit,
     people: Map<String, DocumentPeople>,
     onOpenPerson: (id: String, name: String) -> Unit,
 ) {
     val facets = remember(items) { searchFacets(items) }
     val visibleContext = searchGraphPanelIds(items)
     val related = remember(items) { items.filter { it.documentId in visibleContext }.flatMapTo(mutableSetOf(), ::searchGraphDocumentIds) }
+    val listState = rememberLazyListState()
     PicturesFor(related) {
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
         ) {
+            item(key = "search-count") { ResultCount(items.size, complete = paging?.complete ?: true) }
             if (facets.isUseful) {
                 item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
             }
@@ -406,6 +432,21 @@ private fun ResultsList(
                         thickness = 1.dp,
                         color = OmTheme.colors.borderLight,
                         modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
+                    )
+                }
+            }
+            if (paging != null && !paging.complete) {
+                item(key = MORE_RESULTS_KEY) {
+                    AutomaticPagingBoundary(
+                        listState = listState,
+                        boundaryKey = MORE_RESULTS_KEY,
+                        loadToken = paging.round to items.size,
+                        isLoading = paging.more == SearchPaging.More.Loading,
+                        errorMessage = stringResource(R.string.search_results_more_failed)
+                            .takeIf { paging.more == SearchPaging.More.Failed },
+                        loadingLabel = stringResource(R.string.search_results_loading_more),
+                        retryLabel = stringResource(R.string.add_source_try_again),
+                        onLoadMore = onLoadMore,
                     )
                 }
             }

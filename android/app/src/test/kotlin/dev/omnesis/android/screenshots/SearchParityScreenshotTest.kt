@@ -14,6 +14,7 @@ import dev.omnesis.android.transport.dto.SearchGraphModelContext
 import dev.omnesis.android.transport.dto.SearchProvenance
 import dev.omnesis.android.transport.dto.SearchDebugInfo
 import dev.omnesis.android.transport.dto.SearchModels
+import dev.omnesis.android.transport.dto.SearchNotice
 import dev.omnesis.android.transport.dto.SearchQueryReport
 import dev.omnesis.android.transport.dto.SearchResponse
 import dev.omnesis.android.transport.dto.SearchResultItem
@@ -23,6 +24,7 @@ import dev.omnesis.android.transport.dto.SearchStages
 import dev.omnesis.android.transport.dto.SearchTiming
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.search.SearchContent
+import dev.omnesis.android.ui.search.SearchPaging
 import dev.omnesis.android.ui.search.SearchViewModel
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -195,6 +197,45 @@ class SearchParityScreenshotTest {
             SearchViewModel.State(
                 query = "zzz", lastQuery = "zzz", hasSearched = true,
                 status = SearchViewModel.Status.Results(emptyList(), 12.0, response(emptyList())),
+            ),
+        )()
+    }
+
+    private fun moreState(more: SearchPaging.More) = SearchViewModel.State(
+        query = "budget review", lastQuery = "budget review", hasSearched = true,
+        status = SearchViewModel.Status.Results(
+            results(), 187.0, response(), paging = SearchPaging(1, "budget review", more = more),
+        ),
+    )
+
+    @Test
+    fun search_more_loading_light() = capture("search_parity_more_loading_light", dark = false) {
+        searchContent(moreState(SearchPaging.More.Loading))()
+    }
+
+    @Test
+    fun search_more_failed_light() = capture("search_parity_more_failed_light", dark = false) {
+        searchContent(moreState(SearchPaging.More.Failed))()
+    }
+
+    @Test
+    fun search_more_failed_dark() = capture("search_parity_more_failed_dark", dark = true) {
+        searchContent(moreState(SearchPaging.More.Failed))()
+    }
+
+    @Test
+    fun search_owner_unknown_light() = capture("search_parity_owner_unknown_light", dark = false) { ownerUnknownContent() }
+
+    @Test
+    fun search_owner_unknown_dark() = capture("search_parity_owner_unknown_dark", dark = true) { ownerUnknownContent() }
+
+    @androidx.compose.runtime.Composable
+    private fun ownerUnknownContent() {
+        val answer = response(emptyList()).copy(notices = listOf(SearchNotice("person", "error", "from:me")))
+        searchContent(
+            SearchViewModel.State(
+                query = "from:me", lastQuery = "from:me", hasSearched = true,
+                status = SearchViewModel.Status.Results(emptyList(), 12.0, answer),
             ),
         )()
     }

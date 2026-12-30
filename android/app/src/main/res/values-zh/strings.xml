@@ -2061,6 +2061,13 @@
     <string name="search_pictures_show_only">仅显示图片</string>
     <string name="search_pictures_only">当前仅显示图片</string>
     <string name="search_pictures_show_all">显示全部结果</string>
+    <plurals name="search_results_count">
+        <item quantity="other">%1$s 条结果</item>
+    </plurals>
+    <string name="search_results_first">前 %1$s 条结果</string>
+    <string name="search_results_loading_more">正在加载更多结果…</string>
+    <string name="search_results_more_failed">无法加载更多结果。</string>
+    <string name="search_owner_unknown">Omnesis 还不知道哪个人物是你。请在“人物”中告诉它。</string>
     <string name="source_admin_details">详情</string>
     <string name="source_admin_device_offline">离线</string>
     <string name="source_admin_detach_shared_details">如果执行时每台设备各自保存数据，则此设备发送的内容会被删除。</string>

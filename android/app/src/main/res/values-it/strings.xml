@@ -2087,6 +2087,14 @@
     <string name="search_pictures_show_only">Mostra solo le immagini</string>
     <string name="search_pictures_only">Sono mostrate solo le immagini</string>
     <string name="search_pictures_show_all">Mostra tutti i risultati</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s risultato</item>
+        <item quantity="other">%1$s risultati</item>
+    </plurals>
+    <string name="search_results_first">Primi %1$s risultati</string>
+    <string name="search_results_loading_more">Caricamento di altri risultati…</string>
+    <string name="search_results_more_failed">Impossibile caricare altri risultati.</string>
+    <string name="search_owner_unknown">Omnesis non sa ancora quale persona sei. Indicalo in Persone.</string>
     <string name="source_admin_details">Dettagli</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se al momento dell’operazione ogni dispositivo ha dati propri, ciò che questo dispositivo ha inviato viene eliminato.</string>
