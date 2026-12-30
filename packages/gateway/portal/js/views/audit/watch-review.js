@@ -188,6 +188,9 @@ export function watchReviewCheckCopy(approval) {
   if (privacyAutomaticCheckFellBack(review)) {
     return t("access.audit.watchReview.checkFallback");
   }
+  if (review.fallbackCause === "low_confidence") {
+    return t("access.audit.watchReview.checkUnsure");
+  }
   if (approval.resolvedBy === "policy") {
     if (approval.status === "approved") return t("access.audit.watchReview.checkPolicyAllows");
     if (approval.status === "denied") return t("access.audit.watchReview.checkPolicyDenies");

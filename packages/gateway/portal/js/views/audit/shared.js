@@ -422,7 +422,6 @@ const AUTOMATIC_CHECK_FALLBACKS = new Set([
   "not_configured",
   "request_failed",
   "invalid_output",
-  "low_confidence",
 ]);
 
 const PRIVACY_REVIEW_FAILURES = new Set([
@@ -431,6 +430,11 @@ const PRIVACY_REVIEW_FAILURES = new Set([
   "output_truncated",
 ]);
 
+/**
+ * Why Omnesis is holding an answer. A check that ran but was not sure enough to
+ * decide found something, so its own words are shown; one that could not finish
+ * says why in its rationale.
+ */
 export function privacyPauseCopy(review) {
   if (AUTOMATIC_CHECK_FALLBACKS.has(review?.fallbackCause)) {
     return {
@@ -442,6 +446,18 @@ export function privacyPauseCopy(review) {
     return {
       title: t("access.audit.shared.pauseHardStopTitle"),
       message: t("access.audit.shared.pauseHardStopMessage"),
+    };
+  }
+  if (review?.fallbackCause === "low_confidence") {
+    return {
+      title: t("access.audit.shared.pauseUnsureTitle"),
+      message: review.rationale || t("access.audit.shared.pausePolicyFallback"),
+    };
+  }
+  if (PRIVACY_REVIEW_FAILURES.has(review?.fallbackCause)) {
+    return {
+      title: t("access.audit.shared.pauseUnavailableTitle"),
+      message: review.rationale || t("access.audit.shared.pauseUnavailableMessage"),
     };
   }
   return {
@@ -580,6 +596,12 @@ export function exchangeDecisionCopy(exchange) {
     return t("access.audit.shared.decisionChecking");
   }
   if (exchange?.denialReason === "approval_not_available") {
+    if (PRIVACY_REVIEW_FAILURES.has(exchange.review?.fallbackCause)) {
+      return t("access.audit.shared.decisionAutoCheckFallback");
+    }
+    if (exchange.review?.fallbackCause === "low_confidence") {
+      return t("access.audit.shared.decisionUnsureNoApprovalFlow");
+    }
     return t("access.audit.shared.decisionNoApprovalFlow");
   }
   if (exchange?.outcome === "failed"
