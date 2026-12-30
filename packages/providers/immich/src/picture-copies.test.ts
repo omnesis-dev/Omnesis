@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,13 +44,39 @@ function asset(n: number, over: Partial<ImmichAsset> = {}): ImmichAsset {
   };
 }
 
+/**
+ * Files this process still holds open under `dir`, read from the descriptor
+ * table where the platform exposes one. Windows refuses to delete an open
+ * file, so anything listed here would make the folder's removal fail there.
+ */
+function openFilesUnder(dir: string): string[] {
+  const table = "/proc/self/fd";
+  if (!existsSync(table)) return [];
+  const prefix = realpathSync(dir) + "/";
+  return readdirSync(table).flatMap((fd) => {
+    try {
+      const target = readlinkSync(join(table, fd));
+      return target.startsWith(prefix) ? [target] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 let dir: string;
 let ledgerPath: string;
+/** Every copier a test opened; each holds the ledger open until it is closed. */
+let opened: ImmichPictureCopies[];
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "omnesis-immich-copies-"));
   ledgerPath = join(dir, "picture-copies.db");
+  opened = [];
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  for (const copies of opened) copies.close();
+  expect(openFilesUnder(dir)).toEqual([]);
+  rmSync(dir, { recursive: true, force: true });
+});
 
 function setup(assets: ImmichAsset[], opts: { permissions?: string[]; batch?: number } = {}) {
   const server = new SimulatedImmich({
@@ -73,6 +108,7 @@ function setup(assets: ImmichAsset[], opts: { permissions?: string[]; batch?: nu
           offersPerSync: opts.batch,
         })
       : undefined;
+    if (copies) opened.push(copies);
     const source = new ImmichAssetSource(
       client,
       ProviderId(`immich:${SELF.email}`),
@@ -114,7 +150,7 @@ describe("small image copies", () => {
 
   it("copies the preview Immich keeps, once per picture, after all the text is read", async () => {
     const f = setup([asset(1), asset(2), asset(3, { type: "VIDEO" })]);
-    const { source, copies } = f.open();
+    const { source } = f.open();
     const first = await source.sync(null);
     expect(first.hasMore).toBe(true);
     expect(f.offered()).toEqual([]);
@@ -133,8 +169,8 @@ describe("small image copies", () => {
     await cycle(source, cursor);
     await f.sink.settled();
     expect(f.offered()).toHaveLength(3);
-    expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
-    copies!.close();
+    // Windows has no POSIX permission bits to check.
+    if (process.platform !== "win32") expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
   });
 
   it("copies a picture again when Immich renders it anew, not when its text changes", async () => {
@@ -186,7 +222,6 @@ describe("small image copies", () => {
     expect(f.offered()).toEqual([5, 4, 3, 2, 1].map(uuid));
     expect(wake).toHaveBeenCalledTimes(2);
     stop();
-    copies!.close();
   });
 
   it("asks for no further sync while nothing is being taken", async () => {
@@ -213,7 +248,6 @@ describe("small image copies", () => {
     await cycle(after.source, cursor);
     await f.sink.settled();
     expect(f.offered()).toEqual([uuid(3), uuid(2), uuid(1)]);
-    after.copies!.close();
   });
 
   it("tries again later for a picture Immich has yet to make, and gives up on one that is gone", async () => {
