@@ -10,6 +10,7 @@
       "components/agent/",
       "shared/agent-ui/",
       "lib/agent-client.js",
+      "lib/agent-failure.js",
       "lib/agent-return-policy.js",
       "lib/conversation-*.js",
       "lib/queue-handoff.js",

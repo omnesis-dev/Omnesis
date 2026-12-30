@@ -70,6 +70,8 @@ const LINK_TYPE_VERB = {
   "bookmarks": "bookmarks",
   "visited": "visited",
   "calendar-event": "matches event",
+  "shares-phone": "shares a phone number with",
+  "cited": "cites",
   "url": "cites",
   "duplicate-content": "duplicate of",
   "same-picture": "same picture as",
@@ -456,13 +458,13 @@ function byRelatedKey(a, b) {
  * a new value shows up that isn't mapped here — UI still renders
  * sensibly without code changes.
  *
- * Direction-aware: `url` flips to "cited by" on inbound entries (the
- * cited doc's perspective). On outbound (the citing doc's side) it
- * stays "cites". The source-icon prefix carries the URL-ness so the
+ * Direction-aware: `url` and `cited` flip to "cited by" on inbound entries (the
+ * cited doc's perspective). On outbound (the citing doc's side)
+ * they stay "cites". The source-icon prefix carries the URL-ness so the
  * verb itself doesn't need to say "URL".
  */
 export function phraseForLinkType(linkType, direction) {
-  if (linkType === "url" && direction === "in") return "cited by";
+  if ((linkType === "url" || linkType === "cited") && direction === "in") return "cited by";
   return LINK_TYPE_VERB[linkType] ?? linkType;
 }
 

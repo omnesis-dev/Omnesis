@@ -1,0 +1,6 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "desktop": "The Mac and the Linux and Windows apps already word every kind of link (relationship in DocumentConnections.swift and document-facts.ts)."
+  }
+}

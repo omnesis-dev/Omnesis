@@ -121,8 +121,10 @@ function UncheckedRecords({ sourceId, policy }) {
   }, [sourceId, policyIdentity, page, attempt]);
   return html`<div class="source-filter-unchecked-records" aria-live="polite">
     ${items.length ? html`<ul>${items.map((item) => html`<li key=${item.id}>
-      ${pictures && html`<${DocumentIcon} documentId=${item.id} sourceId=${sourceId} />`}
-      <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener">${item.title || t("filters.unchecked.untitled")}</a>
+      <div class="source-filter-unchecked-item">
+        ${pictures && html`<${DocumentIcon} documentId=${item.id} sourceId=${sourceId} />`}
+        <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener" title=${item.title || undefined}>${item.title || t("filters.unchecked.untitled")}</a>
+      </div>
       <span>${t(item.reason === "older" ? "filters.unchecked.older" : "filters.unchecked.unknown")}</span>
     </li>`)}</ul>` : null}
     ${pending ? html`<${Loading} variant="compact" label=${t("filters.unchecked.loading")} />` : error

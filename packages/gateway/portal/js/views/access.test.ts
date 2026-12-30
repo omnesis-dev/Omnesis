@@ -1856,7 +1856,7 @@ describe("AccessView", () => {
     await act(async () => { card().click(); });
     const notice = host.querySelector(".access-agent-public")!;
     expect(notice.textContent).toMatch(/This address is still getting its trusted certificate\./u);
-    expect(notice.textContent).toMatch(/can connect once the gateway has it, usually within a minute/u);
+    expect(notice.textContent).toMatch(/can connect once the gateway has it, which can take a few minutes/u);
     // Nothing for the owner to fix: a calm status, not an alert with setup links.
     expect(notice.classList.contains("is-warning")).toBe(false);
     expect(notice.getAttribute("role")).toBe("status");

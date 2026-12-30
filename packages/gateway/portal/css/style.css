@@ -15851,8 +15851,15 @@ div.source-activity-popover-link:hover {
   border-radius: 6px;
 }
 
-/* A reopened turn that was stopped: a note, not an alarm — the live view ends
-   such a turn without any error affordance. */
+.agent-msg-error-action { align-self: flex-start; }
+.agent-msg-error-details { color: var(--text-secondary); }
+.agent-msg-error-details > summary { cursor: pointer; }
+.agent-msg-error-details > p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+/* A turn that was stopped: a note, not an alarm. */
 .agent-msg-stopped {
   color: var(--text-muted);
   font-size: 12px;
