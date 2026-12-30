@@ -246,6 +246,45 @@ doctor_json() {
   log "doctor could not read every section: $(json_get "$file" 'j.checks.filter((c) => c.status !== "pass" && JSON.parse(a).includes(c.id)).map((c) => c.id).join(" ")' "$DOCTOR_UNREAD_CHECKS" 2>/dev/null || echo "no report")"
 }
 
+# docker_gateway_diagnostics: what the gateway container of the Docker install
+# at $CONFIG_DIR is doing, redacted: its state and restart count, and the tail
+# of its log. A daemon that dies inside the container stops it
+# (scripts/docker/supervisor.mjs logs "<daemon> exited (<signal or code>)")
+# and Docker restarts it, so a command that failed in that window met a
+# starting gateway or none. When the log holds that line, it is raised as the
+# error that names the cause.
+docker_gateway_diagnostics() {
+  local id log="$E2E_WORK/gateway-container.log" exited
+  log "the gateway container of $CONFIG_DIR/docker-compose.yml:"
+  for id in $(docker ps -a --filter "label=com.docker.compose.project.config_files=$CONFIG_DIR/docker-compose.yml" \
+    --filter label=com.docker.compose.service=gateway -q 2>/dev/null); do
+    docker inspect --format '{{.Name}} {{.State.Status}}, started {{.State.StartedAt}}, restarts {{.RestartCount}}, exit code {{.State.ExitCode}}' "$id" 2>&1 | redact
+    docker logs --tail 200 "$id" >"$log" 2>&1 || true
+    redact <"$log"
+    exited="$(sed -n 's/^\[docker\] \([a-z]* exited ([^)]*)\).*/\1/p' "$log" | tail -n 1)"
+    [ -z "$exited" ] || printf '::error::in the gateway container, the %s\n' "$exited"
+  done
+}
+
+# run_cli <output file> <omnesis arguments…>: the CLI's standard output into
+# the file and its error output into <output file>.stderr (owner-only). On
+# failure, print that error output, redacted and bounded, and the gateway
+# container's state when the install is a Docker one, then return the
+# command's status for the caller to name what failed.
+run_cli() {
+  local out="$1" status=0
+  shift
+  (umask 077 && : >"$out.stderr")
+  "$OMNESIS" "$@" >"$out" 2>"$out.stderr" || status=$?
+  [ "$status" != 0 ] || return 0
+  {
+    log "omnesis $1 exited $status:"
+    redact <"$out.stderr" | tail -c 4096
+    [ ! -f "$CONFIG_DIR/docker-compose.yml" ] || docker_gateway_diagnostics
+  } >&2
+  return "$status"
+}
+
 # Write the CLI's JSON view of this host (services, doctor, backups) next to
 # a snapshot name, for `probe snapshot` to fold in.
 host_json() {

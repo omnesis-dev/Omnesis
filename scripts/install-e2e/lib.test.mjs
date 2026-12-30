@@ -423,3 +423,108 @@ esac
     }
   });
 });
+
+describe("CLI failures name their cause", () => {
+  const token = "omn_fixture_abcdefghijklmnopqrstuvwxyz";
+
+  // A home with a fake `omnesis` that fails like a CLI whose gateway went away
+  // mid-request, a Docker install's config directory, and a fake `docker`
+  // whose gateway container restarted after its gateway process crashed.
+  function crashedDockerInstall({ fail = true, docker = true } = {}) {
+    const root = mkdtempSync(join(tmpdir(), "install-run-cli-"));
+    const bin = join(root, "bin");
+    const launcherDir = join(root, ".local/bin");
+    const config = join(root, "config");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(launcherDir, { recursive: true });
+    mkdirSync(config, { recursive: true });
+    if (docker) writeFileSync(join(config, "docker-compose.yml"), "services: {}\n");
+    writeFileSync(
+      join(launcherDir, "omnesis"),
+      `#!/bin/bash
+printf '{"devices":[]}\\n'
+printf 'Error: socket hang up (Authorization: Bearer ${token})\\n' >&2
+exit ${fail ? 1 : 0}
+`,
+      { mode: 0o700 },
+    );
+    writeFileSync(
+      join(bin, "docker"),
+      `#!/bin/bash
+case "$1" in
+  ps) printf '%s\\n' "$*" >"${bin}/ps-args"; echo c0ffee ;;
+  inspect) echo '/omnesis-gateway-1 running, started 2026-01-01T00:00:00Z, restarts 1, exit code 0' ;;
+  logs)
+    echo 'INFO  [gateway:omnesis-notes] Captured note'
+    echo '[docker] gateway exited (SIGSEGV); stopping container'
+    echo 'INFO  [gateway:startup] Startup page listening on HTTPS port 7600' ;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        'set -e; source "$1"; run_cli "$E2E_WORK/devices.json" devices list --json || die "omnesis devices list failed"',
+        "fixture",
+        resolve("scripts/install-e2e/lib.sh"),
+      ],
+      {
+        env: {
+          ...process.env,
+          HOME: root,
+          E2E_WORK: join(root, "work"),
+          OMNESIS_CONFIG_DIR: config,
+          PATH: `${bin}:${process.env.PATH}`,
+        },
+        encoding: "utf8",
+      },
+    );
+    return { root, bin, config, result };
+  }
+
+  it("prints the command's redacted error output and the crash that caused it", () => {
+    const fixture = crashedDockerInstall();
+    try {
+      const { status, stderr } = fixture.result;
+      expect(status).toBe(1);
+      expect(stderr).toContain("omnesis devices exited 1:");
+      expect(stderr).toContain("Error: socket hang up (Authorization: Bearer ***)");
+      expect(stderr).not.toContain(token);
+      expect(stderr).toContain("restarts 1");
+      expect(stderr).toContain("::error::in the gateway container, the gateway exited (SIGSEGV)");
+      expect(stderr.indexOf("SIGSEGV")).toBeLessThan(stderr.indexOf("omnesis devices list failed"));
+      expect(readFileSync(join(fixture.bin, "ps-args"), "utf8")).toContain(
+        `label=com.docker.compose.project.config_files=${fixture.config}/docker-compose.yml`,
+      );
+      expect(statSync(join(fixture.root, "work/devices.json.stderr")).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("asks Docker nothing when the install is not a Docker one", () => {
+    const fixture = crashedDockerInstall({ docker: false });
+    try {
+      expect(fixture.result.status).toBe(1);
+      expect(fixture.result.stderr).toContain("Error: socket hang up");
+      expect(fixture.result.stderr).not.toContain("gateway container");
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a successful command's output and prints nothing", () => {
+    const fixture = crashedDockerInstall({ fail: false });
+    try {
+      expect(fixture.result.status).toBe(0);
+      expect(fixture.result.stderr).toBe("");
+      expect(readFileSync(join(fixture.root, "work/devices.json"), "utf8")).toBe(
+        '{"devices":[]}\n',
+      );
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+});
