@@ -34,6 +34,11 @@
 # and the number of attempts.
 set -euo pipefail
 
+# The deadline is measured on `date`, so its tests can supply a clock of their
+# own and know exactly how much time each call is given.
+now() { date +%s; }
+started=$(now)
+
 if [[ $# -eq 0 ]]; then
   echo "usage: $0 <package...>" >&2
   exit 64
@@ -64,7 +69,7 @@ options=(
 bounded() {
   local limit=$1 status=0 seconds
   shift
-  seconds=$((deadline - SECONDS))
+  seconds=$((deadline - ($(now) - started)))
   ((seconds > 0)) || return 124
   ((seconds < limit)) || seconds=$limit
   sudo DEBIAN_FRONTEND=noninteractive timeout -k 15 "$seconds" apt-get "${options[@]}" "$@" ||
@@ -92,7 +97,7 @@ fi
 attempt=1
 until bounded "$update_seconds" update -q &&
   bounded "$install_seconds" install -y --no-install-recommends "$@"; do
-  if ((SECONDS >= deadline)); then
+  if (($(now) - started >= deadline)); then
     echo "::error::Installing $* did not finish within ${deadline}s, the time this job allows for its packages (attempt $attempt of $attempts). The Ubuntu mirror was too slow: the apt-get output above shows what it fetched and how fast. Failing here rather than letting the job run out of time later." >&2
     repositories
     exit 1
