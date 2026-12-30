@@ -177,7 +177,12 @@ struct DocumentItemRow: View {
                 .scaledFont(size: 12)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            DocumentItemMarkers(item: item, showsEdited: wording.marksEdited(block), showsPersonLink: linksPerson)
+            DocumentItemMarkers(
+                item: item,
+                showsTranscribed: item.isTranscribed,
+                showsEdited: wording.marksEdited(block),
+                showsPersonLink: linksPerson
+            )
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
@@ -239,17 +244,22 @@ struct DocumentItemRow: View {
     }
 }
 
-/// The small markers the app sets beside an item: an automated author, an
-/// edit, a mention of the owner, a link to the author.
+/// The small markers the app sets beside an item: words that were spoken, an
+/// automated author, an edit, a mention of the owner, a link to the author.
 @available(iOS 17.0, *)
 struct DocumentItemMarkers: View {
     let item: DocumentItem
+    /// Whether the row shows words that were transcribed from a recording.
+    var showsTranscribed = false
     /// Whether the app marks the edit itself; a source that wrote its own marker already shows one.
     let showsEdited: Bool
     let showsPersonLink: Bool
 
     var body: some View {
         HStack(spacing: 5) {
+            if showsTranscribed {
+                glyph("mic", tint: Theme.textMuted)
+            }
             if item.isAutomated {
                 glyph("sparkles", tint: Theme.textMuted)
             }
@@ -401,6 +411,11 @@ private struct DocumentItemsPreviewPage: View {
 #Preview("Items — chat day, largest text") {
     DocumentItemsPreviewPage(document: PreviewMocks.itemsChatDay)
         .environment(\.dynamicTypeSize, .accessibility3)
+}
+
+@available(iOS 17.0, *)
+#Preview("Items — voice notes") {
+    DocumentItemsPreviewPage(document: PreviewMocks.itemsVoiceNotes)
 }
 
 @available(iOS 17.0, *)

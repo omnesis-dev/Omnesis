@@ -75,6 +75,7 @@ struct DesktopStartProblemStep: View {
 /// can close.
 struct DesktopPreparingStep: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopHelpDelay) private var helpDelay
     @State private var patient = false
 
     var body: some View {
@@ -82,13 +83,19 @@ struct DesktopPreparingStep: View {
             if let connected = store.accountConnected { DesktopAccountConnectedNote(progress: connected) }
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                 if let model = store.state.searchModel, let downloaded = model.downloadedBytes, let total = model.totalBytes, total > 0 {
+                    HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
+                        Text("Downloading search").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                        Spacer(minLength: 0)
+                        Text("\(Self.size(downloaded)) of \(Self.size(total))").monospacedDigit()
+                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    }
                     ProgressView(value: Double(min(downloaded, total)), total: Double(total))
-                    Text("\(Self.size(downloaded)) of \(Self.size(total))").monospacedDigit()
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .accessibilityLabel("Downloading search")
                 } else {
                     DesktopActivityIndicator("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(DesktopDesignTokens.Space.regular)
             .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
@@ -99,7 +106,7 @@ struct DesktopPreparingStep: View {
             DesktopSetupCancelLink()
         }
         .task {
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            do { try await Task.sleep(for: helpDelay) } catch { return }
             patient = true
         }
     }
@@ -111,7 +118,6 @@ struct DesktopPreparingStep: View {
 
 /// Waiting for a library: on this Mac it is starting; elsewhere Omnesis keeps looking by itself.
 struct DesktopWaitingStep: View {
-    var helpDelay: Duration = .seconds(30)
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
@@ -173,7 +179,7 @@ struct DesktopWaitingStep: View {
         } else if let problem = store.state.startProblem {
             DesktopStartProblemStep(problem: problem)
         } else if store.state.waitingForLocalLibrary {
-            DesktopLocalLibraryWait(delay: helpDelay) {
+            DesktopLocalLibraryWait {
                 DesktopStatusCard(
                     kind: .working,
                     title: "Starting your library on this Mac",
@@ -213,12 +219,12 @@ struct DesktopWaitingStep: View {
 /// Keep the timer with the visible wait across status polls. DesktopStore keeps checking
 /// independently, including while the person reviews macOS background permissions.
 struct DesktopLocalLibraryWait<Initial: View>: View {
-    let delay: Duration
+    @Environment(\.desktopHelpDelay) private var delay
     @ViewBuilder let initial: () -> Initial
     @State private var prolonged = false
 
     var body: some View {
-        VStack(spacing: DesktopDesignTokens.Space.medium) {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             if prolonged {
                 DesktopStatusCard(
                     kind: .attention,

@@ -33,7 +33,6 @@ import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
-import { PairingQrService } from "./http/services/PairingQrService.js";
 import { mountTailscaleRoutes } from "./http/routes/tailscale.js";
 import { mountRemoteAccessRoutes } from "./http/routes/remote-access.js";
 import { AddressChecks } from "./remote-access/address-check.js";
@@ -42,7 +41,10 @@ import { SignInAddresses } from "./remote-access/sign-in-addresses.js";
 import { HostAccess } from "./remote-access/host-access.js";
 import { HostTailscaleService } from "./remote-access/host-tailscale.js";
 import { RemoteAccessSettingsStore } from "./remote-access/settings.js";
-import { McpAddresses, relayStateFrom } from "./remote-access/mcp-addresses.js";
+import { createServedByGatewayCheck } from "./access/served-by-gateway.js";
+import { GatewayAddresses } from "./remote-access/gateway-addresses.js";
+import { GatewayNetwork } from "./remote-access/gateway-network.js";
+import { McpAddresses } from "./remote-access/mcp-addresses.js";
 import { homeSignInMiddleware, mcpAddressGate } from "./http/mcp-address-gate.js";
 import { mountPortalSignalRoutes } from "./http/routes/portal-signals.js";
 import { PortalSignals } from "./portal-signals/hub.js";
@@ -260,7 +262,6 @@ import { AccessService } from "./access/service.js";
 import { HostCallAuthorizer } from "./access/host-call-authority.js";
 import { HostIdentityVerifier } from "./access/host-identity.js";
 import { resolveDeviceAnswerScope } from "./access/device-answer-scope.js";
-import { pendingCertificateOrigins } from "./access/certificate-pending.js";
 import { resolveMcpRequestResource } from "./access/oauth-urls.js";
 import { mountSubscriptionRoutes } from "./http/routes/subscriptions.js";
 import { mountNotificationRoutes } from "./http/routes/notifications.js";
@@ -929,31 +930,52 @@ export function createServer(
     hostTailscale && remoteAccessSettings
       ? new HostAccess(hostTailscale, remoteAccessSettings)
       : undefined;
-  // The gateway's own addresses on the home network, found as pairing finds them: none while it
-  // listens on this machine alone.
+  const network = new GatewayNetwork({
+    discoverIdentities: discoverGatewayNetworkIdentities,
+    listenPort: opts?.port,
+    advertisedLocalName: opts?.advertisedPairingHost,
+    hostNames: opts?.pairingHostNames,
+    inContainer: opts?.inContainer,
+    hostNetwork: opts?.hostNetwork,
+  });
+  const servedFingerprint = () => {
+    const known = opts?.tlsFingerprintSha256;
+    return (
+      (typeof known === "function" ? known() : known) ??
+      opts?.tlsLifecycle?.snapshot().served.fingerprintSha256 ??
+      undefined
+    );
+  };
+  // Every address this gateway has. Pairing, agent setup and the browser extension read this
+  // one list, and each applies its own rules to it.
+  const gatewayAddresses = new GatewayAddresses({
+    network,
+    ...(opts?.cloudRelayManagement ? { relay: opts.cloudRelayManagement } : {}),
+    ...(opts?.tailscaleEmbed ? { tailscale: opts.tailscaleEmbed } : {}),
+    ...(hostTailscale ? { hostTailscale } : {}),
+    declared: () => {
+      const declared = opts?.systemTrustPairingOrigins;
+      if (declared) return typeof declared === "function" ? declared() : declared;
+      const address = opts?.publicAddress?.baseUrl();
+      return address ? [address] : [];
+    },
+    certifiedHosts: () => opts?.publiclyTrustedPairingHosts?.() ?? [],
+    presented: createServedByGatewayCheck({
+      fingerprint: servedFingerprint,
+      ...(opts?.port !== undefined ? { listenPort: opts.port } : {}),
+    }),
+  });
   const bindsLoopbackOnly = (bind: string) => bind === "localhost" || isLoopbackIp(bind);
-  const homeNetwork =
-    opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0")
-      ? new PairingQrService({
-          pairingKind: () => null,
-          discoverIdentities: discoverGatewayNetworkIdentities,
-          listenPort: opts.port,
-          advertisedLocalName: opts.advertisedPairingHost,
-          hostNames: opts.pairingHostNames,
-          inContainer: opts.inContainer,
-          hostNetwork: opts.hostNetwork,
-        })
-      : undefined;
+  // None while the gateway listens on this machine alone.
+  const onHomeNetwork = opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0");
   // Which addresses answer MCP, and how far; enforced wherever the owner's choices are kept.
   const mcpAddresses = remoteAccessSettings
     ? new McpAddresses({
         settings: remoteAccessSettings,
-        ...(homeNetwork ? { home: { origins: () => homeNetwork.homeNetworkOrigins() } } : {}),
+        ...(onHomeNetwork ? { home: { origins: () => network.homeNetworkOrigins() } } : {}),
         publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
         ...(opts?.relayPublicOrigin ? { relayOrigin: opts.relayPublicOrigin } : {}),
-        ...(opts?.cloudRelayManagement
-          ? { relayState: relayStateFrom(opts.cloudRelayManagement) }
-          : {}),
+        ...(opts?.cloudRelayManagement ? { relayState: () => gatewayAddresses.relay() } : {}),
         ...(opts?.tailscaleEmbed ? { tailscale: opts.tailscaleEmbed } : {}),
         ...(hostAccess ? { host: hostAccess } : {}),
       })
@@ -1976,19 +1998,10 @@ export function createServer(
     },
     onDeviceLevelChanged: () => statusCache.bump(),
     tlsFingerprintSha256: opts?.tlsFingerprintSha256,
-    listenPort: opts?.port,
+    gatewayAddresses,
     agentCertificateTrust: opts?.agentCertificateTrust,
     ...(mcpAddresses ? { mcpAddresses } : {}),
     ...(opts?.localMcp ? { localMcp: opts.localMcp } : {}),
-    ...(opts?.tailscaleEmbed || opts?.cloudRelayManagement
-      ? {
-          pendingCertificateOrigins: () =>
-            pendingCertificateOrigins({
-              ...(opts.tailscaleEmbed ? { tailscale: opts.tailscaleEmbed } : {}),
-              ...(opts.cloudRelayManagement ? { relay: opts.cloudRelayManagement } : {}),
-            }),
-        }
-      : {}),
   });
   mountSourceFilterRoutes(app, {
     service: new SourceFilterService(
@@ -2178,28 +2191,19 @@ export function createServer(
         // A container's port is not the one its host publishes.
         ownOrigins: () =>
           opts?.port && !opts.inContainer
-            ? (opts.publiclyTrustedPairingHosts?.() ?? []).map(
-                (host) => new URL(`https://${host}:${opts.port}`).origin,
-              )
+            ? gatewayAddresses
+                .certifiedHosts()
+                .map((host) => new URL(`https://${host}:${opts.port}`).origin)
             : [],
       })
     : undefined;
-  const tailnetAddress = () => {
-    const origin = opts?.tailscaleEmbed?.tailnetOrigin();
-    return origin ? { origin, trusted: opts!.tailscaleEmbed!.tailnetCertificateTrusted() } : null;
-  };
   const browserAddresses = signInAddresses
     ? new BrowserAddresses({
         addresses: signInAddresses,
-        tailnet: tailnetAddress,
+        tailnet: () => gatewayAddresses.tailnet(),
         relay: async () => {
-          const status = await opts?.cloudRelayManagement?.status();
-          if (!status?.publicOrigin) return null;
-          const { state } = status.certificate;
-          return {
-            origin: status.publicOrigin,
-            trusted: state === "valid" || state === "expiring",
-          };
+          const relay = await gatewayAddresses.relay();
+          return relay?.origin ? { origin: relay.origin, trusted: relay.certificateTrusted } : null;
         },
       })
     : undefined;
@@ -2264,28 +2268,12 @@ export function createServer(
     cloudTlsSpkiFingerprintSha256: opts?.cloudTlsSpkiFingerprintSha256,
     tlsLifecycle: opts?.tlsLifecycle,
     cloudRelayManagement: opts?.cloudRelayManagement,
-    systemTrustPairingOrigins:
-      opts?.systemTrustPairingOrigins ??
-      (() => {
-        const address = opts?.publicAddress?.baseUrl();
-        return address ? [address] : [];
-      }),
-    publiclyTrustedPairingHosts: opts?.publiclyTrustedPairingHosts,
+    gatewayAddresses,
     ...(remoteAccessSettings
       ? { pairingPrefersRelay: () => remoteAccessSettings.get().first === "relay" }
       : {}),
-    ...(opts?.tailscaleEmbed
-      ? {
-          tailnetPairingAddress: tailnetAddress,
-        }
-      : {}),
-    ...(hostTailscale ? { hostTailscale } : {}),
-    advertisedPairingHost: opts?.advertisedPairingHost,
     certificateRenewsAt: opts?.certificateRenewsAt,
-    pairingHostNames: opts?.pairingHostNames,
     inContainer: opts?.inContainer,
-    hostNetwork: opts?.hostNetwork,
-    gatewayPort: opts?.port,
     searchSnapshot: opts?.searchSnapshot,
     doctorService,
     deviceDoctorService,

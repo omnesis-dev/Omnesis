@@ -523,6 +523,7 @@
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">Automático</string>
     <string name="document_item_edited">Editado</string>
+    <string name="document_item_voice_note">Nota de voz</string>
     <string name="document_item_mentions_you">Menciona você</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">Abrir %1$s</string>

@@ -62,6 +62,13 @@ class DocumentItemLayoutTest {
     }
 
     @Test
+    fun an_item_whose_words_were_spoken_says_so() {
+        val spoken = one(6, 11, id = "b").copy(transcribed = true)
+        val doc = itemizeDocument("Hello there", listOf(one(0, 5, id = "a"), spoken))!!
+        assertEquals(listOf(false, true), doc.items().map { it.isTranscribed })
+    }
+
+    @Test
     fun a_duplicate_id_falls_back() {
         assertNull(itemizeDocument("Hello there", listOf(one(0, 5), one(6, 11))))
     }

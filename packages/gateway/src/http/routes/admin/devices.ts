@@ -18,7 +18,6 @@ import {
   type DeviceCapability,
   type DeviceId,
 } from "@omnesis/types";
-import { discoverGatewayNetworkIdentities } from "../../../remote-access/network-discovery.js";
 import { deviceNeedsPairing } from "../../services/StatusCache.js";
 import { actsAsOwner, scope } from "../../scope.js";
 import { validateJson, validateQuery } from "../../validate.js";
@@ -36,18 +35,13 @@ import {
   revokePairingBody,
   setApnsTokenBody,
 } from "../../schemas/index.js";
-import {
-  PairingQrService,
-  relayPairingAddress,
-  type BrowserAddressTrust,
-} from "../../services/PairingQrService.js";
+import { browserPairingTrust } from "../../services/BrowserPairingTrust.js";
+import { PairingQrService } from "../../services/PairingQrService.js";
 import { PairingService } from "../../services/PairingService.js";
 import { isStaleDeviceRevocationImpactError } from "../../../access/agent-device-authorization.js";
 import { deviceVersionState } from "../../../device-version.js";
 import { FleetUpdateService } from "../../services/FleetUpdateService.js";
-import { browserExtensionTrust, withTrustedOrigins } from "../../../tls-lifecycle/browser-trust.js";
-import { ServeAddress } from "../../../remote-access/serve-address.js";
-import { createServedByGatewayCheck } from "../../../access/served-by-gateway.js";
+import { withTrustedOrigins } from "../../../tls-lifecycle/browser-trust.js";
 import { devicesJoinedWithSignIn } from "../../../data/repositories/DeviceRepository.js";
 import { requireStepUp } from "../../step-up.js";
 import { log, type AdminRoutesDeps } from "./internals.js";
@@ -180,72 +174,31 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     tlsFingerprintSha256,
     tlsSpkiFingerprintSha256,
     cloudTlsSpkiFingerprintSha256,
-    systemTrustPairingOrigins,
     deviceService,
     pushRegistrationService,
     sourceService,
   } = deps;
-  const serveAddress = deps.hostTailscale ? new ServeAddress(deps.hostTailscale) : undefined;
+  const addresses = deps.gatewayAddresses;
   const pairingQrService = new PairingQrService({
+    addresses,
     strictPinOrigins: () => {
       const address = deps.publicBaseUrl?.();
       return process.env.OMNESIS_CLOUD_RELAY_URL && address ? [address] : [];
     },
-    // A gateway connected from the portal gets its address at run time, so it
-    // is read from the management service on every request.
-    relayAddress: deps.cloudRelayManagement
-      ? async () => relayPairingAddress(await deps.cloudRelayManagement!.status())
-      : undefined,
     tlsFingerprint: tlsFingerprintSha256,
     tlsSpkiFingerprint: tlsSpkiFingerprintSha256,
     strictPinSpkiFingerprint: cloudTlsSpkiFingerprintSha256,
-    systemTrustOrigins: systemTrustPairingOrigins,
-    publiclyTrustedHosts: deps.publiclyTrustedPairingHosts,
     pairingKind: (code) => deps.pairingService.pendingPairingKind(code),
-    discoverIdentities: discoverGatewayNetworkIdentities,
-    listenPort: deps.gatewayPort,
-    advertisedLocalName: deps.advertisedPairingHost,
     certificateRenewsAt: deps.certificateRenewsAt,
-    hostNames: deps.pairingHostNames,
-    inContainer: deps.inContainer,
-    hostNetwork: deps.hostNetwork,
-    tailnetAddress: deps.tailnetPairingAddress,
-    serveOrigin: serveAddress ? () => serveAddress.current() : undefined,
     preferRelay: deps.pairingPrefersRelay,
   });
-  const declaredOrigins = () =>
-    typeof systemTrustPairingOrigins === "function"
-      ? systemTrustPairingOrigins()
-      : (systemTrustPairingOrigins ?? []);
-  const servedByGateway = createServedByGatewayCheck({
-    fingerprint: () => deps.tlsLifecycle?.snapshot().served.fingerprintSha256 ?? undefined,
-    listenPort: deps.gatewayPort,
-  });
-  /**
-   * What Chrome makes of the gateway's own certificate, for a browser code's
-   * verdict and its addresses alike; undefined without TLS wiring. An address
-   * the owner declared as trusted may still lead straight to that certificate,
-   * so where Chrome refuses it the declared ones are asked what they present.
-   */
+  /** What Chrome makes of this gateway's certificate; undefined without TLS wiring. */
   const browserTrust = async () => {
     const snapshot = deps.tlsLifecycle?.snapshot();
-    if (!snapshot) return undefined;
-    const own = browserExtensionTrust(snapshot, { inContainer: deps.inContainer === true });
-    const origins = own.reason
-      ? declaredOrigins().flatMap((url) => (URL.canParse(url) ? [new URL(url).origin] : []))
-      : [];
-    const served = await servedByGateway(origins);
-    const trust: BrowserAddressTrust = {
-      // A Tailscale certificate names one host; at any other address Chrome refuses it too.
-      ownRefused: own.reason !== null || own.status === "trusted",
-      misdeclared: new Set(
-        origins.filter((origin) => {
-          const met = served.get(origin);
-          return met?.servedByGateway && !met.publiclyTrusted;
-        }),
-      ),
-    };
-    return { own, trust };
+    return (
+      snapshot &&
+      browserPairingTrust(snapshot, addresses, { inContainer: deps.inContainer === true })
+    );
   };
   // Production shares the instance whose WS lifecycle records reconnects;
   // narrow route tests may omit it and receive the equivalent stateless view.

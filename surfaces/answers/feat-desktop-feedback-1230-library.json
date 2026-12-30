@@ -1,8 +1,0 @@
-{
-  "journeys": ["library"],
-  "notNeeded": {
-    "portal": "This brings Linux and Windows to how it already is there: a document's connections stand on the same coloured spine as the sources of an answer.",
-    "phones": "This brings Linux and Windows to how it already is there: a document's connections stand on the same coloured spine as the sources of an answer.",
-    "macos": "This brings Linux and Windows to how it already is there: a document's connections stand on the same coloured spine as the sources of an answer."
-  }
-}

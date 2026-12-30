@@ -511,6 +511,7 @@
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">自动</string>
     <string name="document_item_edited">已编辑</string>
+    <string name="document_item_voice_note">语音笔记</string>
     <string name="document_item_mentions_you">提及了你</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">打开 %1$s</string>

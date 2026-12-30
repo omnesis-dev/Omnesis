@@ -61,7 +61,7 @@ export class ServeAddress {
     })();
     const lookup = { startedAt: this.now(), origin };
     const done = () => {
-      if (this.pending === lookup) this.pending = null;
+      this.pending = null;
     };
     origin.then(done, done);
     return lookup;

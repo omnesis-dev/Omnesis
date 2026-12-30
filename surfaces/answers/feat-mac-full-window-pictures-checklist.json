@@ -1,0 +1,6 @@
+{
+  "journeys": ["checklist"],
+  "notNeeded": {
+    "linux-windows": "The tiles of the optional steps there already read out what they show under their title."
+  }
+}

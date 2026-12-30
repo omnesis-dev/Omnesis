@@ -83,6 +83,8 @@ data class DocumentItemView(
     /** The author's own words inside `[start, end)`. Both absent, or equal, when the item has no words. */
     val textStart: Int? = null,
     val textEnd: Int? = null,
+    /** The words are the transcript of a recording, such as a voice note. */
+    val transcribed: Boolean = false,
     val flags: List<String> = emptyList(),
     val author: DocumentItemAuthorView? = null,
     val parent: DocumentItemParentView? = null,

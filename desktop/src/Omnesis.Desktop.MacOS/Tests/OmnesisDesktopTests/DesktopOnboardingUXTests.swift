@@ -64,7 +64,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
 
     func testLongHomeWaitOffersBackgroundPermissionCheckWithoutRestartingSetup() async throws {
         let store = try store(#"{"phase":"waiting","mode":"home"}"#)
-        try await render(DesktopWaitingStep(helpDelay: .zero).environment(store), "waiting-home-delayed") { view in
+        try await render(DesktopWaitingStep().environment(\.desktopHelpDelay, .zero).environment(store), "waiting-home-delayed") { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("keeps checking automatically", in: view))
             let button = try DesktopAccessibilityDriver.element("waiting-local-login-items", in: view)
             XCTAssertTrue(button.isAccessibilityEnabled())

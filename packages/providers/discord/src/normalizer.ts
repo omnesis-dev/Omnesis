@@ -158,16 +158,11 @@ function writeMessage(msg: DiscordMessage, w: ItemWriter): void {
 /** The line or two a day shows for one message; empty when it shows nothing. */
 export function renderMessage(msg: DiscordMessage): string {
   const pieces: string[] = [];
-  const collect: ItemWriter = {
-    append(text) {
-      pieces.push(text);
-      return collect;
-    },
-    text(text) {
-      pieces.push(text);
-      return collect;
-    },
+  const add = (text: string): ItemWriter => {
+    pieces.push(text);
+    return collect;
   };
+  const collect: ItemWriter = { append: add, text: add, transcript: add };
   writeMessage(msg, collect);
   return pieces.join("");
 }

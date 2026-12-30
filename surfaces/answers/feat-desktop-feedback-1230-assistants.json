@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "portal": "This brings Linux and Windows to how it already is there: the connection command is shown at once, without a button to make it first.",
-    "phones": "This brings Linux and Windows to how it already is there: the connection command is shown at once, without a button to make it first.",
-    "macos": "This brings Linux and Windows to how it already is there: the connection command is shown at once, without a button to make it first."
-  }
-}

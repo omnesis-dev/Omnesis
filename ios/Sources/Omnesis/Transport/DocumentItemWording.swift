@@ -114,6 +114,11 @@ public struct DocumentItemWording: Sendable {
         return trail.isEmpty
     }
 
+    /// What the mark on an item whose words were spoken is called.
+    public var voiceNote: String {
+        String(localized: "Voice note")
+    }
+
     private func named(_ text: String?) -> String? {
         text.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -127,6 +132,7 @@ public struct DocumentItemWording: Sendable {
         switch block.content {
         case .words(let words, let literal, let trail):
             parts = [authorName(of: item), time(item.at)].compactMap { $0 }
+            if item.isTranscribed { parts.append(voiceNote) }
             parts.append(literal ? words : Self.spoken(words))
             if marksEdited(block) { parts.append(String(localized: "Edited")) }
             if item.flags.contains(.mentionsSelf) { parts.append(String(localized: "Mentions you")) }

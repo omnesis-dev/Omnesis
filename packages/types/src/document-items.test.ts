@@ -18,6 +18,7 @@ import {
   splitTextAtBoundaries,
   type DocumentItem,
   type ItemizedBlock,
+  type ItemWriter,
 } from "./document-items.js";
 
 const BODY = "**08:16** Maya: On my way\n**08:17** Jamie: See you there";
@@ -172,6 +173,15 @@ describe("documentItemsProblem", () => {
     expect(documentItemsProblem(BODY, declaration(item(overrides)))).toBe(
       "item 0 has a range outside the body",
     );
+  });
+
+  it("accepts a transcribed mark, and refuses one that is not true", () => {
+    expect(documentItemsProblem(BODY, declaration(item({ transcribed: true })))).toBeNull();
+    for (const transcribed of [false, null, "yes", 1]) {
+      expect(documentItemsProblem(BODY, declaration(item({ transcribed })))).toBe(
+        "item 0 has a transcribed mark that is not true",
+      );
+    }
   });
 
   it("refuses an item that starts before the previous one ends", () => {
@@ -630,6 +640,28 @@ describe("ItemizedText", () => {
     expect(documentItemsProblem(content, items)).toBeNull();
   });
 
+  it("marks only the items whose words were written as a transcript", () => {
+    const at = "2026-03-02T08:16:00.000Z";
+    const out = new ItemizedText();
+    out.item({ id: "typed", at }, (w) => w.append("Maya: ").text("On my way"));
+    out.item({ id: "spoken", at }, (w) =>
+      w.append("\nMaya: [Voice note]: ").transcript("On my way"),
+    );
+    out.item({ id: "captioned", at }, (w) => w.append("\n").transcript("Listen").text(" to this"));
+    out.item({ id: "silent", at }, (w) => w.append("\n[Voice note]").transcript(""));
+    const { content, items } = out.finish();
+    const [typed, spoken, captioned, silent] = items.items;
+    expect(typed).not.toHaveProperty("transcribed");
+    expect(spoken!.transcribed).toBe(true);
+    expect(content.slice(spoken!.textStart, spoken!.textEnd)).toBe("On my way");
+    // The mark is no change of words.
+    expect(spoken!.fingerprint).toBe(typed!.fingerprint);
+    expect(captioned!.transcribed).toBe(true);
+    expect(content.slice(captioned!.textStart, captioned!.textEnd)).toBe("Listen to this");
+    expect(silent).not.toHaveProperty("transcribed");
+    expect(documentItemsProblem(content, items)).toBeNull();
+  });
+
   it("throws on two separate runs of text", () => {
     const out = new ItemizedText();
     expect(() =>
@@ -745,16 +777,11 @@ function messageBlock(id: string, heading: string, words: string, marker = ""): 
 /** What a block renders on its own. */
 function renderingOf(block: ItemizedBlock): string {
   let out = "";
-  const writer = {
-    append(text: string) {
-      out += text;
-      return writer;
-    },
-    text(text: string) {
-      out += text;
-      return writer;
-    },
+  const add = (text: string): ItemWriter => {
+    out += text;
+    return writer;
   };
+  const writer: ItemWriter = { append: add, text: add, transcript: add };
   block.write(writer);
   return out;
 }

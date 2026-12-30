@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createLogger, WS_INVALID_INPUT, type HostNetwork } from "@omnesis/core";
+import { createLogger, WS_INVALID_INPUT } from "@omnesis/core";
 import { type DeviceId, type SourceId } from "@omnesis/types";
 import {
   BadGatewayError,
@@ -149,31 +149,14 @@ export interface AdminRoutesDeps {
   cloudTlsSpkiFingerprintSha256?: () => string | undefined;
   /** The served certificate's lifecycle; absent in compositions without TLS wiring. */
   tlsLifecycle?: TlsLifecyclePort;
-  systemTrustPairingOrigins?: readonly string[] | (() => readonly string[]);
-  /** Hosts the served certificate covers with a publicly trusted chain, at any port. */
-  publiclyTrustedPairingHosts?: () => readonly string[];
-  /** The gateway's own tailnet address; absent without the embedded Tailscale opt-in. */
-  tailnetPairingAddress?: () =>
-    import("../../services/PairingQrService.js").TailnetPairingAddress | null;
-  /** Tailscale already on this computer, when the gateway listens on a port it can forward to. */
-  hostTailscale?: Pick<
-    import("../../../remote-access/host-tailscale.js").HostTailscaleService,
-    "status"
-  >;
+  /** Every address this gateway has, read afresh on each request. */
+  gatewayAddresses: import("../../../remote-access/gateway-addresses.js").GatewayAddresses;
   /** The owner put the Omnesis relay ahead of Tailscale; read on every pairing request. */
   pairingPrefersRelay?: () => boolean;
-  /** The port the gateway listens on: where a phone reaches a discovered host address. */
-  gatewayPort?: number;
-  /** The `.local` name the gateway advertises with only real LAN addresses, or null. */
-  advertisedPairingHost?: () => string | null;
   /** When the served certificate will next be replaced by the gateway, or null. */
   certificateRenewsAt?: () => Date | null;
-  /** Host names the gateway was given, not discovered, that the served certificate covers. */
-  pairingHostNames?: () => readonly string[];
   /** Whether the gateway runs inside a container. */
   inContainer?: boolean;
-  /** The Docker host's network as its launcher recorded it, or null; read per request. */
-  hostNetwork?: () => HostNetwork | null;
   resolveCollectorDeviceId: (requested?: string) => Promise<DeviceId | Response>;
   /**
    * Source-type-aware variant — filters online collectors to those

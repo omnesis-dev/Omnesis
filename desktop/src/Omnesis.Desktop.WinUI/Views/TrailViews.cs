@@ -106,11 +106,9 @@ internal sealed class TrailItemView : WinView<TrailItemProps>
         // Its buttons are taller than a line, and the title stays beside its icon.
         actions.Panel.Margin = new Thickness(0, -7, 0, -7);
         button.VerticalAlignment = VerticalAlignment.Top;
-        Grid first = new() { ColumnSpacing = 4 };
-        first.ColumnDefinitions.Add(new ColumnDefinition());
-        first.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Put(first, button, 0, 0);
-        Put(first, actions.Panel, 0, 1);
+        StackingPanel first = new() { Horizontal = true, Gap = 4 };
+        first.Children.Add(button);
+        first.Children.Add(actions.Panel);
 
         StackingPanel words = new() { Gap = 3 };
         words.Children.Add(first);

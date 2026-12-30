@@ -168,7 +168,13 @@ const TAPBACK_LOOKUP_BATCH = 5000;
  * under another version is signed whole once; bump it when a signature
  * change must reach days already recorded.
  */
-const DAY_INDEX_VERSION = 2;
+const DAY_INDEX_VERSION = 3;
+/**
+ * The version of how a voice clip renders in its day. Part of the signature of
+ * every day holding one, so bumping it with `DAY_INDEX_VERSION` renders those
+ * days again and no others.
+ */
+const VOICE_CLIP_RENDER_VERSION = 1;
 /**
  * How often the ids are sent after a change and while quiet. The gateway
  * deletes a document only once several snapshots corroborate its absence,
@@ -3123,6 +3129,7 @@ function attachmentSignaturePart(att: RawIMessageAttachment): string {
     att.transferName ?? "",
     att.totalBytes,
     attachmentFileSignature(att.filename),
+    ...(att.mimeType?.startsWith("audio/") ? [`clip:${VOICE_CLIP_RENDER_VERSION}`] : []),
   ].join("\u0000");
 }
 

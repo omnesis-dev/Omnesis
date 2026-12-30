@@ -57,7 +57,7 @@ final class SetupProgressPresentationTests: XCTestCase {
         try send(bridge, base.merging(["step": "start"]) { $1 })
         let progress = try XCTUnwrap(store.setupProgress)
         try await DesktopSnapshotRenderer.render(
-            DesktopSetupProgressView(progress: progress, helpDelay: .zero),
+            DesktopSetupProgressView(progress: progress).environment(\.desktopHelpDelay, .zero),
             name: "setup-progress-start-delayed",
             size: CGSize(width: 700, height: 480)
         ) { host in

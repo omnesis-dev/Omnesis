@@ -88,6 +88,16 @@ export function createDocumentItemTables(db: Db): void {
   `);
 }
 
+/**
+ * Add the mark of an item whose words are a transcript. Idempotent. Rows
+ * already stored read as written words until their source sends them again.
+ */
+export function addDocumentItemTranscribed(db: Db): void {
+  const columns = db.pragma("table_info(document_items)") as { name: string }[];
+  if (columns.length === 0 || columns.some(({ name }) => name === "transcribed")) return;
+  db.exec("ALTER TABLE document_items ADD COLUMN transcribed INTEGER NOT NULL DEFAULT 0");
+}
+
 const FLAG_BITS = new Map<DocumentItemFlag, number>(
   DOCUMENT_ITEM_FLAGS.map((flag, index) => [flag, 1 << index]),
 );
@@ -111,6 +121,7 @@ export interface PreparedItemRow {
   parentItemId: string | null;
   parentExternalId: string | null;
   fingerprint: string;
+  transcribed: boolean;
   /** Changes when any other column of the row would. */
   rowHash: string;
 }
@@ -151,6 +162,7 @@ export function prepareDocumentItems(items: DocumentItems): PreparedDocumentItem
     const atMs = Date.parse(item.at);
     const parentItemId = item.parent?.id ?? null;
     const parentExternalId = item.parent?.externalId ?? null;
+    const transcribed = item.transcribed === true;
     rows.push({
       itemId: item.id,
       atMs,
@@ -159,8 +171,19 @@ export function prepareDocumentItems(items: DocumentItems): PreparedDocumentItem
       parentItemId,
       parentExternalId,
       fingerprint: item.fingerprint,
+      transcribed,
       rowHash: itemFingerprint(
-        JSON.stringify([atMs, author, flags, parentItemId, parentExternalId, item.fingerprint]),
+        JSON.stringify([
+          atMs,
+          author,
+          flags,
+          parentItemId,
+          parentExternalId,
+          item.fingerprint,
+          // Named only when set, so the hash of any other row is what it was
+          // before the column existed and the row is not written again.
+          ...(transcribed ? ["transcribed"] : []),
+        ]),
       ),
     });
     layout.push([item.id, item.start, item.end, item.textStart ?? null, item.textEnd ?? null]);
@@ -267,8 +290,8 @@ export function writeDocumentItems(
   );
   const upsert = db.prepare(`
     INSERT INTO document_items
-      (document_id, item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint, row_hash)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (document_id, item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint, transcribed, row_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(document_id, item_id) DO UPDATE SET
       at_ms = excluded.at_ms,
       author = excluded.author,
@@ -276,6 +299,7 @@ export function writeDocumentItems(
       parent_item_id = excluded.parent_item_id,
       parent_external_id = excluded.parent_external_id,
       fingerprint = excluded.fingerprint,
+      transcribed = excluded.transcribed,
       row_hash = excluded.row_hash
   `);
   for (const row of prepared.rows) {
@@ -291,6 +315,7 @@ export function writeDocumentItems(
       row.parentItemId,
       row.parentExternalId,
       row.fingerprint,
+      row.transcribed ? 1 : 0,
       row.rowHash,
     );
   }
@@ -630,6 +655,8 @@ export interface StoredDocumentItem {
   end: number;
   textStart: number | null;
   textEnd: number | null;
+  /** The words are the transcript of a recording. */
+  transcribed: boolean;
   fingerprint: string;
 }
 
@@ -650,6 +677,7 @@ interface ItemRow {
   parent_item_id: string | null;
   parent_external_id: string | null;
   fingerprint: string;
+  transcribed: number;
 }
 
 /**
@@ -676,7 +704,8 @@ export function readDocumentItems(
   const rows = new Map(
     db
       .prepare<[string], ItemRow>(
-        `SELECT item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint
+        `SELECT item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint,
+                transcribed
            FROM document_items WHERE document_id = ?`,
       )
       .all(documentId)
@@ -708,6 +737,7 @@ export function readDocumentItems(
       end,
       textStart,
       textEnd,
+      transcribed: row.transcribed === 1,
       fingerprint: row.fingerprint,
     });
   }

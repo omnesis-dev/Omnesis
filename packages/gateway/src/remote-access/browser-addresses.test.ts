@@ -67,4 +67,29 @@ describe("BrowserAddresses", () => {
     answer([DOMAIN]);
     await vi.waitFor(async () => expect(await addresses.list()).toHaveLength(1));
   });
+
+  test("a first look-up that fails is not the same as no addresses, and is tried again", async () => {
+    const { addresses, toRegister } = book();
+    toRegister.mockRejectedValueOnce("no answer");
+    expect(await addresses.list()).toBeUndefined();
+    expect(await addresses.list()).toHaveLength(3);
+  });
+
+  test("a gateway with neither a relay nor a Tailscale device lists its own addresses", async () => {
+    const addresses = new BrowserAddresses({
+      addresses: { toRegister: async () => [DOMAIN] },
+    });
+    expect(await addresses.list()).toEqual([{ origin: DOMAIN, via: "direct" }]);
+    // The real clock: moments later, the list is still current.
+    expect(await addresses.list()).toEqual([{ origin: DOMAIN, via: "direct" }]);
+  });
+
+  test("a relay or device with no address yet changes nothing", async () => {
+    const { addresses } = book({
+      origins: [DOMAIN],
+      relay: async () => null,
+      tailnet: () => null,
+    });
+    expect(await addresses.list()).toEqual([{ origin: DOMAIN, via: "direct" }]);
+  });
 });

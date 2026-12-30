@@ -49,16 +49,11 @@ function castAuthor(ref: string, name: string | undefined, isSelf: boolean): Doc
 
 /** A writer for text that belongs to the body and to no item. */
 function outsideItems(out: ItemizedText): ItemWriter {
-  const writer: ItemWriter = {
-    append: (text) => {
-      out.append(text);
-      return writer;
-    },
-    text: (text) => {
-      out.append(text);
-      return writer;
-    },
+  const add = (text: string): ItemWriter => {
+    out.append(text);
+    return writer;
   };
+  const writer: ItemWriter = { append: add, text: add, transcript: add };
   return writer;
 }
 
@@ -283,7 +278,7 @@ export function mapChat(
           writer.append(`${text ? "\n" : ""}[${label}]: `);
           // A clip sent without text has its transcript for words.
           if (text) writer.append(m.audio.transcript);
-          else writer.text(m.audio.transcript);
+          else writer.transcript(m.audio.transcript);
         }
       }
       if (m.tapbacks?.length) {

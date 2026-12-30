@@ -61,7 +61,6 @@
 
 import { assertNever, createLogger } from "@omnesis/core";
 import { publicPathAllowed } from "../tailscale-embed/caller.js";
-import type { CloudRelayManagement } from "@omnesis/cloud-relay";
 import type { RemoteAccessSettingsStore } from "./settings.js";
 import type { HostAccess, HostMcpReach } from "./host-access.js";
 import type { Refusal } from "./host-tailscale.js";
@@ -144,7 +143,7 @@ export interface McpAddressesOptions {
    * The relay as it stands now: its public origin, and whether it serves this
    * gateway, which takes the relay turned on and the gateway enrolled with it.
    */
-  relayState?: () => Promise<RelayState>;
+  relayState?: () => Promise<RelayState | null>;
   /** The gateway's own Tailscale device, when this installation has it. */
   tailscale?: Pick<
     TailscaleEmbedService,
@@ -222,23 +221,6 @@ const HOME_ORIGINS_TTL_MS = 30_000;
 export interface RelayState {
   origin: string | undefined;
   serving: boolean;
-}
-
-/**
- * The relay's state from its management status: it serves this gateway while
- * it is turned on and the gateway is enrolled, whether its tunnel is up,
- * reconnecting or down at this moment.
- */
-export function relayStateFrom(
-  management: Pick<CloudRelayManagement, "status">,
-): () => Promise<RelayState> {
-  return async () => {
-    const status = await management.status();
-    return {
-      origin: status.publicOrigin,
-      serving: status.enabled && status.enrollment.state === "enrolled",
-    };
-  };
 }
 
 /** What Tailscale on this computer last said about it. */
@@ -595,7 +577,7 @@ export class McpAddresses {
     }
     try {
       const state = await this.options.relayState();
-      return { origin: originOf(state.origin), serving: state.serving };
+      return { origin: originOf(state?.origin), serving: state?.serving ?? false };
     } catch (error) {
       log.warn(
         `Could not read the relay's state: ${error instanceof Error ? error.message : String(error)}`,

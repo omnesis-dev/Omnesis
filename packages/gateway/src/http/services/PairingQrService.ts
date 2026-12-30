@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isIP } from "node:net";
 import {
   assertNever,
   buildPairingPayloadV2,
@@ -14,8 +13,6 @@ import {
   pairingPlatformForKind,
   pairingReachRank,
   relayPairingAddressOption,
-  swapHost,
-  type HostNetwork,
   type NetworkIdentity,
   type PairingAddressOption,
   type PairingAddressContext,
@@ -23,64 +20,43 @@ import {
   type PairingHostClass,
   type PairingPlatform,
 } from "@omnesis/core";
+import {
+  normalizeHost,
+  originAt,
+  type GatewayNetwork,
+} from "../../remote-access/gateway-network.js";
 import { BadRequestError } from "../errors.js";
+import type { GatewayAddresses, TailnetAddress } from "../../remote-access/gateway-addresses.js";
+import type { RelayAddress } from "../../remote-access/relay-address.js";
 import type { DeviceKind } from "@omnesis/types";
 
 export type PairingQrTrustMode =
   "auto" | "system" | "pinned-leaf" | "pinned-leaf-strict" | "pinned-key-strict";
 
 /**
- * The address the gateway's Omnesis account gives it, as it stands right now.
- * `ready` says phones can reach the gateway there: the gateway is connected,
- * remote access is on, the address answers, and its certificate is one phones
- * trust. An address that is known but not ready is never put in a QR code.
+ * The gateway's Omnesis address, as pairing uses it. `ready` says phones can
+ * reach the gateway there; one that is known but not ready is never put in a
+ * QR code.
  */
 export interface RelayPairingAddress {
   origin: string;
   ready: boolean;
 }
 
-/**
- * The gateway's own address on the owner's tailnet, while its Tailscale
- * device is connected. `trusted` says it presents Tailscale's publicly
- * trusted certificate rather than the gateway's own.
- */
-export interface TailnetPairingAddress {
-  origin: string;
-  trusted: boolean;
-}
-
-/** The part of the cloud relay's status that decides `RelayPairingAddress`. */
-export interface RelayPairingStatus {
-  enabled: boolean;
-  publicOrigin?: string;
-  enrollment: { state: string };
-  certificate: { state: string };
-  publicMcp: { ready: boolean };
-}
-
-/** The gateway's Omnesis address from its relay status; null when it has none. */
-export function relayPairingAddress(status: RelayPairingStatus): RelayPairingAddress | null {
-  if (!status.publicOrigin) return null;
-  return {
-    origin: status.publicOrigin,
-    ready:
-      status.enabled &&
-      status.enrollment.state === "enrolled" &&
-      status.publicMcp.ready &&
-      // A phone refuses the self-signed certificate the address starts with.
-      (status.certificate.state === "valid" || status.certificate.state === "expiring"),
-  };
+/** What pairing reads of the gateway's addresses (`GatewayAddresses`), afresh on every request. */
+export interface PairingAddressSources extends Pick<
+  GatewayAddresses,
+  "network" | "tailnet" | "published" | "declared" | "certifiedHosts"
+> {
+  relay(): Promise<Pick<RelayAddress, "origin" | "ready"> | null>;
 }
 
 export interface PairingQrServiceOptions {
   /**
-   * The gateway's Omnesis address, read on every request: it appears when the
-   * gateway is connected from the portal, and goes when remote access is
-   * turned off or the gateway leaves its account. Its pairings always pin the
-   * gateway's key, as `strictPinOrigins` do. Absent without the cloud relay.
+   * The gateway's addresses. A pairing with its Omnesis address always pins
+   * the gateway's key, as `strictPinOrigins` do.
    */
-  relayAddress?: () => Promise<RelayPairingAddress | null>;
+  addresses: PairingAddressSources;
   /** Relay origins retain their verified key even if another certificate passes WebPKI. */
   strictPinOrigins?: () => readonly string[];
   /** The served leaf's fingerprint, read at encode time so a rotation applies at once. */
@@ -89,66 +65,17 @@ export interface PairingQrServiceOptions {
   tlsSpkiFingerprint?: string | (() => string);
   /** Public SNI keys can renew independently of the direct gateway identity. */
   strictPinSpkiFingerprint?: () => string | undefined;
-  /** Exact HTTPS origins whose certificate phones verify through platform trust. */
-  systemTrustOrigins?: readonly string[] | (() => readonly string[]);
-  /**
-   * Hosts the served certificate covers with a publicly trusted chain. They
-   * are trusted at whatever port a phone reaches them on, since a container
-   * or proxy may publish the gateway on a port other than the one it listens on.
-   */
-  publiclyTrustedHosts?: () => readonly string[];
   /**
    * The device kind a pending pairing code was minted for; null when no
    * pending code matches (expired, redeemed, revoked or never issued).
    */
   pairingKind: (pairingCode: string) => DeviceKind | null;
-  /** The host's network identities (LAN, `.local`, Tailscale). */
-  discoverIdentities: () => Promise<NetworkIdentity[]>;
-  /** The port the gateway listens on, where a phone reaches a discovered identity. */
-  listenPort?: number;
-  /**
-   * The `.local` name the gateway itself advertises with only the host's real
-   * LAN addresses, or null when it advertises none. It stands in for the
-   * host's own `.local` name, whose mDNS answers can include addresses a
-   * phone cannot reach (container bridges, link-local IPv6).
-   */
-  advertisedLocalName?: () => string | null;
   /**
    * When the served certificate will next be replaced, if the gateway renews
    * it itself; a phone that pins it stops connecting then. Null when pinned
    * pairings do not expire this way.
    */
   certificateRenewsAt?: () => Date | null;
-  /**
-   * Names the host is reached by that the gateway cannot discover for itself:
-   * the host names and addresses a Docker install hands its gateway in
-   * OMNESIS_TLS_EXTRA_NAMES. Only those the served certificate covers belong
-   * here, since a phone verifies the certificate against the name it dials.
-   */
-  hostNames?: () => readonly string[];
-  /**
-   * Whether the gateway runs inside a container. Behind a Docker bridge it
-   * discovers the container's own addresses, which phones cannot reach.
-   */
-  inContainer?: boolean;
-  /**
-   * The network of the host this container runs on, as the host's launcher
-   * last recorded it (`<config>/host-network`), or null when none is
-   * recorded. Read on every request, so a new address from the router is
-   * offered as soon as the launcher has seen it. Consulted only in a container.
-   */
-  hostNetwork?: () => HostNetwork | null;
-  /**
-   * The gateway's own tailnet address, read on every request. Absent without
-   * the embedded Tailscale opt-in.
-   */
-  tailnetAddress?: () => TailnetPairingAddress | null;
-  /**
-   * The origin Tailscale on this computer forwards to the gateway, read on
-   * every request. Tailscale presents a publicly trusted certificate there,
-   * at that port alone, whatever certificate the gateway serves itself.
-   */
-  serveOrigin?: () => Promise<string | null>;
   /**
    * The owner put the Omnesis relay ahead of Tailscale (Settings, Remote
    * access): a phone is offered the relay's address before the gateway's
@@ -176,18 +103,6 @@ const HOST_NAME_LABELS: Record<PairingHostClass, string> = {
   "tailnet-name": IDENTITY_LABELS["tailscale-magicdns"],
   "public-address": "Public address",
   "public-name": "Public address",
-};
-
-/** The container's own addresses: phones never reach the network Docker gives a container. */
-const CONTAINER_ADDRESS = {
-  label: "Docker container address",
-  reason:
-    "This is the Docker container's own address, on a network that exists only inside Docker, so a phone can't reach it. Use one of this computer's addresses instead.",
-};
-const CONTAINER_NAME = {
-  label: "Docker container name",
-  reason:
-    "The gateway announces this name only on the Docker container's own network, so a phone can't find it. Use one of this computer's addresses instead.",
 };
 
 /** Why a browser is not given an address where it meets the gateway's own, refused certificate. */
@@ -218,36 +133,6 @@ export interface LiveAddresses {
 const NO_LIVE_ADDRESSES: LiveAddresses = { relay: null, serve: null };
 
 /**
- * Where phones reach this gateway, as one request sees it: the host's
- * identities and the port Docker publishes, or for a gateway on the host's
- * own network what it discovers itself.
- */
-interface NetworkView {
-  /** The host's identities a phone may be offered. */
-  identities: NetworkIdentity[];
-  /**
-   * Whether they are what the host's launcher recorded, rather than what the
-   * gateway discovered: then the host's `.local` name among them is the one
-   * the host itself answers for, and they come before the installer's names.
-   */
-  recorded: boolean;
-  /** The port a phone reaches those identities and the given host names on. */
-  port: string;
-  /** The host names the gateway was given that are worth offering. */
-  hostNames: string[];
-  /** The `.local` name the gateway advertises, when phones can find it. */
-  advertisedLocalName: string | null;
-  /**
-   * Behind a Docker bridge: the container's own addresses and names, which
-   * are refused, and the hosts that name the container to another container.
-   */
-  container: {
-    refused: Array<{ host: string; label: string; reason: string }>;
-    names: Set<string>;
-  } | null;
-}
-
-/**
  * Chooses and encodes pairing QR payloads. Every address is judged for the
  * phone the pairing code was minted for (`judgePairingAddress`), so what the
  * portal and CLI offer and what this encoder accepts are the same rule: no
@@ -256,6 +141,10 @@ interface NetworkView {
 export class PairingQrService {
   constructor(private readonly options: PairingQrServiceOptions) {}
 
+  private get network(): GatewayNetwork {
+    return this.options.addresses.network;
+  }
+
   /** The fingerprint of the leaf served right now: a rotated certificate is what new pairings pin. */
   private get tlsFingerprintSha256(): string | undefined {
     const fingerprint = this.options.tlsFingerprint;
@@ -263,10 +152,8 @@ export class PairingQrService {
   }
 
   private allowlistedOrigins(): ReadonlySet<string> {
-    const configured = this.options.systemTrustOrigins ?? [];
-    const values = typeof configured === "function" ? configured() : configured;
     return new Set(
-      values.flatMap((value) => {
+      this.options.addresses.declared().flatMap((value) => {
         try {
           return [canonicalOrigin(value)];
         } catch {
@@ -292,16 +179,15 @@ export class PairingQrService {
     );
     if (relay?.ready) origins.add(relay.origin);
     if (serve) origins.add(serve);
-    const hosts = new Set((this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost));
+    const hosts = new Set(this.options.addresses.certifiedHosts().map(normalizeHost));
     const tailnet = this.tailnetAddress();
     const tailnetOrigin = tailnet?.trusted ? tailnet.origin : null;
     return (origin, host) => origins.has(origin) || hosts.has(host) || origin === tailnetOrigin;
   }
 
   /** The gateway's own tailnet address for this request, its origin canonical, or null. */
-  private tailnetAddress(): TailnetPairingAddress | null {
-    if (!this.options.tailnetAddress) return null;
-    const address = this.options.tailnetAddress();
+  private tailnetAddress(): TailnetAddress | null {
+    const address = this.options.addresses.tailnet();
     if (!address) return null;
     try {
       return { origin: canonicalOrigin(address.origin), trusted: address.trusted };
@@ -315,10 +201,9 @@ export class PairingQrService {
    * when it has none (it never connected to the relay) or its status cannot be read.
    */
   private async relayAddress(): Promise<RelayPairingAddress | null> {
-    if (!this.options.relayAddress) return null;
     try {
-      const relay = await this.options.relayAddress();
-      return relay ? { origin: canonicalOrigin(relay.origin), ready: relay.ready } : null;
+      const relay = await this.options.addresses.relay();
+      return relay?.origin ? { origin: canonicalOrigin(relay.origin), ready: relay.ready } : null;
     } catch {
       return null;
     }
@@ -332,7 +217,7 @@ export class PairingQrService {
 
   private async serveOrigin(): Promise<string | null> {
     try {
-      const origin = await this.options.serveOrigin?.();
+      const origin = await this.options.addresses.published();
       return origin ? canonicalOrigin(origin) : null;
     } catch {
       return null;
@@ -366,7 +251,7 @@ export class PairingQrService {
    */
   private trustedTailnetHost(serve: string | null): string | null {
     const tailnet = this.tailnetAddress();
-    const covered = (this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost);
+    const covered = this.options.addresses.certifiedHosts().map(normalizeHost);
     const origins = [
       ...(tailnet?.trusted ? [tailnet.origin] : []),
       ...this.allowlistedOrigins(),
@@ -381,104 +266,18 @@ export class PairingQrService {
 
   /** The host's network identities, those backed by platform trust first. */
   async networkIdentities(): Promise<NetworkIdentity[]> {
-    const discovered = await this.options.discoverIdentities();
-    const view = this.networkView(discovered, "");
+    const discovered = await this.network.discover();
+    const view = this.network.view(discovered, "");
     // Behind a Docker bridge the host's identities stand in for what the
     // container discovers; the host's `.local` name there is its real mDNS one.
     const identities = view.container ? view.identities : discovered;
     const trustedHosts = new Set([
       ...[...this.allowlistedOrigins()].map((origin) => pairingHost(new URL(origin))),
-      ...(this.options.publiclyTrustedHosts?.() ?? []).map(normalizeHost),
+      ...this.options.addresses.certifiedHosts().map(normalizeHost),
     ]);
     const isTrusted = (identity: NetworkIdentity) =>
       trustedHosts.has(normalizeHost(identity.address));
     return [...identities.filter(isTrusted), ...identities.filter((i) => !isTrusted(i))];
-  }
-
-  /**
-   * The gateway's addresses on the home network, at the port devices there
-   * reach it on: the `.local` name first, since it outlives the address the
-   * router hands out, then the host's LAN addresses and the names it was
-   * given that only a local network resolves. Nothing on Tailscale, and
-   * behind a Docker bridge nothing only Docker's own network knows. The MCP
-   * server's home-network choice offers these to agents.
-   */
-  async homeNetworkOrigins(): Promise<string[]> {
-    const discovered = await this.options.discoverIdentities();
-    const view = this.networkView(discovered, "");
-    if (!view.port) return [];
-    const local = (host: string) => {
-      const kind = classifyPairingHost(normalizeHost(host));
-      return kind === "local-address" || kind === "local-name";
-    };
-    const hosts = [
-      ...(view.advertisedLocalName ? [view.advertisedLocalName] : []),
-      ...view.identities
-        .filter((identity) => identity.kind === "mdns" && view.recorded)
-        .map((identity) => identity.address),
-      ...view.identities
-        .filter((identity) => identity.kind === "lan")
-        .map((identity) => identity.address),
-      ...view.hostNames,
-    ].filter(local);
-    return [...new Set(hosts.map((host) => originAt(host, view.port)))];
-  }
-
-  /**
-   * The host's view of the network for one request. A gateway in a container
-   * is behind a Docker bridge when its host's launcher recorded the host's
-   * network (`hostNetwork`), or, for an install whose launcher predates that,
-   * when it was given host names and discovers none of them. Behind a bridge
-   * every address and name the gateway discovers or advertises belongs to the
-   * container's own network, so they are refused; the host's recorded
-   * identities, at the port Docker publishes, are what phones reach.
-   */
-  private networkView(discovered: NetworkIdentity[], requestPort: string): NetworkView {
-    const listenPort = this.options.listenPort ? String(this.options.listenPort) : requestPort;
-    const hostNames = pairableHostNames(this.options.hostNames?.() ?? []);
-    const advertisedLocalName = this.options.advertisedLocalName?.() ?? null;
-    const inContainer = this.options.inContainer === true;
-    const host = inContainer ? (this.options.hostNetwork?.() ?? null) : null;
-    const givenHosts = new Set(hostNames);
-    const bridged =
-      host !== null ||
-      (inContainer &&
-        hostNames.length > 0 &&
-        !discovered.some((i) => i.kind === "lan" && givenHosts.has(normalizeHost(i.address))));
-    if (!bridged) {
-      return {
-        identities: discovered,
-        recorded: false,
-        port: listenPort,
-        hostNames,
-        advertisedLocalName,
-        container: null,
-      };
-    }
-    const refused = [
-      ...discovered
-        .filter((i) => i.kind === "lan")
-        .map((i) => ({ host: i.address, ...CONTAINER_ADDRESS })),
-      ...(advertisedLocalName ? [{ host: advertisedLocalName, ...CONTAINER_NAME }] : []),
-    ];
-    const names = new Set(
-      [
-        ...refused.map((r) => r.host),
-        ...discovered
-          .filter((i) => i.kind === "mdns")
-          .flatMap((i) => [i.address, i.address.replace(/\.local$/u, "")]),
-      ].map(normalizeHost),
-    );
-    return {
-      identities: host?.identities ?? [],
-      recorded: host !== null,
-      port: host?.port ? String(host.port) : listenPort,
-      // The recorded network is read fresh; an address the installer wrote
-      // into the environment may since have changed, so only names stay.
-      hostNames: host ? hostNames.filter((h) => !isIP(h)) : hostNames,
-      advertisedLocalName: null,
-      container: { refused, names },
-    };
   }
 
   /**
@@ -491,14 +290,14 @@ export class PairingQrService {
    * phone reaches it (a simulator on this host can still be given one
    * explicitly).
    *
-   * Behind a Docker bridge (`networkView`) the identities are the host's, its
+   * Behind a Docker bridge (`GatewayNetwork.view`) the identities are the host's, its
    * `.local` name included, at the port Docker publishes; the container's own
    * addresses and the `.local` name it advertises on Docker's network are
    * listed as refused, and a caller that reached the gateway from inside
    * Docker does not add the address it used.
    *
    * A phone's list also carries the gateway's Omnesis address while it is
-   * ready (`relayAddress`), in place of any candidate with the same origin.
+   * ready (`PairingAddressSources.relay`), in place of any candidate with the same origin.
    * While it is not ready, a caller that reached the gateway by it does not
    * add it; an origin the operator allowlisted is left as it was.
    *
@@ -515,10 +314,7 @@ export class PairingQrService {
     input: { pairingCode: string; browser?: BrowserAddressTrust } & RequestAddress,
   ): Promise<PairingAddressPlan> {
     const platform = this.platformFor(input.pairingCode);
-    const [live, discovered] = await Promise.all([
-      this.liveAddresses(),
-      this.options.discoverIdentities(),
-    ]);
+    const [live, discovered] = await Promise.all([this.liveAddresses(), this.network.discover()]);
     return this.plan(platform, live, discovered, input, input.browser);
   }
 
@@ -544,7 +340,7 @@ export class PairingQrService {
   ): PairingAddressPlan {
     const { relay, serve } = live;
     const context = this.judgeContext(platform, live, browser?.misdeclared);
-    const view = this.networkView(discovered, input.requestPort);
+    const view = this.network.view(discovered, input.requestPort);
     const { identities, hostNames, container } = view;
     const labelFor = (host: string, otherwise: string) => {
       const identity = identities.find((i) => normalizeHost(i.address) === normalizeHost(host));
@@ -596,15 +392,15 @@ export class PairingQrService {
     const requestedFromDocker =
       container !== null &&
       (container.names.has(normalizeHost(input.requestHost)) ||
-        (this.options.listenPort !== undefined &&
-          input.requestPort === String(this.options.listenPort) &&
+        (this.network.listenPort !== undefined &&
+          input.requestPort === String(this.network.listenPort) &&
           input.requestPort !== view.port));
     const requested = originAt(input.requestHost, input.requestPort);
     if (!requestedHostIsOwnLocalName && !requestedFromDocker && !candidates.has(requested)) {
       candidates.set(requested, labelFor(input.requestHost, "The address you're using now"));
     }
     // A name the gateway's own certificate covers is trusted even when discovery missed it.
-    for (const host of this.options.publiclyTrustedHosts?.() ?? []) {
+    for (const host of this.options.addresses.certifiedHosts()) {
       const url = originAt(host, view.port);
       if (!candidates.has(url)) {
         candidates.set(url, labelFor(host, HOST_NAME_LABELS[classifyPairingHost(host)]));
@@ -859,31 +655,6 @@ function refuseUntrusted(options: PairingAddressOption[]): PairingAddressOption[
       return { gatewayUrl, host, label, usable: false, reason };
     });
   return [...trusted, ...others];
-}
-
-/**
- * The host names worth offering a phone, IPv4 addresses first, as discovery
- * orders its own. The host's own `.local` name stays out, as it does when
- * discovered: a phone may resolve it to a container bridge the host also
- * announces. So do IPv6 addresses, which discovery does not offer either.
- */
-function pairableHostNames(hosts: readonly string[]): string[] {
-  const names = [...new Set(hosts.map(normalizeHost))].filter(
-    (host) => host.length > 0 && !host.endsWith(".local") && isIP(host) !== 6,
-  );
-  return [...names.filter((host) => isIP(host) === 4), ...names.filter((host) => !isIP(host))];
-}
-
-/** A host as written in an identity, origin or URL, compared the way `pairingHost` does. */
-function normalizeHost(host: string): string {
-  return host
-    .toLowerCase()
-    .replace(/\.$/u, "")
-    .replace(/^\[|\]$/gu, "");
-}
-
-function originAt(host: string, port: string): string {
-  return canonicalOrigin(swapHost(port ? `https://localhost:${port}` : "https://localhost", host));
 }
 
 /** Whether `raw` names exactly the canonical `origin`; a URL that is not a bare origin does not. */

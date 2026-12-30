@@ -104,6 +104,13 @@ export interface DocumentItem {
   textStart?: number;
   textEnd?: number;
   /**
+   * The words were spoken, and are the transcript of a recording: a voice
+   * note. Absent for words that were written. It is a field of its own rather
+   * than a {@link DocumentItemFlag} because a gateway drops a declaration that
+   * holds a flag it does not know, and ignores a field it does not know.
+   */
+  transcribed?: true;
+  /**
    * An opaque value that changes exactly when the item's words change. It is
    * only ever compared with an earlier value for the same item.
    */
@@ -281,6 +288,9 @@ export function documentItemsProblem(content: string, declaration: unknown): str
         return `${where} has an unknown flag`;
       }
     }
+    if (item.transcribed !== undefined && item.transcribed !== true) {
+      return `${where} has a transcribed mark that is not true`;
+    }
     if (item.author !== undefined) {
       const problem = authorProblem(item.author);
       if (problem) return `${where}: ${problem}`;
@@ -384,6 +394,11 @@ export interface ItemWriter {
   append(text: string): this;
   /** The author's words. Calls must be contiguous: nothing appended between two of them. */
   text(text: string): this;
+  /**
+   * The author's words where they were spoken and this is their transcript.
+   * Part of the same run as {@link text}, and marks the item `transcribed`.
+   */
+  transcript(text: string): this;
 }
 
 /**
@@ -430,6 +445,7 @@ export class ItemizedText {
     let textStart: number | undefined;
     let textEnd: number | undefined;
     const words: string[] = [];
+    let transcribed = false;
     const writer: ItemWriter = {
       append: (text) => {
         this.append(text);
@@ -447,6 +463,10 @@ export class ItemizedText {
         textEnd = this.length;
         words.push(text);
         return writer;
+      },
+      transcript: (text) => {
+        if (text.length > 0) transcribed = true;
+        return writer.text(text);
       },
     };
     write(writer);
@@ -468,6 +488,7 @@ export class ItemizedText {
       item.textStart = textStart;
       item.textEnd = textEnd;
     }
+    if (transcribed) item.transcribed = true;
     this.declared.push(item);
     return this;
   }
@@ -529,16 +550,11 @@ export function renderItemizedParts(options: {
   }
   const sizes = blocks.map((block) => {
     let size = 0;
-    const measure: ItemWriter = {
-      append(text) {
-        size += text.length;
-        return measure;
-      },
-      text(text) {
-        size += text.length;
-        return measure;
-      },
+    const add = (text: string): ItemWriter => {
+      size += text.length;
+      return measure;
     };
+    const measure: ItemWriter = { append: add, text: add, transcript: add };
     block.write(measure);
     return size;
   });
@@ -594,16 +610,12 @@ export function renderItemizedParts(options: {
       if (position > 0) out.append(separator);
       if (block.facts) out.item(block.facts, block.write);
       else {
-        block.write({
-          append(text) {
-            out.append(text);
-            return this;
-          },
-          text(text) {
-            out.append(text);
-            return this;
-          },
-        });
+        const add = (text: string): ItemWriter => {
+          out.append(text);
+          return plain;
+        };
+        const plain: ItemWriter = { append: add, text: add, transcript: add };
+        block.write(plain);
       }
     });
     if (footer) out.append(footer(part, parts));

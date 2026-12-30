@@ -1,0 +1,8 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "linux-windows": "Each opening of the Setup page there makes its own reader of the assistant connections, which ends with that page, so an earlier look cannot end a later one.",
+    "portal": "Setup's standing look at the assistant connections is only in the computer apps; these read the connections when their page opens.",
+    "phones": "Setup's standing look at the assistant connections is only in the computer apps; these read the connections when their page opens."
+  }
+}
