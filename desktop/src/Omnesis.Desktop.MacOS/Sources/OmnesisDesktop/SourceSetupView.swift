@@ -219,7 +219,8 @@ struct SourceSetupView: View {
                             if flow.deviceId == host { flow.params[param.name] = value }
                         }),
                         allowsFilePicker: host == flow.api.connection.collectorDeviceId,
-                        list: flow.descriptor.listSetting(for: param)
+                        list: flow.descriptor.listSetting(for: param),
+                        short: flow.descriptor.takesShortValue(param)
                     )
                 }
             }
@@ -551,7 +552,7 @@ struct SourceSignInStep: View {
     @ViewBuilder private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Address of the last page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            SecureField("Address of the last page", text: binding("url")).textFieldStyle(.roundedBorder)
+            SecureField("Address of the last page", text: binding("url")).desktopField()
                 .accessibilityLabel("Address of the last page").accessibilityIdentifier("source-auth-answer")
         }
         HStack {
@@ -605,7 +606,7 @@ struct SourceSignInStep: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))
-                        .textFieldStyle(.roundedBorder)
+                        .desktopField()
                         .accessibilityLabel(label).accessibilityIdentifier("source-auth-answer")
                 }
             }
@@ -637,7 +638,7 @@ struct SourceSignInStep: View {
                         Text("Address of the last page, or the code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                             .accessibilityIdentifier("source-legacy-auth-answer-label")
                         SecureField("Address of the last page, or the code", text: binding("code"))
-                            .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
+                            .desktopField().accessibilityIdentifier("source-legacy-auth-answer")
                     }
                 }
             }
@@ -719,12 +720,14 @@ struct SourceParameterField: View {
     @Binding var value: String
     let allowsFilePicker: Bool
     var list: DesktopDescriptor.Setting?
+    /// The value is a number or a few characters, as a depth or a duration is.
+    var short = false
     @State private var rejectedSelection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(param.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label)
+            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).desktopField().accessibilityLabel(param.label)
                 .accessibilityIdentifier("source-param-\(param.name)") }
             else if param.type == "select" {
                 Picker(param.label, selection: $value) {
@@ -732,24 +735,22 @@ struct SourceParameterField: View {
                     ForEach(param.options ?? []) { option in Text(option.label).tag(option.value) }
                 }.labelsHidden().fixedSize()
             } else {
-                HStack(alignment: .top) {
+                HStack(alignment: list == nil ? .center : .top) {
                     if list != nil {
                         TextEditor(text: $value)
                             .font(DesktopDesignTokens.Typography.body)
-                            .frame(height: 80).scrollContentBackground(.hidden)
+                            .frame(height: 80)
                             .overlay(alignment: .topLeading) {
                                 if value.isEmpty, let placeholder = param.placeholder {
                                     Text(placeholder).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.tertiary)
                                         .padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
                                 }
                             }
-                            .padding(4)
-                            .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-                            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
+                            .desktopTextArea()
                             .accessibilityLabel(param.label).accessibilityHint("Enter one value per line.")
                             .accessibilityIdentifier("source-list-\(param.name)")
                     } else {
-                        TextField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label)
+                        TextField(param.placeholder ?? "", text: $value).desktopField(short: short).accessibilityLabel(param.label)
                             .accessibilityIdentifier("source-param-\(param.name)")
                     }
                     if let selection = SourcePathSelection(param: param, list: list, allowsFilePicker: allowsFilePicker) {
@@ -766,8 +767,8 @@ struct SourceParameterField: View {
                 Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.textFieldStyle(.roundedBorder)
-            .onChange(of: value) { rejectedSelection = false }
+        }
+        .onChange(of: value) { rejectedSelection = false }
     }
 
     private func choose(_ selection: SourcePathSelection) {

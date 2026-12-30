@@ -202,17 +202,20 @@ enum DesktopGallerySources {
 
     static let syncEvery: Object = [
         "name": "syncInterval", "kind": "string", "label": "Sync every", "owner": "omnesis", "change": "next-sync", "default": "12h",
+        "maxLength": 12,
         "pattern": #"^(?=[^1-9]*[1-9])\d+(?:\.\d+)?\s*(s|m|h|d)$"#,
         "patternHint": #"Use a duration with a unit, such as "30m", "2h" or "1d""#,
     ]
     static let keepItems: Object = [
         "name": "maxAge", "kind": "string", "label": "Keep items from the last", "owner": "omnesis", "change": "resync",
-        "placeholder": "1y",
+        "placeholder": "1y", "maxLength": 12,
     ]
 
     /// Notes whose person chooses how deep to read, and the folder on each computer.
     static func deepNotes(on hosts: [String] = ["local"], _ more: Object = [:]) -> Object {
-        folderNotes(on: hosts, ["params": [["name": "depth", "label": "Depth", "type": "string"], folder()]].merging(more) { $1 })
+        folderNotes(on: hosts, [
+            "params": [["name": "depth", "label": "Depth", "type": "string"], folder()], "settings": [["name": "depth", "kind": "number"]],
+        ].merging(more) { $1 })
     }
 
     /// The source those notes are.

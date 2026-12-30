@@ -259,11 +259,8 @@ struct DesktopPolicyTextEditor: View {
     var body: some View {
         TextEditor(text: $text)
             .font(.system(size: 13, design: .monospaced))
-            .scrollContentBackground(.hidden)
-            .padding(DesktopDesignTokens.Space.small)
             .frame(minHeight: 360)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+            .desktopTextArea()
             .accessibilityLabel(label)
             .accessibilityIdentifier(identifier)
     }

@@ -306,7 +306,7 @@ struct DesktopInlineNotice: View {
     }
 }
 
-/// A labelled text field drawn as a visible field: label above, a bordered box, focus ring.
+/// A labelled text field with its label above it.
 struct DesktopLabeledField: View {
     let label: String
     @Binding var text: String
@@ -314,7 +314,6 @@ struct DesktopLabeledField: View {
     var placeholder = ""
     var invalid = false
     var identifier: String?
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -326,16 +325,9 @@ struct DesktopLabeledField: View {
                     TextField(label, text: $text, prompt: Text(placeholder))
                 }
             }
-            .textFieldStyle(.plain)
             .labelsHidden()
-            .focused($focused)
             .font(DesktopDesignTokens.Typography.body)
-            .padding(.horizontal, 10).frame(height: 32)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
-            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control).strokeBorder(
-                invalid ? DesktopTheme.danger : focused ? DesktopTheme.focusRing : DesktopTheme.strongBorder.opacity(0.55),
-                lineWidth: focused || invalid ? 2 : 1
-            ))
+            .desktopField(invalid: invalid)
             .accessibilityLabel(label)
             .modifier(DesktopOptionalIdentifier(identifier: identifier))
         }

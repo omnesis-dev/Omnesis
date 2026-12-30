@@ -218,7 +218,7 @@ struct DesktopRecoveryView: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 Text("Recovery code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     .accessibilityIdentifier("recovery-import-code-label")
-                SecureField("Recovery code", text: $importCode).textFieldStyle(.roundedBorder).controlSize(.large)
+                SecureField("Recovery code", text: $importCode).desktopField()
                     .privacySensitive().disabled(store.busy)
                     .accessibilityIdentifier("recovery-import-code")
             }

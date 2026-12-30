@@ -444,7 +444,7 @@ final class DesktopDesignSystemTests: XCTestCase {
         @State private var text = ""
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
-                TextField("Draft", text: $text).textFieldStyle(.roundedBorder).accessibilityIdentifier("design-input")
+                TextField("Draft", text: $text).desktopField().accessibilityIdentifier("design-input")
                 Button("Continue") { actions.presses += 1 }.buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("design-primary")
                 Button("Unavailable") { actions.presses += 100 }.buttonStyle(DesktopButtonStyle(primary: true))

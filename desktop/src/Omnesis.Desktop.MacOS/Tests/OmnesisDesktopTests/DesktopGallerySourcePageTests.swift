@@ -15,7 +15,10 @@ final class DesktopGallerySourcePageTests: XCTestCase {
     private static let settings: Gallery.Answers = ["GET /admin/sources/notes:local/settings": Gallery.reply(Gallery.usualSettings)]
 
     func testASourcesPage() async throws {
-        let depth: Gallery.Object = ["params": [["name": "depth", "label": "Depth", "type": "string"]], "unitName": "notes"]
+        let depth: Gallery.Object = [
+            "params": [["name": "depth", "label": "Depth", "type": "string"]], "settings": [["name": "depth", "kind": "number"]],
+            "unitName": "notes",
+        ]
         try await Gallery.photograph("page") {
             try await Gallery.library(
                 kinds: [Gallery.kind("notes", "Notes", depth)],

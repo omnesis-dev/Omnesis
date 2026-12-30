@@ -45,6 +45,9 @@ enum DesktopDesignTokens {
     enum Control {
         static let compactHeight: CGFloat = 26
         static let height: CGFloat = 30
+        static let fieldHeight: CGFloat = 27
+        /// Enough for a number, a date or a duration.
+        static let shortFieldWidth: CGFloat = 180
         static let iconTarget: CGFloat = 32
         static let horizontalPadding: CGFloat = 12
     }

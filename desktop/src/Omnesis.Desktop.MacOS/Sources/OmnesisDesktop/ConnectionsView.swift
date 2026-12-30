@@ -440,7 +440,7 @@ struct DesktopConnectAssistantView: View {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 Text("Confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     .accessibilityIdentifier("assistant-comparison-code-label")
-                TextField("ABCD-1234", text: $authorization.code).textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                TextField("ABCD-1234", text: $authorization.code).desktopField().frame(maxWidth: 200)
                     .font(.system(.body, design: .monospaced))
                     .accessibilityIdentifier("assistant-comparison-code")
                     .onSubmit { find() }

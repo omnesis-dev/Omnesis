@@ -234,7 +234,7 @@ struct DesktopLevelEditor: View {
             subtitle: "Choose what assistants and integrations can use.",
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            TextField("Access level name", text: $name).textFieldStyle(.roundedBorder)
+            TextField("Access level name", text: $name).desktopField()
                 .accessibilityIdentifier("access-level-name")
             DesktopAssistantPermissionsEditor(
                 model: model, watchesAvailable: store.approvals.features.watches || model.original.answer.map { $0.watches != .off } == true,

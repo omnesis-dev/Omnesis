@@ -169,17 +169,15 @@ struct DesktopSourceSettingRow: View {
                 .labelsHidden().fixedSize().disabled(disabled)
             case "list":
                 TextEditor(text: textBinding).font(.system(size: 13, design: .monospaced))
-                    .frame(minHeight: 64).scrollContentBackground(.hidden).padding(4)
-                    .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-                    .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
+                    .frame(minHeight: 64).desktopTextArea(invalid: problem != nil)
                     .accessibilityLabel(field.label).disabled(disabled)
                     .accessibilityIdentifier("source-setting-input-\(field.name)")
             case "secret":
-                SecureField(placeholder, text: textBinding).textFieldStyle(.roundedBorder)
+                SecureField(placeholder, text: textBinding).desktopField(invalid: problem != nil)
                     .accessibilityLabel(field.label).disabled(disabled)
                     .accessibilityIdentifier("source-setting-input-\(field.name)")
             default:
-                TextField(placeholder, text: textBinding).textFieldStyle(.roundedBorder)
+                TextField(placeholder, text: textBinding).desktopField(invalid: problem != nil, short: field.takesShortValue)
                     .accessibilityLabel(field.label).disabled(disabled)
                     .accessibilityIdentifier("source-setting-input-\(field.name)")
             }
@@ -214,7 +212,9 @@ struct DesktopSourceSettingRow: View {
     }
 
     private var placeholder: String {
-        SourceSettingsCopy.placeholder(field, current: current, saved: Editing.savedInput(field, current: current, scope: scope))
+        // The sentence for a value nobody set is longer than a short field; the line below says where the value comes from.
+        if field.takesShortValue, field.placeholder == nil { return "Not set" }
+        return SourceSettingsCopy.placeholder(field, current: current, saved: Editing.savedInput(field, current: current, scope: scope))
     }
 
     private func set(_ input: SettingInput) {

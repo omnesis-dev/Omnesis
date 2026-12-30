@@ -391,7 +391,8 @@ extension DesktopSourceSettingsView {
                         SourceParameterField(
                             param: param, value: sharedBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
-                            list: flow.selectedDescriptor?.listSetting(for: param)
+                            list: flow.selectedDescriptor?.listSetting(for: param),
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
@@ -414,6 +415,7 @@ extension DesktopSourceSettingsView {
         let detachable = menu.detachable
         let joinable = usesLibraryOnly ? [] : menu.joinCandidates
         let another = nextSetup(menu) == .device
+        let offersActions = !moveTargets.isEmpty || detachable.contains(flow.selectedDeviceId) || !joinable.isEmpty || another
         // One computer with nothing to set, share or move is already named in the stats row.
         if flow.memberIds.count != 1 || !flow.localParams.isEmpty || !moveTargets.isEmpty || !joinable.isEmpty || another {
             DesktopSection(title: flow.memberIds.count > 1 ? "Devices" : "Device") {
@@ -436,38 +438,41 @@ extension DesktopSourceSettingsView {
                         SourceParameterField(
                             param: param, value: localBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
-                            list: flow.selectedDescriptor?.listSetting(for: param)
+                            list: flow.selectedDescriptor?.listSetting(for: param),
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
-                    HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
-                        DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
-                            ForEach(moveTargets) { host in
-                                Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
-                                    .accessibilityIdentifier("source-settings-move-\(host.id)")
-                            }
-                            if detachable.contains(flow.selectedDeviceId) {
-                                Button(
-                                    confirmed
-                                        .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
-                                    role: .destructive
-                                ) {
-                                    confirmDetach = true
+                    if offersActions || !flow.localParams.isEmpty {
+                        HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                            DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
+                                ForEach(moveTargets) { host in
+                                    Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
+                                        .accessibilityIdentifier("source-settings-move-\(host.id)")
                                 }
-                                .disabled(flow.busy || confirmed.isWorking("detach"))
+                                if detachable.contains(flow.selectedDeviceId) {
+                                    Button(
+                                        confirmed
+                                            .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
+                                        role: .destructive
+                                    ) {
+                                        confirmDetach = true
+                                    }
+                                    .disabled(flow.busy || confirmed.isWorking("detach"))
+                                }
+                                ForEach(joinable, id: \.self) { id in join(source, on: id) }
+                                if another {
+                                    Button(DesktopNextSetup.device.title, systemImage: "plus") { settingUp = true }.disabled(flow.busy)
+                                        .accessibilityIdentifier("source-settings-another-device")
+                                }
                             }
-                            ForEach(joinable, id: \.self) { id in join(source, on: id) }
-                            if another {
-                                Button(DesktopNextSetup.device.title, systemImage: "plus") { settingUp = true }.disabled(flow.busy)
-                                    .accessibilityIdentifier("source-settings-another-device")
+                            if !flow.localParams.isEmpty {
+                                DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
+                                    try await flowAction { await flow.saveLocal() }
+                                    await reloadOmnesisSettings()
+                                }
+                                .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                             }
-                        }
-                        if !flow.localParams.isEmpty {
-                            DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
-                                try await flowAction { await flow.saveLocal() }
-                                await reloadOmnesisSettings()
-                            }
-                            .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                         }
                     }
                 }

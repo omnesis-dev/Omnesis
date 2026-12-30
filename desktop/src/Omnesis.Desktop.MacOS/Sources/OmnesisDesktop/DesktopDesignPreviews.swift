@@ -45,7 +45,7 @@ private struct DesktopDesignPreview: View {
                 }
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Project title").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                    TextField("Project title", text: $text).textFieldStyle(.roundedBorder)
+                    TextField("Project title", text: $text).desktopField()
                         .focused($inputFocused)
                         .accessibilityLabel("Project title")
                 }

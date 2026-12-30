@@ -399,11 +399,8 @@ struct DesktopStandingInstructionsPage: View {
             } else {
                 TextEditor(text: $text)
                     .font(DesktopDesignTokens.Typography.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(DesktopDesignTokens.Space.small)
                     .frame(minHeight: 260)
-                    .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-                    .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.strongBorder.opacity(0.55)))
+                    .desktopTextArea()
                     .accessibilityLabel("Standing instructions")
                     .accessibilityIdentifier("instructions-editor")
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
