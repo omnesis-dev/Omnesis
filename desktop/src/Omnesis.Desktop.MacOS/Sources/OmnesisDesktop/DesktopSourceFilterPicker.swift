@@ -282,7 +282,7 @@ private struct DesktopFilterIdentifierEntry: View {
                         if pending != nil { DesktopActivityIndicator().controlSize(.small) }
                         Spacer()
                         Button("Cancel") { presented = false }.keyboardShortcut(.cancelAction)
-                        Button("Add", action: submit).keyboardShortcut(.defaultAction)
+                        Button("Add", action: submit).buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                             .disabled(pending != nil || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }

@@ -184,7 +184,7 @@ struct DesktopDocumentConnections: View {
             Link(destination: url) {
                 Text(ref.rawTarget).font(DesktopDesignTokens.Typography.secondary).lineLimit(1).truncationMode(.middle)
             }
-            .help(ref.rawTarget)
+            .desktopTextLink().help(ref.rawTarget)
         } else {
             VStack(alignment: .leading, spacing: 1) {
                 Text(ref.rawTarget).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

@@ -22,100 +22,29 @@ struct DesktopRecoveryCopiesSection: View {
     }
 
     var body: some View {
-        Section("Automatic recovery copies on this Mac") {
-            Text(
-                "Omnesis keeps protected copies from earlier updates and from before restores. These stay on this Mac and are separate from the backups and exports you save elsewhere."
-            )
-            .foregroundStyle(DesktopTheme.secondary)
-            if store.state.mode == "joined" {
-                Text(store.state.homeName
-                    .map { "These protect this Mac’s setup. Your library stays on \($0); manage its backups there." }
-                    ?? "These protect this Mac’s setup. Manage library backups on your library server.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            }
+        // A stack is on the page even while it has nothing to say, so its task and the review page it opens still run.
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if let flow {
-                if flow.busy {
-                    HStack {
-                        DesktopActivityIndicator(flow.stopping ? "Waiting for Omnesis to stop safely…" : flow.progress)
-                        Spacer()
+                if let error = flow.error {
+                    DesktopStatusCard(kind: .failed, title: error).accessibilityIdentifier("recovery-copy-error")
+                }
+                if let notice = flow.notice {
+                    DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("recovery-copy-notice")
+                }
+                // Reading the list again every half minute says nothing; what a person started does.
+                if flow.busy, !flow.refreshing {
+                    DesktopStatusCard(kind: .working, title: flow.stopping ? "Waiting for Omnesis to stop safely…" : flow.progress) {
                         if flow.canStop {
-                            Button("Stop") { flow.cancelActive() }.buttonStyle(DesktopButtonStyle()).disabled(flow.stopping)
+                            Button("Stop") { flow.cancelActive() }.disabled(flow.stopping)
                                 .accessibilityIdentifier("stop-recovery-cleanup")
                         }
                     }
                 }
-                if !flow.catalogCurrent, !flow.busy, flow.error == nil {
-                    Text("Checking the list again…").foregroundStyle(DesktopTheme.secondary)
-                }
-                if let error = flow
-                    .error { Text(error).foregroundStyle(DesktopTheme.danger).accessibilityIdentifier("recovery-copy-error") }
-                if let notice = flow
-                    .notice { Text(notice).foregroundStyle(DesktopTheme.secondary).accessibilityIdentifier("recovery-copy-notice") }
-                if let catalog = flow.catalog {
-                    LabeledContent("Recorded copies", value: "\(catalog.items.count) of \(catalog.limit)")
-                    if let pending = catalog.pending { pendingView(pending, catalog: catalog, flow: flow) }
-                    ForEach(catalog.items) { copy in
-                        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                            Text(copyName(copy)).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                            LabeledContent(
-                                "Retained",
-                                value: copy.retainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable"
-                            )
-                            LabeledContent("Recorded size", value: size(copy.bytes))
-                            Text(copy.protectionLabel).font(DesktopDesignTokens.Typography.secondary)
-                                .foregroundStyle(DesktopTheme.secondary)
-                            HStack {
-                                Toggle("Always keep this copy", isOn: Binding(get: { copy.pinned }, set: { value in
-                                    Task { await flow.setPinned(copy.id, value) }
-                                }))
-                                .disabled(flow.busy || disabled || !flow.catalogCurrent || catalog.pending != nil || copy
-                                    .disposition == .unavailable)
-                                .accessibilityIdentifier("keep-recovery-" + copy.id)
-                                Spacer()
-                                if copy.canReview, !copy.pinned,
-                                   [.redundantSnapshot, .lastCopyOldEpoch].contains(copy.disposition) {
-                                    Button("Review removal") { Task { await flow.review(copy.id) } }
-                                        .buttonStyle(DesktopButtonStyle())
-                                        .disabled(flow.busy || disabled || !flow.catalogCurrent || catalog.pending != nil)
-                                        .accessibilityIdentifier("review-recovery-" + copy.id)
-                                }
-                            }
-                        }.padding(.vertical, DesktopDesignTokens.Space.small)
-                    }
-                    ForEach(Array(catalog.partialCopies.enumerated()), id: \.offset) { _, copy in
-                        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                            Label(
-                                copy.purpose == .update ? "An unfinished update copy is kept" : "An unfinished restoration copy is kept",
-                                systemImage: "pause.circle"
-                            )
-                            if copy.ownership == .unknown {
-                                Text("Its ownership could not be confirmed, so Omnesis keeps it unchanged.")
-                                    .font(DesktopDesignTokens.Typography.secondary)
-                                    .foregroundStyle(DesktopTheme.secondary)
-                            } else if copy.canReview {
-                                Button("Review unfinished copy") {
-                                    Task { await flow.review(copy.id, staging: copy.staging, partial: true) }
-                                }
-                                .buttonStyle(DesktopButtonStyle())
-                                .disabled(flow.busy || disabled || !flow.catalogCurrent || catalog.pending != nil)
-                                .accessibilityIdentifier("review-partial-recovery-" + copy.id)
-                            }
-                        }
-                    }
-                    if catalog.unregisteredCopies > 0 {
-                        Text(
-                            "Older copies not listed individually: \(catalog.unregisteredCopies). Their ownership is uncertain, so they stay kept."
-                        )
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    if catalog.items.isEmpty, catalog.partialCopies.isEmpty, catalog.unregisteredCopies == 0 {
-                        Text("No automatic recovery copies are recorded on this Mac.").foregroundStyle(DesktopTheme.secondary)
-                    }
-                }
+                if let catalog = flow.catalog { copies(catalog, flow: flow) } else if flow.error == nil { DesktopLoadingRows(count: 3) }
             }
         }
         .desktopPage(isPresented: Binding(get: { flow?.preview != nil }, set: { if !$0 { flow?.dismissReview() } })) {
-            if let flow, let preview = flow.preview { DesktopRecoveryCopyConfirmation(flow: flow, preview: preview).omnesisTheme() }
+            if let flow, let preview = flow.preview { DesktopRecoveryCopyConfirmation(flow: flow, preview: preview).omnesisTheme().desktopPageButtons() }
         }
         .task {
             if flow == nil { flow = DesktopRecoveryCopiesFlow { [weak store] name, params in
@@ -136,59 +65,119 @@ struct DesktopRecoveryCopiesSection: View {
         .onDisappear { flow?.cancelActive() }
     }
 
+    private func locked(_ flow: DesktopRecoveryCopiesFlow) -> Bool {
+        flow.busy || disabled || !flow.catalogCurrent
+    }
+
+    @ViewBuilder private func copies(_ catalog: DesktopRecoveryCopiesCatalog, flow: DesktopRecoveryCopiesFlow) -> some View {
+        if let pending = catalog.pending { pendingView(pending, catalog: catalog, flow: flow) }
+        if catalog.items.isEmpty, catalog.partialCopies.isEmpty, catalog.unregisteredCopies == 0 {
+            DesktopEmptyState(
+                symbol: "clock.arrow.circlepath", title: "No recovery copies yet", message: "Omnesis makes one before each update."
+            )
+        } else {
+            Text("Recorded copies: \(catalog.items.count) of \(catalog.limit)").foregroundStyle(DesktopTheme.secondary)
+            ForEach(catalog.items) { copyCard($0, catalog: catalog, flow: flow) }
+        }
+        if !catalog.partialCopies.isEmpty {
+            DesktopSection(title: "Unfinished copies") {
+                DesktopRowGroup {
+                    ForEach(Array(catalog.partialCopies.enumerated()), id: \.offset) { index, copy in
+                        if index > 0 { DesktopRowSeparator() }
+                        partialRow(copy, catalog: catalog, flow: flow)
+                    }
+                }
+            }
+        }
+        if catalog.unregisteredCopies > 0 {
+            Text(
+                "Older copies not listed: \(catalog.unregisteredCopies). Omnesis can’t tell where they come from, so nothing removes them."
+            )
+            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+        }
+    }
+
+    private func copyCard(
+        _ copy: DesktopRecoveryCopiesCatalog.Copy, catalog: DesktopRecoveryCopiesCatalog, flow: DesktopRecoveryCopiesFlow
+    )
+        -> some View {
+        DesktopFactsCard(title: copyName(copy), items: [
+            ("Made", copy.retainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "No date"),
+            ("Size", size(copy.bytes)), ("Protection", copy.protectionLabel),
+        ]) {
+            if copy.disposition != .unavailable {
+                HStack {
+                    Toggle("Always keep this copy", isOn: Binding(get: { copy.pinned }, set: { value in
+                        Task { await flow.setPinned(copy.id, value) }
+                    }))
+                    .disabled(locked(flow) || catalog.pending != nil)
+                    .accessibilityIdentifier("keep-recovery-" + copy.id)
+                    Spacer()
+                    if copy.canReview, !copy.pinned, [.redundantSnapshot, .lastCopyOldEpoch].contains(copy.disposition) {
+                        Button("Review Removal…") { Task { await flow.review(copy.id) } }
+                            .disabled(locked(flow) || catalog.pending != nil)
+                            .accessibilityIdentifier("review-recovery-" + copy.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private func partialRow(
+        _ copy: DesktopRecoveryCopiesCatalog.PartialCopy, catalog: DesktopRecoveryCopiesCatalog, flow: DesktopRecoveryCopiesFlow
+    )
+        -> some View {
+        let known = copy.ownership != .unknown
+        return DesktopSettingsRow(
+            title: copy.purpose == .update ? "From an update" : "From a restore",
+            detail: known ? "This copy was never finished." : "Omnesis can’t tell where it comes from, so it keeps it.",
+            symbol: "pause"
+        ) {
+            if known, copy.canReview {
+                Button("Remove…") { Task { await flow.review(copy.id, staging: copy.staging, partial: true) } }
+                    .disabled(locked(flow) || catalog.pending != nil)
+                    .accessibilityIdentifier("review-partial-recovery-" + copy.id)
+            }
+        }
+    }
+
     private func pendingView(
         _ pending: DesktopRecoveryCopiesCatalog.Pending,
         catalog: DesktopRecoveryCopiesCatalog,
         flow: DesktopRecoveryCopiesFlow
     )
         -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            Text(pending.phase == .deleting ? "A recovery-copy removal needs to finish" : "A recovery-copy removal is pending")
-                .font(DesktopDesignTokens.Typography.body.weight(.medium))
-            Text(pendingName(pending, catalog: catalog)).foregroundStyle(DesktopTheme.secondary)
-            if let keeper = catalog.items.first(where: { $0.id == pending.keeperId }) {
-                Text(
-                    "Kept copy: \(copyName(keeper)) · \(keeper.retainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable")"
-                )
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        let started = pending.phase == .deleting
+        let next = !pending.hasCleanupBinding ? "Omnesis couldn’t identify this choice safely. It checks the list again in a moment."
+            : started ? "Part of this copy may already be gone. Other copies are kept." : "Finish it, or keep the copy."
+        return DesktopStatusCard(
+            kind: .attention, title: started ? "A removal needs to finish" : "A removal is waiting",
+            message: "\(pendingName(pending, catalog: catalog)). \(next)"
+        ) {
+            if !started, pending.canCancel {
+                Button("Keep the Copy") { Task { await flow.cancelPending(expectedId: pending.id) } }
+                    .disabled(locked(flow) || !pending.hasCleanupBinding)
+                    .accessibilityIdentifier("cancel-pending-recovery-cleanup")
             }
-            Text(
-                pending.phase == .deleting ? "Some of this selected copy may already be removed. Finishing uses the same original copy; other copies are kept."
-                    : "You can finish removing this selected copy, or keep it and cancel the pending removal."
-            )
-            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            if !pending.hasCleanupBinding {
-                Text("Omnesis couldn’t identify this choice safely. It checks the list again in a moment.")
-                    .font(DesktopDesignTokens.Typography.secondary)
-                    .foregroundStyle(DesktopTheme.secondary)
-            }
-            HStack {
-                Button("Finish removal", role: .destructive) { confirmRetry = true }
-                    .buttonStyle(DesktopButtonStyle())
-                    .disabled(flow.busy || disabled || !flow.catalogCurrent || !pending.hasCleanupBinding)
-                    .accessibilityIdentifier("retry-recovery-cleanup")
-                if pending.phase == .planned, pending.canCancel {
-                    Button("Keep the copy") { Task { await flow.cancelPending(expectedId: pending.id) } }.buttonStyle(DesktopButtonStyle())
-                        .disabled(flow.busy || disabled || !flow.catalogCurrent || !pending.hasCleanupBinding)
-                        .accessibilityIdentifier("cancel-pending-recovery-cleanup")
-                }
-            }
-        }.padding(.vertical, DesktopDesignTokens.Space.small)
-            .confirmationDialog("Finish removing this automatic recovery copy?", isPresented: $confirmRetry, titleVisibility: .visible) {
-                Button("Finish removal", role: .destructive) { Task { await flow.retryPending(expectedId: pending.id) } }
-                Button("Keep pending", role: .cancel) {}
-            } message: { Text(pendingName(pending, catalog: catalog) + "\nPersonal backups and exports are kept.") }
+            Button("Finish Removal…") { confirmRetry = true }
+                .disabled(locked(flow) || !pending.hasCleanupBinding)
+                .accessibilityIdentifier("retry-recovery-cleanup")
+        }
+        .confirmationDialog("Finish removing this recovery copy?", isPresented: $confirmRetry, titleVisibility: .visible) {
+            Button("Finish Removal", role: .destructive) { Task { await flow.retryPending(expectedId: pending.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(pendingName(pending, catalog: catalog) + "\nYour own backups and exports are kept.") }
     }
 
     private func pendingName(_ pending: DesktopRecoveryCopiesCatalog.Pending, catalog: DesktopRecoveryCopiesCatalog) -> String {
-        if pending.mode == .incompleteOwned { return "The unfinished automatic copy selected earlier" }
+        if pending.mode == .incompleteOwned { return "An unfinished copy" }
         guard let copy = catalog.items.first(where: { $0.id == pending.snapshotId })
-        else { return "The automatic recovery copy selected earlier" }
+        else { return "The copy chosen earlier" }
         return copyName(copy) + " · " + (copy.retainedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable")
     }
 
     private func copyName(_ copy: DesktopRecoveryCopiesCatalog.Copy) -> String {
-        "Copy \(copy.order.formatted()) · \(copy.purpose == .update ? "Before an update" : "Before a restoration") · Omnesis \(copy.oldVersion)"
+        "Copy \(copy.order.formatted()) · \(copy.purpose == .update ? "Before an update" : "Before a restore") · Omnesis \(copy.oldVersion)"
     }
 
     private func size(_ bytes: Int64) -> String {
@@ -204,7 +193,7 @@ struct DesktopRecoveryCopyConfirmation: View {
     private static let maximumDetailsHeight: CGFloat = 320
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Remove this automatic recovery copy?").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+            Text("Remove this recovery copy?").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("recovery-copy-confirmation-title")
             ScrollView {
                 details.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -219,13 +208,13 @@ struct DesktopRecoveryCopyConfirmation: View {
                 if height.isFinite, height > 0 { detailsHeight = height }
             }
             .accessibilityIdentifier("recovery-copy-confirmation-details")
-            Toggle("I understand this removes the selected automatic copy", isOn: $understood)
+            Toggle("I understand that this copy is removed for good", isOn: $understood)
                 .accessibilityIdentifier("confirm-recovery-copy-understood")
             HStack {
                 Spacer()
-                Button("Keep copy", role: .cancel) { flow.dismissReview() }.buttonStyle(DesktopButtonStyle())
+                Button("Keep Copy", role: .cancel) { flow.dismissReview() }
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("keep-recovery-copy")
-                Button("Remove copy", role: .destructive) { Task { await flow.removeReviewed(confirmationId: preview.confirmationId) } }
+                Button("Remove Copy", role: .destructive) { Task { await flow.removeReviewed(confirmationId: preview.confirmationId) } }
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(!understood || !preview.valid || flow.busy)
                     .accessibilityIdentifier("confirm-remove-recovery-copy")
             }
@@ -238,30 +227,26 @@ struct DesktopRecoveryCopyConfirmation: View {
         .background(DesktopTheme.canvas)
         // A removal in progress cannot be left half-reviewed.
         .navigationBarBackButtonHidden(flow.busy)
+        .navigationTitle("Remove recovery copy")
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text(preview.selected?.label ?? "The selected unfinished automatic recovery copy")
-                .font(DesktopDesignTokens.Typography.body.weight(.medium))
-            LabeledContent(
-                "Recorded size",
-                value: preview.bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Not measured"
-            )
-            if let keeper = preview.keeper {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("This newer recovery copy stays kept", systemImage: "checkmark.shield")
-                    Text(keeper.label).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-            } else if preview.mode == .lastCopyOldEpoch {
-                Text(
-                    "This is the last automatic copy for that earlier Omnesis app. Omnesis checks that the app is no longer using it before removal."
-                )
-                .foregroundStyle(DesktopTheme.secondary)
-            }
-            Text(preview.message).foregroundStyle(DesktopTheme.secondary)
+            Text(preview.message).foregroundStyle(DesktopTheme.secondary).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("recovery-copy-confirmation-explanation")
+            if preview.mode == .lastCopyOldEpoch, preview.keeper == nil {
+                Text("This is the last copy for that earlier Omnesis. Omnesis checks that nothing uses it before removing it.")
+                    .foregroundStyle(DesktopTheme.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            DesktopFactsCard(items: facts)
         }
+    }
+
+    private var facts: [(label: String, value: String)] {
+        let size = preview.bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        return [
+            ("Copy", preview.selected?.label ?? "An unfinished copy"), ("Size", size), ("A newer copy stays", preview.keeper?.label),
+        ].compactMap { label, value in value.map { (label, $0) } }
     }
 }
 

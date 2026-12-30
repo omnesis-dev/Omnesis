@@ -93,6 +93,8 @@ struct DesktopOnboardingView: View {
             if let failure = store.failure, failure != store.state.message { return .failure }
             return .pairingRepair
         }
+        // After an erase, setup starts again from its own page, which also says why it could not.
+        if store.state.canStartFresh(after: store.removalOutcome) { return .waiting }
         // On the first screens the welcome stays readable and the failure sits above it.
         if store.failure != nil, !store.stepWasRefused, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
         if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }

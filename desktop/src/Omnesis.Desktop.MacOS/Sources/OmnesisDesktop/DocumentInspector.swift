@@ -80,7 +80,7 @@ struct DesktopDocumentInspector: View {
         if let address = facts.sourceURL, !address.isEmpty {
             DesktopInspectorField(label: "Address") {
                 if let url = URL(string: address), DesktopAnswerBlock.allowsLink(url) {
-                    Link(address, destination: url).lineLimit(2).truncationMode(.middle).help(address)
+                    Link(address, destination: url).desktopTextLink().lineLimit(2).truncationMode(.middle).help(address)
                 } else {
                     Text(address).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(address)
                 }

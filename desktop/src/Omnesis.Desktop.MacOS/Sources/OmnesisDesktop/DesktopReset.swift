@@ -103,7 +103,11 @@ struct DesktopResetRow: View {
                 .accessibilityIdentifier(purpose == .reset ? "settings-reset" : "settings-switch-library-start")
                 .modifier(DesktopResetConfirmation(flow: flow))
         }
-        if let failure = flow.failure { DesktopInlineNotice(tone: .error, text: failure) }
+        if let failure = flow.failure {
+            DesktopInlineNotice(tone: .error, text: failure)
+                .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     static func title(_ role: DesktopResetRole, _ purpose: DesktopResetRole.Purpose) -> String {
@@ -179,6 +183,8 @@ struct DesktopFreshSetupView: View {
             Text("Omnesis erased its local data and saved connections from this Mac. You can now create a library or connect to an existing one.")
             if failed {
                 DesktopInlineNotice(tone: .error, text: "Omnesis couldn’t restart setup. Quit and reopen the app to continue.")
+            } else if !working, let failure = store.failure {
+                DesktopInlineNotice(tone: .error, text: failure)
             }
             Button("Set Up Omnesis Again") {
                 guard !working, store.state.canStartFresh(after: store.removalOutcome) else { return }

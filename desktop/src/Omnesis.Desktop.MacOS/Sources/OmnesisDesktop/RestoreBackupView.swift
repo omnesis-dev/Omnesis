@@ -23,160 +23,263 @@ struct DesktopRestoreBackupView: View {
     var body: some View {
         @Bindable var flow = flow
         @Bindable var store = store
-        let needsStart = store.state.mode != "joined" && flow.outcome != nil && !flow.startupVerified
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Restore a backup").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+        VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                    if store.state.mode == "joined" {
-                        Text(store.state.homeName
-                            .map { "Your library is kept on \($0). Restore its backup there." } ??
-                            "Restore a backup on the computer that keeps your library.")
-                        Text("This Mac connects to that library. Restore the library on its server.")
-                            .foregroundStyle(DesktopTheme.secondary)
-                    } else if flow.startupVerified {
-                        DesktopRecordingReviewScope(afterRestore: true) { notice in
-                            restoredLibrary(recordingReview: notice)
-                        }
-                    } else if let outcome = flow.outcome {
-                        Label(
-                            outcome.status == .committed ? "Backup applied" : "Previous library recovered",
-                            systemImage: "pause.circle"
-                        )
-                        .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text("Omnesis still needs to check that the library opens and its data is encrypted.")
-                        if flow.requiresAccount { accountFields }
-                        if outcome.modelRolesPaused == true {
-                            Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
-                        }
-                        if outcome
-                            .automaticDeletionPaused ==
-                            true { Text("Automatic deletion is paused. Review how long information is kept after your library starts.") }
-                        if let count = outcome.sourcesPaused { LabeledContent("Sources kept paused", value: count.formatted()) }
-                        if let count = outcome.watchesPaused { LabeledContent("Watches kept paused", value: count.formatted()) }
-                        Text(outcome
-                            .recoveryCopyRetained ? "A protected recovery copy has been kept." : "No retained recovery copy was reported.")
-                            .foregroundStyle(DesktopTheme.secondary)
-                        recoveryControls
-                    } else if let status = flow.status, status.status == .pending || status.status == .recoveryRequired {
-                        Label("A previous restoration needs attention", systemImage: "exclamationmark.triangle")
-                        Text(
-                            "Omnesis has kept this library stopped. Check the pending operation or return to its verified recovery copy before starting another restore."
-                        )
-                        Button("Start Omnesis to check the restoration") { flow.startAndVerify() }
-                            .disabled(flow.busy || status.status != .pending)
-                        recoveryControls
-                    } else if flow.needsRecoveryAttention {
-                        if flow.busy {
-                            Text("Keep Omnesis open while it checks your library.")
-                        } else {
-                            Text("Omnesis couldn’t verify the restore. Check its status before choosing the backup again.")
-                            Button("Check restoration status") { flow.refreshRecovery() }
-                        }
-                    } else if flow.requiresAccount {
-                        accountFields
-                        Button("Connect account for restoration") {
-                            flow.connectAccount(params: accountParameters)
-                        }.buttonStyle(DesktopButtonStyle(primary: true))
-                            .disabled(!termsAccepted || flow.signup?.readableTermsURL == nil || flow.busy)
-                    } else if let preview = flow.preview {
-                        if preview.needsRecoveryCode {
-                            DesktopRestoreRecoveryInput(code: $flow.recoveryCode, envelope: $flow.recoveryEnvelope)
-                            Button("Unlock and review backup") { flow.unlockOrReview() }
-                                .disabled(flow.busy || flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512)
-                        } else {
-                            review(preview)
-                        }
-                    } else if let slot = flow.slot, slot.selectable {
-                        DesktopRestoreSelectionView(selected: flow.selected) { flow.select($0) }
-                            .disabled(flow.busy)
-                        if flow.imported {
-                            Button("Review imported backup again") { flow.unlockOrReview() }.disabled(flow.busy)
-                        }
-                    } else if store.state.mode == "home" {
-                        Text(
-                            "Choose an Omnesis backup to review before replacing this Mac’s managed library stores. A recovery copy is required before any replacement."
-                        )
-                        Button("Prepare backup selection") { flow.begin() }.disabled(flow.busy)
-                    } else {
-                        Text("Restore your saved library on this Mac")
-                            .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(
-                            "Choose the Mac you leave at home and keep awake. Your other devices cannot use its library while this Mac sleeps."
-                        )
-                        Text(
-                            "This will keep the restored library on this Mac. Leave any other computer that keeps this library stopped while you restore it. You may need to reconnect your devices."
-                        )
-                        Toggle("I want this Mac to keep the restored library", isOn: $confirmedHome)
-                        Button("Prepare this Mac for restoration") {
-                            flow.prepareHome(name: Host.current().localizedName ?? "My Mac")
-                        }.disabled(!confirmedHome || flow.busy)
-                    }
-                    if let error = flow.error { Text(error).foregroundStyle(DesktopTheme.danger).textSelection(.enabled) }
-                    if needsStart, let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                    DesktopPageHeader(title: title) { EmptyView() }
+                    if let error = flow.error { DesktopStatusCard(kind: .failed, title: error).accessibilityIdentifier("restore-error") }
+                    content
+                    if let progress = flow.progress, !showsWork { DesktopActivityIndicator(progress) }
+                }
+                .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
+                .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+                .padding(.vertical, DesktopDesignTokens.Space.section)
+                .frame(maxWidth: .infinity)
             }
-            if let progress = flow.progress { DesktopActivityIndicator(progress) }
-            HStack {
-                Button(flow.busy ? "Cancel operation" : needsStart ? "Finish Later" : "Close") {
+            footer
+                .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth)
+                .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+                .padding(.vertical, DesktopDesignTokens.Space.regular)
+                .frame(maxWidth: .infinity)
+        }
+        .background(DesktopTheme.canvas)
+        .navigationTitle("Restore a backup")
+        .interactiveDismissDisabled(flow.busy || flow.cancelling)
+        .task { flow.observeAccountContext(store.state)
+            if flow.status == nil {
+                if store.state.mode == "home" { flow.begin() }
+                else { flow.refreshRecovery() }
+            }
+        }
+        .onChange(of: store.state) { flow.observeAccountContext(store.state) }
+        .onDisappear {
+            // The root now owns the operation during a library transition.
+            if !atRoot, store.activeRestore !== flow { Task { await flow.cancel() } }
+        }
+        .desktopPage(item: $store.questionOnPage) { RuntimeInteractionView(interaction: $0).environment(store) }
+        .confirmationDialog("Replace the library on this Mac?", isPresented: $confirmApply) {
+            Button("Replace Library", role: .destructive) { flow.apply() }
+        } message: {
+            Text(
+                "The backup you reviewed takes its place. Omnesis keeps a protected copy of the current library first, "
+                    + "and pauses automatic deletion, sources and watches until you review them. Omnesis stays stopped until you start it."
+            )
+        }
+        .confirmationDialog("Go back to your previous library?", isPresented: $confirmRecovery) {
+            Button("Go Back", role: .destructive) { flow.recoverPreviousLibrary() }
+        } message: {
+            Text(
+                "Omnesis uses the protected copy it made. Anything the restore changed is replaced. Omnesis stays stopped until you start it."
+            )
+        }
+    }
+
+    // MARK: Where the restore stands
+
+    /// A backup, or the library from before, is in place and has not been started.
+    private var needsStart: Bool {
+        store.state.mode != "joined" && flow.outcome != nil && !flow.startupVerified
+    }
+
+    /// A restore from before this page, left between the two libraries.
+    private var interrupted: DesktopRestoreStatus? {
+        guard flow.outcome == nil, !flow.startupVerified, let status = flow.status,
+              status.status == .pending || status.status == .recoveryRequired else { return nil }
+        return status
+    }
+
+    /// A card says what is being done, so no line under the page repeats it.
+    private var showsWork: Bool {
+        !flow.cancelling && (needsStart || (interrupted == nil && flow.needsRecoveryAttention))
+    }
+
+    private var title: String {
+        guard store.state.mode != "joined", flow.startupVerified else { return "Restore a backup" }
+        return flow.outcome?.status == .rolledBack ? "Your previous library is running" : "Your backup is restored"
+    }
+
+    @ViewBuilder private var content: some View {
+        @Bindable var flow = flow
+        if store.state.mode == "joined" {
+            DesktopStatusCard(
+                kind: .off, title: "Your library is kept on \(store.state.homeName ?? "another computer")",
+                message: "Open Omnesis there to restore a backup."
+            )
+        } else if flow.startupVerified {
+            DesktopRecordingReviewScope(afterRestore: true) { restoredLibrary(recordingReview: $0) }
+        } else if let outcome = flow.outcome {
+            inPlace(outcome)
+        } else if let interrupted {
+            DesktopStatusCard(
+                kind: .attention, title: "An earlier restore isn’t finished",
+                message: interrupted.status == .pending
+                    ? "Omnesis keeps your library stopped until you start it, or go back to the library you had before."
+                    : "Omnesis keeps your library stopped until you go back to the one you had before."
+            )
+            if interrupted.status == .pending { goBackLink }
+            recoveryChecks
+        } else if flow.needsRecoveryAttention {
+            if flow.busy {
+                DesktopStatusCard(
+                    kind: .working, title: flow.applying ? "Replacing your library" : "Checking your library",
+                    message: flow.applying
+                        ? "Keep Omnesis open. A recovery copy of your current library is made first." : "Keep Omnesis open."
+                )
+            } else {
+                DesktopStatusCard(
+                    kind: .attention, title: "Omnesis doesn’t know yet whether the backup was applied",
+                    message: "Check before you choose the backup again."
+                ) {
+                    Button("Check") { flow.refreshRecovery() }.buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("restore-check")
+                }
+            }
+        } else if flow.requiresAccount {
+            account(
+                "Connect your Omnesis account first",
+                "Omnesis links the library on this Mac to your account, then comes back here for your backup."
+            )
+        } else if let preview = flow.preview {
+            if preview.needsRecoveryCode {
+                DesktopRestoreRecoveryInput(
+                    code: $flow.recoveryCode, envelope: $flow.recoveryEnvelope, includesFile: preview.hasRecoveryEnvelope
+                )
+            } else {
+                review(preview)
+            }
+        } else if let slot = flow.slot, slot.selectable {
+            DesktopRestoreSelectionView(selected: flow.selected) { flow.select($0) }.disabled(flow.busy)
+            if flow.imported {
+                Button("Review This Backup Again") { flow.unlockOrReview() }.disabled(flow.busy)
+            }
+        } else if store.state.mode == "home" {
+            if flow.error == nil { DesktopLoadingRows(count: 2) }
+        } else {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                Text(
+                    "Your restored library will live on this Mac. Your other devices can use it only while this Mac is on and awake, so choose one that stays at home."
+                )
+                Text(
+                    "Stop Omnesis on any other computer that keeps this library. You may need to connect your devices again."
+                )
+                .foregroundStyle(DesktopTheme.secondary)
+                Toggle("Keep the restored library on this Mac", isOn: $confirmedHome).disabled(flow.busy)
+                    .accessibilityIdentifier("restore-home")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: The way out and the way on
+
+    private var footer: some View {
+        HStack {
+            if !flow.startupVerified {
+                Button(flow.busy ? "Cancel" : needsStart || interrupted != nil ? "Finish Later" : "Close") {
                     let wasRunning = flow.busy
                     Task { await flow.cancel()
                         if !flow.busy, !flow.cancelling, !wasRunning || !flow.needsRecoveryAttention { close() }
                     }
-                }.disabled(flow.cancelling)
-                Spacer()
-                // Starting the library requires a separate choice, even with a long settings review.
-                if needsStart {
-                    Button("Start Omnesis and finish restoring") {
-                        flow.startAndVerify(params: accountParameters)
-                    }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .disabled(flow.busy || flow.cancelling || (flow.requiresAccount && (!termsAccepted || flow.signup?.readableTermsURL == nil)))
-                    .accessibilityIdentifier("restore-start-and-verify")
-                }
+                }.disabled(flow.cancelling).accessibilityIdentifier("restore-close")
             }
-        }.padding(DesktopDesignTokens.Space.section)
-            .frame(idealWidth: 680, maxWidth: 680, idealHeight: 650, maxHeight: 650)
-            .interactiveDismissDisabled(flow.busy || flow.cancelling)
-            .task { flow.observeAccountContext(store.state)
-                if flow.status == nil {
-                    if store.state.mode == "home" { flow.begin() }
-                    else { flow.refreshRecovery() }
-                }
-            }
-            .onChange(of: store.state) { flow.observeAccountContext(store.state) }
-            .onDisappear {
-                // The root now owns the operation during a library transition.
-                if !atRoot, store.activeRestore !== flow { Task { await flow.cancel() } }
-            }
-            .desktopPage(item: $store.questionOnPage) { RuntimeInteractionView(interaction: $0).environment(store) }
-            .confirmationDialog("Replace this Mac’s library?", isPresented: $confirmApply) {
-                Button("Apply the reviewed backup", role: .destructive) { flow.apply() }
-            } message: {
-                Text(
-                    "This Mac’s library will be replaced by the backup you reviewed. Omnesis first preserves a protected recovery copy. Your model connections are kept. Choose which models may use your restored information in Settings. Automatic deletion is paused for review. Omnesis stays stopped until you choose to start it and finish checking the restored library."
-                )
-            }
-            .confirmationDialog("Return to the previous library?", isPresented: $confirmRecovery) {
-                Button("Recover previous library", role: .destructive) { flow.recoverPreviousLibrary() }
-            } message: {
-                Text(
-                    "Omnesis will use its verified recovery copy, or verify that the previous library was not changed before clearing the interrupted operation. This replaces changes from the pending restoration. Omnesis stays stopped until you start it or open Omnesis again."
-                )
-            }
-    }
-
-    private func close() {
-        if atRoot {
-            if store.activeRestore === flow { store.activeRestore = nil }
-        } else { dismiss() }
-    }
-
-    @ViewBuilder private var recoveryControls: some View {
-        if flow.status?.recoveryOperation != nil {
-            Button("Return to previous library…") { confirmRecovery = true }.disabled(flow.busy)
+            Spacer()
+            wayOn.buttonStyle(DesktopButtonStyle(primary: true)).disabled(flow.busy || flow.cancelling)
         }
-        // The recovery state changes outside this page; it is read again while the page is shown.
+    }
+
+    /// The next step stands under the page, so a long review never hides it.
+    @ViewBuilder private var wayOn: some View {
+        if store.state.mode == "joined" {
+            EmptyView()
+        } else if flow.startupVerified {
+            Button("Open My Library") { close() }.accessibilityIdentifier("restore-done")
+        } else if needsStart {
+            // Starting the library is a separate choice.
+            Button("Start Omnesis and Finish") { flow.startAndVerify(params: accountParameters) }
+                .disabled(flow.requiresAccount && !canConnect)
+                .accessibilityIdentifier("restore-start-and-verify")
+        } else if let interrupted {
+            if interrupted.status == .pending {
+                Button("Start Omnesis") { flow.startAndVerify() }.accessibilityIdentifier("restore-start")
+            } else if interrupted.recoveryOperation != nil {
+                Button(Self.goBack) { confirmRecovery = true }.accessibilityIdentifier("restore-go-back")
+            }
+        } else if flow.needsRecoveryAttention {
+            EmptyView()
+        } else if flow.requiresAccount {
+            Button("Connect My Account") { flow.connectAccount(params: accountParameters) }
+                .disabled(!canConnect).accessibilityIdentifier("restore-connect-account")
+        } else if let preview = flow.preview {
+            if preview.needsRecoveryCode {
+                Button("Open Backup") { flow.unlockOrReview() }
+                    .disabled(flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512)
+                    .accessibilityIdentifier("restore-unlock")
+            } else {
+                Button("Replace My Library…") { confirmApply = true }.disabled(!flow.canApply)
+                    .accessibilityIdentifier("restore-apply")
+            }
+        } else if flow.slot?.selectable != true {
+            if store.state.mode == "home" {
+                if flow.error != nil { Button("Try Again") { flow.begin() }.accessibilityIdentifier("restore-begin") }
+            } else {
+                Button("Continue") { flow.prepareHome(name: Host.current().localizedName ?? "My Mac") }
+                    .disabled(!confirmedHome).accessibilityIdentifier("restore-prepare")
+            }
+        }
+    }
+
+    private static let goBack = "Go Back to My Previous Library…"
+
+    /// Beside the way on, going back is the quieter choice.
+    @ViewBuilder private var goBackLink: some View {
+        if flow.status?.recoveryOperation != nil {
+            Button(Self.goBack) { confirmRecovery = true }
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).disabled(flow.busy)
+                .accessibilityIdentifier("restore-go-back")
+        }
+    }
+
+    // MARK: Steps
+
+    @ViewBuilder private func inPlace(_ outcome: DesktopRestoreOutcome) -> some View {
+        if flow.busy {
+            DesktopStatusCard(
+                kind: .working, title: "Working on your library", message: "Keep Omnesis open. This can take a few minutes."
+            )
+        } else {
+            DesktopStatusCard(
+                kind: .paused,
+                title: outcome.status == .committed ? "Your backup is in place" : "Your previous library is back in place",
+                message: "Start Omnesis so it can check that the library opens and is encrypted."
+            )
+        }
+        if flow.requiresAccount {
+            account(
+                "Connect your account to finish the restore",
+                "Your account is connected before the library starts. The restore is finished once Omnesis has checked that the library opens."
+            )
+        }
+        if outcome.recoveryCopyRetained {
+            Text("A protected copy of the library you had before is kept.").foregroundStyle(DesktopTheme.secondary)
+        }
+        if outcome.status == .committed {
+            DesktopSection(title: "Paused until you review it") {
+                DesktopFactsCard(items: [
+                    ("Sources", (outcome.sourcesPaused ?? 0).formatted()), ("Watches", (outcome.watchesPaused ?? 0).formatted()),
+                    ("Automatic deletion", "Paused"), ("Models", "Paused"),
+                ]) {
+                    Text("Your model connections are kept. Choose what each is used for in Settings.")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+        }
+        if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
+        goBackLink
+        recoveryChecks
+    }
+
+    /// The recovery state changes outside this page; it is read again while the page is shown.
+    private var recoveryChecks: some View {
         Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             .task {
                 while !Task.isCancelled {
@@ -186,48 +289,71 @@ struct DesktopRestoreBackupView: View {
             }
     }
 
+    private var canConnect: Bool {
+        termsAccepted && flow.signup?.readableTermsURL != nil
+    }
+
+    private func close() {
+        if atRoot {
+            if store.activeRestore === flow { store.activeRestore = nil }
+        } else { dismiss() }
+    }
+
     private var accountParameters: [String: BridgeValue] {
         guard flow.requiresAccount else { return [:] }
         return accountIntent.parameters(invite: draft.invitation, termsAccepted: termsAccepted, policy: flow.signup?.policy)
     }
 
-    private func restoredLibrary(recordingReview: DesktopRecordingReviewContent) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Label(
-                flow.outcome?.status == .rolledBack ? "Previous library is running" : "Your backup is restored",
-                systemImage: "checkmark.shield"
-            )
-            .font(DesktopDesignTokens.Typography.section).foregroundStyle(DesktopTheme.success)
-            Text(
-                "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from."
-            )
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                if flow.outcome?.modelRolesPaused == true {
-                    Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
-                }
-                Button("Review models") { store.reviewModelsAfterRestore = true
-                    store.settingsTab = "ai"
-                    close()
-                    store.openSettings()
+    @ViewBuilder private func restoredLibrary(recordingReview: DesktopRecordingReviewContent) -> some View {
+        let restored = flow.outcome?.status != .rolledBack
+        DesktopStatusCard(
+            kind: .ready, title: "Your library opened and is encrypted",
+            message: restored ? "Its sources are paused. Resume the ones you want to collect from." : nil
+        )
+        recordingReview
+        if restored {
+            DesktopSection(title: "Review before Omnesis goes on") {
+                DesktopRowGroup {
+                    DesktopSettingsRow(
+                        title: "Models", detail: "Choose which models may use your restored information", symbol: "sparkles",
+                        identifier: "restore-review-models",
+                        open: { store.reviewModelsAfterRestore = true
+                            leave(forSettings: "ai")
+                        }
+                    )
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: "Storage and retention", detail: "Automatic deletion stays paused until you do", symbol: "internaldrive",
+                        identifier: "restore-review-storage", open: { leave(forSettings: "storage") }
+                    )
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: "Sources", symbol: "square.stack.3d.up", identifier: "restore-review-sources",
+                        open: { close()
+                            store.destination = .sources
+                        }
+                    )
                 }
             }
-            if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
-            recordingReview
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                if flow.outcome?.automaticDeletionPaused == true {
-                    Text("Automatic deletion stays paused until you review storage and retention choices.")
-                }
-                Button("Review storage and retention") { store.settingsTab = "storage"
-                    close()
-                    store.openSettings()
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
+    }
+
+    private func leave(forSettings tab: String) {
+        store.settingsTab = tab
+        close()
+        store.openSettings()
+    }
+
+    private func account(_ title: String, _ message: String) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(kind: .attention, title: title, message: message)
+            accountFields
+        }
     }
 
     private var accountFields: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text("Connect your account before starting").font(DesktopDesignTokens.Typography.body.weight(.medium))
             if flow.signup?.policy == "closed" {
                 Text("New accounts are closed for now. Sign in with your existing Omnesis account.")
             } else {
@@ -249,7 +375,7 @@ struct DesktopRestoreBackupView: View {
             Toggle("I accept the certificate authority’s terms for my secure address", isOn: Binding(
                 get: { termsAccepted }, set: { draft.accept(flow.signup?.readableTermsURL, $0) }
             ))
-                .disabled(flow.signup?.readableTermsURL == nil)
+            .disabled(flow.signup?.readableTermsURL == nil)
             if let terms = flow.signup?.readableTermsURL {
                 Link("Certificate authority terms", destination: terms).desktopTextLink()
             } else {
@@ -265,38 +391,50 @@ struct DesktopRestoreBackupView: View {
         }
     }
 
-    private func review(_ preview: DesktopRestorePreview) -> some View {
+    @ViewBuilder private func review(_ preview: DesktopRestorePreview) -> some View {
         @Bindable var flow = flow
-        return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text("Review this backup").font(DesktopDesignTokens.Typography.body.weight(.medium))
-            if let selected = flow.selected { Text(URL(fileURLWithPath: selected.path).lastPathComponent).privacySensitive() }
-            if let version = preview.version { LabeledContent("Created by Omnesis", value: version) }
-            if let date = preview.createdAt {
-                let formatted = DesktopSourceText.date(date)?.formatted(date: .abbreviated, time: .shortened)
-                LabeledContent("Backup date", value: formatted ?? "Date unavailable")
+        DesktopSection(title: "In this backup") {
+            DesktopFactsCard(items: facts(preview)) {
+                if let included = preview.includedData, !included.isEmpty { lines(included) }
             }
-            count("Documents", preview.summary?.documents)
-            count("Sources", preview.summary?.sources)
-            if let watches = preview.summary?.watches { count("Watches", watches) }
-            count("Analytics rows", preview.summary?.analyticsRows)
-            ForEach(preview.includedData ?? [], id: \.self) { Text($0) }
-            ForEach(preview.consequences ?? [], id: \.self) { Label($0, systemImage: "info.circle") }
+            .privacySensitive()
+        }
+        DesktopSection(title: "What changes") {
+            let consequences = preview.consequences ?? []
+            lines(consequences.isEmpty ? [
+                "Your model connections are kept. Choose which models may use your restored information in Settings.",
+                "Automatic deletion is paused until you review it.",
+            ] : consequences)
+        }
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             if preview.originalMayBeReadable {
-                Text(
-                    "The original selected archive may contain readable private information. Omnesis does not change or remove that original file."
-                )
-                Toggle("I understand the original file remains readable", isOn: $flow.acknowledgeReadableOriginal)
+                Toggle(isOn: $flow.acknowledgeReadableOriginal) {
+                    Text("I understand the backup file itself isn’t encrypted")
+                    Text("It may hold readable private information. Omnesis doesn’t change or remove it.")
+                }
+                .accessibilityIdentifier("restore-readable")
             }
             Toggle("Replace this Mac’s library with this backup", isOn: $flow.confirmReplacement)
-            if preview.consequences?.isEmpty != false {
-                Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
-                Text("Automatic deletion will be paused until you review storage and retention choices.")
-            }
-            Button("Apply backup…") { confirmApply = true }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(!flow.canApply)
+                .accessibilityIdentifier("restore-replace")
         }
     }
 
-    private func count(_ label: String, _ value: Int64?) -> some View {
-        LabeledContent(label, value: value.map { $0 >= 0 ? $0.formatted() : "Unavailable" } ?? "Not measured")
+    private func lines(_ texts: [String]) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+            ForEach(texts, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private func facts(_ preview: DesktopRestorePreview) -> [(label: String, value: String)] {
+        let made = preview.createdAt.map {
+            DesktopSourceText.date($0)?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable"
+        }
+        let file = flow.selected.map { URL(fileURLWithPath: $0.path).lastPathComponent }
+        let texts = [("File", file), ("Made", made), ("Made by", preview.version.map { "Omnesis \($0)" })]
+        let counts = [
+            ("Documents", preview.summary?.documents), ("Sources", preview.summary?.sources), ("Watches", preview.summary?.watches),
+            ("Analytics rows", preview.summary?.analyticsRows),
+        ].map { ($0.0, $0.1?.formatted()) }
+        return (texts + counts).compactMap { label, value in value.map { (label, $0) } }
     }
 }

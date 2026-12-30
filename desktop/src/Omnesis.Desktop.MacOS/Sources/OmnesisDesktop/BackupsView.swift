@@ -119,7 +119,8 @@ struct DesktopBackupsView: View {
             if let savedURL {
                 HStack {
                     DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }
+                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                 }
             }
         }
@@ -264,7 +265,8 @@ struct DesktopBackupsView: View {
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopActivityIndicator().controlSize(.small)
-            Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
+            Text(downloadedBytes > 0
+                ? "Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))" : "Saving a copy…")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             Spacer()
             Button("Cancel") { download?.cancel() }
@@ -291,7 +293,9 @@ struct DesktopBackupsView: View {
         case .recoveryCopies:
             DesktopSettingsSubpage(
                 title: "Recovery copies",
-                subtitle: "This Mac keeps protected copies from earlier updates and from before restores. They are separate from your backups."
+                subtitle: store.state.mode == "joined"
+                    ? "These protect the setup of this Mac. Your library and its backups are on \(store.state.homeName ?? "your library computer")."
+                    : "Omnesis keeps these on this Mac before updates and restores. They are separate from your backups."
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }
@@ -449,7 +453,7 @@ private struct DesktopExportPage: View {
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
-            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
+            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, alignment: .leading, identifier: "export-create") {
                 requestedID = try await start(format)
             }
             .disabled(running)

@@ -201,7 +201,7 @@ final class DesktopStore {
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
     private let allowsScheduledUpdates: Bool
-    private(set) var updateSchedule: DesktopUpdateSchedule?
+    var updateSchedule: DesktopUpdateSchedule?
     private var scheduledCheck: (id: String, schedule: DesktopUpdateSchedule, context: DesktopAPIContext)?
     private(set) var installingAutomatically = false
     private(set) var awaitingUpdateRelaunch = false
@@ -1447,6 +1447,8 @@ final class DesktopStore {
     /// Failed observations retry on ordinary successful status polls, at most three times per
     /// control-channel lifetime. A reply cannot trigger its own immediate retry loop.
     private func continueUpdateAutomatically(after command: String?) {
+        // A restore opens the library and then asks what became of it; a request in between would refuse that question.
+        guard activeRestore == nil else { return }
         let ready = state.canOpenLibrary && state.encrypted == true && backgroundStartupBlock == nil
         let held = backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired ||
             (state.pending != nil && state.pending != "restore")

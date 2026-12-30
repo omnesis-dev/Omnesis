@@ -11,6 +11,10 @@ struct DesktopPrivacySettingsView: View {
     let context: DesktopAPIContext?
     @State private var overview: ModelsOverview?
     @State private var problem: String?
+    /// The choice shown while the library saves it.
+    @State private var choosing: Bool?
+    @State private var confirmingRemote = false
+    @State private var saveProblem: String?
 
     init(context: DesktopAPIContext?, initialOverview: ModelsOverview? = nil) {
         self.context = context
@@ -49,6 +53,8 @@ struct DesktopPrivacySettingsView: View {
             } else if let overview {
                 let services = Self.services(overview)
                 DesktopSection(title: "External AI services", footnote: "Search works without any AI service.") {
+                    if let allowed = overview.inference.allowRemoteInference { remoteSwitch(allowed, services: services) }
+                    if let saveProblem { DesktopInlineNotice(tone: .error, text: saveProblem) }
                     if services.isEmpty {
                         Text("No external AI services are listed for your tasks.")
                     } else {
@@ -78,13 +84,54 @@ struct DesktopPrivacySettingsView: View {
                 .accessibilityIdentifier("privacy-connection")
         }
         .desktopSettingsKeepsCurrent(every: { .seconds(60) }, id: context?.id) { await load() }
+        .confirmationDialog("Send information to AI services?", isPresented: $confirmingRemote, titleVisibility: .visible) {
+            Button("Allow") { saveRemote(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The AI services you chose will receive what their work needs from your library.")
+        }
+    }
+
+    private func remoteSwitch(_ allowed: Bool, services: [(title: String, detail: String)]) -> some View {
+        let shown = choosing ?? allowed
+        return DesktopRowGroup {
+            DesktopSettingsRow(
+                title: "Use AI services outside your library’s computer",
+                detail: shown ? "The services you chose receive what their work needs."
+                    : "Nothing is sent to an AI service. Work that needs one is skipped.",
+                symbol: "cloud"
+            ) {
+                Toggle("Use AI services outside your library’s computer", isOn: Binding(get: { shown }, set: { allow in
+                    if allow, !services.isEmpty { confirmingRemote = true } else { saveRemote(allow) }
+                }))
+                .toggleStyle(.switch).labelsHidden()
+                .disabled(choosing != nil || context == nil)
+                .accessibilityIdentifier("privacy-remote")
+            }
+        }
+    }
+
+    private func saveRemote(_ allow: Bool) {
+        guard let context, context.isCurrent, choosing == nil else { return }
+        choosing = allow
+        saveProblem = nil
+        context.run { scope in
+            defer { choosing = nil }
+            do {
+                try await scope.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": allow]])
+                overview = try await scope.perform { try await $0.admin.modelOverview() }
+            } catch is CancellationError {} catch {
+                saveProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t save this choice. Try again.")
+            }
+        }
     }
 
     private func load() async {
-        guard let context, context.isCurrent else { return }
+        guard let context, context.isCurrent, choosing == nil else { return }
         do {
             let fresh = try await context.perform { try await $0.admin.modelOverview() }
-            guard context.isCurrent else { return }
+            // A reading from before a choice was made must not show over it.
+            guard context.isCurrent, choosing == nil else { return }
             overview = fresh
             problem = nil
         } catch is CancellationError {} catch {

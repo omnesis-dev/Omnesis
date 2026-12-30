@@ -68,6 +68,7 @@ struct DesktopStorageView: View {
                                 TextField("Library limit (GiB)", text: $quota)
                                     .desktopField().frame(width: 70).multilineTextAlignment(.trailing)
                                     .accessibilityLabel("Library limit (GiB)")
+                                    .accessibilityIdentifier("storage-limit-size")
                                 Text("GiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             }
                             Picker("Library size", selection: $noQuota) {
@@ -81,7 +82,7 @@ struct DesktopStorageView: View {
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GiB, for example 50.")
                 }
-                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, identifier: "storage-save-limit") {
+                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, alignment: .leading, identifier: "storage-save-limit") {
                     try await saveQuota()
                 }
                 .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))

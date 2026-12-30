@@ -108,12 +108,19 @@ struct DesktopSidebar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 10)
-            List(selection: selection) {
-                ForEach(places) { item in placeRow(item) }
-                conversations
-            }.listStyle(.plain).scrollContentBackground(.hidden)
-                .padding(.horizontal, 9)
-                .accessibilityIdentifier("library-sidebar")
+            ScrollViewReader { scroll in
+                List(selection: selection) {
+                    ForEach(places) { item in placeRow(item) }
+                    conversations
+                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    .padding(.horizontal, 9)
+                    .accessibilityIdentifier("library-sidebar")
+                    .onChange(of: places.first) {
+                        // The list keeps its place when a row appears above the others, which hides that row.
+                        guard places.first == .approvals else { return }
+                        Task { scroll.scrollTo(DesktopStore.Destination.approvals, anchor: .top) }
+                    }
+            }
             DesktopSidebarStatus()
         }
         .frame(maxHeight: .infinity)

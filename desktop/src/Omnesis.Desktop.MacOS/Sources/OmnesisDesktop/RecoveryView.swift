@@ -179,7 +179,9 @@ struct DesktopRecoveryView: View {
                 if revealed {
                     Text(draft.recoveryCode).font(.system(size: 15, design: .monospaced)).textSelection(.enabled).privacySensitive()
                         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
-                        .padding(.leading, 32)
+                        // Under its row's title, which stands beside a 20-point mark.
+                        .padding(.leading, 20 + DesktopDesignTokens.Space.medium)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("recovery-protection-code")
                 }
                 DesktopRowSeparator()

@@ -135,8 +135,11 @@ struct DesktopStatusStrip: View {
         }
         .padding(.leading, DesktopDesignTokens.Space.regular).padding(.trailing, DesktopDesignTokens.Space.small)
         .padding(.vertical, 6)
-        .background(kind.tint, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(kind.color.opacity(0.25)))
+        .background(
+            kind == .attention ? DesktopTheme.warningSurface : kind.tint,
+            in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
+        )
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(kind.color.opacity(kind == .attention ? 0.45 : 0.25)))
         .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin).padding(.top, DesktopDesignTokens.Space.medium)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)

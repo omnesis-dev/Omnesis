@@ -1,6 +1,8 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "memory-library-size": "memory-library",
+    "memory-charts-size": "memory-charts",
     "notes-shared-retry": "notes-shared-retry-*",
     "older-pictures-action-*": "older-pictures-start-*",
     "available-update-dismiss": "available-update",
@@ -83,6 +85,8 @@
     "restore-backup-code-label": "restore-code",
     "restore-invitation-code": "invitation-code",
     "restore-invitation-code-label": "invitation-code",
+    "restore-close": "restore-later",
+    "restore-replace": "restore-apply-question",
     "restore-start-and-verify": "restore-start",
     "runtime-prompt-content": "runtime-prompt",
     "background-review-recovery": "pending-restore",
