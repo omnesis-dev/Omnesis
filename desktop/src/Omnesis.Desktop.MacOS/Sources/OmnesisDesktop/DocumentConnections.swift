@@ -18,9 +18,7 @@ struct DesktopDocumentConnections: View {
     @State private var tab = Tab.kinds
 
     static func relationship(_ kind: String) -> String? {
-        guard kind != "references", !kind.isEmpty else { return nil }
-        let words = kind.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
+        kind == "references" ? nil : AgentTrailLinkFormat.name(kind)
     }
 
     enum Tab: Hashable { case kinds, timeline }

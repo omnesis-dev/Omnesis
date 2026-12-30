@@ -498,8 +498,8 @@ enum PrivacyWatchDecision: Equatable, Sendable {
 }
 
 /// Who decided a watch request, and which way. A pending request the privacy
-/// policy reviewed is one it brought to the owner; one with no review waits
-/// on the owner alone. The owner and the operator are the same person to the
+/// policy reviewed is one it brought to the owner; one with no review, or one
+/// the check reached no answer on, waits on the owner alone. The owner and the operator are the same person to the
 /// app, so either reads as "you".
 func privacyWatchDecision(
     status: String,
@@ -535,7 +535,7 @@ func privacyWatchDecision(_ detail: PrivacySubscriptionApprovalDetail) -> Privac
     privacyWatchDecision(
         status: detail.status,
         resolvedBy: detail.resolvedBy,
-        reviewed: detail.privacyReview != nil
+        reviewed: detail.privacyReview != nil && !privacyWatchCheckWasInconclusive(detail.privacyReview)
     )
 }
 

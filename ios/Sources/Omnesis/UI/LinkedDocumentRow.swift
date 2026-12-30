@@ -90,7 +90,7 @@ struct LinkedDocumentRow: View {
 @available(iOS 17.0, *)
 extension LinkedDocumentRow {
     init(_ ref: OutboundRef, store: AppStore) {
-        let kind = ["references", "url"].contains(ref.linkType) ? nil : ref.linkType
+        let kind = ["references", "url"].contains(ref.linkType) ? nil : AgentTrailLinkFormat.name(ref.linkType)
         self.init(
             documentId: ref.targetDocId,
             sourceId: ref.targetSourceId,

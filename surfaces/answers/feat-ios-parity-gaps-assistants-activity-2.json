@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants/activity"],
+  "owed": {
+    "android": "On a watch request held because its privacy check was unsure or could not run, say so and that the decision is the owner's, and do not draw an unsure check as failed (PrivacyWatchCheck.kt, PrivacyVocabulary.kt)."
+  }
+}

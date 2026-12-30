@@ -876,8 +876,8 @@ private struct ExternalLinkGraphRow: View {
                         .foregroundStyle(Theme.textMuted)
                 }
             }
-            if ref.linkType != "url" {
-                Text("\(ref.linkType) · not yet indexed")
+            if ref.linkType != "url", let relation = AgentTrailLinkFormat.name(ref.linkType) {
+                Text(String(localized: "\(relation) · not yet indexed"))
                     .scaledFont(size: 10)
                     .foregroundStyle(Theme.textMuted)
             }

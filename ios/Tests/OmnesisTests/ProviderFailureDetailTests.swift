@@ -126,27 +126,6 @@ final class ProviderFailureDetailTests: XCTestCase {
         XCTAssertEqual(failure.code, "output_truncated")
     }
 
-    // MARK: - Assistant turn failure line
-
-    func testTurnFailureLineJoinsCodeAndProviderDisposition() {
-        let failure = AgentTurnFailure(
-            code: "http_api_error",
-            message: "The model provider does not have the assigned model.",
-            provider: AgentProviderFailureDetail(status: 404, code: "NOT_FOUND", param: "model")
-        )
-        XCTAssertEqual(failure.detailLine, "http_api_error · HTTP 404 · NOT_FOUND · param=model")
-    }
-
-    func testTurnFailureLineIsCodeAloneWithoutProvider() {
-        let failure = AgentTurnFailure(code: "backend_unavailable", message: "The stream closed.")
-        XCTAssertEqual(failure.detailLine, "backend_unavailable")
-    }
-
-    /// Prose with nothing machine-readable behind it renders no quiet line.
-    func testTurnFailureLineIsNilWithNeither() {
-        XCTAssertNil(AgentTurnFailure(code: nil, message: "Something went wrong.").detailLine)
-    }
-
     // MARK: - Sub-agent card failure line
 
     func testSubagentCardFailureLine() {

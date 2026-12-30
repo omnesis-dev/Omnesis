@@ -1,0 +1,7 @@
+{
+  "journeys": ["sources/add"],
+  "notNeeded": {
+    "macos": "The Mac app already looks again every three seconds while no computer can collect.",
+    "linux-windows": "The setup page already looks again every five seconds while no computer can collect the source."
+  }
+}

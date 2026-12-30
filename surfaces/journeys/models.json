@@ -41,6 +41,7 @@
       "Omnesis/UI/PictureModelSections.swift",
       "Omnesis/UI/PictureWork.swift",
       "Omnesis/UI/ProviderKeyPage.swift",
+      "Omnesis/UI/SearchModelConfirmation.swift",
       "Omnesis/Transport/AdminClient+Decision.swift",
       "Omnesis/Transport/AdminClient+Logos.swift",
       "Omnesis/Transport/AdminClient+Pictures.swift",

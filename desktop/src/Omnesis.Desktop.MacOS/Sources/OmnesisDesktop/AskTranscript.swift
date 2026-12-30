@@ -111,7 +111,7 @@ struct AskAnswerView: View {
                 )
                 .environment(\.askAnswerTextFollows, index < (lastText ?? -1))
             }
-            if let failure = answer.failure { AskAnswerFailure(failure: DesktopAnswerFailure(failure), answerId: answer.id) }
+            if let failure = answer.failure { AskAnswerFailure(failure: AgentAnswerFailure(failure), answerId: answer.id) }
             if answer.stopReason == "canceled" || answer.stopReason == "cancelled" || answer.stopped != nil {
                 Label("Response stopped. This answer is incomplete.", systemImage: "stop.circle")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.tertiary)

@@ -73,6 +73,33 @@ final class LaunchSessionDraftTests: XCTestCase {
         XCTAssertEqual(coordinator.sessionId, "stored-example")
     }
 
+    /// The question typed into a conversation that has since been deleted
+    /// comes along to the new one, after what already waits there.
+    func testANewConversationTakesTheUnsentWordsOfTheOneThatIsGone() async {
+        LaunchSessionStub.responses["sessions"] = (404, #"{"error":"no conversation stored-example"}"#)
+        coordinator.saveDraft("When is the marathon?", for: sessionKey("stored-example"))
+        coordinator.saveDraft("Before that:", for: blankKey)
+
+        await coordinator.resumeConversation(id: "stored-example")
+        XCTAssertTrue(coordinator.conversationIsGone)
+        await coordinator.replaceGoneConversation()
+
+        XCTAssertFalse(coordinator.conversationIsGone)
+        XCTAssertNil(coordinator.fatalError)
+        XCTAssertNil(coordinator.sessionId)
+        XCTAssertTrue(coordinator.canComposeMessage)
+        XCTAssertEqual(coordinator.composerDraft, "Before that:\n\nWhen is the marathon?")
+        XCTAssertEqual(coordinator.draft(for: blankKey), "Before that:\n\nWhen is the marathon?")
+        XCTAssertEqual(coordinator.draft(for: sessionKey("stored-example")), "")
+    }
+
+    func testAnotherFailureDoesNotReadAsAGoneConversation() async {
+        LaunchSessionStub.responses["sessions"] = (500, #"{"error":"down"}"#)
+        await coordinator.resumeConversation(id: "stored-example")
+        XCTAssertNotNil(coordinator.fatalError)
+        XCTAssertFalse(coordinator.conversationIsGone)
+    }
+
     func testAnAutomaticReturnThatFailsOtherwiseKeepsItsError() async {
         LaunchSessionStub.responses["sessions"] = (500, #"{"error":"down"}"#)
 

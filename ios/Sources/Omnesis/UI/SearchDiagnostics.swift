@@ -22,8 +22,14 @@ struct ScoreBreakdownStrip: View {
             if let rank = breakdown.vectorRank {
                 chip(label: "vec", value: "#\(rank)")
             }
+            if let rank = breakdown.temporalRank {
+                chip(label: "time", value: "#\(rank)")
+            }
             if let rank = breakdown.imageRank {
                 chip(label: "image", value: "#\(rank)")
+            }
+            if let strength = breakdown.imageStrength {
+                chip(label: "match strength", value: format(strength, places: 2))
             }
             if let rrf = breakdown.rrfScore {
                 chip(label: "rrf", value: format(rrf, places: 4))
@@ -131,6 +137,7 @@ struct SearchPipelineFooter: View {
     private func stagesBlock(stages: SearchResponse.SearchStages) -> some View {
         if let bm25 = stages.bm25 { stageRow(name: "bm25", report: bm25) }
         if let vector = stages.vector { stageRow(name: "vector", report: vector) }
+        if let temporal = stages.temporal { stageRow(name: "time", report: temporal) }
         if let image = stages.image { stageRow(name: "image", report: image) }
         if let fusion = stages.fusion { stageRow(name: "fusion", report: fusion) }
         if let boost = stages.boost { stageRow(name: "boost", report: boost) }

@@ -1,0 +1,8 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "portal": "Each already says on a held request that the privacy check was unsure or could not run: the portal in views/audit, the Mac app beside the request (DesktopWatchCheckSection.swift), Linux and Windows in audit-wording.ts.",
+    "macos": "Each already says on a held request that the privacy check was unsure or could not run: the portal in views/audit, the Mac app beside the request (DesktopWatchCheckSection.swift), Linux and Windows in audit-wording.ts.",
+    "linux-windows": "Each already says on a held request that the privacy check was unsure or could not run: the portal in views/audit, the Mac app beside the request (DesktopWatchCheckSection.swift), Linux and Windows in audit-wording.ts."
+  }
+}

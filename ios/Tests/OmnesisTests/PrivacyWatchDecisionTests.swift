@@ -131,6 +131,36 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         XCTAssertEqual(try decision("expired", reviewed: true), .expired)
     }
 
+    /// A check that reached no answer is not a policy asking: the request
+    /// waits for the owner, and says why.
+    func testACheckThatReachedNoAnswerLeavesTheDecisionToTheOwner() throws {
+        for (cause, sentence) in [
+            ("not_configured", "The automatic privacy check could not complete, so it left the decision to you."),
+            ("request_failed", "The automatic privacy check could not complete, so it left the decision to you."),
+            ("invalid_output", "The automatic privacy check could not complete, so it left the decision to you."),
+            ("low_confidence", "The privacy check was not sure enough to decide, so it left the decision to you."),
+        ] {
+            let review = Self.reviewJSON.replacingOccurrences(
+                of: #""rationale""#, with: "\"fallbackCause\":\"\(cause)\",\"rationale\""
+            )
+            let detail = try decode(status: "pending", extra: #","privacyReview":"# + review)
+            XCTAssertEqual(privacyWatchDecision(detail), .waiting, cause)
+            XCTAssertEqual(privacyWatchCheckSentence(detail), sentence, cause)
+        }
+    }
+
+    func testTheCheckSaysWhatThePolicyDecided() throws {
+        func sentence(_ status: String, resolvedBy: String? = nil) throws -> String? {
+            let decider = resolvedBy.map { ",\"resolvedBy\":\"\($0)\"" } ?? ""
+            return try privacyWatchCheckSentence(decode(status: status, extra: #","privacyReview":"# + Self.reviewJSON + decider))
+        }
+        XCTAssertEqual(try sentence("pending"), "Your privacy policy asks you to decide.")
+        XCTAssertEqual(try sentence("approved", resolvedBy: "policy"), "Your privacy policy allows this watch.")
+        XCTAssertEqual(try sentence("denied", resolvedBy: "policy"), "Your privacy policy does not allow this watch.")
+        XCTAssertEqual(try sentence("approved", resolvedBy: "owner"), "Your privacy policy asked you to decide.")
+        XCTAssertNil(try privacyWatchCheckSentence(decode(status: "pending", extra: "")), "no check ran")
+    }
+
     func testOnlyPendingWaitsAndAnUnknownStatusSaysSo() throws {
         for status in ["a-future-status", "", "active"] {
             let detail = try decode(status: status, extra: #","privacyReview":"# + Self.reviewJSON)

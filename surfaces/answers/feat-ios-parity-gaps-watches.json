@@ -1,0 +1,8 @@
+{
+  "journeys": ["watches"],
+  "notNeeded": {
+    "portal": "Each already says on a watch request what the privacy check concluded; on the iPhone that is in the privacy pages (PrivacyWatchCheck.swift).",
+    "ios": "Each already says on a watch request what the privacy check concluded; on the iPhone that is in the privacy pages (PrivacyWatchCheck.swift).",
+    "linux-windows": "Each already says on a watch request what the privacy check concluded; on the iPhone that is in the privacy pages (PrivacyWatchCheck.swift)."
+  }
+}

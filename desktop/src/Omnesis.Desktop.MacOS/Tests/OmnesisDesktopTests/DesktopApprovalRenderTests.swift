@@ -133,7 +133,14 @@ final class DesktopApprovalRenderTests: XCTestCase {
             revisionId: "r", revision: 1, createdAt: millis - 30000, expiresAt: millis + 3_000_000, resolvedAt: nil,
             condition: PrivacySubscriptionCondition(description: "An invoice from Stellar Sound"),
             reaction: PrivacySubscriptionReaction(instruction: "Add the amount to the Q4 budget review."),
-            categories: [], policyRevision: "p1"
+            categories: [], policyRevision: "p1",
+            privacyReview: PrivacyReviewRecord(
+                recipeVersion: "v1", provider: "example", model: "reviewer-1", confidence: 0.4, policyRevision: "p1",
+                policyFamilyId: "work", policyFamilyName: "Work safe",
+                findings: [PrivacyFinding(category: "finance", detailLevel: .existence, subject: .user, disposition: .approval,
+                                          description: "That an invoice arrived.")],
+                rationale: "The amount could be read from the signal.", fallbackCause: .lowConfidence
+            )
         )
         try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
                          "approvals-watch-request", store: store) {
@@ -142,6 +149,10 @@ final class DesktopApprovalRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Don’t Allow", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Workflow handle", in: $0))
+            for text in ["Privacy check", "was not sure enough to decide, so it left the decision to you",
+                         "The amount could be read", "Finance", "Reviewed under Work safe"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: $0), text)
+            }
         }
     }
 

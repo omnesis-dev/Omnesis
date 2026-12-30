@@ -17,6 +17,8 @@ final class AddSourceFlow: SignInHost {
         case enable(ListedSource, mode: String)
         case exclusive(ListedSource, hostName: String)
         case paused(ListedSource, hostName: String)
+        /// No connected computer can read it yet.
+        case noComputer
         case pickComputer([SourceOffer.Host])
         case form
         case choose(AccountOffer)
@@ -34,7 +36,7 @@ final class AddSourceFlow: SignInHost {
         let isJoin: Bool
     }
 
-    let offer: SourceOffer
+    private(set) var offer: SourceOffer
     private(set) var stage: Stage
     private(set) var device: SourceOffer.Host?
     private(set) var signIn: SourceSignIn?
@@ -157,12 +159,22 @@ final class AddSourceFlow: SignInHost {
     private func pick(from hosts: [SourceOffer.Host]) {
         self.hosts = hosts
         if hosts.isEmpty {
-            stage = .failed(AddSourceCopy.noHost(offer.name))
+            stage = .noComputer
         } else if hosts.count == 1 {
             use(hosts[0])
         } else {
             stage = .pickComputer(hosts)
         }
+    }
+
+    /// Asks again which computers can read the source, and goes on once one
+    /// can. A gateway that does not answer leaves the page waiting.
+    func lookForComputer() async {
+        guard stage == .noComputer, let latest = try? await gateway.catalogue() else { return }
+        guard stage == .noComputer, !hasLeft, let found = latest.offers.first(where: { $0.id == offer.id }) else { return }
+        offer = found
+        catalogue = latest
+        show(catalogue.state(of: found))
     }
 
     /// Goes on with the source on `host`.

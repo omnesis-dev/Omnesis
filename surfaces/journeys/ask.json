@@ -36,6 +36,7 @@
       "Omnesis/Transport/TextLinks.swift",
       "Omnesis/Transport/ClaudeCodeBackendStatus.swift",
       "Omnesis/Coordinators/AgentCoordinator.swift",
+      "Omnesis/Coordinators/AgentCoordinator+GoneConversation.swift",
       "Omnesis/Coordinators/TranscriptReadingAnchor.swift"
     ],
     "android": [

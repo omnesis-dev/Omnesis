@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "owed": {
+    "android": "Say that an opened conversation no longer exists, offer a new one and keep the unsent question."
+  }
+}

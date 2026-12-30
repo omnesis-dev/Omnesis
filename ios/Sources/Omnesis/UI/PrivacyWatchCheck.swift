@@ -41,15 +41,30 @@ struct PrivacyWatchRequestHeader: View {
     }
 }
 
-/// The privacy policy's review of a watch: the reviewer's summary, what it
-/// found, which model checked it and the policy it was reviewed under.
+/// The privacy policy's review of a watch: what it concluded, the reviewer's
+/// summary, what it found, which model checked it and the policy it was reviewed under.
 @available(iOS 17.0, *)
 struct PrivacyWatchCheckCard: View {
+    let detail: PrivacySubscriptionApprovalDetail
     let review: PrivacyReviewRecord
+
+    /// Nil when no check ran.
+    init?(detail: PrivacySubscriptionApprovalDetail) {
+        guard let review = detail.privacyReview else { return nil }
+        self.detail = detail
+        self.review = review
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             PrivacyActorLine(kind: .check, label: "Privacy check")
+            if let conclusion = privacyWatchCheckSentence(detail) {
+                Text(conclusion)
+                    .scaledFont(size: 13)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("privacy-watch-check")
+            }
             if let rationale = trimmed(review.rationale) {
                 PrivacyQuote(text: rationale, role: "privacy check summary", size: 13)
             }
@@ -90,7 +105,7 @@ struct PrivacyWatchCheckCard: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 PrivacyWatchRequestHeader(detail: PreviewMocks.subscriptionApprovalPolicyAskedDetail)
-                PrivacyWatchCheckCard(review: PreviewMocks.subscriptionWatchReview)
+                PrivacyWatchCheckCard(detail: PreviewMocks.subscriptionApprovalPolicyAskedDetail)
             }
             .padding(Theme.Spacing.lg)
         }
