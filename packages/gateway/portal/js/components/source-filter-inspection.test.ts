@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
@@ -54,4 +55,15 @@ test("one reason stands alone, with optional sync coverage and no assumed sync e
   act(() => render(h(HiddenRecordLines, { data, policy }), host));
   expect(host.querySelector("details")).toBeNull();
   expect(host.textContent).toContain("2 records are missing up-to-date details");
+});
+
+test("a long title is cut to two lines, and the whole of it stays on the link", async () => {
+  const title = "Fictional quarterly review ".repeat(20).trim();
+  api.getUncheckedFilterRecords.mockResolvedValue({ sourceId: data.sourceId, items: [{ id: "long", title, reason: "older" }] });
+  await act(async () => render(h(HiddenRecordLines, { data, policy }), host));
+  await act(async () => (host.querySelector("button") as HTMLButtonElement).click());
+  await flush();
+  expect(host.querySelector(".source-filter-unchecked-item > a")?.getAttribute("title")).toBe(title);
+  const css = readFileSync(new URL("../../css/source-filters.css", import.meta.url), "utf8");
+  expect(/\.source-filter-unchecked-item > a \{[^}]*\}/.exec(css)?.[0]).toContain("-webkit-line-clamp: 2");
 });

@@ -96,6 +96,7 @@ describe("search_documents tool", () => {
     expect(seen[0]?.filters ?? {}).not.toHaveProperty("imagesOnly");
     on = true;
     expect(spec()).toContain("imagesOnly");
+    expect(spec()).toContain("name where it is from");
     await tool.invoke(args, ctx);
     expect(seen[1]?.filters).toEqual({ imagesOnly: true });
   });

@@ -1048,6 +1048,23 @@ export function summarizeArgs(tool, args) {
   }
 }
 
+/**
+ * Give a question whose answer ended before it began an empty answer of its
+ * own, so its end is never written on the answer before it. An answer still
+ * running keeps its end, even with another question already below it.
+ */
+function openAnswerThatNeverBegan(state, messageId) {
+  if (state.turns.at(-1)?.role !== "user") return state;
+  const answers = state.turns.filter((turn) => turn.role === "assistant");
+  if (answers.at(-1)?.done === false) return state;
+  if (messageId && answers.some((turn) => turn.id === messageId)) return state;
+  return { ...state, turns: [...state.turns, unbegunAnswer(state.turns, messageId)] };
+}
+
+function unbegunAnswer(turns, messageId) {
+  return { id: messageId || `answer-${turns.length}`, role: "assistant", parts: [], done: false };
+}
+
 function mutateLastAssistant(state, fn) {
   if (state.turns.length === 0) return state;
   const turns = [...state.turns];
@@ -1063,15 +1080,17 @@ function mutateLastAssistant(state, fn) {
 }
 
 /**
- * The three layers of a failed turn, kept apart so the bubble can show the
- * sentence prominently and the machine-readable half quietly beneath it — and
- * so the provider's disposition has somewhere to go that is not the sentence.
+ * The layers of a failed turn, kept apart so the bubble can show the sentence
+ * prominently and the machine-readable half quietly beneath it. `provider` is
+ * the model provider's own disposition: what the bubble names the cause from,
+ * and `detail` is that same disposition as one quotable line.
  */
 function turnFailure(payload) {
   return {
     code: payload.code ?? null,
     message: payload.message ?? "",
     detail: providerDetailLine(payload.provider),
+    ...(payload.provider ? { provider: payload.provider } : {}),
   };
 }
 
@@ -2062,7 +2081,10 @@ export function reducer(state, action) {
               ...(action.payload.context ? { context: action.payload.context } : {}),
             }
           : state.terminalFailure;
-      const settled = purgeOrchestrationTools(forceDrainGates(state));
+      const { messageId, stopReason, failure } = action.payload;
+      const drained = purgeOrchestrationTools(forceDrainGates(state));
+      const settled =
+        stopReason === "end_turn" ? drained : openAnswerThatNeverBegan(drained, messageId);
       return mutateLastAssistant(
         {
           ...settled,
@@ -2072,14 +2094,12 @@ export function reducer(state, action) {
         },
         (turn) => {
           turn.done = true;
-          if (action.payload.stopReason !== "end_turn") {
-            turn.stopReason = action.payload.stopReason;
-          }
-          if (action.payload.failure?.code === "output_truncated") {
+          if (stopReason !== "end_turn") turn.stopReason = stopReason;
+          if (failure?.code === "output_truncated") {
             turn.error =
-              action.payload.failure.message ||
+              failure.message ||
               "The model reached its output limit before completing this response.";
-            turn.failure = turnFailure(action.payload.failure);
+            turn.failure = turnFailure(failure);
           }
         },
       );
@@ -2131,22 +2151,29 @@ export function reducer(state, action) {
         0,
         (action.messageCount ?? messages.length) - messages.length,
       );
-      const turns = chatMessagesToTurns(messages, {
+      let turns = chatMessagesToTurns(messages, {
         turnBreaks: briefTurnBreaks(origin, loadedMessageStart, messages.length),
       });
       // `chatMessagesToTurns` treats stored history as complete by default, but
       // a busy runtime snapshot is still receiving text, tools, and sub-agent
-      // lifecycle events; keep its renderer open until `agent.message.end`.
-      if (busy) {
-        const lastAssistant = turns.findLast((turn) => turn.role === "assistant");
-        if (lastAssistant) lastAssistant.done = false;
-      }
+      // lifecycle events; keep its renderer open until `agent.message.end`. A
+      // question whose answer has written nothing yet gets an empty one, so
+      // what arrives next does not land on the answer before it.
+      const last = turns.at(-1);
+      const awaitsAnswer = busy && last?.role === "user";
+      if (busy && last?.role === "assistant") last.done = false;
       // The record's own account of how the last turn died, which carries the
       // provider's disposition. `chatMessagesToTurns` already lifted a failure
       // out of the history marker for a conversation stored before the record
       // kept one; this is the better source, so it wins where both exist.
       if (action.lastTurnFailure) {
         const truncated = action.lastTurnFailure.code === "output_truncated";
+        // While a question waits for its answer, the last turn to have ended is
+        // the one before it.
+        if (!awaitsAnswer && turns.length > 0) {
+          turns = openAnswerThatNeverBegan({ turns }).turns;
+          turns.at(-1).done = !busy;
+        }
         const lastAssistant = turns.findLast((turn) => turn.role === "assistant");
         if (lastAssistant) {
           lastAssistant.error =
@@ -2158,6 +2185,7 @@ export function reducer(state, action) {
           if (truncated) lastAssistant.stopReason = "max_tokens";
         }
       }
+      if (awaitsAnswer) turns.push(unbegunAnswer(turns));
       const initialHistorySignatures = historyPageHasVisibleContent(turns)
         ? [historyPageSignature(messages)]
         : [];

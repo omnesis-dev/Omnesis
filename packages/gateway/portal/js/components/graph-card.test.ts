@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { graphEdgeDescriptors } from "@omnesis/core";
 import { describe, expect, test } from "vitest";
 
 // @ts-expect-error — portal modules are plain JS.
 import {
   attachmentStatusLabel,
   buildAttachmentRows,
+  linkRelationship,
   shouldRenderGraphPageSection,
   shouldRenderGraphPanel,
 } from "./graph-card.js";
@@ -31,6 +33,25 @@ describe("graph paging boundaries", () => {
     ).toBe(true);
     expect(shouldRenderGraphPageSection([], {})).toBe(false);
     expect(shouldRenderGraphPageSection([{ id: "edge-example" }], {})).toBe(true);
+  });
+});
+
+describe("how a link is worded", () => {
+  test("says nothing beyond a plain link", () => {
+    for (const type of ["", undefined, "references", "url"]) expect(linkRelationship(type)).toBeNull();
+  });
+
+  test("puts every kind of link the gateway writes in words", () => {
+    expect(linkRelationship("same-picture")).toBe("Same picture");
+    for (const { type, storage } of graphEdgeDescriptors()) {
+      if (storage !== "document_links" || type === "references" || type === "url") continue;
+      expect(linkRelationship(type), type).toMatch(/^[A-Z][a-z ]+$/);
+      expect(linkRelationship(type), type).not.toBe(type);
+    }
+  });
+
+  test("reads a kind it does not know without its punctuation", () => {
+    expect(linkRelationship("future-edge_kind")).toBe("future edge kind");
   });
 });
 
