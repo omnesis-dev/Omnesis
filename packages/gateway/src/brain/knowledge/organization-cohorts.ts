@@ -697,7 +697,7 @@ export function selectOrganizationCohort(
   const metadata = columns.has("metadata");
   const included = brainSourceInclusionSql(excluded, "d.source_id");
   const eligible = `FROM knowledge_discovery_coverage v
-    JOIN documents d ON d.id=v.subject_id
+    CROSS JOIN documents d ON d.id=v.subject_id
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
     WHERE v.phase='organization' AND v.policy_version=? AND v.status='considered'
     AND ${joinedKnowledgeSourceRevisionSql()}=v.input_revision
@@ -714,32 +714,24 @@ export function selectOrganizationCohort(
     ...included.params,
     ...(metadata ? [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE] : []),
   ];
-  const rows = (onlyDue: boolean, count: number, initialOnly = false) =>
-    db
+  // Probe the coverage keys before opening the document. Any membership under
+  // this policy rules out a first pass, regardless of batch state or retry time.
+  const rows = (pass: "initial" | "due" | "context", count: number) => {
+    const retryWindow = pass === "due" ? "OR (c.status!='abandoned' AND c.retry_at>?)" : "";
+    const busy = `AND ((c.status='pending' AND b.status IN ('pending','running')) ${retryWindow})`;
+    return db
       .prepare<unknown[], Member>(
         `
     SELECT d.id,v.input_revision AS revision ${eligible}
     AND NOT EXISTS(SELECT 1 FROM knowledge_organization_members m
       JOIN knowledge_organization_cohorts c ON c.id=m.cohort_id
-      JOIN knowledge_batches b ON b.id=c.batch_id
-      WHERE m.source_id=d.id AND m.content_hash=v.input_revision AND c.policy_version=?
-      AND ((c.status='pending' AND b.status IN ('pending','running')) ${onlyDue ? "OR (c.status!='abandoned' AND c.retry_at>?)" : ""}))
-    ${
-      initialOnly
-        ? `AND NOT EXISTS(SELECT 1 FROM knowledge_organization_members m
-      JOIN knowledge_organization_cohorts c ON c.id=m.cohort_id
-      WHERE m.source_id=d.id AND m.content_hash=v.input_revision AND c.policy_version=?)`
-        : ""
-    }
+      ${pass === "initial" ? "" : "JOIN knowledge_batches b ON b.id=c.batch_id"}
+      WHERE m.source_id=v.subject_id AND m.content_hash=v.input_revision AND c.policy_version=v.policy_version
+      ${pass === "initial" ? "" : busy})
     ORDER BY v.reviewed_at,v.subject_id LIMIT ?`,
       )
-      .iterate(
-        ...parameters,
-        KNOWLEDGE_DISCOVERY_POLICY,
-        ...(onlyDue ? [options.now] : []),
-        ...(initialOnly ? [KNOWLEDGE_DISCOVERY_POLICY] : []),
-        count,
-      );
+      .iterate(...parameters, ...(pass === "due" ? [options.now] : []), count);
+  };
   // Drain first-pass backlog independently of routine repeat cadence. Requiring
   // two fresh revisions avoids one extra model run for every isolated arrival.
   // At most one disjoint window per refused fingerprint plus one that can
@@ -759,7 +751,7 @@ export function selectOrganizationCohort(
   for (const initialOnly of cadenceElapsed ? [true, false] : [true]) {
     let previous: Member | undefined;
     const members: Member[] = unpaired ? [unpaired] : [];
-    for (const row of rows(true, limit * windows, initialOnly)) {
+    for (const row of rows(initialOnly ? "initial" : "due", limit * windows)) {
       if (row.id === unpaired?.id) continue;
       members.push(row);
       if (members.length < limit) continue;
@@ -798,7 +790,7 @@ export function selectOrganizationCohort(
     if (ordinary) return ordinary;
     if (initialOnly && members.length === 1) unpaired = members[0];
     if (!initialOnly && members.length === 1) {
-      for (const context of rows(false, windows + 1)) {
+      for (const context of rows("context", windows + 1)) {
         if (context.id === members[0]!.id) continue;
         const selected = choose([...members, context]);
         if (selected) return selected;

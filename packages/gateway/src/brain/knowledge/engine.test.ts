@@ -2289,11 +2289,57 @@ describe("knowledge coordinator", () => {
     expect(batchFor("a").id).toBe(batchFor("b").id);
   });
 
+  it("reads the full original only for the discovery decision across preflight, delivery and completion", async () => {
+    const content = "🌌\0" + "界".repeat(32_000);
+    source("large", "long", content);
+    await engine.tick();
+    const batch = batchFor("large");
+    const bytes: number[] = [];
+    const { stop } = recordStatements(db, (row) => {
+      const text = (row as { content?: unknown } | undefined)?.content;
+      if (typeof text === "string") bytes.push(Buffer.byteLength(text));
+    });
+    const first = await engine.next(batch.id, batch.runId, { preflight: true });
+    const second = await engine.next(batch.id, batch.runId);
+    const item = second.items[0]!;
+    await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    stop();
+    expect(item.source).toEqual(first.items[0]?.source);
+    expect(item.source).toMatchObject({
+      content: content.slice(0, 1000),
+      contentTruncated: true,
+    });
+    // Allow a 4 KiB projection for each 1,000-unit excerpt, even for multibyte text.
+    expect(bytes.filter((n) => n > 4096)).toEqual([Buffer.byteLength(content)]);
+    expect(bytes.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(
+      Buffer.byteLength(content) + 2 * 4096,
+    );
+  });
+
+  it("keeps the impact decision's original excerpt and dates without offer metadata", async () => {
+    const content = "The workshop begins Friday.\0" + "🌌".repeat(16_000);
+    source("input", "v1", content);
+    await wiki();
+    await engine.tick();
+    const batch = batchFor("input");
+    const item = (await engine.next(batch.id, batch.runId)).items.find((i) => i.source)!;
+    const { contentTruncated, ...original } = item.source!;
+    expect(contentTruncated).toBe(true);
+    await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    decisionStates = [];
+    await engine.next(batch.id, batch.runId);
+    expect(decisionStates).toContainEqual(
+      expect.objectContaining({
+        changedInputs: [{ ...original, content: content.slice(0, 24_000) }],
+      }),
+    );
+  });
+
   it("replaces a stale offered input version before allowing completion", async () => {
     source();
     await engine.tick();
     const batch = batchFor("input");
-    const first = (await engine.next(batch.id, batch.runId)).items[0]!;
+    const first = (await engine.next(batch.id, batch.runId, { preflight: true })).items[0]!;
     source("input", "v2", "The workshop begins Saturday.");
     await expect(
       engine.completeSource(batch.id, batch.runId, first.id, first.inputFingerprint),
@@ -2301,6 +2347,8 @@ describe("knowledge coordinator", () => {
     const second = (await engine.next(batch.id, batch.runId)).items[0]!;
     expect(second.inputFingerprint).not.toBe(first.inputFingerprint);
     expect(second.source!.contentHash).toBe("v2");
+    expect(second.source!.content).toBe("The workshop begins Saturday.");
+    expect(second.source!.contentTruncated).toBe(false);
     await engine.completeSource(batch.id, batch.runId, second.id, second.inputFingerprint);
     expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
     expect(

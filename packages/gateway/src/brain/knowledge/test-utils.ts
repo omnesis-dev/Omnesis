@@ -103,9 +103,13 @@ export function ledgerScans(
 
 /**
  * Record every statement `handle` runs, with the parameters of its first run.
- * The returned `stop` restores the handle's own `prepare`.
+ * Observe return values before the caller processes them, without retaining
+ * result rows. The returned `stop` restores the handle's own `prepare`.
  */
-export function recordStatements(handle: Database.Database): {
+export function recordStatements(
+  handle: Database.Database,
+  observe?: (result: unknown) => void,
+): {
   statements: Map<string, unknown[]>;
   stop: () => void;
 } {
@@ -117,7 +121,9 @@ export function recordStatements(handle: Database.Database): {
       (run: (...params: unknown[]) => unknown) =>
       (...params: unknown[]) => {
         if (!statements.has(sql)) statements.set(sql, params);
-        return run(...params);
+        const result = run(...params);
+        observe?.(result);
+        return result;
       };
     return new Proxy(statement, {
       get(target, key) {

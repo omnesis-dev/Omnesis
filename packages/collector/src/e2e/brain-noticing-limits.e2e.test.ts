@@ -115,14 +115,27 @@ it("uses repeated refusals to narrow the next day's searches and still verifies 
     ]);
     await bench.drainUntilQuiet();
   }
-  const [id] = await bench.pushAndSettle([{ ...programme, at: tomorrow }]);
+  // A compact pass has one comparison. Similar repair titles on two
+  // unrelated tickets must leave room for the real change of booking.
+  const earlier = tomorrow - 4 * 86_400_000;
+  const [id, , , revised, booked] = await bench.pushAndSettle([
+    { ...programme, at: tomorrow },
+    note({ externalId: "stand", title: "Portable stand canopy repairs KT-416", at: tomorrow }),
+    note({ externalId: "rig", title: "Portable stand canopy repairs KT-714", at: earlier }),
+    note({
+      externalId: "revised",
+      title: "Garden tables reservation confirmed FT-364",
+      at: tomorrow,
+    }),
+    note({ externalId: "booked", title: "Garden tables requested FT364", at: earlier }),
+  ]);
   await bench.harness.refreshSearchSnapshot();
   programmeReady = true;
   await bench.clock.set(following);
   const pass = await settledPass(following);
-  expect(await bench.obs.promptFor(pass.id)).toContain(
-    "Recent passes repeatedly encountered errors",
-  );
+  const prompt = await bench.obs.promptFor(pass.id);
+  expect(prompt).toContain("Recent passes repeatedly encountered errors");
+  expect(prompt).toContain(JSON.stringify([{ ids: [revised, booked], mode: "change" }]));
   expect(await bench.obs.executedTools(pass.id)).toMatchObject([
     {
       tool: "search_many",

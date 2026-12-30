@@ -670,3 +670,35 @@ test("checking the first suggestion leaves room for another subject on a subsequ
   recent.complete(before.slice(0, 1), new Set([a, b, c, d]), now);
   expect(read().leads).toEqual(before.slice(1));
 });
+test.each([
+  ["RX-041", "RX-942", false],
+  ["RX-041", "rx/041", true],
+  ["RX-041", "RX-041-B", false],
+  ["RX-041", "", true],
+  ["RX-041 ZX-728", "ZX728 QP-447", true],
+] as const)(
+  "compares distinct notices with compatible reference numbers (%s, %s)",
+  (first, second, ok) => {
+    const a = doc("Canopy repair dispatched " + first, 1, "workshop");
+    const b = doc("Canopy repair accepted " + second, 9, "intake");
+    expect(plan().leads).toEqual(ok ? [{ mode: "compare", ids: [a, b] }] : []);
+  },
+);
+
+test("a shared title on two different tickets cannot take the single compact suggestion", () => {
+  const id = doc("Album", 4, "gallery");
+  doc("Canopy repair RX-041", 0.5, "works");
+  doc("Canopy repair RX-942", 1, "billing");
+  const a = doc("Garden chamber screens sent", 2, "supplier");
+  const b = doc("Garden chamber hinges ordered", 8, "supplier");
+  createObservation(
+    db,
+    { id: "obs", createdByRun: "run", summary: "Unrelated proposal", citations: [id] },
+    now,
+  );
+  db.prepare("INSERT INTO cognition_run_attribution VALUES ('run','noticing',2,'scripted',?)").run(
+    now,
+  );
+  db.prepare("UPDATE observations SET user_action='disputed'").run();
+  expect(plan()).toMatchObject({ compact: true, leads: [{ mode: "change", ids: [a, b] }] });
+});

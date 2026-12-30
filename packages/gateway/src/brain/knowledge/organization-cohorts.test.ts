@@ -218,6 +218,41 @@ describe("bounded joint organization cohorts", () => {
     expect(Object.keys(next.sourceVersions)).toHaveLength(2);
     expect(select(1000)?.sourceVersions).toEqual({ a: "v1", b: "v1", c: "v1" });
   });
+  it("keeps active work exclusive but treats a prior policy's completed cohort as fresh", () => {
+    evidence("a");
+    evidence("b");
+    const first = admit();
+    expect(select(101)).toBeNull();
+    expect(finish()).toBe(true);
+    db.exec("UPDATE knowledge_organization_cohorts SET policy_version='older-policy'");
+    const next = select(112)!;
+    expect(next.sourceVersions).toEqual(first.sourceVersions);
+    admit(112, "current", next);
+  });
+  it("checks first-pass membership once before opening a document, even for due repeats", () => {
+    evidence("a");
+    evidence("b");
+    const first = admit();
+    expect(finish()).toBe(true);
+    // Let the retry become due before the repeat cadence opens.
+    db.exec("UPDATE knowledge_organization_cohorts SET retry_at=150");
+    const { statements, stop } = recordStatements(db);
+    expect(select(199)).toBeNull();
+    stop();
+    const reads = [...statements].filter(([sql]) =>
+      sql.includes("FROM knowledge_discovery_coverage"),
+    );
+    expect(reads).toHaveLength(1);
+    const [sql, args] = reads[0]!;
+    expect(sql).not.toContain("knowledge_batches");
+    const plan = queryPlan(db, sql, args);
+    const probes = plan.filter((step) => step.includes("knowledge_organization_member_version"));
+    expect(probes).toHaveLength(1);
+    expect(plan.findIndex((step) => step.startsWith("SEARCH d "))).toBeGreaterThan(
+      plan.indexOf(probes[0]!),
+    );
+    expect(select(200)?.sourceVersions).toEqual(first.sourceVersions);
+  });
   it("drains more than eight first-pass inputs without the repeat cadence gap", () => {
     for (let i = 0; i < 10; i++) evidence(`fresh-${i}`);
     const first = admit();

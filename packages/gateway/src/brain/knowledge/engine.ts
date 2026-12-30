@@ -231,9 +231,10 @@ export class KnowledgeEngine {
    * A readable source document, or null. A document from a source excluded
    * from the Brain (`brain.excludedSources`) reads as absent, so intake admits
    * no work for it, an already-batched frontier item settles without a model
-   * turn, and a batch's change summary never carries its content.
+   * turn, and a batch's change summary never carries its content. Only the
+   * fixed projections below supply SQL. Values are bound on every read.
    */
-  private source(id: string): SourceInput | null {
+  private readSource<T>(id: string, columns: string, ...params: number[]): T | null {
     if (!this.deps.service.tasksEnabled() && taskDocumentHidden(this.deps.db, id)) return null;
     const inclusion = brainSourceInclusionSql(
       this.deps.getSettings().excludedSources,
@@ -241,13 +242,31 @@ export class KnowledgeEngine {
     );
     return (
       this.deps.db
-        .prepare<unknown[], SourceInput>(
-          `SELECT d.id,d.title,d.content,d.content_hash AS contentHash,${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,d.source_created_at AS sourceCreatedAt,d.source_updated_at AS sourceUpdatedAt
+        .prepare<unknown[], T>(
+          `SELECT ${columns}
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
       WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${inclusion.sql}${pendingRemovalClause(this.deps.db)}`,
         )
-        .get(id, ...inclusion.params) ?? null
+        .get(...params, id, ...inclusion.params) ?? null
     );
+  }
+  private source(id: string, cap?: number): SourceInput | null {
+    // SQLite text substr stops at NUL and counts code points. Three bytes
+    // per UTF-16 unit cover the exact JS slice plus one unit for truncation.
+    const body =
+      cap === undefined ? "d.content" : "CAST(substr(CAST(d.content AS BLOB),1,?) AS TEXT)";
+    const row = this.readSource<SourceInput>(
+      id,
+      `d.id,d.title,${body} AS content,d.content_hash AS contentHash,
+       ${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,
+       d.source_created_at AS sourceCreatedAt,d.source_updated_at AS sourceUpdatedAt`,
+      ...(cap === undefined ? [] : [3 * (cap + 1)]),
+    );
+    if (row && cap !== undefined) {
+      row.contentTruncated = row.content.length > cap;
+      row.content = row.content.slice(0, cap);
+    }
+    return row;
   }
   /** The batch is the driver. Stale generations and unrelated sources
    * must neither exhaust the hint limit nor fetch a whole source body. */
@@ -334,19 +353,6 @@ export class KnowledgeEngine {
       );
     return { matches, ticket, scope };
   }
-  private sourceExcerpt(id: string): SourceInput | null {
-    const source = this.source(id);
-    if (!source) return null;
-    const cap = Math.max(
-      1000,
-      Math.floor(24000 / this.deps.getSettings().knowledge.maxFrontierNodes),
-    );
-    return {
-      ...source,
-      content: source.content.slice(0, cap),
-      contentTruncated: source.content.length > cap,
-    };
-  }
   /** A stored node as the Brain reads it in a frontier offer. */
   private nodeView(id: string): KnowledgeNodeView | null {
     const node = this.deps.service.fetch(id, true);
@@ -374,7 +380,10 @@ export class KnowledgeEngine {
     let orientation: OrientationHint[] | undefined;
     const versions: Record<string, string | number> = {};
     if (id.startsWith("source:")) {
-      const source = this.source(id.slice(7));
+      const source = this.readSource<{ sourceRevision: string }>(
+        id.slice(7),
+        `${joinedKnowledgeSourceRevisionSql()} AS sourceRevision`,
+      );
       if (!source) return null;
       versions[id] = source.sourceRevision;
     } else {
@@ -1040,7 +1049,13 @@ export class KnowledgeEngine {
           routing = fresh ?? undefined;
         }
         const excerpt = item.nodeId.startsWith("source:")
-          ? this.sourceExcerpt(item.nodeId.slice(7))
+          ? this.source(
+              item.nodeId.slice(7),
+              Math.max(
+                1000,
+                Math.floor(24000 / this.deps.getSettings().knowledge.maxFrontierNodes),
+              ),
+            )
           : null;
         if (item.nodeId.startsWith("source:") && !excerpt) {
           await this.settle(item, runId, "unchanged", []);
@@ -1178,31 +1193,18 @@ export class KnowledgeEngine {
     return { batchId, done: false, items: [], ...(progressed ? { continuation: true } : {}) };
   }
 
-  private batchSources(batchId: string): Array<{
-    id: string;
-    title: string;
-    content: string;
-    contentHash: string;
-    sourceRevision: string;
-  }> {
+  private batchSources(batchId: string) {
     const rows = this.deps.db
       .prepare<[string], { subject_id: string }>(
         "SELECT subject_id FROM knowledge_work WHERE batch_id=? AND subject_kind='source'",
       )
       .all(batchId);
-    return rows.flatMap((row) => {
-      const source = this.source(row.subject_id);
-      return source
-        ? [
-            {
-              ...source,
-              content: source.content.slice(
-                0,
-                Math.max(500, Math.floor(24000 / Math.max(1, rows.length))),
-              ),
-            },
-          ]
-        : [];
+    const cap = Math.max(500, Math.floor(24000 / Math.max(1, rows.length)));
+    return rows.flatMap(({ subject_id }) => {
+      const source = this.source(subject_id, cap);
+      if (!source) return [];
+      const { contentTruncated: _truncated, ...input } = source;
+      return [input];
     });
   }
   private async settle(

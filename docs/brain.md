@@ -2899,7 +2899,8 @@ prior conversation hints against individual removals, including the source
 stream. A matching identifier in another stream stays eligible. It uses the
 same metadata and title size limits
 as automatic original lookups. Shared distinctive title terms suggest
-cross-source comparisons or a change over time. The run receives document IDs
+cross-source comparisons or a change over time. If both titles contain
+recognized reference numbers, at least one must match. The run receives document IDs
 and a reason to compare, change or revisit, with up to three distinct leads.
 It can also explore outside the shortlist on an ordinary pass.
 
