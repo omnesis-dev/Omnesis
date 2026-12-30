@@ -213,6 +213,17 @@ describe("whether silence is established", () => {
     expect(sure(frontiers, START)).toBe(true);
   });
 
+  test("while one replica runs an older build, a source they share keeps the clock", () => {
+    const [a, b] = [device("Laptop", "reads"), device("Older desktop", "nothing")];
+    const id = source("replicated", [a, b]);
+    const frontiers = service();
+    report(frontiers, id, a, START - DAY);
+    drain(frontiers);
+    expect(sure(frontiers, START)).toBe(true);
+    revokeDevice(db, b);
+    expect(sure(frontiers, START)).toBe(false);
+  });
+
   test("several sources each have to be sure, and the unsure ones are named", () => {
     const laptop = createDevice(db, {
       name: "Laptop",
@@ -423,6 +434,28 @@ describe("a source that stopped", () => {
     now += 2 * DAY;
     expect(frontiers.stopped()).toHaveLength(2);
   });
+
+  test.each(["replicated", "handoff"] as const)(
+    "an updated device is not called stopped while an older one reads the account (%s)",
+    async (mode) => {
+      const [a, b] = [device("Laptop", "vouches"), device("Older desktop", "nothing")];
+      const id = source(mode, [a, b]);
+      const frontiers = service();
+      frontiers.leaseHolderOf = () => (mode === "handoff" ? b : null);
+      report(frontiers, id, a, START, { vouch: true });
+      now = START + 5 * DAY;
+      expect(frontiers.stopped()).toEqual([]);
+      const { publish, scan } = alerts(frontiers);
+      await scan();
+      expect(publish).not.toHaveBeenCalled();
+      const view = frontiers.views(id).get(id)!;
+      expect(view).toMatchObject({ standard: "clock" });
+      expect(view.checkedThrough).toBeUndefined();
+      expect(view.vouchedThrough).toBeUndefined();
+      expect(view.stopped).toBeUndefined();
+      expect(view.devices.get(a)?.stopped).toBeUndefined();
+    },
+  );
 
   test("one that announced reports and never sent any is missed from the first check", async () => {
     source("exclusive", [device("Laptop", "vouches")]);

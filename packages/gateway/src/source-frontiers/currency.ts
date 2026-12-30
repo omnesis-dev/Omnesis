@@ -112,7 +112,12 @@ export function sourceCurrency(input: CurrencyInputs): SourceCurrency {
     else active.push(contributor);
   }
   const holder = turn === undefined ? undefined : active.find((c) => c.deviceId === turn);
-  const clockOnly = holder?.standard === "clock";
+  // An older build reads the same account without saying so, and what it
+  // brought in cannot be dated.
+  const clockOnly =
+    holder?.standard === "clock" ||
+    (source.multiDeviceMode === "replicated" &&
+      olderMayRead({ partitioned, contributors: active }));
   const standards = new Set(active.map((c) => c.standard));
   const standard: FrontierStandard = clockOnly
     ? "clock"
@@ -132,6 +137,13 @@ export function sourceCurrency(input: CurrencyInputs): SourceCurrency {
       setAside.length === 0 &&
       input.frontiers.some((row) => row.checkedThrough !== null),
   };
+}
+
+/** Whether a device that reports nothing may be the one reading for all of them. */
+export function olderMayRead(
+  currency: Pick<SourceCurrency, "partitioned" | "contributors">,
+): boolean {
+  return !currency.partitioned && currency.contributors.some((c) => c.standard === "clock");
 }
 
 /** The date one device's evidence reaches, by its own standard. Infinite when only the clock counts. */
@@ -169,6 +181,7 @@ export function heardFrom(
 
 /** The date the whole source is good through, or null when nothing dates it. */
 export function currentThrough(currency: SourceCurrency, date: keyof FrontierDates): number | null {
+  if (currency.standard === "clock") return null;
   const dates = currency.contributors
     .filter((c) => c.standard !== "clock")
     .map((c) => c.frontier?.[date] ?? null);

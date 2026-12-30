@@ -11,7 +11,7 @@
 
 import { listSourceFrontiers } from "../data/repositories/SourceFrontierRepository.js";
 import { corpusWriteBoundary } from "../search/retrieval-coverage.js";
-import { currentThrough, reaches, type FrontierContributor } from "./currency.js";
+import { currentThrough, olderMayRead, reaches, type FrontierContributor } from "./currency.js";
 import { readSourceCurrencies, type LeaseHolderOf, type SourceWithCurrency } from "./reader.js";
 import { FrontierSettling } from "./settling.js";
 import { createSilencePort } from "./silence.js";
@@ -154,7 +154,7 @@ export class SourceFrontierService {
     const now = this.now();
     return sources.flatMap((entry) => {
       const { source, currency } = entry;
-      if (!source.enabled) return [];
+      if (!source.enabled || olderMayRead(currency)) return [];
       const waiting = this.watchesWaitingOn(source.id, held);
       const parts = currency.contributors.filter((c) => c.standard !== "clock");
       // Devices that read the same account cover for each other, so one of

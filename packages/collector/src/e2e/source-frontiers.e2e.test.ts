@@ -4,8 +4,9 @@
 /**
  * A watch for something that did not happen, against sources in every
  * condition at once: one that vouches and goes quiet, one that recovers with
- * the reply it had missed, one that can only look, and one read by a collector
- * from before any of this.
+ * the reply it had missed, one that can only look, one read by a collector
+ * from before any of this, and one that such a collector shares with an
+ * updated one.
  *
  * All the watches share one deadline. The older collector's fires at it, as it
  * always has, which also proves that the gateway evaluated every other one and
@@ -136,7 +137,7 @@ const status = (type: string) =>
 const held = async (type: string): Promise<string[]> =>
   ((await status(type)).currency?.heldWatches ?? []).map((watch) => watch.name).sort();
 
-let watches: Record<"mail" | "chat" | "notes" | "legacy" | "both", string>;
+let watches: Record<"mail" | "chat" | "notes" | "legacy" | "both" | "shared", string>;
 
 beforeAll(async () => {
   harness = new MultiCollectorHarness({ labFeatures: ["watches"] });
@@ -144,28 +145,36 @@ beforeAll(async () => {
   await harness.json("/admin/source-document-profiles", {
     method: "POST",
     body: JSON.stringify({
-      entries: ["mail-synth", "chat-synth", "notes-synth", "legacy-synth"].map((sourceType) => ({
-        sourceType,
-        outputRevision: 1,
-        profile: { documentTypes: ["request", "reply"], personRoles: [], metadataFields: [] },
-      })),
+      entries: ["mail-synth", "chat-synth", "notes-synth", "legacy-synth", "shared-synth"].map(
+        (sourceType) => ({
+          sourceType,
+          outputRevision: 1,
+          profile: { documentTypes: ["request", "reply"], personRoles: [], metadataFields: [] },
+        }),
+      ),
     }),
   });
   laptop = await harness.addCollector({
     name: "laptop",
-    hostableSourceTypes: ["mail-synth", "chat-synth", "notes-synth"],
+    hostableSourceTypes: ["mail-synth", "chat-synth", "notes-synth", "shared-synth"],
+    multiDeviceModes: { "shared-synth": "replicated" },
+    syncLease: true,
     sourceFrontiers: {
       "mail-synth": { vouches: true },
       "chat-synth": { vouches: true },
       "notes-synth": { vouches: false },
+      "shared-synth": { vouches: false },
     },
   });
   older = await harness.addCollector({
     name: "older-desktop",
-    hostableSourceTypes: ["legacy-synth"],
+    hostableSourceTypes: ["legacy-synth", "shared-synth"],
+    multiDeviceModes: { "shared-synth": "replicated" },
+    syncLease: true,
   });
   for (const collector of [laptop, older]) {
     for (const type of collector.hostableSourceTypes) {
+      if (collector === older && type === "shared-synth") continue;
       await harness.json("/admin/sources/add", {
         method: "POST",
         body: JSON.stringify({
@@ -176,17 +185,23 @@ beforeAll(async () => {
       });
     }
   }
+  await harness.json(`/admin/sources/${encodeURIComponent(idOf("shared-synth"))}/members`, {
+    method: "POST",
+    body: JSON.stringify({ deviceId: older.deviceId }),
+  });
   const begin = Date.now();
   await page(laptop, "mail-synth", [], vouched(begin));
   await page(laptop, "chat-synth", [], vouched(begin));
   await page(laptop, "notes-synth", [], looked(begin));
   await page(older, "legacy-synth", []);
+  await page(laptop, "shared-synth", [], looked(begin));
   const { fingerprint } = await harness.json<{ fingerprint: string }>("/admin/watch/ontology");
   watches = {
     mail: await noReply("no-reply-by-mail", ["mail-synth"], fingerprint),
     chat: await noReply("no-reply-in-chat", ["chat-synth"], fingerprint, CHAT_REQUEST),
     notes: await noReply("no-note", ["notes-synth"], fingerprint),
     legacy: await noReply("no-letter", ["legacy-synth"], fingerprint),
+    shared: await noReply("no-shared-note", ["shared-synth"], fingerprint),
     both: await noReply("no-reply-anywhere", ["mail-synth", "notes-synth"], fingerprint),
   };
   due = Date.now() + DEADLINE_MS;
@@ -198,6 +213,7 @@ beforeAll(async () => {
   await page(laptop, "chat-synth", request("chat"), vouched(now));
   await page(laptop, "notes-synth", request("notes"), looked(now));
   await page(older, "legacy-synth", request("legacy"));
+  await page(older, "shared-synth", request("shared"));
 });
 
 afterAll(() => harness?.destroy());
@@ -215,6 +231,12 @@ test("only the source nobody can vouch for is taken at the clock's word", async 
   }
   const { currency } = await status("legacy-synth");
   expect(currency).toEqual({ standard: "clock" });
+});
+
+test("an updated collector that goes away does not hold back the older one it shares with", async () => {
+  await vi.waitFor(async () => expect(await firings(watches.shared)).toBe(1), POLL);
+  expect(Date.now()).toBeGreaterThanOrEqual(due);
+  expect((await status("shared-synth")).currency).toEqual({ standard: "clock" });
 });
 
 test("a restart does not turn waiting into an answer", async () => {

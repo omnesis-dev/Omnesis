@@ -9,7 +9,7 @@
  */
 
 import { sourceIdAddresses } from "@omnesis/types";
-import { currentThrough, type FrontierContributor } from "./currency.js";
+import { currentThrough, olderMayRead, type FrontierContributor } from "./currency.js";
 import { readSourceCurrencies, type SourceWithCurrency } from "./reader.js";
 import { normalDelayOf } from "./service.js";
 import type { SourceCurrencyFact } from "@omnesis/core";
@@ -39,12 +39,7 @@ function factOf({ source, currency }: SourceWithCurrency, now: number): SourceFa
   const through = currency.standard === "vouched" ? vouched : checked;
   // Without a report to go by there is nothing to be behind of.
   // An older build among devices that take turns may be the one reading now.
-  const dated =
-    currency.standard !== "clock" &&
-    !(
-      source.multiDeviceMode === "handoff" &&
-      currency.contributors.some((c) => c.standard === "clock")
-    );
+  const dated = currency.standard !== "clock" && !olderMayRead(currency);
   const lag = parts.length > 0 ? Math.max(...parts.map(ORDINARY_LAG)) : HOUR;
   const behind = dated && (through === null || now - through > lag || gaps.length > 0);
   return {
