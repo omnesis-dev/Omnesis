@@ -20,7 +20,7 @@ struct DesktopApprovalsPage: View {
             DesktopWaitingDevices(showsFailure: false)
             if store.approvals.unchecked {
                 DesktopStatusCard(kind: .attention, title: "Some requests could not be checked. Omnesis keeps trying.")
-                    .accessibilityIdentifier("approvals-unchecked")
+                    .accessibilityIdentifier("approvals-failure")
             } else if store.approvals.count == 0, store.approvals.failure == nil {
                 DesktopEmptyState(
                     symbol: "checkmark", title: "Nothing is waiting for you",

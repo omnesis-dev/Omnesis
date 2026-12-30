@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "linux-windows": "It shows addresses and commands whole, the code to compare on a waiting request, and a way to the settings when the address is missing."
+  }
+}

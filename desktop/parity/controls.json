@@ -51,6 +51,7 @@
     "mac-server-power-status": "setup-requirement-*",
     "mac-server-open-settings": "setup-power",
     "assistant-comparison-code-label": "assistant-comparison-code",
+    "assistant-address-setup": "connect-account",
     "starting-title": "starting-progress",
     "account-step-*": "account-steps",
     "account-step-copy-code": "account-step-code",

@@ -44,7 +44,7 @@ final class DesktopGalleryAssistantRequestTests: XCTestCase {
 
     func testTheOwnerComparesTheCodeAndChoosesWhatItMayUse() async throws {
         try await photograph("compare") { page, _ in
-            try await page.shows("KQ7M-0O1I", in: "assistant-compared-code")
+            try await page.shows("KQ7M-0O1I", in: "connection-code")
         }
     }
 
