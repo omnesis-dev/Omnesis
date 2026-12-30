@@ -191,12 +191,12 @@ final class DocumentItemWordingTests: XCTestCase {
     func testAVoiceNoteIsAnnouncedBeforeItsWords() throws {
         let items = [
             DocumentItem(id: "typed", at: instant, start: 0, end: 5, textRange: 0 ..< 5, author: maya),
-            DocumentItem(id: "spoken", at: instant, start: 6, end: 11, textRange: 6 ..< 11, isTranscribed: true, author: maya)
+            DocumentItem(id: "spoken", at: instant, start: 6, end: 11, textRange: 6 ..< 11, isTranscribed: true, author: maya),
         ]
         let layout = try XCTUnwrap(DocumentBodyLayout.make(content: "Hello there", items: items))
         XCTAssertEqual(layout.blocks.map { wording().accessibilityLabel(for: $0) }, [
             "Maya, \(wording().time(instant)), Hello",
-            "Maya, \(wording().time(instant)), Voice note, there"
+            "Maya, \(wording().time(instant)), Voice note, there",
         ])
     }
 

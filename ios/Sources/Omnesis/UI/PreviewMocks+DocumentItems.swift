@@ -123,7 +123,8 @@ extension PreviewMocks {
             "voice-2",
             at: "2026-03-14T17:46:00Z",
             lead: "**17:46** Maya: [Voice note, 0:21]: ",
-            words: "I read the rules twice. We each need a photo, a start time and the club name, so could you pick a start time for both of us?",
+            words: "I read the rules twice. We each need a photo, a start time and the club name, "
+                + "so could you pick a start time for both of us?",
             transcribed: true,
             author: maya
         )
