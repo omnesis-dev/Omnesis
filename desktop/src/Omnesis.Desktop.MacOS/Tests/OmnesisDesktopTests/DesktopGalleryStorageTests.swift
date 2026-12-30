@@ -132,7 +132,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
             try await photograph(asks ? "history-question" : "history") { page in
                 try await self.choose("3 months", on: page)
                 try await page.shows("Keep the last 90 days.")
-                try await page.reveal("storage-review-retention")
+                try await page.reveal(text: "Storage by month")
                 guard asks else { return }
                 try await page.press("storage-review-retention")
                 try await page.shows("Omnesis removes what it saved from")
@@ -144,7 +144,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
         try await photograph("history-everything", Self.measured(months: 90)) { page in
             try await self.choose("Keep everything", on: page)
             try await page.shows("Keep everything still in the library.")
-            try await page.reveal("storage-review-retention")
+            try await page.reveal(text: "Storage by month")
         }
     }
 

@@ -235,6 +235,7 @@ struct DesktopRecoveryCopyConfirmation: View {
         .background(DesktopTheme.canvas)
         // A removal in progress cannot be left half-reviewed.
         .navigationBarBackButtonHidden(flow.busy)
+        .navigationTitle("Remove recovery copy")
     }
 
     private var details: some View {

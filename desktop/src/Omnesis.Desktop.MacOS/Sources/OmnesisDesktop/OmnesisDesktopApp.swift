@@ -90,12 +90,12 @@ struct DesktopRootView: View {
                         .disabled(store.reopeningUpdate)
                         .accessibilityIdentifier("update-relaunch")
                     if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
-                }.padding()
+                }.padding().navigationTitle("Omnesis")
             } else if store.installingAutomatically {
                 VStack {
                     Text("Updating Omnesis").font(.title2)
                     DesktopUpdateProgressRow()
-                }.frame(maxWidth: DesktopDesignTokens.Layout.readingWidth).padding()
+                }.frame(maxWidth: DesktopDesignTokens.Layout.readingWidth).padding().navigationTitle("Omnesis")
             } else if let restore = store.activeRestore {
                 NavigationStack {
                     DesktopRestoreBackupView(flow: restore, atRoot: true)

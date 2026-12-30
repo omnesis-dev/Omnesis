@@ -106,7 +106,7 @@ struct DesktopActionButton: View {
                 DesktopActivityIndicator().controlSize(.small)
                 Text(workingTitle ?? title)
             case .done:
-                Image(systemName: "checkmark").foregroundStyle(DesktopTheme.success)
+                Image(systemName: "checkmark").foregroundStyle(primary ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(DesktopTheme.success))
                 Text(doneTitle ?? title)
             case .idle, .failed:
                 if let systemImage { Image(systemName: systemImage) }

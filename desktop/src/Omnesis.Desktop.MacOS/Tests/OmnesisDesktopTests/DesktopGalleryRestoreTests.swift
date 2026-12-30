@@ -123,6 +123,7 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         try await open.page.press("restore-start-and-verify")
         try await open.page.waits(for: "the library to open") { open.library.store.state.canOpenLibrary }
         open.library.store.api = open.library.fixture.api
+        await open.library.store.refreshPrerequisiteMetadata()
     }
 
     // MARK: Before the library is replaced
@@ -185,6 +186,7 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await self.apply(open, then: Self.status("pending", Self.choices))
             try await open.page.shows("Backup applied")
             try await open.page.shows("Choices saved before restoring")
+            XCTAssertEqual(open.library.store.restoredSourceName("mail:maya"), "Mail", "A closed library has not lost its sources")
         }
         try await restore("in-place-no-choices") { open in
             try await self.apply(open, then: Self.status("pending", Self.noChoices))
@@ -225,6 +227,8 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await self.start(open, then: Self.status("complete", Self.choices))
             try await open.page.shows("Your backup is restored")
             try await open.page.shows("Restored recordings are paused")
+            XCTAssertTrue(open.library.store.sourcesLoaded)
+            XCTAssertEqual(open.library.store.restoredSourceName("gone:maya"), "A source that is no longer connected")
         }
         try await restore("did-not-start", ["connect": .fails("The restored library did not start. Try again.")]) { open in
             try await self.apply(open, then: Self.status("pending", back: true))
