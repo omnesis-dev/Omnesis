@@ -17,7 +17,10 @@ final class DesktopGalleryChecklistTests: XCTestCase {
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await DesktopGallery.photograph(
-            "gallery-checklist-" + name, open: { try await open().at(.setup) }, prepare: prepare
+            "gallery-checklist-" + name, open: { try await open().at(.setup) }, prepare: { page in
+                try await page.hides("Checking sleep settings…")
+                try await prepare(page)
+            }
         )
     }
 
@@ -74,7 +77,7 @@ final class DesktopGalleryChecklistTests: XCTestCase {
     func testKeepingThisMacAwake() async throws {
         try await photograph("awake-desktop") { try await Library(power: Self.asleep) } prepare: { page in
             try await page.press("mac-server-steps")
-            try await page.hides("Setup")
+            try await page.shows("Open System Settings")
         }
         let laptop = DesktopMacServerPowerObservation(status: .sleepEnabled, laptop: true)
         try await photograph("laptop") { try await Library(power: laptop) } prepare: { page in
@@ -82,7 +85,7 @@ final class DesktopGalleryChecklistTests: XCTestCase {
         }
         try await photograph("awake-laptop") { try await Library(power: laptop) } prepare: { page in
             try await page.press("mac-server-steps")
-            try await page.hides("Setup")
+            try await page.shows("Open System Settings")
         }
     }
 
@@ -100,8 +103,12 @@ final class DesktopGalleryChecklistTests: XCTestCase {
 
     func testAMacThatJoined() async throws {
         let refused = #"{"items":[{"id":"local","name":"Maya’s MacBook Pro","kind":"collector","online":false,"needsPairing":true}]}"#
+        // The sources of the library are another computer's.
+        let sources = Library.sources.replacingOccurrences(of: #""local""#, with: #""studio""#)
         try await photograph("reconnect") {
-            try await Library(["GET /admin/devices": .json(refused)], mode: "joined", collecting: true)
+            try await Library([
+                "GET /admin/devices": .json(refused), "GET /admin/sources": .json(#"{"items":\#(sources),"pendingRemovals":[]}"#),
+            ], mode: "joined", collecting: true)
         } prepare: { page in
             try await page.shows(id: "setup-reconnect-collector")
         }
@@ -146,6 +153,7 @@ final class DesktopGalleryChecklistStepsTests: XCTestCase {
             try await Library(extra).at(.setup)
         } prepare: { page in
             try await page.shows("You’re all set")
+            try await page.hides("Checking sleep settings…")
             try await prepare(page)
         }
     }

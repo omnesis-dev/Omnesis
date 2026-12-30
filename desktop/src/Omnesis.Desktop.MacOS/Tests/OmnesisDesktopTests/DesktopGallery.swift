@@ -21,7 +21,8 @@ import XCTest
 ///     }
 @MainActor
 enum DesktopGallery {
-    static let size = CGSize(width: 1080, height: 740)
+    /// The window with its title bar: the content of a new one is 1080 by 740.
+    static let size = CGSize(width: 1080, height: 772)
 
     /// What one photograph starts from. A new one is made for each appearance, so what a test types or presses in the
     /// first cannot show in the second.
@@ -46,17 +47,15 @@ enum DesktopGallery {
             let suite = "dev.omnesis.gallery." + UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             let page = DesktopGalleryPage(name: name, store: scene.store, appearance: appearance, helpDelay: helpDelay, defaults: defaults)
-            var problem: Error?
             do {
                 try await page.settle()
                 try await prepare(page)
-            } catch { problem = error }
+            } catch { XCTFail(page.explain(error)) }
             // The picture of a state that did not come is the best explanation of why.
-            do { try await page.photograph() } catch { problem = problem ?? error }
+            do { try await page.photograph() } catch { XCTFail(page.explain(error)) }
             page.close()
             await scene.end()
             defaults.removePersistentDomain(forName: suite)
-            if let problem { throw problem }
         }
     }
 
@@ -91,12 +90,15 @@ final class DesktopGalleryPage {
         hosting.autoresizingMask = [.width, .height]
         hosting.frame = NSRect(origin: .zero, size: DesktopGallery.size)
         window = GalleryWindow(
-            contentRect: hosting.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+            contentRect: hosting.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
         window.title = "Omnesis"
         window.appearance = NSAppearance(named: appearance)
         window.contentView = hosting
+        // Below the top of the screen, where a resting pointer would light the window's buttons.
+        window.setFrame(NSRect(origin: NSPoint(x: 0, y: -80), size: DesktopGallery.size), display: true)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -156,14 +158,19 @@ final class DesktopGalleryPage {
             ((view as? NSPopUpButton).map { [$0] } ?? []) + view.subviews.flatMap(popUps)
         }
         try await shows(id: id)
-        for button in try popUps(XCTUnwrap(window.contentView)) {
-            guard let menu = button.menu else { continue }
+        // The toolbar's menus are beside the content, in the window's frame.
+        let content = try XCTUnwrap(window.contentView)
+        let menus = popUps(content.superview ?? content).compactMap(\.menu)
+            + (window.toolbar?.items ?? []).compactMap { ($0 as? NSMenuToolbarItem)?.menu }
+        for menu in menus {
+            menu.delegate?.menuNeedsUpdate?(menu)
             menu.update()
             guard let index = menu.items.firstIndex(where: { $0.title == title }) else { continue }
             menu.performActionForItem(at: index)
             return try await settle()
         }
-        throw DesktopAccessibilityDriver.Failure("No menu of \(name) offers “\(title)”")
+        let offered = menus.map { $0.items.map(\.title).joined(separator: ", ") }.joined(separator: "; ")
+        throw DesktopAccessibilityDriver.Failure("No menu offers “\(title)”, only: \(offered)")
     }
 
     func type(_ text: String, into id: String) async throws {
@@ -236,10 +243,15 @@ final class DesktopGalleryPage {
         let deadline = ContinuousClock.now + .seconds(10)
         while try !ready(elements()) {
             guard ContinuousClock.now < deadline else {
-                throw DesktopAccessibilityDriver.Failure("\(name) (\(appearance.rawValue)) did not show \(what)")
+                throw DesktopAccessibilityDriver.Failure("The window did not show \(what)")
             }
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    fileprivate func explain(_ error: Error) -> String {
+        let reason = (error as? DesktopAccessibilityDriver.Failure)?.message ?? String(describing: error)
+        return "\(name) (\(appearance.rawValue)): \(reason)"
     }
 
     // MARK: The picture
@@ -273,20 +285,50 @@ final class DesktopGalleryPage {
         try png.write(to: output.appendingPathComponent("\(name)-\(appearance.rawValue).png"))
     }
 
+    /// The window, and on it the questions and popovers over it. Each is captured by itself: a capture of them together
+    /// stops at the edge of the display.
     private func capture() async throws -> NSBitmapImageRep {
         guard #available(macOS 14.4, *) else { return try raster() }
         // This lists only this process's windows, which needs no permission to record the screen.
-        let content = try await SCShareableContent.currentProcess
-        let owned = try XCTUnwrap(content.windows.first { $0.windowID == CGWindowID(window.windowNumber) }, "The window is not on screen")
-        let filter = SCContentFilter(desktopIndependentWindow: owned)
+        let owned = try await SCShareableContent.currentProcess.windows
+        let number = CGWindowID(window.windowNumber)
+        let base = try XCTUnwrap(owned.first { $0.windowID == number }, "The window is not on screen")
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], number) as? [[CFString: Any]] ?? []
+        // Front to back, with the menu bar and its items left out.
+        let over = list.reversed().compactMap { info -> SCWindow? in
+            guard let layer = info[kCGWindowLayer] as? Int, layer < NSWindow.Level.mainMenu.rawValue,
+                  let id = info[kCGWindowNumber] as? CGWindowID else { return nil }
+            return owned.first { $0.windowID == id && $0.frame.intersects(base.frame) }
+        }
+        let picture = try await capture(base)
+        guard !over.isEmpty else { return NSBitmapImageRep(cgImage: picture) }
+        let scale = CGFloat(picture.width) / base.frame.width
+        let canvas = try XCTUnwrap(CGContext(
+            data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        canvas.scaleBy(x: scale, y: scale)
+        canvas.draw(picture, in: CGRect(origin: .zero, size: base.frame.size))
+        for window in over {
+            // Windows are placed from the top of the screen, and the canvas is drawn from its bottom.
+            try await canvas.draw(capture(window), in: CGRect(
+                x: window.frame.minX - base.frame.minX, y: base.frame.maxY - window.frame.maxY,
+                width: window.frame.width, height: window.frame.height
+            ))
+        }
+        return try NSBitmapImageRep(cgImage: XCTUnwrap(canvas.makeImage()))
+    }
+
+    @available(macOS 14.4, *)
+    private func capture(_ window: SCWindow) async throws -> CGImage {
+        let filter = SCContentFilter(desktopIndependentWindow: window)
         let configuration = SCStreamConfiguration()
         configuration.width = Int(filter.contentRect.width * CGFloat(filter.pointPixelScale))
         configuration.height = Int(filter.contentRect.height * CGFloat(filter.pointPixelScale))
         configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
-        configuration.includeChildWindows = true
-        return try await NSBitmapImageRep(cgImage: SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }
 
     private func raster() throws -> NSBitmapImageRep {

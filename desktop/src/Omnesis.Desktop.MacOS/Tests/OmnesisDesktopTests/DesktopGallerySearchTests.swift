@@ -262,7 +262,7 @@ final class DesktopGallerySearchTests: XCTestCase {
             try await photograph(name, ["POST /search": answer]) { page in
                 try await page.press("library-search-diagnostics")
                 try await search("budget last week from:maya", on: page)
-                try await page.shows("187 ms")
+                try await page.shows("187ms")
             }
         }
     }

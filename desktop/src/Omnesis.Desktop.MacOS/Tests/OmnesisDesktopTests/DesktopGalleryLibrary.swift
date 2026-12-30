@@ -162,12 +162,27 @@ final class DesktopGalleryLibrary {
         """),
     ]
 
+    /// The source types, of which those the library collects need no permission from macOS.
+    private static let descriptors = ["Mail", "Notes", "Calendar", "Files"].reduce(SourceRenderFixtures.descriptorsJSON()) {
+        $0.replacingOccurrences(of: #""name":"\#($1)""#, with: #""name":"\#($1)","permissionRequirements":[]"#)
+    }
+
+    /// An assistant's mark, from the portal files a library serves.
+    private static func mark(_ file: String) -> PortalFixture.Reply {
+        var repository = URL(fileURLWithPath: #filePath)
+        for _ in 0 ..< 6 {
+            repository.deleteLastPathComponent()
+        }
+        let data = try? Data(contentsOf: repository.appendingPathComponent("packages/gateway/portal/img/agents/" + file))
+        return data.map { .picture($0) } ?? .status(404)
+    }
+
     private static var usual: Answers {
         [
             "GET /admin/sources": .json(#"{"items":\#(sources),"pendingRemovals":[]}"#),
             "GET /admin/devices": .json(#"{"items":\#(SourceRenderFixtures.devicesJSON)}"#),
-            "GET /admin/source-descriptors": .json(#"{"items":\#(SourceRenderFixtures.descriptorsJSON())}"#),
-            "GET /admin/sources/descriptors": .json(#"{"deviceId":"local","items":\#(SourceRenderFixtures.descriptorsJSON())}"#),
+            "GET /admin/source-descriptors": .json(#"{"items":\#(descriptors)}"#),
+            "GET /admin/sources/descriptors": .json(#"{"deviceId":"local","items":\#(descriptors)}"#),
             "GET /portal/source-meta.json": .json("{}"),
             "GET /admin/sync/status": .json(health()),
             "GET /admin/telemetry": .json(#"{"enabled":true,"acknowledged":true,"forcedDisabled":false,"runtimeAllowed":true}"#),
@@ -175,6 +190,7 @@ final class DesktopGalleryLibrary {
             "GET /agent/model": .json(model),
             "GET /agent/conversations": .json(conversations),
             "GET /agent/events": .held,
+            "GET /portal/img/agents/claude.svg": mark("claude.svg"),
             "GET /status": .json(#"{"lab":{}}"#),
             "GET /people/stats": .json(
                 #"{"totalPeople":214,"totalAliases":391,"totalLinks":8120,"selfDetected":true,"pendingMergeCandidates":0,"mergeRules":0}"#

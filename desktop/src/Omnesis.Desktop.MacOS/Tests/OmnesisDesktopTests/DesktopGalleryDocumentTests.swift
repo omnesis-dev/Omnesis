@@ -13,10 +13,11 @@ final class DesktopGalleryDocumentTests: XCTestCase {
 
     /// Opens `id` from a search result, in a library that also answers `extra`.
     static func photograph(
-        _ name: String, opening id: String = "doc-7", titled title: String = "Q4 budget review", _ extra: DesktopGalleryLibrary.Answers,
+        _ name: String, opening id: String = "doc-7", titled title: String = "Q4 budget review", in source: String = "mail:maya",
+        _ extra: DesktopGalleryLibrary.Answers,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
-        let hit = DesktopGallerySearchAnswers.hit(id, "mail:maya", "email", title, "Opened from here.", day: "2026-11-30")
+        let hit = DesktopGallerySearchAnswers.hit(id, source, "email", title, "Opened from here.", day: "2026-11-30")
         let search = ["POST /search": DesktopGallerySearchAnswers.results([hit])]
         try await DesktopGallery.photograph("gallery-library-" + name) {
             try await Library(search.merging(extra) { $1 }).at(.search)
@@ -125,6 +126,7 @@ final class DesktopGalleryDocumentTests: XCTestCase {
         try await Self.photograph("document-details", answers) { page in
             try await page.shows("David Lin")
             try await page.shows("Maya Reeves owns the Q4 budget draft.")
+            try await page.reveal(text: "Maya Reeves owns the Q4 budget draft.")
         }
     }
 
@@ -175,14 +177,14 @@ final class DesktopGalleryDocumentTests: XCTestCase {
           {"id":"m3","start":60,"end":85,"textStart":60,"textEnd":85,"at":"2026-11-28T17:09:00Z","flags":["fromSelf"]}]
         """# : ""
         return document(
-            "doc-20", title: "Trail plans, last week",
+            "doc-20", source: "messages:local", title: "Trail plans, last week",
             content: #"Shall we walk the coast path?\nI can bring the map and lunch\nPerfect, see you at nine."#,
             type: "conversation", extra: earlier
         )
     }
 
     private static let reply = document(
-        "doc-7", title: "Trail plans", content: #"Yes\nThe weather looks good"#, type: "conversation", extra: #"""
+        "doc-7", source: "messages:local", title: "Trail plans", content: #"Yes\nThe weather looks good"#, type: "conversation", extra: #"""
         ,"itemNoun":"message","items":[
           {"id":"r1","start":0,"end":3,"textStart":0,"textEnd":3,"at":"2026-11-30T09:20:00Z","author":{"name":"Jamie Lopez"},
            "parent":{"id":"m2","documentId":"doc-20","title":"Trail plans, last week"}},
@@ -192,7 +194,7 @@ final class DesktopGalleryDocumentTests: XCTestCase {
 
     func testALinkedItem() async throws {
         for (name, there) in [("document-linked-item", true), ("document-reply-missing", false)] {
-            try await Self.photograph(name, titled: "Trail plans", [
+            try await Self.photograph(name, titled: "Trail plans", in: "messages:local", [
                 "GET /documents/doc-7": Self.reply, "GET /documents/doc-20": Self.plans(items: there),
             ]) { page in
                 try await page.press("document-item-other-reply")
