@@ -1955,11 +1955,17 @@
     <string name="image_search_show_how">Ver cómo se hace</string>
     <string name="picture_copies_title">Copias pequeñas</string>
     <string name="picture_copies_about">Una copia pequeña de cada imagen, guardada en este gateway. Los originales se quedan donde están.</string>
+    <string name="picture_copies_delete">Eliminar copias</string>
+    <string name="picture_copies_delete_of">Eliminar las copias pequeñas de %1$s</string>
+    <string name="picture_copies_delete_title">¿Eliminar las copias pequeñas de %1$s?</string>
+    <string name="picture_copies_delete_body">Estas imágenes dejarán de aparecer en los resultados y de encontrarse por lo que muestran. Su texto se puede seguir buscando. Las imágenes nuevas seguirán teniendo copias mientras «Keep small image copies» esté activado. Para recuperar las copias eliminadas hay que resincronizar la fuente, y puede que no se recuperen todas.</string>
+    <string name="picture_copies_delete_body_device">Estas imágenes dejarán de aparecer en los resultados y de encontrarse por lo que muestran. Su texto se puede seguir buscando. Las copias nuevas se controlan en el dispositivo que las envía: para las fotos del teléfono, desactiva allí «Encontrar fotos por lo que muestran».</string>
     <string name="image_search_again">Leer de nuevo todas las imágenes</string>
     <string name="image_search_again_title">¿Leer de nuevo todas las imágenes?</string>
     <string name="image_search_again_body">El modelo vuelve a leer todas las copias guardadas desde el principio. Hasta que termine, puede que las búsquedas no encuentren algunas imágenes por lo que muestran. La búsqueda de texto no cambia.</string>
     <string name="image_search_again_confirm">Leer de nuevo</string>
     <string name="image_search_again_started">En marcha. El modelo está leyendo de nuevo todas las copias guardadas.</string>
+    <string name="picture_copies_keeps_descriptions">Las descripciones de imágenes ya escritas se conservan.</string>
     <string name="image_search_confirm_title">¿Enviar copias pequeñas de tus imágenes a %1$s?</string>
     <string name="image_search_confirm_body">%1$s recibirá la copia pequeña de cada imagen que Omnesis guarda, incluidas las fotos del teléfono, las imágenes de mensajes, correos y archivos, y las capturas de páginas web, además de las palabras que buscas. Los originales no se envían.</string>
     <string name="image_search_confirm_action">Enviar copias y usar</string>
@@ -2085,6 +2091,10 @@
     <plurals name="picture_copies_count">
         <item quantity="one">%1$s imagen</item>
         <item quantity="other">%1$s imágenes</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="one">%1$s copia pequeña eliminada.</item>
+        <item quantity="other">%1$s copias pequeñas eliminadas.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">El modelo no pudo leer %1$s imagen.</item>

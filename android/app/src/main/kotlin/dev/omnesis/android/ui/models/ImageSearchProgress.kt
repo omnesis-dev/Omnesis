@@ -104,12 +104,10 @@ internal fun ImageSearchProgress(
         }
         val said = when (outcome) {
             PictureModelsUi.CopiesOutcome.ReadingAgain -> stringResource(R.string.image_search_again_started)
-            is PictureModelsUi.CopiesOutcome.Failed -> outcome.text
-            null -> null
+            is PictureModelsUi.CopiesOutcome.Failed -> outcome.text.takeIf { !outcome.deleting }
+            else -> null
         }
-        said?.let {
-            GroupedOutcome(it, outcome is PictureModelsUi.CopiesOutcome.Failed, Modifier.padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md))
-        }
+        said?.let { CopiesOutcomeRow(it, failed = outcome is PictureModelsUi.CopiesOutcome.Failed) }
     }
     if (asking && onReadAgain != null) {
         Confirm(
@@ -125,6 +123,10 @@ internal fun ImageSearchProgress(
         )
     }
 }
+
+@Composable
+internal fun CopiesOutcomeRow(text: String, failed: Boolean) =
+    GroupedOutcome(text, failed, Modifier.padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md))
 
 @Composable
 internal fun Detail(text: String) {

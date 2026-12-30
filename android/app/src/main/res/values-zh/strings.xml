@@ -1938,11 +1938,17 @@
     <string name="image_search_show_how">查看操作方法</string>
     <string name="picture_copies_title">小尺寸副本</string>
     <string name="picture_copies_about">每张图片在此 gateway 上保留一份小尺寸副本。原图仍留在原处。</string>
+    <string name="picture_copies_delete">删除副本</string>
+    <string name="picture_copies_delete_of">删除 %1$s 的小尺寸副本</string>
+    <string name="picture_copies_delete_title">要删除 %1$s 的小尺寸副本吗？</string>
+    <string name="picture_copies_delete_body">这些图片将不再显示在结果中，也无法再按画面内容找到。其文字仍可搜索。只要“Keep small image copies”处于开启状态，新图片仍会生成副本。要找回已删除的副本需要重新同步，且可能无法全部恢复。</string>
+    <string name="picture_copies_delete_body_device">这些图片将不再显示在结果中，也无法再按画面内容找到。其文字仍可搜索。新副本由发送它们的设备控制：对于手机照片，请在手机上关闭“按画面内容查找照片”。</string>
     <string name="image_search_again">重新读取所有图片</string>
     <string name="image_search_again_title">要重新读取所有图片吗？</string>
     <string name="image_search_again_body">模型会从头读取所有保留的副本。完成之前，按画面内容搜索可能会漏掉一些图片。文字搜索不受影响。</string>
     <string name="image_search_again_confirm">重新读取</string>
     <string name="image_search_again_started">已开始。模型正在重新读取所有保留的副本。</string>
+    <string name="picture_copies_keeps_descriptions">已写好的图片描述会保留。</string>
     <string name="image_search_confirm_title">要将图片的小尺寸副本发送给 %1$s 吗？</string>
     <string name="image_search_confirm_body">%1$s 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。</string>
     <string name="image_search_confirm_action">发送副本并使用</string>
@@ -2052,6 +2058,9 @@
     </plurals>
     <plurals name="picture_copies_count">
         <item quantity="other">%1$s 张图片</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="other">已删除 %1$s 份小尺寸副本。</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="other">模型无法读取 %1$s 张图片。</item>
