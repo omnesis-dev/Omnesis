@@ -44,6 +44,8 @@ export function roster(bank: string) {
   return data;
 }
 
+export const baseBanks = ["practice", "alternates", "contrast"] as const;
+export const mixedBanks = [...baseBanks, "crowded", "neighbors"] as const;
 export const strategies = ["edit", "consequence", "support"] as const;
 export function methods(bank: string) {
   return bank === "practice"

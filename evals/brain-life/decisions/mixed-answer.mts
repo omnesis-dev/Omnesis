@@ -14,6 +14,7 @@ import { contrastPairs } from "./locators.mjs";
 import { responseFormat } from "./lookup.mjs";
 import { evaluate, packet, scored, type Packet } from "./mixed-reader.mjs";
 import { pairedGain } from "./mixed-pairs.mjs";
+import { diagnosis } from "./mixed-diagnosis.mjs";
 import { config, plannedReads, retrieval } from "./mixed-study.mjs";
 
 function settings() {
@@ -208,7 +209,9 @@ export function review(data: Awaited<ReturnType<typeof study>>, action: string, 
   if (action !== "--reviewed" || accepted.size !== count) throw Error("Need reconciled reviews");
   const choices = new Map<string, boolean[]>();
   function score(arm: string) {
+    const { stages, record } = diagnosis();
     const totals = {
+      stages,
       correct: 0,
       one: 0,
       two: 0,
@@ -221,14 +224,24 @@ export function review(data: Awaited<ReturnType<typeof study>>, action: string, 
       bothChoices: 0,
     };
     const wins = scenes.map(({ need }, i) => {
-      const { key, outcome } = submitted.find(
+      const { key, unit, outcome } = submitted.find(
         (r) => r.unit.position === i && r.unit.arms.includes(arm),
       )!;
       if (!outcome.reply) {
+        record(need);
         totals.missing++;
         return false;
       }
       const grade = accepted.get(key)!;
+      record(need, {
+        currentRead: [...unit.keys.values()].includes(unit.ids[0]!),
+        complete: outcome.complete,
+        committed: outcome.reply.result === "decide",
+        cited: outcome.reply.support.length > 0,
+        valid: outcome.valid,
+        exact: need.length ? outcome.exact : outcome.current && outcome.relevant,
+        ...grade,
+      });
       if (!grade.supported) totals.unsupported++;
       if (outcome.reply.result === "decide" && (!need.length || !grade.useful || !grade.supported))
         totals.wrongOrUnsupportedChoice++;

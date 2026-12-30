@@ -9,6 +9,7 @@ import { readPrivate } from "../dialogue-run.mjs";
 import { digest } from "./cases.mjs";
 import { worlds, type Bank } from "./mixed-library.mjs";
 import { pairedGain } from "./mixed-pairs.mjs";
+import { diagnosis } from "./mixed-diagnosis.mjs";
 
 const natural = z.number().int().nonnegative().safe();
 export const observation = z.strictObject({
@@ -236,7 +237,9 @@ export function adjudicate(
   };
   const wins: boolean[][] = [];
   const grades = arms.map((arm, j) => {
+    const { stages, record } = diagnosis();
     const counts = {
+      stages,
       current: 0,
       completeEvidence: 0,
       exact: 0,
@@ -254,10 +257,23 @@ export function adjudicate(
     };
     const accepted = scenes.map(({ need }, i) => {
       const k = keys[j]![i];
-      if (!k) return false;
+      if (!k) {
+        record(need);
+        return false;
+      }
       const response = reply(arm.captured.get(i))!;
       const g = decide(k);
       const receipt = checkCitation(response, ids.get(i)!, need);
+      record(need, {
+        currentRead: receipt.current,
+        complete: receipt.complete,
+        committed: g.committed,
+        cited: response.citations.length > 0,
+        valid: !receipt.wrongQuote,
+        exact: receipt.exact,
+        supported: g.supported,
+        useful: g.useful,
+      });
       if (receipt.current) counts.current++;
       if (receipt.complete && need.length) counts.completeEvidence++;
       if (receipt.exact) counts.exact++;

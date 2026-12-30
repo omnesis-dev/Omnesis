@@ -28,7 +28,7 @@ import {
 import { deliveredCitedAnswer } from "../dialogue-run.mjs";
 import { isolate } from "../gateway.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
-import { clock, digest } from "./cases.mjs";
+import { clock, digest, mixedBanks } from "./cases.mjs";
 import type { Trace } from "../dialogue-trace.mjs";
 import type { Bank } from "./mixed-library.mjs";
 
@@ -123,7 +123,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { mock } = await import("node:test");
   const { worlds } = await import("./mixed-library.mjs");
   const { loadArchive } = await import("../archive/store.mjs");
-  const bank = z.enum(["practice", "alternates", "contrast", "crowded"]).parse(process.argv[2]);
+  const bank = z.enum(mixedBanks).parse(process.argv[2]);
   mock.timers.enable({ apis: ["Date"], now: clock });
   try {
     const library = worlds(bank, true);

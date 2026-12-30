@@ -12,12 +12,12 @@ import { exclusive, freezeGuard, sealResult, verifyResultSeal } from "../qualifi
 import { checkModel, modelStamp, withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { readPrivate, write } from "../dialogue-run.mjs";
-import { digest } from "./cases.mjs";
+import { digest, mixedBanks } from "./cases.mjs";
 import { mixedImages, mixedChat, type MixedImages } from "./mixed-chat.mjs";
 import { adjudicate, summarize, observation, type Exchange } from "./mixed-chat-grades.mjs";
 
 const version = "mixed-chat-1";
-const bank = z.enum(["practice", "alternates", "contrast", "crowded"]);
+const bank = z.enum(mixedBanks);
 const natural = z.number().int().nonnegative().safe();
 const signature = z.string().regex(/^[a-f0-9]{64}$/);
 const assignment = z.strictObject({

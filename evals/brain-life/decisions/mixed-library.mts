@@ -5,12 +5,11 @@
 // identifiers and chronology. A query never receives a group or a current ID.
 import { episodes } from "../cases.js";
 import { database, populate } from "../replay.mjs";
-import { clock, digest, roster, type Example } from "./cases.mjs";
+import { baseBanks, clock, digest, type mixedBanks, roster, type Example } from "./cases.mjs";
 import { contrastPairs } from "./locators.mjs";
 import type { Original } from "../archive/schema.mjs";
 
-const prior = ["practice", "alternates", "contrast"] as const;
-export type Bank = (typeof prior)[number] | "crowded";
+export type Bank = (typeof mixedBanks)[number];
 const day = 86_400_000;
 function background(): Original[] {
   const db = database();
@@ -61,7 +60,8 @@ function shuffle(length: number, key: string) {
 export function worlds(bank: Bank, withCrowd = false) {
   const { scenes, pairs, arms } = assignment(bank);
   const shared = background();
-  const crowded = bank === "crowded" || withCrowd;
+  const crowded = bank === "crowded" || bank === "neighbors" || withCrowd;
+  const prior: readonly Bank[] = bank === "neighbors" ? [...baseBanks, "crowded"] : baseBanks;
   // Older banks contribute their first *library*, never both sides of a
   // decision. Their owner questions and answer keys stay out of the index.
   const extra = crowded

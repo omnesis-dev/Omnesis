@@ -9,7 +9,7 @@ import { model } from "../luna.mjs";
 import { argumentsFor, replay } from "../manual-replay.mjs";
 import { checkPinnedServer, endpoint } from "../archive/vectors.mjs";
 import { prepare } from "./prepare-ahead.mjs";
-import { digest } from "./cases.mjs";
+import { digest, mixedBanks } from "./cases.mjs";
 import { format, phrases } from "./mixed-query.mjs";
 import type { Retrieval, measure } from "./mixed-worker.mjs";
 
@@ -52,7 +52,7 @@ export function config() {
   return {
     advance,
     full,
-    session: argumentsFor(["practice", "alternates", "contrast", "crowded"] as const),
+    session: argumentsFor(mixedBanks),
     index: vectors ? { cache: vectors, server } : undefined,
   };
 }

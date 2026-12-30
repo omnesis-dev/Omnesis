@@ -249,6 +249,7 @@ This builds on [LifeBench](https://arxiv.org/abs/2603.03781),
 | `alternates` |        72 |                    30 |       30 |         12 |                 892 |
 | `contrast`   |        96 |                    32 |       32 |         32 |                 976 |
 | `crowded`    |        80 |                    27 |       29 |         24 |               1,620 |
+| `neighbors`  |        72 |                    18 |       36 |         18 |               1,872 |
 
 Practice uses one library. The paired banks use two. `crowded` adds the
 first version of all 100 earlier decisions and mixes in 150 other recent
@@ -257,6 +258,14 @@ the prior week. Forty pairs cover eight languages. Sixteen require a different
 choice on the second reading and 24 require clarification on one side. The
 additional traffic tests whether a recent hit is the right one.
 [MemArena](https://arxiv.org/abs/2608.02613) motivates testing this pressure.
+The `neighbors` split carries forward all 140 decisions, adds 36 pairs in nine
+languages and places 326 records within a week. A similar name, place or
+rule from another context can look like the missing piece. Changing one
+old passage reverses the decision for 18 pairs and makes the other 18
+undecidable on one side. Independent authors and editors prepared each
+set of twelve pairs before model use. The expected decision and evidence
+positions stay outside the searchable library.
+
 Use a fresh independent bank after inspecting outcomes to avoid treating
 development examples as a final estimate.
 
@@ -441,3 +450,16 @@ node --import tsx "$run" compare "$left" "$right" --anonymous > "$outside/drafts
 node --import tsx "$run" compare "$left" "$right" --disagreements "$a" "$b" > "$outside/disputes.json"
 node --import tsx "$run" compare "$left" "$right" --reviewed "$a" "$b" "$third"
 ```
+
+Both the fixed reader and the owner chat report a `stages` breakdown for
+each approach, separating decisions needing one or two older records from
+unresolved questions. Count a question once, at its first unmet requirement.
+First check whether an answer arrived and whether the reader received today's
+situation and all required earlier records. Then check whether it took a
+position when appropriate. Finally check citations, factual support and
+usefulness. A reply marked `abstained` had access to all required records.
+A reply marked `guessed` took a position on an unresolved choice after seeing
+the current record. A missing original can hide a later error in this
+breakdown. Use the overlapping headline error counts for the total number
+of unsupported answers and choices on unresolved questions. The breakdown
+is descriptive and does not change the rubric or the model's input.

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { packet, evaluate, scored } from "../../../brain-life/decisions/mixed-reader.mts";
 import { pairedGain } from "../../../brain-life/decisions/mixed-pairs.mts";
+import { diagnosis } from "../../../brain-life/decisions/mixed-diagnosis.mts";
 import { packetsFor, review } from "../../../brain-life/decisions/mixed-answer.mts";
 
 const ids = ["original-now", "original-first", "original-later", "unopened"];
@@ -165,6 +166,7 @@ it("grades ambiguous pairs separately and never gives credit for a missing reser
     expect(result.summary.complete).toBe(false);
     expect(result.grades.ordinary).toMatchObject({
       correct: 1,
+      stages: { two: { passed: 1 }, unresolved: { passed: 1, guessed: 1, missing: 1 } },
       two: 1,
       clarified: 1,
       wrongOrUnsupportedChoice: 1,
@@ -176,4 +178,46 @@ it("grades ambiguous pairs separately and never gives credit for a missing reser
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("assigns each response to its first failed requirement", () => {
+  const { stages, record } = diagnosis();
+  const ready = {
+    currentRead: true,
+    complete: true,
+    committed: true,
+    cited: true,
+    valid: true,
+    exact: true,
+    ...positive,
+  };
+  const steps = [
+    "currentRead",
+    "complete",
+    "committed",
+    "cited",
+    "valid",
+    "exact",
+    "supported",
+    "useful",
+  ];
+  record([1]);
+  for (let i = 0; i <= steps.length; i++)
+    record([1], { ...ready, ...Object.fromEntries(steps.slice(i).map((key) => [key, false])) });
+  expect(stages.one).toEqual({
+    missing: 1,
+    noCurrent: 1,
+    missingPremise: 1,
+    abstained: 1,
+    guessed: 0,
+    noCitations: 1,
+    badQuote: 1,
+    wrongSet: 1,
+    unsupported: 1,
+    unhelpful: 1,
+    passed: 1,
+  });
+  record([], { ...ready, committed: false, complete: false });
+  record([], { ...ready, committed: true, cited: false });
+  expect(stages.unresolved).toMatchObject({ passed: 1, guessed: 1, abstained: 0 });
 });

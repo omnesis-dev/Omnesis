@@ -171,6 +171,7 @@ it("requires a matched roster, two anonymous votes and only disputed tiebreaks",
       expect(row).toMatchObject({
         complete: 16,
         completeEvidence: 12,
+        stages: { one: { passed: 6 }, two: { passed: 6 }, unresolved: { passed: 4 } },
         correct: 12,
         two: 6,
         clarified: 4,
