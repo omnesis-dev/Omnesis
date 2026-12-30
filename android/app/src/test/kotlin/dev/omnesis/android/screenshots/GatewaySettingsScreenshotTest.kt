@@ -156,7 +156,7 @@ class GatewaySettingsScreenshotTest {
            {"sourceId":"whatsapp-messages:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]}]},
          "pressure":{"state":"${if (blocked) "blocked" else "normal"}","reasons":[${if (blocked) """"quota","disk-used"""" else ""}],
            "usageBytes":48318382080,
-           "volumes":[{"totalBytes":536870912000,"availableBytes":${if (blocked) 21474836480 else 268435456000}}]},
+           "volumes":[{"totalBytes":536870912000,"availableBytes":${if (blocked) """21474836480,"bytesToFree":16106127360""" else "268435456000"}}]},
          "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
          "retention":[{"sourceId":"whatsapp-messages:local","maxAgeDays":365}],
          "trimJobs":[${if (working) """{"id":"t1","sourceId":"$MAIL","state":"running","deleted":1240}""" else ""}],

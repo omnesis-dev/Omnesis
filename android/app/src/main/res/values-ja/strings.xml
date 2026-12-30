@@ -1308,6 +1308,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">gatewayのディスクがほぼいっぱいです。</string>
     <string name="gateway_settings_available_space_is_below_the_safety">空き容量が安全のための予約分を下回っています。</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">同期など、容量を消費する処理は一時停止しています。再開するにはディスクの空きを増やすか、gatewayの上限を引き上げてください。</string>
+    <string name="gateway_settings_storage_limit_advice">再開するには、ストレージの上限を引き上げるか、ダウンロード済みのモデルや古いバックアップを削除してください。</string>
+    <string name="gateway_settings_storage_disk_advice">再開するには、gatewayのディスクで約%1$sの空きを増やしてください。ストレージの上限を引き上げても再開しません。</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">再開するには、gatewayのディスク%2$sで約%1$sの空きを増やしてください。ストレージの上限を引き上げても再開しません。</string>
+    <string name="gateway_settings_storage_resumes_itself">同期など、容量を消費する処理は一時停止しています。解消されると自動的に再開します。</string>
+    <string name="gateway_settings_numbered_disk">gatewayのディスク%1$s</string>
     <string name="gateway_settings_gateway_disk">gatewayのディスク</string>
     <string name="gateway_settings_measuring_storage">ストレージを測定中…</string>
     <string name="gateway_settings_measure_again">再測定</string>

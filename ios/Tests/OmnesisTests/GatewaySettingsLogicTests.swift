@@ -36,6 +36,32 @@ final class GatewaySettingsLogicTests: XCTestCase {
         XCTAssertTrue(value.pending, "a clean-up the gateway retries is still under way")
     }
 
+    private func advice(_ state: String, _ reasons: String, _ toFree: Int64?...) throws -> [StorageAdvice] {
+        let disks = toFree.map { bytes in
+            #"{"totalBytes":100,"availableBytes":4\#(bytes.map { #","bytesToFree":\#($0)"# } ?? "")}"#
+        }
+        let value: StorageSnapshot = try gatewayValue(
+            #"{"pressure":{"state":"\#(state)","reasons":[\#(reasons)],"volumes":[\#(disks.joined(separator: ","))]}}"#
+        )
+        return value.pressure.advice
+    }
+
+    func testPausedGrowthSaysWhatResumesIt() throws {
+        XCTAssertEqual(try advice("blocked", #""quota""#, nil), [.limit, .resumesItself])
+        XCTAssertEqual(try advice("blocked", #""disk-used""#, 30), [.freeDisk(bytes: 30, disk: nil), .resumesItself])
+        XCTAssertEqual(
+            try advice("blocked", #""quota","disk-reserve""#, nil, 30),
+            [.limit, .freeDisk(bytes: 30, disk: 2), .resumesItself]
+        )
+        XCTAssertEqual(try advice("blocked", #""measurement""#, nil), [.resumesItself])
+        XCTAssertEqual(try advice("warning", #""disk-used""#, nil), [])
+    }
+
+    func testAnOlderGatewayThatDoesNotSayHowMuchToFreeGetsTheGeneralAdvice() throws {
+        XCTAssertEqual(try advice("blocked", #""disk-used""#, nil), [.freeSpaceOrRaiseLimit])
+        XCTAssertEqual(try advice("blocked", #""quota","disk-used""#, nil), [.freeSpaceOrRaiseLimit])
+    }
+
     func testALimitIsReadInTheOwnersNumberFormat() {
         let french = Locale(identifier: "fr_FR")
         XCTAssertEqual(StorageSnapshot.limitBytes("1,5", locale: french), 1_500_000_000)

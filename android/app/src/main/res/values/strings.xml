@@ -1320,6 +1320,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">A gateway disk is nearly full.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">Available space is below the safety reserve.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">Sync and other work that uses more space are paused. Free disk space or raise your gateway limit to resume.</string>
+    <string name="gateway_settings_storage_limit_advice">Raise the storage limit, or delete downloaded models or old backups, to resume.</string>
+    <string name="gateway_settings_storage_disk_advice">Free about %1$s on the gateway\'s disk to resume. Raising the storage limit does not help.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Free about %1$s on gateway disk %2$s to resume. Raising the storage limit does not help.</string>
+    <string name="gateway_settings_storage_resumes_itself">Sync and other work that uses more space are paused. They resume on their own once this is resolved.</string>
+    <string name="gateway_settings_numbered_disk">Gateway disk %1$s</string>
     <string name="gateway_settings_gateway_disk">Gateway disk</string>
     <string name="gateway_settings_measuring_storage">Measuring storage…</string>
     <string name="gateway_settings_measure_again">Measure again</string>
