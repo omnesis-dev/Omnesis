@@ -505,6 +505,19 @@
     <string name="watch_audit_title">Watch audit</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Contains</string>
+    <string name="link_part_of_thread">Same thread</string>
+    <string name="link_replies_to">Reply</string>
+    <string name="link_succeeds">Next in sequence</string>
+    <string name="link_accompanies">Alongside</string>
+    <string name="link_bookmarks">Bookmark</string>
+    <string name="link_visited">Visited</string>
+    <string name="link_calendar_event">Calendar event</string>
+    <string name="link_shares_phone">Same phone number</string>
+    <string name="link_duplicate_content">Same content</string>
+    <string name="link_same_picture">Same picture</string>
+    <string name="link_same_resource">Same item elsewhere</string>
+    <string name="link_cited">Cited</string>
     <string name="document_content_title">Content</string>
     <string name="document_item_you">You</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
@@ -1320,6 +1333,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">A gateway disk is nearly full.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">Available space is below the safety reserve.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">Sync and other work that uses more space are paused. Free disk space or raise your gateway limit to resume.</string>
+    <string name="gateway_settings_storage_limit_advice">Raise the storage limit, or delete downloaded models or old backups, to resume.</string>
+    <string name="gateway_settings_storage_disk_advice">Free about %1$s on the gateway\'s disk to resume. Raising the storage limit does not help.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Free about %1$s on gateway disk %2$s to resume. Raising the storage limit does not help.</string>
+    <string name="gateway_settings_storage_resumes_itself">Sync and other work that uses more space are paused. They resume on their own once this is resolved.</string>
+    <string name="gateway_settings_numbered_disk">Gateway disk %1$s</string>
     <string name="gateway_settings_gateway_disk">Gateway disk</string>
     <string name="gateway_settings_measuring_storage">Measuring storage…</string>
     <string name="gateway_settings_measure_again">Measure again</string>
@@ -1919,6 +1937,18 @@
     <string name="image_search_remote_recipient">Your gateway sends the small copies to %1$s, which runs %2$s.</string>
     <string name="image_search_no_copies">No small copies yet. New pictures get one as they sync; resync a source to include older ones.</string>
     <string name="image_search_bytes">Small copies use %1$s on your gateway.</string>
+    <string name="image_search_needs">It needs a server running a model that understands both pictures and words, such as Qwen3-VL-Embedding.</string>
+    <string name="image_search_step_start">Start one with vLLM, or get a key from Jina or Voyage.</string>
+    <string name="image_search_step_add">Add its address or key here.</string>
+    <string name="image_search_step_choose">Choose the model.</string>
+    <string name="image_search_show_how">Show me how</string>
+    <string name="picture_copies_title">Small copies</string>
+    <string name="picture_copies_about">One small copy of each picture, kept on this gateway. Originals stay where they are.</string>
+    <string name="image_search_again">Read all pictures again</string>
+    <string name="image_search_again_title">Read all pictures again?</string>
+    <string name="image_search_again_body">The model reads every kept copy from the beginning. Until it finishes, searches may miss pictures by what they show. Text search is unaffected.</string>
+    <string name="image_search_again_confirm">Read again</string>
+    <string name="image_search_again_started">Started. The model is reading every kept copy again.</string>
     <string name="image_search_confirm_title">Send small copies of your pictures to %1$s?</string>
     <string name="image_search_confirm_body">%1$s will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
     <string name="image_search_confirm_action">Send copies and use</string>
@@ -2040,6 +2070,10 @@
     <plurals name="image_search_kept">
         <item quantity="one">%1$s small copy kept. Choose a model to search it.</item>
         <item quantity="other">%1$s small copies kept. Choose a model to search them.</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="one">%1$s picture</item>
+        <item quantity="other">%1$s pictures</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">The model could not read %1$s picture.</item>

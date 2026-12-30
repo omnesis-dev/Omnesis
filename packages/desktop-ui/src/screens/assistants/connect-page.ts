@@ -74,6 +74,8 @@ export class ConnectScreen extends Screen {
   #finding = false;
   #pairing: Pairing | undefined;
   #asking = false;
+  /** Whether making a code failed, so the owner decides when to try again. */
+  #refused = false;
   /** Agents that had joined before this page made its code. */
   #before: ReadonlySet<string> | undefined;
 
@@ -88,11 +90,11 @@ export class ConnectScreen extends Screen {
     this.own(library.subscribe(() => this.changed()));
     if (!pairs(kind)) return;
     this.own(() => void this.#withdraw());
+    this.own(this.#address.subscribe(() => this.#keepCode()));
     this.every(3_000, async () => {
-      if (!this.#pairing || this.#joined) return;
-      await library.refresh();
+      if (this.#pairing && !this.#joined) await library.refresh();
+      this.#keepCode();
     });
-    this.every(20_000, () => Promise.resolve(this.changed()));
   }
 
   /** The agent that joined with this page's code. */
@@ -106,10 +108,20 @@ export class ConnectScreen extends Screen {
     );
   }
 
-  async #makeCode(): Promise<void> {
+  /** Makes the code of the command once it can be shown, and another when that one expires. */
+  #keepCode(): void {
+    const { mcp, library } = this.#address;
+    if (mcp === undefined || library === undefined || this.#refused || this.#joined) return;
+    if (!this.#pairing) void this.#makeCode();
+    else if (this.#pairing.expiresAt <= Date.now()) void this.#makeCode(true);
+  }
+
+  /** A code that only replaces an expired one never opens the passkey page by itself. */
+  async #makeCode(replaces = false): Promise<void> {
     const { library } = this.app;
     if (this.#asking) return;
     this.#asking = true;
+    this.#refused = false;
     this.#trouble.clear();
     this.changed();
     try {
@@ -118,15 +130,23 @@ export class ConnectScreen extends Screen {
       if (!library.devices) throw new OwnerMessage("Your devices could not be checked. Try again.");
       this.#before = new Set(library.devices.map(({ id }) => id));
       const request = { method: "POST", path: "/admin/devices/pair", body: { kind: "agent" } };
-      const made = await withPasskey(library.api, request, passkeyPrompt(this.app), (headers) =>
-        library.api.json(request.method, request.path, pairing, { body: request.body, headers }),
-      );
+      const send = (headers: Readonly<Record<string, string>>): Promise<Pairing> =>
+        library.api.json(request.method, request.path, pairing, { body: request.body, headers });
+      const made = await (replaces
+        ? send({})
+        : withPasskey(library.api, request, passkeyPrompt(this.app), send));
       this.#pairing = made;
       // The page closed while the code was made, so nobody can see it.
       if (this.disposed) await this.#withdraw();
     } catch (error) {
+      this.#refused = true;
       if (!this.disposed) {
-        this.#trouble.show(error, "The code for this command could not be made. Try again.");
+        this.#trouble.show(
+          error,
+          replaces
+            ? "The code in the command has expired. Try again for a new one."
+            : "The code for this command could not be made. Try again.",
+        );
       }
     } finally {
       this.#asking = false;
@@ -339,24 +359,17 @@ export class ConnectScreen extends Screen {
       ];
     }
     const current = this.#pairing;
-    if (!current || current.expiresAt <= Date.now()) {
+    if (!current) {
       return ui.group(
-        {
-          title: `Add Omnesis to ${title}`,
-        },
-        ui.text({
-          text: current
-            ? "The code in the last command has expired."
-            : `Omnesis makes a command with a code that lets ${title} join your library once.`,
-          tone: "secondary",
-        }),
-        ui.button({
-          name: "connect-make-command",
-          title: current ? "Make a New Command" : "Make the Command",
-          style: "suggested",
-          busy: this.#asking,
-          onActivate: () => void this.#makeCode(),
-        }),
+        { name: "connect-add", title: `Add Omnesis to ${title}` },
+        this.#refused
+          ? ui.button({
+              name: "connect-make-command",
+              title: "Try Again",
+              style: "suggested",
+              onActivate: () => void this.#makeCode(),
+            })
+          : ui.skeleton({ shape: "rows", count: 2 }),
       );
     }
     return [

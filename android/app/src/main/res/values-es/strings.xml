@@ -505,6 +505,19 @@
     <string name="watch_audit_title">Auditoría del watch</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Contiene</string>
+    <string name="link_part_of_thread">Mismo hilo</string>
+    <string name="link_replies_to">Respuesta</string>
+    <string name="link_succeeds">Siguiente en la secuencia</string>
+    <string name="link_accompanies">Junto a este</string>
+    <string name="link_bookmarks">Marcador</string>
+    <string name="link_visited">Visitado</string>
+    <string name="link_calendar_event">Evento del calendario</string>
+    <string name="link_shares_phone">Mismo número de teléfono</string>
+    <string name="link_duplicate_content">Mismo contenido</string>
+    <string name="link_same_picture">Misma imagen</string>
+    <string name="link_same_resource">Mismo elemento en otro lugar</string>
+    <string name="link_cited">Citado</string>
     <string name="document_content_title">Contenido</string>
     <string name="document_item_you">Tú</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
@@ -1320,6 +1333,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Un disco del gateway está casi lleno.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">El espacio disponible está por debajo de la reserva de seguridad.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">La sincronización y otros trabajos que consumen espacio están en pausa. Libera espacio en disco o sube el límite del gateway para reanudar.</string>
+    <string name="gateway_settings_storage_limit_advice">Para reanudar, sube el límite de almacenamiento o elimina modelos descargados o copias de seguridad antiguas.</string>
+    <string name="gateway_settings_storage_disk_advice">Libera unos %1$s en el disco del gateway para reanudar. Subir el límite de almacenamiento no sirve.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Libera unos %1$s en el disco %2$s del gateway para reanudar. Subir el límite de almacenamiento no sirve.</string>
+    <string name="gateway_settings_storage_resumes_itself">La sincronización y otros trabajos que consumen espacio están en pausa. Se reanudan solos cuando esto se resuelva.</string>
+    <string name="gateway_settings_numbered_disk">Disco %1$s del gateway</string>
     <string name="gateway_settings_gateway_disk">Disco del gateway</string>
     <string name="gateway_settings_measuring_storage">Midiendo almacenamiento…</string>
     <string name="gateway_settings_measure_again">Volver a medir</string>
@@ -1919,6 +1937,18 @@
     <string name="image_search_remote_recipient">Tu gateway envía las copias pequeñas a %1$s, donde se ejecuta %2$s.</string>
     <string name="image_search_no_copies">Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; resincroniza una fuente para incluir las anteriores.</string>
     <string name="image_search_bytes">Las copias pequeñas ocupan %1$s en tu gateway.</string>
+    <string name="image_search_needs">Necesita un servidor con un modelo que entienda tanto imágenes como palabras, por ejemplo Qwen3-VL-Embedding.</string>
+    <string name="image_search_step_start">Inicia uno con vLLM o consigue una clave de Jina o Voyage.</string>
+    <string name="image_search_step_add">Añade aquí su dirección o su clave.</string>
+    <string name="image_search_step_choose">Elige el modelo.</string>
+    <string name="image_search_show_how">Ver cómo se hace</string>
+    <string name="picture_copies_title">Copias pequeñas</string>
+    <string name="picture_copies_about">Una copia pequeña de cada imagen, guardada en este gateway. Los originales se quedan donde están.</string>
+    <string name="image_search_again">Leer de nuevo todas las imágenes</string>
+    <string name="image_search_again_title">¿Leer de nuevo todas las imágenes?</string>
+    <string name="image_search_again_body">El modelo vuelve a leer todas las copias guardadas desde el principio. Hasta que termine, puede que las búsquedas no encuentren algunas imágenes por lo que muestran. La búsqueda de texto no cambia.</string>
+    <string name="image_search_again_confirm">Leer de nuevo</string>
+    <string name="image_search_again_started">En marcha. El modelo está leyendo de nuevo todas las copias guardadas.</string>
     <string name="image_search_confirm_title">¿Enviar copias pequeñas de tus imágenes a %1$s?</string>
     <string name="image_search_confirm_body">%1$s recibirá la copia pequeña de cada imagen que Omnesis guarda, incluidas las fotos del teléfono, las imágenes de mensajes, correos y archivos, y las capturas de páginas web, además de las palabras que buscas. Los originales no se envían.</string>
     <string name="image_search_confirm_action">Enviar copias y usar</string>
@@ -2040,6 +2070,10 @@
     <plurals name="image_search_kept">
         <item quantity="one">%1$s copia pequeña guardada. Elige un modelo para buscar en ella.</item>
         <item quantity="other">%1$s copias pequeñas guardadas. Elige un modelo para buscar en ellas.</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="one">%1$s imagen</item>
+        <item quantity="other">%1$s imágenes</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">El modelo no pudo leer %1$s imagen.</item>

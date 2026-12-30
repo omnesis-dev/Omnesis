@@ -14,15 +14,19 @@ internal sealed class SwingMark : IDisposable
     private uint tick;
     private (int Column, int Row) cell;
 
-    public SwingMark(Appearance appearance)
+    public SwingMark(Appearance appearance, int side = Swing.Side)
     {
         this.appearance = appearance;
         Widget.SetHalign(Gtk.Align.Start);
         Widget.SetValign(Gtk.Align.Center);
-        Widget.SetContentWidth(Swing.Side);
-        Widget.SetContentHeight(Swing.Side);
+        Widget.SetContentWidth(side);
+        Widget.SetContentHeight(side);
         Widget.SetAccessibleLabel("Working on an answer");
-        Widget.SetDrawFunc((_, cairo, _, _) => Draw(cairo, cell, appearance.Dark));
+        Widget.SetDrawFunc((_, cairo, _, _) =>
+        {
+            cairo.Scale((double)side / Swing.Side, (double)side / Swing.Side);
+            Draw(cairo, cell, appearance.Dark);
+        });
         Widget.OnMap += (_, _) =>
         {
             appearance.Changed += Widget.QueueDraw;

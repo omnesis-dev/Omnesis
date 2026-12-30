@@ -53,9 +53,15 @@ export function copyOf(node: ShownNode): SceneNode {
   };
 }
 
+/** What a run makes up or reads from the clock: random identifiers and times of day. */
+const PASSING = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\b\d{2}:\d{2}\b/gu;
+
 /** The same window has the same identifier in every run. */
 export const sceneId = (window: SceneNode): string =>
-  createHash("sha256").update(JSON.stringify(window)).digest("hex").slice(0, 12);
+  createHash("sha256")
+    .update(JSON.stringify(window).replace(PASSING, ""))
+    .digest("hex")
+    .slice(0, 12);
 
 /** Everything a run of the tests recorded, each window once, in the order of the tests. */
 export function readScenes(folder: string): Scene[] {

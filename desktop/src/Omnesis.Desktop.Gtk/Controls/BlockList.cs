@@ -236,7 +236,7 @@ internal sealed class BlockList : IDisposable
             scroller.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
             scroller.SetChild(grid);
             box.Append(scroller);
-            new SidewaysLayout(grid).Attach(box);
+            new LayerLayout(grid).Attach(box);
         }
 
         public override Gtk.Widget Widget => box;

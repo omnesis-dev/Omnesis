@@ -18,8 +18,9 @@ internal sealed class SwingMark : IDisposable
     private long start;
     private bool active;
 
-    public SwingMark()
+    public SwingMark(double side = Swing.Side)
     {
+        Element.Width = Element.Height = side;
         AutomationProperties.SetName(Element, "Working on an answer");
         Element.Loaded += (_, _) => Start();
         Element.Unloaded += (_, _) => Stop();
@@ -29,8 +30,6 @@ internal sealed class SwingMark : IDisposable
 
     public Image Element { get; } = new()
     {
-        Width = Swing.Side,
-        Height = Swing.Side,
         HorizontalAlignment = HorizontalAlignment.Left,
         Visibility = Visibility.Collapsed,
     };

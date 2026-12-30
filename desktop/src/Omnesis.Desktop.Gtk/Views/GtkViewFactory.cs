@@ -102,6 +102,12 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events) => new TimelineItemView(events, kit);
 
+    public INodeView<TrailProps> Trail() => new TrailView(kit);
+
+    public INodeView<TrailItemProps> TrailItem(TrailItemEvents events) => new TrailItemView(events, kit);
+
+    public INodeView<RemarkProps> Remark(RemarkEvents events) => new RemarkView(events, kit);
+
     public INodeView<QuotationProps> Quotation(QuotationEvents events) => new QuotationView(events, kit);
 
     public INodeView<LandingProps> Landing() => new LandingView();

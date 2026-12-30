@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "macos": "Only the size of a picture's description in a timeline changed; the Mac app draws its own, already small."
+  }
+}

@@ -59,6 +59,7 @@ extension PreviewMocks {
 
     static func storage(pressure: String = "normal", working: Bool = false) -> GatewaySettingsResource<StorageSnapshot> {
         let reasons = pressure == "blocked" ? #"["quota","disk-used"]"# : "[]"
+        let disk = pressure == "blocked" ? #"21474836480,"bytesToFree":16106127360"# : "268435456000"
         let trims = working ? #"[{"id":"t1","sourceId":"gmail:maya@example.com","state":"running","deleted":1240}]"# : "[]"
         let cleanups = working
             ? #"[{"id":"c1","target":"backups","state":"running","scanned":14,"removed":6,"protected":2,"#
@@ -77,7 +78,7 @@ extension PreviewMocks {
            {"sourceId":"whatsapp-messages:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]},
            {"sourceId":"apple-notes:local","payloadBytes":536870912,"months":[{"month":"2026-03","payloadBytes":536870912}]}]},
          "pressure":{"state":"\#(pressure)","reasons":\#(reasons),"usageBytes":48318382080,
-           "volumes":[{"totalBytes":536870912000,"availableBytes":\#(pressure == "blocked" ? 21_474_836_480 : 268_435_456_000)}]},
+           "volumes":[{"totalBytes":536870912000,"availableBytes":\#(disk)}]},
          "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
          "retention":[{"sourceId":"whatsapp-messages:local","maxAgeDays":365}],
          "trimJobs":\#(trims),"cleanupJobs":\#(cleanups)}

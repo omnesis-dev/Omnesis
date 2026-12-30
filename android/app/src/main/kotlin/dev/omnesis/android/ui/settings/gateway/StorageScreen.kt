@@ -39,6 +39,8 @@ import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.dto.StorageCleanupTarget
 import dev.omnesis.android.transport.dto.StorageSnapshot
 import dev.omnesis.android.transport.settings.GatewaySettingsResource
+import dev.omnesis.android.transport.settings.StorageAdvice
+import dev.omnesis.android.transport.settings.advice
 import dev.omnesis.android.transport.settings.pending
 import dev.omnesis.android.transport.settings.retentionDays
 import dev.omnesis.android.transport.settings.sourceTotals
@@ -160,9 +162,11 @@ internal fun StorageContent(
             value = value.policy?.maxBytes?.let { bytes(it) } ?: stringResource(R.string.gateway_settings_storage_limit_none),
             onClick = links.limit,
         )
-        value.pressure.volumes.orEmpty().forEach { volume ->
+        val disks = value.pressure.volumes.orEmpty()
+        disks.forEachIndexed { index, volume ->
             GroupedRow(
-                stringResource(R.string.gateway_settings_gateway_disk),
+                if (disks.size > 1) stringResource(R.string.gateway_settings_numbered_disk, number(index + 1))
+                else stringResource(R.string.gateway_settings_gateway_disk),
                 stringResource(R.string.gateway_settings_storage_disk_free, bytes(volume.availableBytes), bytes(volume.totalBytes)),
             )
         }
@@ -242,9 +246,19 @@ private fun Pressure(pressure: StorageSnapshot.Pressure) {
                     "disk-reserve" -> Note(stringResource(R.string.gateway_settings_available_space_is_below_the_safety))
                 }
             }
-            if (blocked) Note(stringResource(R.string.gateway_settings_sync_and_other_work_that_uses_more))
+            pressure.advice().forEach { Note(sentence(it)) }
         }
     }
+}
+
+@Composable
+private fun sentence(advice: StorageAdvice): String = when (advice) {
+    StorageAdvice.Limit -> stringResource(R.string.gateway_settings_storage_limit_advice)
+    is StorageAdvice.FreeDisk -> advice.disk?.let {
+        stringResource(R.string.gateway_settings_storage_numbered_disk_advice, bytes(advice.bytes), number(it))
+    } ?: stringResource(R.string.gateway_settings_storage_disk_advice, bytes(advice.bytes))
+    StorageAdvice.ResumesItself -> stringResource(R.string.gateway_settings_storage_resumes_itself)
+    StorageAdvice.FreeSpaceOrRaiseLimit -> stringResource(R.string.gateway_settings_sync_and_other_work_that_uses_more)
 }
 
 @Composable

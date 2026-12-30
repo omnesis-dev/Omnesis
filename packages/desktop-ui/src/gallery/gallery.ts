@@ -676,6 +676,8 @@ export class Gallery {
       ui.progress({ label: "Downloading", detail: "150 MB of 600 MB", value: 0.25 }),
       ui.progress({ label: "Getting ready…" }),
       ui.steps({
+        title: "Plan · 1 of 2 done",
+        plan: false,
         items: [
           { id: "1", title: "Create your library", state: "done" },
           {
@@ -846,6 +848,41 @@ export class Gallery {
             }),
           },
           ui.text({ text: "Two sources were used." }),
+        ),
+        ui.timelineItem({
+          title: "Access changed",
+          time: "08:40",
+          group: "Yesterday",
+          inside: true,
+        }),
+      ),
+      ui.trail(
+        { label: "Sources" },
+        ui.trailItem(
+          {
+            name: "gallery-trail-item",
+            title: "Race weekend",
+            subtitle: "09:12",
+            group: "Mon · 4 March 2024",
+            icon: { asset: this.#logo, color: "#C45A5A" },
+            onActivate: this.#log("trail"),
+            actions: ui.button({
+              title: "Open in its application",
+              symbol: "external",
+              iconOnly: true,
+              style: "flat",
+              onActivate: this.#log("trail action"),
+            }),
+          },
+          ui.remark({
+            name: "gallery-remark",
+            text: "Says when to arrive: https://example.com",
+            spans: [
+              { text: "Says when to arrive: " },
+              { text: "https://example.com", link: "https://example.com" },
+            ],
+            onLink: this.#log("remark link"),
+          }),
           ui.quotation({
             text: "Doors open at seven.",
             author: "Maya Reeves",
@@ -870,11 +907,12 @@ export class Gallery {
             onLink: this.#log("quotation link"),
           }),
         ),
-        ui.timelineItem({
-          title: "Access changed",
-          time: "08:40",
-          group: "Yesterday",
-          inside: true,
+        ui.trailItem({
+          title: "Entry list",
+          kind: "document",
+          subtitle: "10:40",
+          group: "Mon · 4 March 2024",
+          icon: { symbol: "folder", color: "#4A7FD6" },
         }),
       ),
       ui.diff({
@@ -919,6 +957,7 @@ export class Gallery {
           activity: ui.toolActivity(
             {
               name: "gallery-activity",
+              kind: "look",
               title: "Searched your library",
               detail: "race start time",
               icon: { symbol: "search" },
@@ -926,15 +965,20 @@ export class Gallery {
               scope: { asset: this.#logo },
               current: "Race day information",
               currentIcon: { symbol: "document" },
+              sources: [{ asset: this.#logo }, { symbol: "mail" }],
               fading: false,
               expanded: this.#value("activity", false),
               onToggle: this.#edit("activity"),
             },
             ui.text({ text: "4 results" }),
           ),
-          sources: ui.timeline(
+          sources: ui.trail(
             { label: "Sources" },
-            ui.timelineItem({ title: "Race office", time: "4 March", icon: { asset: this.#logo } }),
+            ui.trailItem({
+              title: "Race office",
+              subtitle: "4 March",
+              icon: { asset: this.#logo },
+            }),
           ),
           actions: ui.button({
             title: "Copy",
