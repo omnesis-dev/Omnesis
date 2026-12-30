@@ -48,7 +48,16 @@ const searchAnswer = z.looseObject({
   results: z.array(searchResult),
   /** How many items a picture matched; absent from a library that does not count them. */
   imageMatches: z.number().nullish(),
-  notices: z.array(z.looseObject({ level: z.string(), message: z.string() })).nullish(),
+  notices: z
+    .array(
+      z.looseObject({
+        level: z.string(),
+        message: z.string(),
+        filter: z.string().nullish(),
+        token: z.string().nullish(),
+      }),
+    )
+    .nullish(),
   ...diagnosticsFields,
 });
 type SearchAnswer = z.infer<typeof searchAnswer>;
@@ -561,7 +570,11 @@ export class SearchScreen extends Screen {
   }
 
   #nothingAdvice(shown: Shown, filtered: boolean): string {
-    if (/(?:^|\s)(?:from|to|with|by):me\b/i.test(shown.query) && shown.answer.notices?.length) {
+    const ownerUnknown = shown.answer.notices?.some(
+      ({ filter, level, token }) =>
+        filter === "person" && level === "error" && /:me$/i.test(token ?? ""),
+    );
+    if (ownerUnknown) {
       return "Omnesis doesn’t know which person is you yet. Tell it in People.";
     }
     return filtered
