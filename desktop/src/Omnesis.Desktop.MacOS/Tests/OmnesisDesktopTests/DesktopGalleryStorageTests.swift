@@ -106,7 +106,15 @@ final class DesktopGalleryStorageTests: XCTestCase {
 
     /// More sources than have a colour of their own, and space no source accounts for.
     func testWhatUsesTheSpace() async throws {
-        let sizes = ["mail:maya": 9, "files:projects": 7, "notes:local": 5, "calendar:maya": 3, "reminders:local": 2, "contacts:local": 2, "books:local": 1].map {
+        let sizes = [
+            "mail:maya": 9,
+            "files:projects": 7,
+            "notes:local": 5,
+            "calendar:maya": 3,
+            "reminders:local": 2,
+            "contacts:local": 2,
+            "books:local": 1,
+        ].map {
             #"{"sourceId":"\#($0)","payloadBytes":\#($1)000000,"months":[]}"#
         }
         try await photograph("uses", .json(#"""

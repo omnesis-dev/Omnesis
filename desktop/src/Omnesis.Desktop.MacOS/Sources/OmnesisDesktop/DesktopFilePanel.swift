@@ -30,12 +30,12 @@ struct DesktopFilePanel {
 
     @MainActor private func run() -> [URL] {
         switch purpose {
-        case let .save(name):
+        case .save(let name):
             let panel = NSSavePanel()
             panel.nameFieldStringValue = name
             configure(panel)
             return panel.runModal() == .OK ? [panel.url].compactMap(\.self) : []
-        case let .open(files, folders, multiple):
+        case .open(let files, let folders, let multiple):
             let panel = NSOpenPanel()
             panel.canChooseFiles = files
             panel.canChooseDirectories = folders
