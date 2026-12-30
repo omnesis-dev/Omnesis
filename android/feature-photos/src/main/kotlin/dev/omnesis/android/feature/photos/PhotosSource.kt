@@ -24,6 +24,8 @@ private const val RECENT_WINDOW_DAYS = 30L
 data class PhotosSyncResult(
     val documents: List<DocumentInputDto>,
     val cursor: PhotosCursor,
+    /** The pass left nothing of the library for a later one. */
+    val reachedEnd: Boolean = false,
 )
 
 /**
@@ -160,7 +162,7 @@ class PhotosSource(
         } else {
             cursor
         }
-        return PhotosSyncResult(documents, nextCursor)
+        return PhotosSyncResult(documents, nextCursor, reachedEnd = assets.size < pageLimit)
     }
 
     private suspend fun syncBackfillPage(

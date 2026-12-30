@@ -5,6 +5,7 @@ package dev.omnesis.android.transport.dto
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -40,6 +41,9 @@ data class SourceNotice(
     val steps: List<String>? = null,
     /** ISO 8601 time the condition was first observed, when the gateway knows it. */
     val since: String? = null,
+    /** What the owner can answer from the notice itself, in the gateway's order. */
+    @Transient
+    val actions: List<SourceWaitingDecision> = emptyList(),
 ) {
     val level: NoticeLevel
         get() = when (severity) {
@@ -54,8 +58,8 @@ enum class NoticeLevel { INFO, WARNING, ERROR }
 
 /**
  * Decodes a notice list one element at a time. An element that is not an object or
- * has no non-blank title is dropped, non-string fields read as absent, and null steps
- * are skipped — a notice is advisory, so a bad one must never cost the whole
+ * has no non-blank title is dropped, non-string fields read as absent, null steps and
+ * answers this build does not know are skipped — a notice is advisory, so a bad one must never cost the whole
  * `/admin/sync/status` page.
  */
 object LenientNoticeListSerializer : KSerializer<List<SourceNotice>> {
@@ -82,6 +86,10 @@ object LenientNoticeListSerializer : KSerializer<List<SourceNotice>> {
             detail = str("detail"),
             steps = steps,
             since = str("since"),
+            actions = (o["actions"] as? JsonArray).orEmpty().mapNotNull { action ->
+                val wire = (action as? JsonPrimitive)?.takeIf { it.isString }?.content
+                SourceWaitingDecision.entries.firstOrNull { it.wire == wire }
+            }.distinct(),
         )
     }
 }

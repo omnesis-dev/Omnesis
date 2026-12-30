@@ -496,6 +496,10 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
     /// What to do on the device about a failure the source knows the fix for.
     public let remediation: SourceRemediation?
 
+    /// How current the source is, or this device's part of it. `nil` from a
+    /// gateway that does not record it.
+    public let currency: SourceCurrency?
+
     /// Memberwise init for the WS merge and for previews. The fields a status
     /// often lacks are defaulted; the `Decodable` path reads them from the
     /// wire.
@@ -515,7 +519,8 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         staleHint: String? = nil,
         notices: [SourceNotice]? = nil,
         providerId: String? = nil,
-        remediation: SourceRemediation? = nil
+        remediation: SourceRemediation? = nil,
+        currency: SourceCurrency? = nil
     ) {
         self.sourceId = sourceId
         self.deviceId = deviceId
@@ -533,6 +538,7 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         self.notices = notices
         self.providerId = providerId
         self.remediation = remediation
+        self.currency = currency
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -552,6 +558,7 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         case notices
         case providerId
         case remediation
+        case currency
     }
 
     public init(from decoder: Decoder) throws {
@@ -574,6 +581,7 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         notices = try container.decodeIfPresent([LossyNotice].self, forKey: .notices)?.compactMap(\.notice)
         providerId = try? container.decodeIfPresent(String.self, forKey: .providerId)
         remediation = try? container.decodeIfPresent(SourceRemediation.self, forKey: .remediation)
+        currency = try? container.decodeIfPresent(SourceCurrency.self, forKey: .currency)
     }
 
     private struct LossyNotice: Decodable {
@@ -623,7 +631,8 @@ extension SourceSyncStatus {
             staleHint: staleHint,
             notices: notices,
             providerId: providerId,
-            remediation: remediation
+            remediation: remediation,
+            currency: currency
         )
     }
 }

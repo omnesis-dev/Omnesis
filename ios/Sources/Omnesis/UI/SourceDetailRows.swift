@@ -52,17 +52,23 @@ struct SourceProblemSection: View {
 
     var body: some View {
         let sections = store.syncStatusesBySource[source.id].map { store.noticeSections(for: $0, source: source) } ?? []
-        let all = sections.flatMap { section in section.notices.map { (device: section.deviceName, notice: $0) } }
+        let all = sections.flatMap { section in section.notices.map { (section: section, notice: $0) } }
         if let worst = all.map(\.notice.severity).max(), let first = all.first(where: { $0.notice.severity == worst }) {
+            let waiting = first.notice.actions.isEmpty ? nil : first.section.waiting
             Section {
-                problem(first.notice, device: sections.count > 1 ? first.device : nil)
-                    .listRowSeparator(onSignIn == nil ? .automatic : .hidden, edges: .bottom)
+                // An answer is about one device, so that device is always named.
+                problem(first.notice, device: sections.count > 1 || waiting != nil ? first.section.deviceName : nil)
+                    .listRowSeparator(onSignIn == nil && waiting == nil ? .automatic : .hidden, edges: .bottom)
                 if let onSignIn {
                     Button(AddSourceCopy.signInAgain, action: onSignIn)
                         .buttonStyle(GroupedConfirmButtonStyle())
                         .listRowSeparator(.hidden, edges: .top)
                 }
-                if all.count > 1 || first.notice.steps?.isEmpty == false {
+                if let waiting {
+                    SourceWaitingButtons(notice: first.notice, target: waiting)
+                        .listRowSeparator(.hidden, edges: .top)
+                }
+                if all.count > 1 || (waiting == nil && first.notice.steps?.isEmpty == false) {
                     GroupedActionRow(
                         title: all.count > 1 ? SourceDetailCopy.showNotices(all.count) : SourceDetailCopy.showSteps
                     ) { presentation = SourceNoticesPresentation(sections: sections) }
@@ -110,7 +116,11 @@ struct SourceHostRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Theme.Spacing.sm)
-            SourceNoticeIcons(notices: entry.notices, deviceName: entry.name)
+            SourceNoticeIcons(
+                notices: entry.notices,
+                deviceName: entry.name,
+                waiting: store.waitingTarget(source: source, deviceId: entry.id)
+            )
         }
     }
 

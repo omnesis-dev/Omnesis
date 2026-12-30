@@ -112,13 +112,19 @@ public struct CoreLocationVisitsSource: OmnesisSource {
         }
         let advanced = typed.recording(emittedArrivals, now: now)
 
-        return SyncResult(
+        return await SyncResult(
             records: records,
             tableName: VisitSchema.table.tableName,
             schema: VisitSchema.table,
             cursor: advanced.encode(),
             hasMore: false,
-            documents: documents
+            documents: documents,
+            reading: reading(unnamed: fresh.count - resolved.count)
         )
+    }
+
+    private func reading(unnamed: Int) async -> SourceReading {
+        guard await provider.isRecording() else { return .unread }
+        return unnamed == 0 ? .whole : .partial(gap: "Visits whose place has no name yet")
     }
 }

@@ -164,6 +164,7 @@ final class PhotosSourceTests: XCTestCase {
             PhotosCursor(phase: .backfill),
             "the cursor must hold so no asset is walked past without being considered"
         )
+        XCTAssertEqual(result.reading, .unread)
         XCTAssertFalse(result.hasMore)
 
         // Once the index is readable again, the SAME source instance
@@ -457,6 +458,18 @@ final class PhotosSourceTests: XCTestCase {
         XCTAssertTrue(result.documents.isEmpty)
         XCTAssertTrue(library.analyzeCalls.isEmpty)
         XCTAssertEqual(PhotosCursor.decode(from: result.cursor), newer)
+        XCTAssertEqual(result.reading, .unread)
+    }
+
+    func testAPageReadsAsFarAsTheAccessItHas() async throws {
+        let library = FakePhotoLibrary()
+        let source = try makeSource(library: library)
+        let gap = SourceReading.partial(gap: "Photos this iPhone does not share with Omnesis")
+        for (access, reading) in [(PhotosAccessState.full, SourceReading.whole), (.limited, gap), (.denied, .unread)] {
+            library.accessState = access
+            let result = try await source.syncAndBuffer(cursor: PhotosCursor(phase: .steady).encode())
+            XCTAssertEqual(result.reading, reading)
+        }
     }
 
     func testDisableAndReenableReplayRetainedAssetsIntoTheNewPartition() async throws {

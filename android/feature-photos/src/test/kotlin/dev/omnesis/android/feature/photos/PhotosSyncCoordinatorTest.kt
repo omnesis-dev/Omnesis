@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.RefusalPolicy
 import dev.omnesis.android.transport.SkippedPush
 import dev.omnesis.android.transport.MobileSourceActivation
@@ -90,6 +91,7 @@ class PhotosSyncCoordinatorTest {
         now: Instant = fixedClock(),
         copies: PhotoCopyUploader? = null,
         prepareSync: suspend () -> Unit = {},
+        reportsFrontier: Boolean = false,
     ): PhotosSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         return PhotosSyncCoordinator(
@@ -113,6 +115,11 @@ class PhotosSyncCoordinatorTest {
             clock = { now },
             prepareSync = prepareSync,
             copies = copies,
+            frontier = if (reportsFrontier) {
+                SourceFrontierReporter(PhotosSyncCoordinator.SOURCE_ID, AnalyticsClient(http)) { now }
+            } else {
+                null
+            },
         )
     }
 
@@ -144,6 +151,34 @@ class PhotosSyncCoordinatorTest {
 
     private fun enqueueOk(json: String = """{"ok":true}""") {
         server.enqueue(MockResponse().setBody(json))
+    }
+
+    @Test
+    fun `only a pass that reached the end of the library says how current it is`() = runTest {
+        fun respond(phase: String) {
+            enqueueOk("""{"cursor":{"phase":"$phase"}}""")
+            enqueueOk()
+        }
+        val coordinator = coordinator(
+            settings = enabledSettings().apply { lastReconcileAt = fixedClock() },
+            hasFullAccess = false,
+            reportsFrontier = true,
+        )
+
+        respond("SCREENSHOTS")
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+        assertEquals("the first walk of the library is not over", 2, server.requestCount)
+
+        respond("STEADY")
+        enqueueOk()
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+        assertEquals(5, server.requestCount)
+        val report = List(5) { server.takeRequest() }.last()
+        assertEquals("/sync-state/photos:local/frontier", report.path)
+        assertEquals(
+            listOf("Photos this phone does not share with Omnesis"),
+            body(report)["gaps"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
     }
 
     @Test

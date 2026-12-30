@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.components.NoticeAnswer
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -22,10 +23,12 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.client.HistoryImportEvent
+import dev.omnesis.android.transport.dto.DeviceCurrency
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceActionAnswer
+import dev.omnesis.android.transport.dto.SourceCurrency
 import dev.omnesis.android.transport.dto.SourceSyncMember
 import dev.omnesis.android.transport.dto.SourceSyncOutcome
 import dev.omnesis.android.transport.dto.SourceWatermark
@@ -145,6 +148,58 @@ class SourceAdminScreenshotTest {
             "observedAt":"2026-01-06T08:55:00Z","committedAt":"2026-01-06T08:55:00Z"}""",
         )
         SourceAboutContent(Loadable.Content(busy.copy(coverage = Loadable.Content(coverage))), onBack = {})
+    }
+
+    private val stopped = detail(
+        SourceAdminUi(members = listOf(studio)),
+        listOf(
+            SourceHostDeviceUi(
+                studio.id, studio.name,
+                notices = listOf(
+                    NoticeUi(
+                        NoticeSeverity.WARNING, "Holding up 1 watch", since = "2026-01-05T18:00:00Z",
+                        detail = "“Reply from Maya” has passed a deadline and waits to hear from this source before deciding.",
+                    ),
+                    NoticeUi(
+                        NoticeSeverity.WARNING, "It has stopped reporting", since = "2026-01-02T09:00:00Z",
+                        detail = "Nothing has been read from it for much longer than is usual, so newer data may be missing.",
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private val quietNotice = NoticeUi(
+        NoticeSeverity.WARNING, "Is this device still in use?", since = "2026-01-05T09:00:00Z",
+        detail = "It has sent nothing for two weeks. Omnesis still waits for it, so nothing that depends on this source can be sure " +
+            "that everything has arrived.",
+        steps = listOf("Open Omnesis on the device to let it catch up.", "Or choose in Sources to stop waiting for it."),
+        answers = listOf(NoticeAnswer.KEEP_WAITING, NoticeAnswer.STOP_WAITING),
+    )
+
+    private val quiet = detail(
+        shared,
+        listOf(
+            SourceHostDeviceUi(studio.id, studio.name, state = MemberState.Synced, lastSyncAt = "2026-01-20T09:00:00Z"),
+            SourceHostDeviceUi(travel.id, travel.name, state = MemberState.Offline, notices = listOf(quietNotice)),
+        ),
+    ).copy(
+        currency = listOf(
+            DeviceCurrency(studio.id, SourceCurrency("vouched", "2026-01-20T09:00:00Z", "2026-01-20T08:00:00Z")),
+            DeviceCurrency(travel.id, SourceCurrency("read", "2026-01-05T09:00:00Z")),
+        ),
+    )
+
+    @Test fun a_stopped_source_with_a_held_watch() = both("source_stopped") {
+        SourceDetailContent(Loadable.Content(stopped), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test fun a_device_that_went_quiet() = both("source_quiet_device") {
+        SourceDetailContent(Loadable.Content(quiet), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test fun about_a_source_that_says_how_current_it_is() = both("source_about_current") {
+        SourceAboutContent(Loadable.Content(quiet), onBack = {})
     }
 
     @Test fun a_source_one_device_hosts() = both("source_admin_one_device") {

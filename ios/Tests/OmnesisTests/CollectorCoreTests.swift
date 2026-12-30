@@ -271,7 +271,7 @@ final class CollectorCoreTests: XCTestCase {
         XCTAssertEqual(source.acknowledgmentCount, 1)
         let queued = try await buffer.count()
         XCTAssertEqual(queued, 1)
-        XCTAssertFalse(session.calls.contains { $0.method == "POST" && $0.url.contains("/sync-state/") })
+        XCTAssertFalse(session.calls.contains { $0.method == "POST" && $0.url.contains("/sync-state/") && !$0.url.hasSuffix("/frontier") })
     }
 
     func testPreparationFailureDoesNotReadCursorOrSourceOrQueueData() async throws {
@@ -510,11 +510,11 @@ final class CollectorCoreTests: XCTestCase {
         XCTAssertEqual(source.cursorsReceived[2]?["anchor"], .string("a2"))
 
         // Session calls: 1x GET /sync-state (load), 3x POST /sync-state (per page),
-        // 2x POST /analytics/ingest (one per non-empty page).
+        // 2x POST /analytics/ingest (one per non-empty page), then the frontier report.
         let ingests = session.calls.filter { $0.url.contains("/analytics/ingest") }
         XCTAssertEqual(ingests.count, 2)
         let cursorPosts = session.calls.filter {
-            $0.url.contains("/sync-state/") && $0.method == "POST"
+            $0.url.contains("/sync-state/") && $0.method == "POST" && !$0.url.hasSuffix("/frontier")
         }
         XCTAssertEqual(cursorPosts.count, 3)
     }

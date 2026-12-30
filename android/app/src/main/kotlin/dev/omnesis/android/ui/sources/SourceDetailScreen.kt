@@ -3,10 +3,13 @@
 
 package dev.omnesis.android.ui.sources
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +34,14 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +72,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
+import dev.omnesis.android.designsystem.components.NoticeAnswer
 import dev.omnesis.android.designsystem.components.NoticeButton
 import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
@@ -88,6 +95,7 @@ import dev.omnesis.android.ui.common.FoldedGroup
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedConfirmButton
 import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSheet
 import dev.omnesis.android.ui.common.GroupedSheetBody
@@ -147,6 +155,7 @@ fun SourceDetailScreen(
         onRetryContentPass = vm::retryContentPass,
         onRemove = vm::remove,
         onChangeHost = vm::changeHost,
+        onAnswerWaiting = vm::answerWaiting,
         onImportHistory = {
             historyImport.reset()
             importing = true
@@ -190,6 +199,7 @@ fun SourceDetailContent(
     onStopContentPass: (ResyncContent) -> Unit = {},
     onRetryContentPass: (ResyncContent) -> Unit = {},
     onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
+    onAnswerWaiting: (deviceId: String, NoticeAnswer) -> Unit = { _, _ -> },
     onImportHistory: () -> Unit = {},
     importRunning: Boolean = false,
     onOpenPageCapture: () -> Unit = {},
@@ -225,6 +235,7 @@ fun SourceDetailContent(
                 onStopContentPass = onStopContentPass,
                 onRetryContentPass = onRetryContentPass,
                 onChangeHost = onChangeHost,
+                onAnswerWaiting = onAnswerWaiting,
                 onImportHistory = onImportHistory,
                 importRunning = importRunning,
                 onOpenPageCapture = onOpenPageCapture,
@@ -321,6 +332,7 @@ private fun DetailBody(
     onStopContentPass: (ResyncContent) -> Unit,
     onRetryContentPass: (ResyncContent) -> Unit,
     onChangeHost: (HostChange, deviceId: String) -> Unit,
+    onAnswerWaiting: (deviceId: String, NoticeAnswer) -> Unit,
     onImportHistory: () -> Unit,
     importRunning: Boolean,
     onOpenPageCapture: () -> Unit,
@@ -342,9 +354,19 @@ private fun DetailBody(
         result.error?.let { ActionOutcome(it, failed = true) } ?: result.note?.let { ActionOutcome(it.text(res), failed = it.failed) }
     }
 
+    val answers: @Composable (NoticeGroup, NoticeUi) -> Unit = { group, notice ->
+        WaitingAnswers(
+            notice.answers,
+            enabled = detail.running == null,
+            running = detail.running == SourceDetailAction.Waiting,
+            failure = outcome(SourceDetailAction.Waiting)?.text,
+            onAnswer = { answer -> group.deviceId?.let { onAnswerWaiting(it, answer) } },
+        )
+    }
+
     SourcePageColumn(modifier) {
         SourceDetailHeader(detail)
-        SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, onOpenNotices = { noticesFor = NoticeSheetKey.All })
+        SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, answers, onOpenNotices = { noticesFor = NoticeSheetKey.All })
         ContentPassGroup(
             detail,
             enabled = detail.running == null,
@@ -474,7 +496,15 @@ private fun DetailBody(
         )
     }
     val groups = noticeGroups(detail, noticesFor)
-    if (groups.isNotEmpty()) NoticeSheet(title = detail.label, groups = groups, onDismiss = { noticesFor = null })
+    if (groups.isNotEmpty()) {
+        NoticeSheet(
+            title = detail.label,
+            groups = groups,
+            onDismiss = { noticesFor = null },
+            deviceHeadings = groups.size > 1 || groups.any { group -> group.notices.any(group::canAnswer) },
+            answers = answers,
+        )
+    }
 }
 
 /** Whose notices the open sheet lists: one host device, or all of them. */
@@ -486,7 +516,7 @@ private sealed interface NoticeSheetKey {
 /** The notices of [key], read from the current [detail] so a live update shows the latest ones. */
 private fun noticeGroups(detail: SourceDetailUi, key: NoticeSheetKey?): List<NoticeGroup> {
     val hosts = detail.hostDevices.filter { key is NoticeSheetKey.All || (key as? NoticeSheetKey.Device)?.id == it.id }
-        .map { NoticeGroup(hostDeviceLabel(it), it.notices) }
+        .map { NoticeGroup(hostDeviceLabel(it), it.notices, deviceId = it.id) }
     val unattributed = if (key is NoticeSheetKey.All) listOf(NoticeGroup(null, detail.notices)) else emptyList()
     return (unattributed + hosts).filter { it.notices.isNotEmpty() }
 }
@@ -542,22 +572,31 @@ private fun SourceDetailHeader(detail: SourceDetailUi) {
 
 /** What keeps a source from working, and the way to fix it, first on its page. */
 @Composable
-private fun SourceProblem(detail: SourceDetailUi, onSignInAgain: (() -> Unit)?, onOpenNotices: () -> Unit) {
+private fun SourceProblem(
+    detail: SourceDetailUi,
+    onSignInAgain: (() -> Unit)?,
+    answers: @Composable (NoticeGroup, NoticeUi) -> Unit,
+    onOpenNotices: () -> Unit,
+) {
     val groups = noticeGroups(detail, NoticeSheetKey.All)
-    val all = groups.flatMap { group -> group.notices.map { group.deviceLabel to it } }
+    val all = groups.flatMap { group -> group.notices.map { group to it } }
     val severity = worstSeverity(all.map { it.second })
-    val (device, notice) = all.firstOrNull { it.second.severity == severity } ?: return
+    val (group, notice) = all.firstOrNull { it.second.severity == severity } ?: return
     RowGroup {
-        row { ProblemText(notice, device.takeIf { groups.size > 1 }, onSignInAgain) }
+        val answerable = group.canAnswer(notice)
+        row {
+            // An answer is about one device, so that device is always named.
+            ProblemText(notice, group.deviceLabel.takeIf { groups.size > 1 || answerable }, onSignInAgain) { if (answerable) answers(group, notice) }
+        }
         when {
             all.size > 1 -> action(text(R.string.source_detail_show_notices, all.size), onClick = onOpenNotices)
-            notice.steps.isNotEmpty() -> action(text(R.string.source_detail_show_steps), onClick = onOpenNotices)
+            !answerable && notice.steps.isNotEmpty() -> action(text(R.string.source_detail_show_steps), onClick = onOpenNotices)
         }
     }
 }
 
 @Composable
-private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() -> Unit)?) {
+private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() -> Unit)?, answers: @Composable () -> Unit) {
     val c = OmTheme.colors
     GroupedContent {
         Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md), modifier = Modifier.semantics(mergeDescendants = true) {}) {
@@ -577,8 +616,42 @@ private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() ->
                 Modifier.fillMaxWidth().padding(top = OmSpacing.xs),
             )
         }
+        answers()
     }
 }
+
+/** The answers a notice offers about a device that stopped reporting. The buttons that were pressed show how it went. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaitingAnswers(answers: List<NoticeAnswer>, enabled: Boolean, running: Boolean, failure: String?, onAnswer: (NoticeAnswer) -> Unit) {
+    val c = OmTheme.colors
+    var given by remember { mutableStateOf<NoticeAnswer?>(null) }
+    Column {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            answers.forEach { answer ->
+                OutlinedButton(
+                    onClick = { given = answer; onAnswer(answer) },
+                    enabled = enabled,
+                    border = BorderStroke(1.dp, c.border),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = c.accent),
+                ) {
+                    if (running && given == answer) {
+                        CircularProgressIndicator(Modifier.padding(end = OmSpacing.sm).size(16.dp), strokeWidth = 2.dp, color = c.accent)
+                    }
+                    Text(stringResource(answer.label))
+                }
+            }
+        }
+        failure?.takeIf { given != null }?.let { GroupedOutcome(it, failed = true) }
+    }
+}
+
+private val NoticeAnswer.label: Int
+    get() = when (this) {
+        NoticeAnswer.KEEP_WAITING -> R.string.source_waiting_keep
+        NoticeAnswer.WAIT_AGAIN -> R.string.source_waiting_again
+        NoticeAnswer.STOP_WAITING -> R.string.source_waiting_stop
+    }
 
 // MARK: - Devices
 

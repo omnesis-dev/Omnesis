@@ -62,6 +62,9 @@ import java.util.Locale
 /** A notice's severity, least to most severe. */
 enum class NoticeSeverity { INFO, WARNING, ERROR }
 
+/** What the owner can answer to a notice about a device that stopped reporting. */
+enum class NoticeAnswer { KEEP_WAITING, WAIT_AGAIN, STOP_WAITING }
+
 /** One notice as the UI shows it. [since] is the ISO 8601 time it was first observed. */
 data class NoticeUi(
     val severity: NoticeSeverity,
@@ -69,6 +72,7 @@ data class NoticeUi(
     val detail: String? = null,
     val steps: List<String> = emptyList(),
     val since: String? = null,
+    val answers: List<NoticeAnswer> = emptyList(),
 )
 
 /** The notices of one device, labelled for a sheet that may list several devices. */
@@ -76,7 +80,11 @@ data class NoticeGroup(
     /** Display name of the device, or `null` when it is unknown. */
     val deviceLabel: String?,
     val notices: List<NoticeUi>,
-)
+    /** The device the answers are about, or `null` when none can be given. */
+    val deviceId: String? = null,
+) {
+    fun canAnswer(notice: NoticeUi): Boolean = deviceId != null && notice.answers.isNotEmpty()
+}
 
 /** The most severe severity among [notices], or `null` when there are none. */
 fun worstSeverity(notices: List<NoticeUi>): NoticeSeverity? = notices.maxOfOrNull { it.severity }
@@ -217,6 +225,7 @@ fun NoticeSheet(
     groups: List<NoticeGroup>,
     onDismiss: () -> Unit,
     deviceHeadings: Boolean = groups.size > 1,
+    answers: (@Composable (NoticeGroup, NoticeUi) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -224,14 +233,15 @@ fun NoticeSheet(
         sheetState = sheetState,
         containerColor = OmTheme.colors.bgPrimary,
     ) {
-        NoticeSheetBody(title, groups, deviceHeadings = deviceHeadings)
+        NoticeSheetBody(title, groups, deviceHeadings = deviceHeadings, answers = answers)
     }
 }
 
 /**
  * The sheet's content: [title], then each group's notices under its device heading when
  * [deviceHeadings] is set. A sheet opened from one device's control names the device in
- * its title instead.
+ * its title instead. [answers] draws the buttons of a notice that can be answered; its
+ * steps, which say how to answer elsewhere, are then left out.
  */
 @Composable
 fun NoticeSheetBody(
@@ -239,6 +249,7 @@ fun NoticeSheetBody(
     groups: List<NoticeGroup>,
     modifier: Modifier = Modifier,
     deviceHeadings: Boolean = groups.size > 1,
+    answers: (@Composable (NoticeGroup, NoticeUi) -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     Column(
@@ -262,13 +273,15 @@ fun NoticeSheetBody(
                     color = c.textSecondary,
                 )
             }
-            group.notices.forEach { NoticeItem(it) }
+            group.notices.forEach { notice ->
+                NoticeItem(notice, answers?.takeIf { group.canAnswer(notice) }?.let { draw -> { draw(group, notice) } })
+            }
         }
     }
 }
 
 @Composable
-private fun NoticeItem(notice: NoticeUi) {
+private fun NoticeItem(notice: NoticeUi, answers: (@Composable () -> Unit)?) {
     val c = OmTheme.colors
     val (icon, tint) = severityGlyph(notice.severity)
     Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.Top) {
@@ -279,7 +292,7 @@ private fun NoticeItem(notice: NoticeUi) {
                 Text(it, fontSize = 13.sp, color = c.textSecondary)
             }
             val steps = notice.steps.filter(String::isNotBlank)
-            if (steps.isNotEmpty()) {
+            if (steps.isNotEmpty() && answers == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     steps.forEachIndexed { i, step ->
                         Row {
@@ -292,6 +305,7 @@ private fun NoticeItem(notice: NoticeUi) {
             noticeSinceLabel(notice.since)?.let {
                 Text(it, fontSize = 11.sp, color = c.textMuted)
             }
+            answers?.invoke()
         }
     }
 }

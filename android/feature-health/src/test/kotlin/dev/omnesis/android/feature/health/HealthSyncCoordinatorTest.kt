@@ -12,6 +12,7 @@ import androidx.health.connect.client.testing.FakeHealthConnectClient
 import androidx.health.connect.client.testing.FakePermissionController
 import androidx.health.connect.client.units.Mass
 import dev.omnesis.android.feature.health.di.HealthConnectAvailability
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.RefusalPolicy
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.SkippedPush
@@ -98,6 +99,7 @@ class HealthSyncCoordinatorTest {
         now: Instant = fixedNow,
         workDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
         client: OkHttpClient = OkHttpClient(),
+        reportsFrontier: Boolean = false,
     ): HealthSyncCoordinator {
         val http = GatewayHttp(client, server.url("/").toString(), "tok")
         return HealthSyncCoordinator(
@@ -117,6 +119,11 @@ class HealthSyncCoordinatorTest {
             livePass = livePass,
             clock = { now },
             workDispatcher = workDispatcher,
+            frontier = if (reportsFrontier) {
+                SourceFrontierReporter(HealthSyncCoordinator.SOURCE_ID, AnalyticsClient(http)) { now }
+            } else {
+                null
+            },
         )
     }
 
@@ -179,6 +186,34 @@ class HealthSyncCoordinatorTest {
     // ── happy path: 404 → baseline, label+icon on the state write ─────
 
     @Test
+    fun a_missing_permission_is_a_gap_and_none_at_all_is_no_report() = runTest {
+        val permissions = FakePermissionController(grantAll = false)
+        val fake = FakeHealthConnectClient(permissionController = permissions)
+        val coordinator = coordinator(fake, reportsFrontier = true)
+        fun respond() {
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+            enqueueOk()
+        }
+
+        respond()
+        assertEquals(HealthSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+        assertEquals("nothing could be read", 2, server.requestCount)
+
+        permissions.grantPermission(HealthTypeCatalog.readPermissionFor(HealthTypeCatalog.entries.first()))
+        respond()
+        enqueueOk()
+        assertEquals(HealthSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+        assertEquals(5, server.requestCount)
+        val report = List(5) { server.takeRequest() }.last()
+        assertEquals("/sync-state/${HealthSyncCoordinator.SOURCE_ID}/frontier", report.path)
+        val sent = OmnesisJson.parseToJsonElement(report.body.readUtf8()).jsonObject
+        assertEquals(
+            listOf("Health Connect data this phone does not share with Omnesis"),
+            sent["gaps"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+    }
+
+    @Test
     fun production_sync_work_does_not_inherit_the_callers_ui_dispatcher() = runBlocking {
         val fake = grantAllFake()
         val settings = enabledSettings()
@@ -193,6 +228,7 @@ class HealthSyncCoordinatorTest {
             analytics = AnalyticsClient(http), settings = settings,
             availability = { HealthConnectAvailability.Available },
             sendEvent = { _, _ -> lifecycleThread.set(Thread.currentThread()) },
+            frontier = null,
         )
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
         enqueueOk()

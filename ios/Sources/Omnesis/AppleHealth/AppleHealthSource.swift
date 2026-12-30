@@ -85,7 +85,7 @@ public struct AppleHealthSource: OmnesisSource {
         // wait for `UIApplication.protectedDataDidBecomeAvailable` to
         // fire another sync (wired in AppStore).
         guard await reader.isProtectedDataAvailable() else {
-            return emptyPage(typed, hasMore: false)
+            return emptyPage(typed, hasMore: false, reading: .unread)
         }
 
         if !typed.isPassOpen {
@@ -129,7 +129,7 @@ public struct AppleHealthSource: OmnesisSource {
                     limit: pageLimit
                 )
             } catch let err as NSError where err.domain == HKErrorDomain && err.code == HKError.errorDatabaseInaccessible.rawValue {
-                return emptyPage(typed, hasMore: false)
+                return emptyPage(typed, hasMore: false, reading: .unread)
             }
 
             // HealthKit counts deleted objects toward the limit, so a page can
@@ -218,8 +218,15 @@ public struct AppleHealthSource: OmnesisSource {
         )
     }
 
-    private func emptyPage(_ cursor: AppleHealthCursor, hasMore: Bool) -> SyncResult {
-        SyncResult(records: [], tableName: "health_body", schema: nil, cursor: cursor.encode(), hasMore: hasMore)
+    private func emptyPage(_ cursor: AppleHealthCursor, hasMore: Bool, reading: SourceReading = .whole) -> SyncResult {
+        SyncResult(
+            records: [],
+            tableName: "health_body",
+            schema: nil,
+            cursor: cursor.encode(),
+            hasMore: hasMore,
+            reading: reading
+        )
     }
 
     /// One page's raw `HKSample`s converted into analytics rows +

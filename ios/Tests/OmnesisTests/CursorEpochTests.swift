@@ -71,7 +71,7 @@ final class CursorEpochTests: XCTestCase {
             if request.httpMethod == "GET" {
                 return try self.response(#"{"cursor":null,"wipeEpoch":1}"#, to: request)
             }
-            XCTAssertEqual(try self.epoch(request), 1)
+            if request.url?.lastPathComponent != "frontier" { XCTAssertEqual(try self.epoch(request), 1) }
             return try self.response(#"{"ok":true}"#, to: request)
         }
         _ = await core.sync(sourceId: source.id)

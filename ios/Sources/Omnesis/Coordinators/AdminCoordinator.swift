@@ -869,7 +869,7 @@ final class AdminCoordinator {
 
     private func applySyncStatusBroadcast(_ broadcast: SyncStatusBroadcast, sourceId: String) {
         let existing = syncStatusesBySource[sourceId]
-        let merged = Self.merge(existing: existing, broadcast: broadcast, sourceId: sourceId)
+        let merged = Self.merge(existing: existing, broadcast: broadcast, sourceId: sourceId).keepingCurrency(of: existing)
         syncStatusesBySource[sourceId] = merged
         scheduleIconRefetchIfNeeded(forSourceId: sourceId)
         if SourceNoticeRefresher.shouldRead(eventState: broadcast.state, before: existing, after: merged),

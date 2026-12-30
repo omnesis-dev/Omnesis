@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.SkippedPush
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
@@ -78,6 +79,8 @@ class ActivitySegmentsSyncCoordinator(
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
     private val livePass: LiveSyncPass = LiveSyncPass(),
+    /** Null where nothing is told how current the source is. */
+    private val frontier: SourceFrontierReporter? = SourceFrontierReporter(SOURCE_ID, analytics, clock),
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
     sealed interface SyncResult {
@@ -231,6 +234,7 @@ class ActivitySegmentsSyncCoordinator(
         }
 
         reporter.begin()
+        val readStartedAt = clock()
 
         // The buffer range this pass is about to push, captured before the
         // push so the catch below can count a refusal against it.
@@ -289,6 +293,7 @@ class ActivitySegmentsSyncCoordinator(
                 // back to "Ready to sync" after briefly receiving the live
                 // completion event.
                 reporter.completed(processed)
+                reportFrontier(readStartedAt, writeEpoch)
                 return SyncResult.Success(processed)
             }
 
@@ -312,6 +317,7 @@ class ActivitySegmentsSyncCoordinator(
             }
 
             reporter.completed(processed)
+            reportFrontier(readStartedAt, writeEpoch)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -322,6 +328,7 @@ class ActivitySegmentsSyncCoordinator(
             if (range != null && classifyGatewayFailure(e) == GatewayFailureKind.PERMANENT) {
                 runCatching { noteRefusal(range) }
                     .onFailure { Log.w(TAG, "Could not record the refusal: $it") }
+                reportFrontier(readStartedAt, range.writeEpoch, delivered = false)
             }
             return classify(e)
         } finally {
@@ -329,6 +336,18 @@ class ActivitySegmentsSyncCoordinator(
         }
     }
 
+    /** A pass that was not [delivered] only has its backlog to report. */
+    private suspend fun reportFrontier(readStartedAt: Instant, writeEpoch: Long?, delivered: Boolean = true) {
+        val reporter = frontier ?: return
+        val waiting = runCatching { deliveryEvidence() }.getOrNull() ?: return
+        if (!delivered && waiting.queuedCount == 0) return
+        reporter.report(
+            readStartedAt,
+            queuedCount = waiting.queuedCount,
+            oldestQueuedAt = waiting.oldestQueuedAtMillis?.let(Instant::ofEpochMilli),
+            undelivered = settings.pushRefusals.isMissing(writeEpoch),
+        )
+    }
 
     /**
      * Records a gateway verdict that refused this device's authority to send
@@ -357,7 +376,7 @@ class ActivitySegmentsSyncCoordinator(
         val now = clock()
         if (!settings.pushRefusals.noteRefusal(range.headId.toString(), now, range.writeEpoch)) return
         val moved = buffer.quarantine(range.throughId)
-        val marker = settings.pushRefusals.recordSkipped(countOf(moved, "buffered activity transition event"), now)
+        val marker = settings.pushRefusals.recordSkipped(countOf(moved, "buffered activity transition event"), now, writeEpoch = range.writeEpoch)
         Log.w(TAG, "Quarantined $moved refused transition event(s) after ${marker.refusals} refusals; the buffer can drain again")
     }
 
