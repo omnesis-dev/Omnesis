@@ -798,3 +798,60 @@ it.each(["brief", "overview", "dependency"] as const)(
     expect(context.systemPromptSection).not.toContain(statement);
   },
 );
+
+it.each([
+  "joint",
+  "whole",
+  "partial",
+  "weak",
+  "disputed",
+  "excluded",
+  "different reference",
+  "four",
+  "expired",
+] as const)(
+  "considers a complete, strongly identified group of current whole originals for opening (%s)",
+  (kind) => {
+    original("notice", "2026-04-02T08:00:00Z", statement + " A note on the second topic.");
+    original("approval", recent);
+    const refs = ["source:approval", "source:notice"];
+    if (kind === "partial") {
+      const passage = registerKnowledgeEvidence(
+        db,
+        { documentId: "notice", contentHash: "body", quote: statement },
+        now,
+      );
+      refs[1] += "#evidence:" + passage.id;
+    }
+    if (kind === "four") {
+      for (const id of ["floor", "door"]) {
+        original(id, recent, statement + " Final plan.");
+        refs.push("source:" + id);
+      }
+    }
+    page("joint", refs, kind === "expired" ? { validUntil: now } : {});
+    if (kind === "disputed") {
+      original("other", recent);
+      page("other", ["source:approval", "source:other"]);
+    }
+    const view = captureOwnerOrientation(db, {
+      ...window,
+      query:
+        kind === "weak"
+          ? "Who visited the studio?"
+          : kind === "different reference"
+            ? "Did the studio HP930 move to the west wing?"
+            : "Did the studio move to the west wing?",
+      rootMaxChars: 2400,
+      proposeExcerpts: kind !== "whole",
+      excludedSources: kind === "excluded" ? ["fixture:notice"] : [],
+    });
+    if (kind === "joint") {
+      expect(view.excerpts?.candidates.map((r) => [r.documentId, r.joint])).toEqual([
+        ["approval", true],
+        ["notice", true],
+      ]);
+      expect(view.briefs.today[0]?.text).toBe(statement);
+    } else expect(view.excerpts?.candidates ?? []).toEqual([]);
+  },
+);

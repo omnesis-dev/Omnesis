@@ -698,3 +698,9 @@ NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive
 ## Can a judge recognize a useful clarification?
 
 [Calibration](choice-calibration/) isolates the grader with 80 fixed, invented replies. Compare a valid question with a reply that names two alternatives but gives away a result in a citation. Mechanical tests run with scripted annotations. Four manual grading protocols each missed at least one acceptance criterion.
+
+## Which records belong together?
+
+[Everyday decisions](decisions/) tests whether an older requirement changes a current choice. It checks the writer's source selection separately from the reader's ability to quote every necessary record on the first turn.
+
+[Noticing](noticing/) compares how well the planner and a reader with short previews pick two originals worth reading together. [Names and references](referents/) measures whether an earlier name assignment helps the interactive agent open the right later announcement. Both include deliberately unanswerable histories, deterministic replays and separate opt-in model stages.

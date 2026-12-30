@@ -22,7 +22,13 @@ const turn = { sessionId: "study", messageId: "opening" };
 const caller = { kind: "operator" } as const;
 
 // No answers, reference passages or rankings are inputs to the owner turn.
-export async function generate({ db, edit, ids }: Store, text: string, phase: Phase) {
+export async function generate(
+  { db, edit, ids }: Store,
+  text: string,
+  phase: Phase,
+  orientation: typeof captureOwnerOrientation = captureOwnerOrientation,
+  instant = now,
+) {
   if (phase === "before") edit();
   const citations = new CitationReads();
   const raw = createGatewayDocumentPort(db);
@@ -35,7 +41,7 @@ export async function generate({ db, edit, ids }: Store, text: string, phase: Ph
     },
   };
   const reads: TurnContextReads = {
-    ownerClock: () => now,
+    ownerClock: () => instant,
     contextErasureGeneration: () => 0,
     namedPagesNote: (message, suggest) => namedPagesNote(db, message, suggest),
     ownerOrientation: {
@@ -45,7 +51,7 @@ export async function generate({ db, edit, ids }: Store, text: string, phase: Ph
       dataVersion: () => db.prepare<[], { n: number }>("SELECT total_changes() AS n").get()!.n,
       settings: () => ({ rootMaxChars: 2000, excludedSources: [] }),
       read: (request) => {
-        const owner = captureOwnerOrientation(db, request);
+        const owner = orientation(db, request);
         return Promise.resolve(owner.excerpts ?? owner.text);
       },
     },

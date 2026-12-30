@@ -65,9 +65,9 @@ export function wikiCandidates(
   }
   const dependencies = db.prepare<
     [string, string],
-    { id: string; kind: string; relation: string }
+    { id: string; kind: string; relation: string; ref: string }
   >(`
-    SELECT target_id id,target_kind kind,relation FROM knowledge_dependencies WHERE node_id=? AND claim_id=?
+    SELECT target_id id,target_kind kind,relation,ref FROM knowledge_dependencies WHERE node_id=? AND claim_id=?
     ORDER BY ref LIMIT 5`);
   const groups = pages.map((page) => {
     check();
@@ -93,6 +93,15 @@ export function wikiCandidates(
           // Match only for shortlisting. The verified view still supplies
           // the actual passage, its date and any validity conditions.
           text: claim.text,
+          // Selectors and contextual references must not turn into authority
+          // to open the surrounding text as part of this group.
+          joint:
+            !!w.proposeExcerpts &&
+            claim.logic === "all" &&
+            docs.length >= 2 &&
+            docs.length <= 3 &&
+            docs.length === deps.length &&
+            deps.every((d) => d.ref === "source:" + d.id),
           all: deps.map((d) => d.id),
         },
       ];
@@ -105,7 +114,7 @@ export function wikiCandidates(
   );
   const allowSourceRead = orientationSourceBudget(db, check);
   const result: OrientationCandidate[] = [];
-  type Witnesses = Map<string, { docs: string[]; at: number }>;
+  type Witnesses = Map<string, { docs: string[]; at: number; joint?: boolean }>;
   const background: { id: string; prior: Witnesses }[] = [];
   const indirect: typeof background = [];
   // A current notice can supply a place or name absent from the question.
@@ -116,7 +125,7 @@ export function wikiCandidates(
     check();
     const active: Witnesses = new Map();
     const possible = [];
-    for (const { ref, docs, all, text } of page.candidates) {
+    for (const { ref, docs, all, text, joint } of page.candidates) {
       if (
         all.some((id) => {
           const row = rows.get(id);
@@ -126,7 +135,7 @@ export function wikiCandidates(
         continue;
       const at = Math.max(...docs.map((id) => Date.parse(rows.get(id)?.created ?? "")));
       if (!Number.isFinite(at) || at > w.now) continue;
-      if (at >= w.weekStart) active.set(ref, { docs, at });
+      if (at >= w.weekStart) active.set(ref, { docs, at, joint });
       else if (terms.size >= 3 && docs.length === 1) possible.push({ ref, docs, at, text });
     }
     const before = result.length;
@@ -207,6 +216,7 @@ export function wikiCandidates(
           .join(" · "),
         priority: 70,
         subject: entry.ref,
+        ...(item.joint ? { joint: true as const } : {}),
         ...(validUntil === undefined ? {} : { validUntil }),
       });
     }

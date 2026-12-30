@@ -1491,6 +1491,16 @@ versions. A single-source observation must match the whole body. Selection favor
 item can expand from its exact title to a body beginning with that title,
 including a complete Markdown heading. The whole body must fit, including
 line breaks, the location and any final qualification.
+On an otherwise unmatched question with at least two distinctive cues,
+one verified wiki update can supply two or three originals together.
+The assertion must require all of them. A competing update, a conflicting
+identifier, a passage reference or a missing revision leaves the links
+in place. A matching group can take space from unrelated wiki updates.
+Each opened original appears alongside the qualified statement with its
+own UTC recording time. The whole group must fit in the same highlights
+budget and pass the same version and delivery checks. Neither the summary
+nor one member can stand in for another source.
+
 Two distinct scheduled records can have the same heading and time.
 If their statuses differ, each keeps its own status and neither opens
 automatically. Neither version can supply an Earlier fact or open through
@@ -2918,6 +2928,16 @@ A changed version, matching feedback, retrieval event or Tasks setting can
 reopen it sooner. Partial reads, unsuccessful tool calls and suggestions
 the agent ignored earn no suppression. Restarting clears the cache.
 This does not affect discovery, owner searches or eligibility for other work.
+
+A citation in an observation remembers the source generation at the time
+of writing. If the document changes, Noticing can reconsider the pair
+even if the original quote still appears or the observation already went
+out. Older links have no generation. For those, a known source correction
+recorded after the observation releases the pair. A pending removal review,
+a stale knowledge node or a stale closure also stops that observation
+from blocking a new comparison. The planner and its duplicate check use
+the same rule. Another current observation can still cover the subject.
+The morning check and the owner's explicit feedback are independent.
 
 With interest enabled, recent explicit feedback can promote or suppress
 similar subjects. If any source is excluded the planner skips the aggregate

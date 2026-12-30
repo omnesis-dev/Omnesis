@@ -3,12 +3,13 @@
 
 import {
   calendarLabels,
+  monthTerm,
   normalizeClockLabels,
   relativeDay as relative,
   todayWord,
 } from "./calendar-cues.js";
 import { isRoutingReference, routingTerms } from "./cue-index.js";
-import type { OrientationCandidate } from "./orientation-types.js";
+import type { OrientationCandidate, HighlightCandidate } from "./orientation-types.js";
 
 type Row = {
   entry: OrientationCandidate;
@@ -531,7 +532,8 @@ export function proposeOriginals(
   query: Set<string>,
   question: string,
   pair?: ReturnType<typeof earlierContext>,
-) {
+  all: Row[] = chosen,
+): Omit<HighlightCandidate, "sourceId" | "revision">[] {
   const compare = comparesOptions(question);
   // A question can name two alternatives without asking for a comparison.
   // A bare disjunction is weaker. Require a second overlapping clue.
@@ -563,6 +565,26 @@ export function proposeOriginals(
         )) &&
       (!references.size || !disagree(references, codes(r.surface))),
   );
+  // A synthesized update can depend on several older originals. Use
+  // otherwise idle slots only when the question identifies one such row.
+  if (!eligible.length && !pair && chosen.some((row) => row.entry.joint)) {
+    // A repeated headline can hide a different set of witnesses in the shortlist.
+    const related = all.filter(
+      (row) =>
+        row.entry.kind === "update" &&
+        [...row.surface].filter(
+          (t) =>
+            query.has(t) && !weak.has(t) && !relative.test(t) && !days.has(t) && monthTerm(t) === t,
+        ).length >= 2 &&
+        (!references.size || common(references, codes(row.surface)) === references.size),
+    );
+    if (related.length === 1 && related[0]!.entry.joint && chosen.includes(related[0]!)) {
+      const { entry, line } = related[0]!;
+      return entry.refs
+        .slice(1)
+        .map((ref) => ({ line, documentId: ref.slice(7), scheduled: false, joint: true as const }));
+    }
+  }
   const candidates = [...eligible];
   const selected: Row[] = [];
   const paired = (r: Row) => Number(r === pair?.prior || r === pair?.recent);

@@ -86,10 +86,14 @@ export function captureOwnerOrientation(
           ...(rendered.ambiguousBooking ? { ambiguousBooking: true } : {}),
           ...(timing ? { timing } : {}),
           ...(earlier ? { earlier } : {}),
-          candidates: proposals.flatMap((p) => {
-            const row = rows.get(p.documentId);
-            return row?.revision ? [{ ...p, sourceId: row.source, revision: row.revision }] : [];
-          }),
+          candidates: proposals.some((p) => p.joint && !rows.get(p.documentId)?.revision)
+            ? []
+            : proposals.flatMap((p) => {
+                const row = rows.get(p.documentId);
+                return row?.revision
+                  ? [{ ...p, sourceId: row.source, revision: row.revision }]
+                  : [];
+              }),
         },
       };
     }),

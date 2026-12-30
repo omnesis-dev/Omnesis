@@ -79,6 +79,7 @@ import {
   findOpenObservationsForLoops,
   listObservations,
   listOpenObservations,
+  staleObservationIds,
 } from "../storage/observations.js";
 import { searchOpenLoopsByIdentity } from "../reconcile/identity-candidates.js";
 import { partitionPersonRefs, resolveLoopPersonRef } from "../person-refs.js";
@@ -2190,17 +2191,18 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         notedAt: msToIso(o.createdAt),
       });
       const since = clock() - 3 * 86_400_000;
+      const open = listOpenObservations(db);
+      const recent = listObservations(db, { states: ["shipped"], limit: 50 }).filter(
+        (o) => (o.shippedAt ?? 0) >= since,
+      );
+      // Noticing uses this list to skip duplicates. Other callers
+      // still need the invalidated observations to review or replace.
+      const stale = deps.noticing ? staleObservationIds(db, [...open, ...recent]) : undefined;
+      const include = (o: ObservationRow) =>
+        !stale?.has(o.id) && (deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0);
       return ok("observation.list", {
-        observations: listOpenObservations(db)
-          .filter((o) => deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0)
-          .map(view),
-        recentlyShipped: listObservations(db, { states: ["shipped"], limit: 50 })
-          .filter(
-            (o) =>
-              (o.shippedAt ?? 0) >= since &&
-              (deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0),
-          )
-          .map(view),
+        observations: open.filter(include).map(view),
+        recentlyShipped: recent.filter(include).map(view),
       });
     },
   };

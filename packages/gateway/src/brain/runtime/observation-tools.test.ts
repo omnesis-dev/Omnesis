@@ -629,6 +629,57 @@ describe("observation tools", () => {
   });
 
   describe("observation_list", () => {
+    test("only Noticing omits stale coverage while a correction awaits its morning recheck", async () => {
+      for (const id of ["lens", "stand", "ribbon"]) {
+        createObservation(db, { id, createdByRun: "review", summary: id }, nowMs - DAY);
+        if (id !== "lens")
+          transitionObservation(
+            db,
+            id,
+            { state: "shipped", shipped: { conversationId: "c", messageId: id } },
+            nowMs - 1,
+          );
+        if (id !== "stand")
+          db.prepare(
+            `INSERT INTO knowledge_nodes
+          (id,kind,owner_id,title,markdown,plain_text,revision,meaning_revision,meaning_hash,
+           validity,metadata_json,fields_json,created_at,updated_at)
+          VALUES (?,'observation',?,'Studio','','',1,1,'initial','stale','{}','{}',?,?)`,
+          ).run("owner-" + id, id, nowMs, nowMs);
+      }
+      const read = async (noticing: boolean) => {
+        tools = build({ noticing });
+        return structured(await tool("observation_list").invoke({}, CTX)).data;
+      };
+      expect(await read(true)).toMatchObject({
+        observations: [],
+        recentlyShipped: [{ id: "stand" }],
+      });
+      const review = await read(false);
+      expect(review.observations).toMatchObject([{ id: "lens" }]);
+      expect(review.recentlyShipped).toHaveLength(2);
+    });
+    test("changing an original before the next owner sync frees the subject immediately", async () => {
+      const id = docId("lease");
+      createObservation(
+        db,
+        { id: "drawing", summary: "Draft ready", createdByRun: "r0", citations: [id] },
+        nowMs - 1000,
+      );
+      tools = build({ noticing: true });
+      const open = async () =>
+        structured(await tool("observation_list").invoke({}, CTX)).data.observations;
+      expect(await open()).toHaveLength(1);
+      db.prepare("UPDATE documents SET content=?,content_hash=? WHERE id=?").run(
+        "Draft withdrawn",
+        "second",
+        id,
+      );
+      expect(await open()).toEqual([]);
+      tools = build();
+      expect(await open()).toHaveLength(1);
+    });
+
     test("lists open observations and only those shipped in the last three days", async () => {
       const lease = docId("lease");
       createObservation(

@@ -10,6 +10,7 @@ import { originalVisibilityClause } from "../knowledge/storage-source-fence.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { brainSourceInclusionSql, isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
+import { staleObservationSql } from "../storage/observations.js";
 import { repeatedSubject } from "./changes.js";
 import { reflectionBudget } from "./budget.js";
 import type { RecentComparisons } from "./recent.js";
@@ -118,7 +119,9 @@ function topic(terms: Set<string>): Topic {
 
 /** Current explicit votes only. Delivered, held, ignored and silently dropped
  * items are never approvals. Do not learn from an owner whose supporting
- * documents might be out of scope. No model judges its own work here. */
+ * documents might be out of scope. No model judges its own work here.
+ * A stale finding cannot count as coverage of a corrected source. Keep
+ * its explicit feedback independent of the old citations. */
 function history(db: Db, now: number, cfg: ResolvedBrainSettings, tasksEnabled: boolean) {
   const rows = db
     .prepare<
@@ -126,11 +129,13 @@ function history(db: Db, now: number, cfg: ResolvedBrainSettings, tasksEnabled: 
       { id: string; action: string | null; cited: string | null; creator: string | null }
     >(
       `WITH sample AS MATERIALIZED (
-      SELECT id,user_action,created_by_run FROM observations INDEXED BY idx_observations_created_page
+      SELECT id,user_action,created_by_run,close_reason,created_at FROM observations INDEXED BY idx_observations_created_page
       WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC,id DESC LIMIT 48
     )
     SELECT s.id,s.user_action AS action,a.workflow_id AS creator,
-        (SELECT json_group_array(doc_id) FROM observation_citations WHERE observation_id=s.id) AS cited
+        CASE WHEN ${staleObservationSql("s")} THEN NULL ELSE (
+          SELECT json_group_array(doc_id) FROM observation_citations WHERE observation_id=s.id
+        ) END AS cited
     FROM sample s LEFT JOIN cognition_run_attribution a ON a.run_id=s.created_by_run
     WHERE ${knowledgeOwnerReadPredicate(db, "s.id")}
     ${tasksEnabled ? "" : "AND NOT EXISTS (SELECT 1 FROM observation_related_loops WHERE observation_id=s.id)"}`,

@@ -174,6 +174,7 @@ export function createBriefsStorageTables(db: Db): void {
       observation_id TEXT NOT NULL REFERENCES observations(id) ON DELETE CASCADE,
       position INTEGER NOT NULL,
       doc_id TEXT NOT NULL,
+      source_generation INTEGER,
       PRIMARY KEY (observation_id, position)
     )
   `);

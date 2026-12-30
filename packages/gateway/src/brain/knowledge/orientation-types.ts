@@ -46,6 +46,8 @@ export interface OrientationCandidate {
   refs: string[];
   priority: number;
   subject?: string;
+  /** One current assertion with two or three required whole originals. */
+  joint?: true;
   status?: string;
 }
 
@@ -57,6 +59,8 @@ export interface HighlightCandidate {
   revision: string;
   line: readonly string[];
   scheduled: boolean;
+  /** The entire group must open alongside its claim or stay closed. */
+  joint?: true;
   /** A single local day adjacent to the complete appointment title. */
   namedDay?: boolean;
   /** A historical lead can only open alongside this current original. */

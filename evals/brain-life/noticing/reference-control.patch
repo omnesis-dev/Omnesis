@@ -1,0 +1,15 @@
+diff --git a/packages/gateway/src/brain/reflection/plan.ts b/packages/gateway/src/brain/reflection/plan.ts
+index 0fa33c776..dbcb0b648 100644
+--- a/packages/gateway/src/brain/reflection/plan.ts
++++ b/packages/gateway/src/brain/reflection/plan.ts
+@@ -259,10 +259,6 @@ export function planReflection(
+         if (!cross && a.at - b.at < cfg.synthesisLookbackMs / 4) continue;
+         const shared = [...a.terms].filter((w) => b.terms.has(w));
+         if (shared.length < 2) continue;
+-        // A recurring title can span unrelated tickets. As in evidencePairs,
+-        // when both sides name references, require at least one in common.
+-        if (a.references.length && b.references.length && !shared.some(isRoutingReference))
+-          continue;
+         const repeated = shared.length === a.terms.size && shared.length === b.terms.size;
+         if (repeated && !changed(a.id, b.id)) continue;
+         const specificity =

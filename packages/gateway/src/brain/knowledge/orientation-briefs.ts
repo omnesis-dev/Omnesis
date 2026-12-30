@@ -170,8 +170,11 @@ export function renderOrientationBriefs(
         : item.status;
     const entry = { ...item, text, ...(status ? { status: compact(status) } : {}) };
     const line = mark(entry, w, clock);
-    if (JSON.stringify(line).length > MAX_LINE) return [];
     const surface = words(text);
+    // The two extra source handles may not fit a single-source line.
+    // Never truncate a qualification or expand the total brief.
+    const limit = item.joint && common(query, surface) >= 2 ? MAX_LINE + 104 : MAX_LINE;
+    if (JSON.stringify(line).length > limit) return [];
     return [
       {
         entry,
@@ -261,7 +264,7 @@ export function renderOrientationBriefs(
       specific = true;
       for (const t of row.surface) if (!query.has(t)) anchors.add(t);
     }
-  const chosen: typeof ranked = [];
+  let chosen: typeof ranked = [];
   let background: ReturnType<typeof earlierContext>;
   const framing = BRIEF_HEADER;
   const render = (relations?: string[]) =>
@@ -391,7 +394,7 @@ export function renderOrientationBriefs(
     if (sample.identifiers || namesBooking(query, sample.surface)) ambiguousBooking = true;
     for (const ref of group.keys()) blocked.add(ref.slice(7));
   }
-  const alternatives = new Map<string[], string>();
+  const alternatives = new Map<readonly string[], string>();
   for (const row of [...chosen]) {
     const item = row.entry;
     const source = bookingSource(item);
@@ -466,11 +469,6 @@ export function renderOrientationBriefs(
     if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
       background = { recent: background.recent };
   }
-  const briefs = {
-    today: chosen.filter((x) => x.today).map((x) => x.entry),
-    week: chosen.filter((x) => !x.today).map((x) => x.entry),
-  };
-  if (!chosen.length) return { briefs, text: "", proposals: [] };
   // Leave unavailable records as visible links. They must not spend
   // any of the three reads before eligible originals get ranked.
   const selected = w.proposeExcerpts
@@ -479,6 +477,7 @@ export function renderOrientationBriefs(
         query,
         w.query.slice(0, 1024),
         background,
+        ranked,
       )
     : [];
   const proposals = selected.flatMap((p) => {
@@ -494,6 +493,22 @@ export function renderOrientationBriefs(
       ? [{ ...p, alternativeId: id }]
       : [];
   });
+  // Room for the original evidence takes priority over incidental wiki
+  // updates. Keep plans, tasks and possible qualifications on this page.
+  // Compute the directory and timing hints from the same final selection.
+  const bundle = proposals.find((p) => p.joint);
+  if (bundle) {
+    const links = new Set(bundle.line.slice(3));
+    chosen = chosen.filter(
+      (row) =>
+        row.entry.kind !== "update" || row.matched || row.entry.refs.some((ref) => links.has(ref)),
+    );
+  }
+  const briefs = {
+    today: chosen.filter((x) => x.today).map((x) => x.entry),
+    week: chosen.filter((x) => !x.today).map((x) => x.entry),
+  };
+  if (!chosen.length) return { briefs, text: "", proposals: [] };
   // The optional calculation must never displace even one original.
   const earlier = background?.prior?.line;
   // Only selected claims contribute a deadline. Several claims can cite

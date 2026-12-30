@@ -25,8 +25,9 @@ import {
 import { renderConversation } from "../../sources/omnesis-chat/render.js";
 import { conversationEvidenceProjection } from "../../sources/omnesis-chat/evidence-projection.js";
 import { resolveBrainSettings } from "../config.js";
+import { advanceKnowledgeOwnerSync, queueKnowledgeOwnerReview } from "../knowledge/owner-sync.js";
 import { ledgerScans, recordStatements } from "../knowledge/test-utils.js";
-import { createObservation } from "../storage/observations.js";
+import { createObservation, transitionObservation } from "../storage/observations.js";
 import { insertInterestSignal } from "../storage/interest.js";
 import { planReflection } from "./plan.js";
 import { RecentComparisons } from "./recent.js";
@@ -702,3 +703,77 @@ test("a shared title on two different tickets cannot take the single compact sug
   db.prepare("UPDATE observations SET user_action='disputed'").run();
   expect(plan()).toMatchObject({ compact: true, leads: [{ mode: "change", ids: [a, b] }] });
 });
+
+test("a withdrawn stale observation releases a corrected pair, while another current observation still counts", () => {
+  const original = doc("Meridian press clearance", 1, "room", "draft", "clearance");
+  const baseline = doc("Meridian press width", 3, "manual");
+  const both = [original, baseline];
+  const note = (id: string, citations: string[]) =>
+    createObservation(db, { id, createdByRun: "run", summary: "Press clearance", citations }, now);
+  note("early", both);
+  expect(plan().leads).toEqual([]);
+  expect(doc("Meridian press approved clearance", 1, "room", "current", "clearance")).toBe(
+    original,
+  );
+  expect(transitionObservation(db, "early", { state: "dropped", reason: "stale" }, now)).toBe(true);
+  expect(plan().leads).toMatchObject([{ ids: both }]);
+  note("later", [original]);
+  expect(plan().leads).toEqual([]);
+  // The owner can become stale before a morning recheck closes it.
+  db.prepare(
+    `INSERT INTO knowledge_nodes
+    (id,kind,owner_id,title,markdown,plain_text,revision,meaning_revision,meaning_hash,
+     validity,metadata_json,fields_json,created_at,updated_at)
+    VALUES ('later','observation','later','Press','','',1,1,'initial','stale','{}','{}',?,?)`,
+  ).run(now, now);
+  expect(plan().leads).toMatchObject([{ ids: both }]);
+});
+
+test.each(["live", "shipped"] as const)(
+  "a source edit releases %s coverage even when legacy observation links are context",
+  (state) => {
+    const original = doc("Marigold chute needs a narrow brace", 1, "floor", "v1", "brace");
+    const spec = doc("Marigold chute brace width", 3, "workshop");
+    const both = [original, spec];
+    const note = (id: string) => {
+      createObservation(
+        db,
+        {
+          id,
+          createdByRun: "review",
+          summary: "Chute clearance",
+          citations: both,
+          claims: [{ docId: original, quote: "a narrow brace", verification: "unverified" }],
+        },
+        now,
+      );
+      if (state === "shipped")
+        transitionObservation(
+          db,
+          id,
+          { state, shipped: { conversationId: "c", messageId: id } },
+          now,
+        );
+      advanceKnowledgeOwnerSync(db, 16, now, id);
+      expect(
+        db
+          .prepare("SELECT relation FROM knowledge_dependencies WHERE node_id=? AND target_id=?")
+          .get(id, original),
+      ).toMatchObject({ relation: "context" });
+    };
+    note("prior");
+    const edit = (title: string, version: string) =>
+      expect(doc(title, 1, "floor", version, "brace")).toBe(original);
+    edit("Marigold chute needs a narrow brace", "v1");
+    expect(plan().leads).toEqual([]);
+    edit("Marigold chute needs a wide brace", "v2");
+    expect(plan().leads).toMatchObject([{ ids: both }]);
+    // Returning to the original text does not reinstate old coverage.
+    edit("Marigold chute needs a narrow brace", "v1");
+    expect(plan().leads).toMatchObject([{ ids: both }]);
+    note("current");
+    expect(plan().leads).toEqual([]);
+    queueKnowledgeOwnerReview(db, "observation", "current", now);
+    expect(plan().leads).toMatchObject([{ ids: both }]);
+  },
+);

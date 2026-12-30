@@ -36,6 +36,12 @@ function opensWithTitle(title: string, content: string) {
   return content.length === title.length || /^[\s:.,;–—(\-]/u.test(content.slice(title.length));
 }
 
+function withoutTiming(text: string, timing: HighlightContext["timing"]) {
+  if (!timing?.length) return text;
+  const suffix = ',"Timing":' + JSON.stringify(timing) + "}";
+  return text.endsWith(suffix) ? text.slice(0, -suffix.length) + "}" : text;
+}
+
 function fillRow(
   highlights: string,
   candidate: HighlightCandidate,
@@ -61,12 +67,8 @@ function fillRow(
   if (text.length <= BRIEF_CHARACTERS) return text;
   // Shed optional context only if that lets us deliver the original.
   // An already opened row cannot match the unopened Earlier suffix.
-  let shorter = text;
-  if (timing?.length) {
-    const suffix = ',"Timing":' + JSON.stringify(timing) + "}";
-    if (shorter.endsWith(suffix)) shorter = shorter.slice(0, -suffix.length) + "}";
-    if (shorter.length <= BRIEF_CHARACTERS) return shorter;
-  }
+  let shorter = withoutTiming(text, timing);
+  if (shorter.length <= BRIEF_CHARACTERS) return shorter;
   if (!earlier) return;
   const suffix = ',"Earlier":' + JSON.stringify([earlier]) + "}";
   if (!shorter.endsWith(suffix)) return;
@@ -100,6 +102,60 @@ function placeGroup(reads: Opened[], view: HighlightContext) {
     text = added;
   }
   return { section: text, replaces: view.highlights };
+}
+
+// Keep the synthesized statement and its time bounds unchanged. The
+// originals have independent recording times and independent citations.
+// They are never inserted into Today or renumbered as appointments.
+function jointSection(highlights: string, view: HighlightContext, rows: OriginalRead[]) {
+  const { candidates } = view;
+  const line = candidates[0]?.line;
+  if (
+    !line ||
+    rows.length < 2 ||
+    rows.length !== candidates.length ||
+    line.length !== rows.length + 4 ||
+    !line[3]?.startsWith("wiki:") ||
+    !highlights.endsWith("}") ||
+    !highlights.includes(JSON.stringify(line))
+  )
+    return;
+  const refs = rows.map((row) => "source:" + row.documentId);
+  if (
+    new Set(refs).size !== refs.length ||
+    candidates.some(
+      (c, i) =>
+        !c.joint ||
+        c.scheduled ||
+        c.documentId !== rows[i]!.documentId ||
+        JSON.stringify(c.line) !== JSON.stringify(line) ||
+        line[4 + i] !== refs[i],
+    )
+  )
+    return;
+  const append = (list: string[][]) => {
+    const suffix = ',"Originals":' + JSON.stringify(list) + "}";
+    const base =
+      highlights.length - 1 + suffix.length > BRIEF_CHARACTERS
+        ? withoutTiming(highlights, view.timing)
+        : highlights;
+    return base.length - 1 + suffix.length <= BRIEF_CHARACTERS
+      ? base.slice(0, -1) + suffix
+      : undefined;
+  };
+  const row = (ref: string, stamp: string, body: string) => [stamp, "recorded", body, ref, "OPEN"];
+  // Reject even before fetching when the smallest possible set won't fit.
+  if (!append(refs.map((ref) => row(ref, "0".repeat(24), "0")))) return;
+  return (reads: Opened[]) => {
+    if (reads.length !== refs.length) return;
+    const originals = [];
+    for (const [i, { passage }] of reads.entries()) {
+      if (passage.content.length > 180 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(passage.content))
+        return;
+      originals.push(row(refs[i]!, new Date(passage.created).toISOString(), passage.content));
+    }
+    return append(originals);
+  };
 }
 
 async function readOriginal(
@@ -152,21 +208,24 @@ export async function openOriginals(
   if (view && !highlights) return;
   // Check the group once on the common path. Only independent highlights
   // can fall back to individual checks, including before reading any body.
+  const joint = view?.candidates.some((c) => c.joint);
+  const group = joint && view && highlights ? jointSection(highlights, view, rows) : undefined;
+  if (joint && !group) return;
   const admitted = current(rows);
-  if (!admitted && !view) return;
+  if (!admitted && (!view || joint)) return;
   const results = await Promise.allSettled(
     rows.map((row) => (admitted || current([row]) ? readOriginal(documents, row) : undefined)),
   );
   if (signal.aborted) return;
   const unchanged = current(rows);
-  if (!unchanged && !view) return;
+  if (!unchanged && (!view || joint)) return;
   const reads: Opened[] = [];
   for (const [index, item] of results.entries()) {
     if (item.status === "rejected" || !item.value) {
-      if (view) continue;
+      if (view && !joint) continue;
       return;
     }
-    if (view) {
+    if (view && !joint) {
       const { row, passage } = item.value;
       if (!unchanged && !current([row])) continue;
       if (reads.some((r) => r.row.documentId === row.documentId)) continue;
@@ -206,6 +265,10 @@ export async function openOriginals(
     reads.push(item.value);
   }
   if (!reads.length) return;
+  if (group) {
+    highlights = group(reads);
+    if (!highlights) return;
+  }
   const selected = reads.map(({ row }) => row);
   const passages = reads.map(({ passage }) => passage);
   const section = highlights ?? heading + JSON.stringify(passages);

@@ -1153,3 +1153,44 @@ it("retains a warning when there is room for the title but no space for the othe
   expect(result.proposals).toEqual([]);
   expect(result.briefs.today[0]?.refs).toHaveLength(1);
 });
+
+describe("joint update witnesses", () => {
+  const joined = (text: string) =>
+    event({
+      kind: "update",
+      status: "recorded",
+      text,
+      joint: true,
+      subject: "ribbon",
+      refs: ["wiki:weaving", "source:guide", "source:invite"],
+    });
+  it.each([
+    ["Avec qui dans la cour ?", "Avec le club dans la salle de répétition."],
+    ["Is the October meeting confirmed?", "The October meeting moved to the northern studio."],
+    ["Where is ribbon class ER88?", "The ribbon class ER89 starts at nine."],
+  ])("does not count a date or weak wording as a second identifying clue in %s", (query, text) => {
+    const v = renderOrientationBriefs([joined(text)], { ...view(query), proposeExcerpts: true });
+    expect(v.briefs.today).toHaveLength(1);
+    expect(v.proposals).toHaveLength(0);
+  });
+  it("keeps the related qualification and drops an unrelated update from the directory's list of visible rows", () => {
+    const unrelated = event({
+      kind: "update",
+      text: "A new grille is available.",
+      refs: ["wiki:frames", "source:stock"],
+    });
+    const qualifier = event({
+      kind: "update",
+      text: "Only for weekdays.",
+      refs: ["wiki:weaving", "source:hours"],
+    });
+    const v = renderOrientationBriefs(
+      [joined("The ribbon class starts at nine."), unrelated, qualifier],
+      { ...view("When is the ribbon class?"), proposeExcerpts: true },
+    );
+    expect(v.proposals.map((p) => p.documentId)).toEqual(["guide", "invite"]);
+    expect(v.text).toContain(qualifier.text);
+    expect(v.text).not.toContain(unrelated.text);
+    expect(v.briefs.today.map((item) => item.text)).toHaveLength(2);
+  });
+});

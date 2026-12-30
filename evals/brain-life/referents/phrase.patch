@@ -1,0 +1,197 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-briefs.test.ts b/packages/gateway/src/brain/knowledge/orientation-briefs.test.ts
+index 5f8ea0460..e47ef7ff0 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-briefs.test.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-briefs.test.ts
+@@ -1087,3 +1087,69 @@ it("retains a warning when there is room for the title but no space for the othe
+   expect(result.proposals).toEqual([]);
+   expect(result.briefs.today[0]?.refs).toHaveLength(1);
+ });
++
++describe("a name connecting two pages", () => {
++  const query = "What backing does the glass mosaic circle need?";
++  const prior = (text: string): OrientationCandidate => ({
++    kind: "fact",
++    at: now - 28 * 86400000,
++    priority: 70,
++    text,
++    refs: ["wiki:studio", "source:directory"],
++  });
++  const current = (text: string): OrientationCandidate => ({
++    kind: "update",
++    at: now - 60000,
++    priority: 70,
++    text,
++    refs: ["wiki:news", "source:news"],
++  });
++  const request = { ...view(query), proposeExcerpts: true };
++  const get = (items: OrientationCandidate[], q = query) =>
++    renderOrientationBriefs(items, { ...request, query: q });
++  const guide = prior("The glass mosaic circle meets under Indigo Tile.");
++  const item = current("Indigo Tile chose a cork backing.");
++  it.each(["Indigo Tile", "MX398", "MX-398"])(
++    "can use %s for a read, keeping the page dates separate",
++    (label) => {
++      const first = prior(guide.text.replace("Indigo Tile", label));
++      const second = current(item.text.replace("Indigo Tile", label));
++      const v = get([first, second]);
++      expect(v.briefs.today.map((x) => x.text)).toEqual([second.text]);
++      expect(v.earlier).toContain(first.text);
++      expect(v.proposals).toMatchObject([
++        { documentId: "news" },
++        { documentId: "directory", companionId: "news" },
++      ]);
++      expect(v.text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
++      expect(renderOrientationBriefs([first, second], view(query)).text).not.toContain(first.text);
++    },
++  );
++  it("leaves a repeated name and a shared supplier out of the extra opening", () => {
++    const other = {
++      ...item,
++      refs: ["wiki:other", "source:second"],
++      text: "Indigo Tile has another show.",
++    };
++    for (const input of [
++      [guide, item, other],
++      [prior("The glass mosaic circle buys from Indigo Tile."), item],
++      [
++        prior("The glass mosaic circle is not registered as MX398."),
++        current("MX398 needs linen backing."),
++      ],
++      [
++        prior("The glass mosaic circle uses MX398 and MX399."),
++        current("MX398 needs cork backing."),
++      ],
++      [guide, current("The carpenter for Indigo Tile needs linen backing.")],
++      [guide, current("Indigo Tile is hosting a small show.")],
++    ]) {
++      const v = get(input);
++      expect(v.earlier).toBeUndefined();
++      expect(v.proposals.every((p) => p.documentId !== "directory")).toBe(true);
++    }
++    expect(get([guide, item], query + " Compare both.").earlier).toBeUndefined();
++    expect(get([guide, item], query + " Ref CX944.").earlier).toBeUndefined();
++  });
++});
+diff --git a/packages/gateway/src/brain/knowledge/orientation-briefs.ts b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+index 1d28bb49c..c717114d4 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-briefs.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+@@ -7,6 +7,7 @@ import {
+   common,
+   comparesOptions,
+   earlierContext,
++  throughAnotherName,
+   namesBooking,
+   proposeOriginals,
+   words,
+@@ -456,6 +457,8 @@ export function renderOrientationBriefs(
+       query,
+       w.query.slice(0, 1024),
+     );
++    if (!background && w.proposeExcerpts && !blocked.size && !deferred.size)
++      background = throughAnotherName(rows, chosen, query, w.query.slice(0, 1024));
+     if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
+       background = { recent: background.recent };
+   }
+diff --git a/packages/gateway/src/brain/knowledge/orientation-openings.ts b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+index 1d2346653..1f605d233 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-openings.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+@@ -496,6 +496,97 @@ const comparing =
+ const parallel =
+   /(?<!\p{L})(which|what|who|where|when|how|quel(?:le)?s?|qui|quoi|où|quand|qué|cuál|quién|cuándo|quale|quali|dove|che|quem|onde|welche[rsmn]?|wer|wann|wie|wat|welk|waar)(?!\p{L}).{3,192}?\s(?:and|und|et|en|y|e)\s+\1(?!\p{L})/iu;
+
++// A precise identifier or a name at the end of a naming statement can supply
++// the subject of a new update. The question must independently point
++// to both endpoints. This can only affect which originals to read.
++function givenName(row: Row) {
++  const text = row.entry.text.normalize("NFKC");
++  if (
++    /(?<![\p{L}\p{N}])(?:not|never|no|former(?:ly)?|without|pas|non|nicht|geen|nunca|não|sin|kein|different|instead)(?![\p{L}\p{N}])/iu.test(
++      text,
++    )
++  )
++    return;
++  const ids = codes(row.surface);
++  if (ids.size > 1) return;
++  if (ids.size === 1) {
++    const key = [...ids][0]!;
++    if (isRoutingReference(key) && /\p{L}/u.test(key)) return { word: key, code: true };
++    return;
++  }
++  const hit = text.match(
++    /(?:^|[\s:=(“"«])(\p{Lu}[\p{L}\p{M}]{2,} (?:[\p{Ll}]{1,3} )?\p{Lu}[\p{L}\p{M}]{2,})[”"»).!]*$/u,
++  );
++  if (!hit || !hit.index) return;
++  const value = hit[1]!.toLowerCase();
++  const prefix = text.slice(0, hit.index).toLowerCase();
++  // A venue, supplier or byline may belong to many subjects. Use
++  // a naming cue only when it introduces this particular label.
++  const assigned =
++    /(?:^|\s)(?:under|called|as|name|named|label|aka|sous|nom|appelle|comme|come|chiama|nome|als|heißt|unter|naam|como|nombre|nazwa)(?: [\p{L}]{1,4})?$/u;
++  if (!assigned.test(prefix) && !/[=:“"«]/u.test(text.slice(hit.index - 1, hit.index + 1))) return;
++  if (names(text).size > 1) return;
++  return { word: value, code: false };
++}
++
++export function throughAnotherName(
++  rows: Row[],
++  chosen: Row[],
++  query: Set<string>,
++  question: string,
++) {
++  if (query.size < 3 || comparesOptions(question) || codes(query).size) return;
++  const candidates = rows.filter(
++    (r) =>
++      r.entry.kind === "fact" &&
++      source(r) &&
++      [...query].filter((t) => r.surface.has(t) && !weak.has(t) && !relative.test(t)).length >= 2 &&
++      !pastOccurrence(r, query),
++  );
++  let match: { recent: Row; prior: Row } | undefined;
++  for (const prior of candidates) {
++    const relevant = [...query].filter((t) => prior.surface.has(t));
++    if (candidates.some((other) => other !== prior && relevant.every((t) => other.surface.has(t))))
++      continue;
++    const cue = givenName(prior);
++    if (!cue) continue;
++    const { word: name, code } = cue;
++    if (name.split(" ").some((t) => query.has(rankingWord(t)))) continue;
++    const linked = rows.filter(
++      (row) =>
++        row !== prior &&
++        (code
++          ? row.surface.has(name)
++          : row.entry.text.normalize("NFKC").toLowerCase().includes(name)),
++    );
++    if (linked.length !== 1) continue;
++    const recent = linked[0]!;
++    if (
++      !chosen.includes(recent) ||
++      recent.entry.kind !== "update" ||
++      !source(recent) ||
++      source(recent) === source(prior) ||
++      recent.entry.refs.some((ref) => prior.entry.refs.includes(ref))
++    )
++      continue;
++    const str = recent.entry.text.normalize("NFKC").toLowerCase();
++    if (!code && (!str.startsWith(name) || !/^[:\s,–—-]/u.test(str.slice(name.length)))) continue;
++    if (code && codes(recent.surface).size !== 1) continue;
++    if (
++      ![...query].some(
++        (t) =>
++          recent.surface.has(t) &&
++          !relative.test(t) &&
++          (!prior.surface.has(t) || (code && relevant.length >= 3)),
++      )
++    )
++      continue;
++    if (match) return;
++    match = { recent, prior };
++  }
++  return match;
++}
++
+ export function comparesOptions(question: string) {
+   return comparing.test(question) || parallel.test(question);
+ }

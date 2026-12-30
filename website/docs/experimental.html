@@ -1549,7 +1549,9 @@
           title stayed the same. When both titles contain recognizable reference numbers, the
           planner suggests comparing them only if they share one. After a successful check of both
           originals, the running gateway can skip suggesting that pair for two days. A new version
-          can bring it back sooner. You can still search for either record.
+          can bring it back sooner. If a correction makes an earlier observation stale, its
+          citations no longer keep the records out of consideration. You can still search for either
+          record.
         </p>
         <p>
           With interest learning enabled and Omnesis chat in scope, a search that returned nothing
@@ -2275,20 +2277,23 @@
           In ordinary text chat, the Brain can include the full text of up to three short originals
           inside the highlights when they match your question. A short calendar entry can include
           its location and any caveat on the last line. When two bookings share a title and time,
-          the agent can see both entries before deciding which one you mean. It can quote opened
-          records without searching first. Other links still need to be opened. New citation cards
-          in these conversations omit the automatic text preview, linked tasks and annotations. If
-          the original changes or becomes unavailable while another tool is running, the agent can
-          withhold the result and look again. When you ask about the same thing again, the Brain can
-          reopen up to three short documents you saw cited earlier that day. It checks for changes
-          before including their text in the model request. When the same records also fit in the
-          highlights, the Brain can show their text there once. The gateway keeps these links in
-          memory for up to six hours. This works in ordinary text conversations with HTTP chat,
-          Responses and Anthropic models. Deleting a conversation or changing Lab permissions clears
-          the links. A clarification request creates no shortcut. Changing which group or place you
-          ask about can bring up a different current record. A different weekday or a change to a
-          recognized name can trigger a fresh lookup. So can a replacement linked later or a
-          competing answer from another conversation.
+          the agent can see both entries before deciding which one you mean. When a verified wiki
+          statement depends on two or three records and clearly matches the question, the Brain can
+          open them together. Each keeps its own recording time. If one is unavailable or the group
+          would make the highlights too long, the statement can still point to its sources. The
+          agent can quote opened records without searching first. Other links still need to be
+          opened. New citation cards in these conversations omit the automatic text preview, linked
+          tasks and annotations. If the original changes or becomes unavailable while another tool
+          is running, the agent can withhold the result and look again. When you ask about the same
+          thing again, the Brain can reopen up to three short documents you saw cited earlier that
+          day. It checks for changes before including their text in the model request. When the same
+          records also fit in the highlights, the Brain can show their text there once. The gateway
+          keeps these links in memory for up to six hours. This works in ordinary text conversations
+          with HTTP chat, Responses and Anthropic models. Deleting a conversation or changing Lab
+          permissions clears the links. A clarification request creates no shortcut. Changing which
+          group or place you ask about can bring up a different current record. A different weekday
+          or a change to a recognized name can trigger a fresh lookup. So can a replacement linked
+          later or a competing answer from another conversation.
         </p>
         <p>
           The answering agent can retrieve maintained pages through its document tools. Page reads

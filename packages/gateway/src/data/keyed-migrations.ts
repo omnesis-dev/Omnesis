@@ -588,6 +588,18 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       );
     },
   },
+  {
+    key: "2026-12-30-observation-source-generation",
+    description: "Remember which generation of each original an observation covered",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (
+        tableExists(db, "observation_citations") &&
+        !hasColumn(db, "observation_citations", "source_generation")
+      )
+        db.exec("ALTER TABLE observation_citations ADD COLUMN source_generation INTEGER");
+    },
+  },
 ];
 
 /**

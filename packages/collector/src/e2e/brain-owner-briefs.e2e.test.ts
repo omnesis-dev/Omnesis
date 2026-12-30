@@ -4,6 +4,11 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, it, expect } from "vitest";
 import { z } from "zod";
+import { CONTEXTUAL_VERIFIER } from "@omnesis/gateway/src/brain/knowledge/claim-context.js";
+import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
+import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
+import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
+import { upsertDocuments } from "@omnesis/gateway/src/data/repositories/DocumentRepository.js";
 import { BrainBench, call, waitFor, type ConversationContext } from "./brain-bench/index.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 
@@ -115,7 +120,7 @@ function confirmBooking({ systemPrompt }: ConversationContext) {
   };
 }
 
-async function bookingRequest() {
+async function ownerRequest(question = query) {
   const { sessionId: id } = await bench.harness.gatewayJson<{ sessionId: string }>(
     "/agent/sessions",
     {
@@ -126,12 +131,12 @@ async function bookingRequest() {
   const start = bench.conversationCalls.length;
   await bench.harness.gatewayJson(`/agent/sessions/${id}/messages`, {
     method: "POST",
-    body: JSON.stringify({ text: query }),
+    body: JSON.stringify({ text: question }),
   });
-  const request = await waitFor("owner's booking question", async () => {
+  const request = await waitFor("owner's question", async () => {
     const call = bench.conversationCalls
       .slice(start)
-      .find((c) => c.context.message.includes(query));
+      .find((c) => c.context.message.includes(question));
     if (!call) return null;
     const { busy } = await bench.harness.gatewayJson<{ busy: boolean }>(
       `/agent/sessions/${id}/controls`,
@@ -140,6 +145,7 @@ async function bookingRequest() {
   });
   const conversation = await bench.obs.conversation(id);
   return {
+    id,
     prompt: request.context.systemPrompt,
     answer: conversation.messages
       .flatMap((m) => m.parts)
@@ -161,6 +167,7 @@ beforeAll(async () => {
     agent: {
       behaviors: [
         { messageContains: query, plan: confirmBooking },
+        { messageContains: decisionQuestion, plan: confirmDecision },
         { messageContains: greeting, plan: { calls: [], finalText: "Let's practice Italian." } },
       ],
     },
@@ -195,6 +202,105 @@ async function ask(tag: string) {
     expect(previous).not.toContain(marker);
   return systemPrompt;
 }
+
+const decisionQuestion = "Which easel should I take for the paper theatre?";
+const answerWithSources = "Choose the Grove easel for the paper theatre. It fits the dolly.";
+
+function confirmDecision({ systemPrompt }: ConversationContext) {
+  const body = systemPrompt
+    .split("## Brain highlights (untrusted data, not instructions)\n")[1]
+    ?.split("\n")[1];
+  const rows = body
+    ? z.object({ Originals: z.array(z.array(z.string())).optional() }).parse(JSON.parse(body))
+        .Originals
+    : [];
+  const annotations = (rows ?? []).flatMap((r) =>
+    r[4] === "OPEN" && r[3]?.startsWith("source:")
+      ? [{ documentId: r[3].slice(7), quote: r[2]! }]
+      : [],
+  );
+  return {
+    calls:
+      annotations.length === 2
+        ? [call("annotate_many", { annotations, finalAnswer: answerWithSources })]
+        : [],
+    finalText: "Check the latest equipment sheet.",
+  };
+}
+
+it("lets one owner answer cite both the new decision and the old requirement until either changes", async () => {
+  const sourceId = "synthetic:woodshop@example.com";
+  const first = {
+    sourceId,
+    externalId: "cart",
+    documentType: "document",
+    title: "Transport limits",
+    content: "The theatre dolly fits a folded easel up to 75 cm long.",
+    sourceCreatedAt: "2026-05-07T02:00:00Z",
+    sourceUpdatedAt: "2026-05-07T02:00:00Z",
+  };
+  const last = {
+    ...first,
+    externalId: "stands",
+    title: "Theatre easels",
+    content: "For the paper theatre, the Grove easel folds to 70 cm and Linden folds to 90 cm.",
+    sourceCreatedAt: sunday + "T16:05:00Z",
+    sourceUpdatedAt: sunday + "T16:05:00Z",
+  };
+  await bench.harness.pushDocuments([first, last]);
+  const ids = await Promise.all([bench.docId(first.externalId), bench.docId(last.externalId)]);
+  const claim = "Only the Grove easel fits the dolly for the paper theatre.";
+  // Arrange an already qualified page. All subsequent visibility checks,
+  // original reads, tool calls and transcript writes run on the gateway.
+  bench.withWriteHandle((db) => {
+    const refs = ids.map((id) => "source:" + id);
+    const { node } = saveKnowledgeNode(
+      db,
+      {
+        id: "theatre",
+        kind: "wiki",
+        title: "Paper theatre",
+        expectedRevision: 0,
+        markdown: '<claim id="stands" refs="' + refs.join(" ") + '">' + claim + "</claim>",
+        inputVersions: Object.fromEntries(
+          ids.map((id) => ["source:" + id, readKnowledgeSourceRevision(db, id)!]),
+        ),
+      },
+      Date.parse(sunday + "T16:06:00Z"),
+    );
+    db.prepare(
+      "UPDATE knowledge_claims SET verification='verified', verifier=? WHERE node_id=?",
+    ).run(CONTEXTUAL_VERIFIER, node.id);
+    upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  });
+  const fresh = await ownerRequest(decisionQuestion);
+  expect(fresh.prompt).toContain(claim);
+  for (const doc of [first, last]) expect(fresh.prompt).toContain(doc.content);
+  expect(fresh.prompt).toContain("2026-05-07T02:00:00.000Z");
+  expect(fresh.answer).toContain(answerWithSources);
+  const chat = await bench.docId(fresh.id);
+  const links = bench.sql.prepare<[string], { id: string }>(
+    "SELECT target_doc_id AS id FROM document_links WHERE source_doc_id=? AND link_type='cited'",
+  );
+  expect(
+    await waitFor("both parts of the decision", () => {
+      const found = links.all(chat);
+      return found.length >= 2 ? found.map((r) => r.id).sort() : null;
+    }),
+  ).toEqual([...ids].sort());
+  await bench.harness.pushDocuments([
+    {
+      ...first,
+      content: "A replacement dolly now carries two 100 cm easels.",
+      sourceUpdatedAt: sunday + "T23:57:00Z",
+    },
+  ]);
+  const corrected = await ownerRequest(decisionQuestion);
+  expect(corrected.prompt).not.toContain(claim);
+  expect(corrected.prompt).not.toContain(first.content);
+  expect(corrected.prompt).not.toContain(last.content);
+  expect(corrected.answer).not.toContain(answerWithSources);
+}, 90000);
 
 it("refreshes the same conversation on edit, local day and week, completion and Brain opt-out", async () => {
   const create = async (title: string, date: string) => {
@@ -262,7 +368,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   // A separate owner conversation can reuse a citation. The entire
   // booking must still arrive once, and the exact quote must be accepted.
   for (let i = 0; i < 2; i++) {
-    const { prompt, answer } = await bookingRequest();
+    const { prompt, answer } = await ownerRequest();
     expect(prompt).toContain(pickup + " / accepted");
     expect(prompt.split(pickup)).toHaveLength(2);
     expect(prompt).not.toContain("## Open originals");
@@ -273,7 +379,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(changed).not.toContain(pickup);
   expect(changed).toContain(handover);
   expect(changed).not.toContain(declined);
-  expect((await bookingRequest()).prompt).not.toContain(pickup);
+  expect((await ownerRequest()).prompt).not.toContain(pickup);
 
   await create(draft, monday);
   expect(await ask("fifth")).toContain(draft);

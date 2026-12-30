@@ -116,10 +116,15 @@ function rowToObservation(db: Db, r: ObservationDbRow): ObservationRow {
 
 function replaceCitations(db: Db, id: string, citations: readonly string[]): void {
   db.prepare<[string]>("DELETE FROM observation_citations WHERE observation_id = ?").run(id);
-  const insert = db.prepare<[string, number, string]>(
-    "INSERT INTO observation_citations (observation_id, position, doc_id) VALUES (?, ?, ?)",
+  // The citation belongs to the generation at creation, even if a later
+  // owner projection is built from a corrected copy of the document.
+  const insert = db.prepare<{ id: string; position: number; docId: string }>(
+    `INSERT INTO observation_citations (observation_id,position,doc_id,source_generation)
+     VALUES (@id,@position,@docId,COALESCE((
+       SELECT generation FROM knowledge_source_revisions WHERE document_id=@docId
+     ),0))`,
   );
-  [...new Set(citations)].forEach((docId, i) => insert.run(id, i, docId));
+  [...new Set(citations)].forEach((docId, position) => insert.run({ id, position, docId }));
 }
 
 function replaceRelatedLoops(db: Db, id: string, loopIds: readonly string[]): void {
@@ -184,6 +189,39 @@ export function getObservation(db: Db, id: string): ObservationRow | null {
     .prepare<[string], ObservationDbRow>("SELECT * FROM observations WHERE id = ?")
     .get(id);
   return row ? rowToObservation(db, row) : null;
+}
+
+/** Invalidated evidence no longer counts as covering a subject, even
+ * before its next morning check. Only apply this to bounded samples. */
+export function staleObservationSql(alias: "s" | "observations") {
+  // Legacy links have no generation. Only treat them as out of date if
+  // a known correction arrived after the note. Each seek starts at one
+  // observation, never at a shared source or the whole change queue.
+  return `(${alias}.close_reason='stale' OR EXISTS(
+    SELECT 1 FROM knowledge_nodes n
+    WHERE n.kind='observation' AND n.owner_id=${alias}.id AND n.validity='stale'
+  ) OR EXISTS(
+    SELECT 1 FROM knowledge_owner_changes c
+    WHERE c.kind='observation' AND c.owner_id=${alias}.id AND c.operation='review'
+  ) OR EXISTS(
+    SELECT 1 FROM observation_citations e
+    JOIN knowledge_source_revisions r ON r.document_id=e.doc_id
+    WHERE e.observation_id=${alias}.id AND (
+      r.deleted=1 OR r.generation<>e.source_generation OR
+      (e.source_generation IS NULL AND r.generation>0 AND r.updated_at>${alias}.created_at)
+    )
+  ))`;
+}
+
+export function staleObservationIds(db: Db, rows: readonly ObservationRow[]) {
+  if (!rows.length) return new Set<string>();
+  const stale = db
+    .prepare<[string], { id: string }>(
+      `SELECT id FROM observations WHERE id IN (SELECT value FROM json_each(?))
+     AND ${staleObservationSql("observations")}`,
+    )
+    .all(JSON.stringify(rows.map((r) => r.id)));
+  return new Set(stale.map((r) => r.id));
 }
 
 export interface ListObservationsOptions {

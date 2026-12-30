@@ -1,0 +1,159 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-briefs.ts b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+index 1d28bb49c..8f054f188 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-briefs.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+@@ -9,6 +9,7 @@ import {
+   earlierContext,
+   namesBooking,
+   proposeOriginals,
++  requestedRecord,
+   words,
+ } from "./orientation-openings.js";
+ import { bookingKey, compact } from "./orientation-booking.js";
+@@ -256,6 +257,7 @@ export function renderOrientationBriefs(
+     }
+   const chosen: typeof ranked = [];
+   let background: ReturnType<typeof earlierContext>;
++  let earlier: string[] | undefined;
+   const framing = BRIEF_HEADER;
+   const render = (relations?: string[]) =>
+     framing +
+@@ -264,7 +266,7 @@ export function renderOrientationBriefs(
+       date: localDay(w.now, w.timeZone),
+       Today: chosen.filter((x) => x.today).map((x) => x.line),
+       "This week": chosen.filter((x) => !x.today).map((x) => x.line),
+-      ...(background?.prior ? { Earlier: [background.prior.line] } : {}),
++      ...(earlier ? { Earlier: [earlier] } : {}),
+       ...(relations ? { Timing: relations } : {}),
+     });
+   const remaining = new Set(ranked);
+@@ -456,14 +458,16 @@ export function renderOrientationBriefs(
+       query,
+       w.query.slice(0, 1024),
+     );
+-    if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
++    earlier = background?.prior?.line;
++    if (background?.prior && render().length > BRIEF_CHARACTERS - 24) {
+       background = { recent: background.recent };
++      earlier = undefined;
++    }
+   }
+   const briefs = {
+     today: chosen.filter((x) => x.today).map((x) => x.entry),
+     week: chosen.filter((x) => !x.today).map((x) => x.entry),
+   };
+-  if (!chosen.length) return { briefs, text: "", proposals: [] };
+   // Leave unavailable records as visible links. They must not spend
+   // any of the three reads before eligible originals get ranked.
+   const selected = w.proposeExcerpts
+@@ -484,13 +488,34 @@ export function renderOrientationBriefs(
+       ? [{ ...p, alternativeId: id }]
+       : [];
+   });
+-  // The optional calculation must never displace even one original.
+-  const earlier = background?.prior?.line;
++  let prior = background?.prior;
++  if (
++    w.proposeExcerpts &&
++    !prior &&
++    !proposals.length &&
++    !ambiguousBooking &&
++    chosen.length < 2 * SLOTS &&
++    w.query.length <= 1024
++  ) {
++    const row = requestedRecord(rows, query, w.query);
++    if (row && independent(row)) {
++      earlier = row.line;
++      if (render().length <= BRIEF_CHARACTERS - 24) {
++        prior = row;
++        proposals.push({
++          line: row.line,
++          documentId: row.entry.refs.find((r) => r.startsWith("source:"))!.slice(7),
++          scheduled: false,
++        });
++      } else earlier = undefined;
++    }
++  }
++  if (!chosen.length && !earlier) return { briefs, text: "", proposals: [] };
+   // Only selected claims contribute a deadline. Several claims can cite
+   // the same source or use identifiers that are prefixes of one another.
+   const expiry = Math.min(
+     ...chosen.map((row) => row.entry.validUntil ?? Infinity),
+-    background?.prior?.entry.validUntil ?? Infinity,
++    prior?.entry.validUntil ?? Infinity,
+   );
+   const validity = {
+     ...(Number.isFinite(expiry) ? { validUntil: expiry } : {}),
+diff --git a/packages/gateway/src/brain/knowledge/orientation-openings.ts b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+index 1d2346653..5240c5051 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-openings.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+@@ -480,6 +480,68 @@ const weak = new Set(
+   ),
+ );
+
++/** An older original can answer a request about a particular record in
++ * its own right. Check the identifier and the description independently.
++ * A match is a reason to read, never proof of present applicability. */
++export function requestedRecord(rows: Row[], query: Set<string>, question: string) {
++  const [key, extra] = [...codes(query)];
++  if (
++    !key ||
++    extra ||
++    !isRoutingReference(key) ||
++    /^(?:\p{L}+(?:19|20)\d{2})$/u.test(key) ||
++    comparesOptions(question) ||
++    /(?<!\p{L})(?:now|current|currently|latest|still|today)(?!\p{L})/iu.test(question)
++  )
++    return;
++  const matching = rows.filter((r) => r.surface.has(key));
++  const row = matching[0];
++  if (matching.length !== 1 || !row || row.entry.kind !== "fact" || !source(row)) return;
++  // The reference identifies the record. Its own words must independently
++  // cover the description, including short distinguishing modifiers.
++  // A question word or reporting verb need not appear in the original.
++  const promptWord =
++    /^(?:welche[rsmn]?|quel(?:le)?s?|qui|quoi|quand|qué|cuál|cuándo|quale|quali|dove|che|quem|onde|welke|wie|wat|waar|say|said|listed|specified|state|stated|recorded|show|printed)$/u;
++  const description = new Set(
++    [...query, ...shortTerms(question)].filter(
++      (t) => t !== key && !weak.has(t) && !promptWord.test(t) && /\p{L}/u.test(t),
++    ),
++  );
++  const literal = new Set([...row.surface, ...shortTerms(row.entry.text)]);
++  if (
++    description.size < 2 ||
++    common(description, literal) !== description.size ||
++    [...description].some((t) => relative.test(t))
++  )
++    return;
++  if (
++    rows.some(
++      (r) =>
++        r !== row &&
++        !codes(r.surface).size &&
++        common(description, new Set([...r.surface, ...shortTerms(r.entry.text)])) ===
++          description.size,
++    )
++  )
++    return;
++  if (
++    /(?<!\p{L})(?:where|où|dónde|dove|wo|onde|waar)(?!\p{L})/iu.test(question) &&
++    ![...literal].some(
++      (t) =>
++        t !== key &&
++        !description.has(t) &&
++        !weak.has(t) &&
++        /\p{L}/u.test(t) &&
++        !calendarLabels(t).length,
++    )
++  )
++    return;
++  if (namesDisagree(names(question), names(row.entry.text))) return;
++  const constraints = qualifiers(question);
++  if (common(constraints, qualifiers(row.entry.text)) !== constraints.size) return;
++  return row;
++}
++
+ // A broad request about today's schedule should not cause more reads
+ // just because several similarly labelled calendars are connected.
+ export function namesBooking(query: Set<string>, title: Set<string>, withDay = false) {

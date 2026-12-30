@@ -1857,3 +1857,99 @@ it.each(["full", "partial", "changed", "alternative", "independent", "short"] as
     expect(f.citations.snapshot(next)).toHaveLength(2);
   },
 );
+
+it.each([
+  "ok",
+  "third",
+  "too long",
+  "changed",
+  "missing",
+  "altered",
+  "partial",
+  "excluded",
+  "wide",
+  "optional timing",
+  "attributed",
+  "erased",
+] as const)(
+  "delivers the whole proof of a current joint claim or no part of it (%s)",
+  async (kind) => {
+    const f = highlights();
+    const earlier = "2026-02-03T13:15:00.000Z";
+    const text =
+      "The upper kiln is reserved for glazes below cone five." +
+      (kind === "too long" ? ".".repeat(181) : "");
+    const id = insert("restriction", text, "fixture:lessons");
+    db.prepare("UPDATE documents SET source_created_at=? WHERE id=?").run(earlier, id);
+    const ids = [f.documentId, id];
+    if (kind === "third" || kind === "partial")
+      ids.push(insert("studio", "The basement kiln has an opening tomorrow.", "fixture:studio"));
+    const claim = "The upper kiln cannot be used for speckled clay.";
+    const line = [then, "recorded", claim, "wiki:craft", ...ids.map((i) => "source:" + i)];
+    const current = liveOriginals(db, ids);
+    f.view.candidates = ids.map((documentId) => {
+      const { source, revision } = current.get(documentId)!;
+      return {
+        documentId,
+        sourceId: source,
+        revision: revision!,
+        scheduled: false,
+        joint: true,
+        line,
+      };
+    });
+    if (kind === "optional timing") f.view.timing = ["T".repeat(280)];
+    f.view.highlights =
+      BRIEF_HEADER +
+      JSON.stringify({
+        Today: [line],
+        "This week": [],
+        ...(kind === "wide" ? { other: "x".repeat(854) } : {}),
+        ...(f.view.timing ? { other: "z".repeat(475), Timing: f.view.timing } : {}),
+      });
+    f.view.text = "Life overview" + f.view.highlights;
+    if (kind === "missing") db.prepare("DELETE FROM documents WHERE id=?").run(id);
+    if (kind === "changed") insert("restriction", "The upper kiln is closed.", "fixture:lessons");
+    if (kind === "altered") line[2] = "A new conclusion";
+    if (kind === "partial") f.view.candidates.pop();
+    if (kind === "excluded") f.access.excluded = ["fixture:lessons"];
+    if (kind === "attributed") {
+      const fetch = f.documents.fetch.bind(f.documents);
+      vi.spyOn(f.documents, "fetch").mockImplementation(async (key, options) => {
+        const r = await fetch(key, options);
+        if (!r || key !== id || typeof r.document !== "object" || !r.document) return r;
+        return { ...r, document: { ...r.document, sourceEvidenceAuthority: {} } };
+      });
+    }
+    const probe = kind === "wide" ? vi.spyOn(f.documents, "fetch") : undefined;
+    expect(f.view.highlights.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    const ctx = await f.prepare(question);
+    if (probe) expect(probe).not.toHaveBeenCalled();
+    const packet = ctx.sourcePassages?.();
+    expect(f.citations.snapshot(next)).toEqual([]);
+    if (kind === "optional timing") expect(packet!.section).not.toContain('"Timing"');
+    if (kind !== "ok" && kind !== "third" && kind !== "erased" && kind !== "optional timing") {
+      expect(packet).toBeUndefined();
+      return;
+    }
+    expect(packet!.replaces).toBe(f.view.highlights);
+    expect(packet!.section).toContain(JSON.stringify(line));
+    expect(packet!.section).toContain(
+      JSON.stringify([earlier, "recorded", text, "source:" + id, "OPEN"]),
+    );
+    expect(packet!.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    if (kind === "erased") f.access.erasure++;
+    packet!.confirm();
+    const accepted = kind !== "erased";
+    expect(
+      f.citations
+        .snapshot(next)
+        .map((r) => r.documentId)
+        .sort(),
+    ).toEqual(accepted ? [...ids].sort() : []);
+    const doc = (await f.documents.fetch(id))!;
+    expect(f.citations.resolve(next, doc, text)).toEqual(accepted ? { quote: text } : null);
+    expect(f.citations.resolve(next, doc, claim)).toBeNull();
+    expect(f.citations.resolve(next, doc)).toBeNull();
+  },
+);
