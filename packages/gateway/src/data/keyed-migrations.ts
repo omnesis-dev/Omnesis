@@ -578,6 +578,16 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     invalidatesSourceCursors: false,
     up: createRootChangeIndex,
   },
+  {
+    key: "2026-12-30-knowledge-pending-owner",
+    description: "Seek pending owner edits while checking a claim or task and its ancestors",
+    invalidatesSourceCursors: false,
+    up(db) {
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS knowledge_pending_owner ON knowledge_owner_changes(owner_id)",
+      );
+    },
+  },
 ];
 
 /**

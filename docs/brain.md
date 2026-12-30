@@ -1416,8 +1416,13 @@ against the live original. A busy schedule can still hide an appointment.
 Task entries require Tasks. An optional hint can check up to 4,096
 ancestry rows at a time. If the task batch exceeds this limit, the worker
 splits it to keep smaller independent tasks visible. It omits a task still
-too large on its own. Manual tasks can appear before their first knowledge
-mirror. Full reads keep their complete ancestry checks. Within this view,
+too large on its own. A manual task can appear before its first knowledge
+mirror. When the owner's task has no evidence links or other dependencies,
+an edit to that task can also appear directly from the current task row
+while its mirror catches up. A pending review, deletion or stale mirror
+still withholds it. Full reads keep their complete ancestry checks. An
+index on pending changes by owner ID serves each ancestor lookup.
+Within this view,
 the worker resolves a repeated civil date once and shares prepared queries
 for aliases and original records. It retains neither their results nor
 permissions across reads. The gateway rechecks the day, permissions and

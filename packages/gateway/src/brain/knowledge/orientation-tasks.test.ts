@@ -190,12 +190,54 @@ it("reserves each local day for deadlines and plans even if the padded weekend a
   ]);
 });
 
+it("shows the owner's edit while its independent task waits to be mirrored", () => {
+  createTask("hand");
+  createTask("suggested", { origin: "brain" });
+  updateOpenLoop(db, "suggested", { accepted: true }, now);
+  createTask("advised", { origin: "note" });
+  createTask("dependent");
+  createTask("review");
+  createTask("untracked");
+  db.exec(`
+    INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    SELECT id,'loop',title,'','',1,1,'h','current','{}','{}',1,1 FROM open_loops WHERE id!='untracked';
+    UPDATE knowledge_owner_changes SET operation='review' WHERE owner_id IN ('review','untracked');
+    INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash)
+    VALUES ('dependent','part','Part',0,4,'all','verified','f',1,'h');
+    INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    VALUES ('dependent','part','loop:hand','hand','node','supports','1')`);
+  const title = "Move the tracing stand";
+  updateOpenLoop(db, "hand", { title }, now + 1);
+  // A page or an agent reading the old mirror must still see it as stale.
+  expect(knowledgeNodeFence(db, "hand")).toEqual({ hidden: false, stale: true });
+  expect(read()).toMatchObject([{ text: title, refs: ["loop:hand"] }]);
+  db.exec("UPDATE knowledge_owner_changes SET operation='review' WHERE owner_id='hand'");
+  expect(read()).toEqual([]);
+  db.exec("UPDATE knowledge_owner_changes SET operation='update' WHERE owner_id='hand'");
+  db.exec("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('hand',1)");
+  expect(read()).toEqual([]);
+});
+
+it("looks up pending owner edits by ID when checking the ancestors of task highlights", () => {
+  const recorded = recordStatements(db);
+  try {
+    knowledgeNodeFence(db, "sample");
+  } finally {
+    recorded.stop();
+  }
+  const plans = [...recorded.statements]
+    .filter(([sql]) => sql.includes("FROM knowledge_owner_changes"))
+    .map(([sql, params]) => queryPlan(db, sql, params).join(" "));
+  expect(plans.join(" ")).toContain("knowledge_pending_owner");
+});
+
 it("omits a task with an overflowing graph, keeping independent and unmirrored tasks", () => {
   for (const id of ["assembly", "pack", "adjust", "preflight"]) createTask(id);
   db.exec(`
     INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
     SELECT id,'loop',title,'','',1,1,'h','current','{}','{}',1,1 FROM open_loops WHERE id!='preflight';
     DELETE FROM knowledge_owner_changes WHERE owner_id IN ('assembly','pack');
+    UPDATE knowledge_owner_changes SET operation='review' WHERE owner_id='adjust';
     -- 64 groups of 64 leaves. Only the assembly reaches them.
     WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<4160)
     INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)

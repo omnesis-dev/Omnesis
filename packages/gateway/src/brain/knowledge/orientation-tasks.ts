@@ -71,8 +71,10 @@ export function taskCandidates(
     if (index >= 0 && index < 7)
       for (const row of planned.all(from, to, distance ? 4 : 16)) ids.add(row.id);
   }
-  // Apply the task reader's privacy predicate. Never pull a full
-  // description or task history into a brief.
+  // The owner row is authoritative for a standalone task the user entered.
+  // Its mirror can lag an edit. Only a dependency-free task can skip the
+  // ancestor walk, never a review, erasure or non-current mirror. The old
+  // mirror stays stale for every other consumer until it catches up.
   const visible = db.prepare<
     [string],
     {
@@ -85,8 +87,14 @@ export function taskCandidates(
     }
   >(`
     SELECT o.id,title,importance,deadline_json deadline,scheduled_for scheduledFor,
-      EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id) tracked FROM open_loops o
+      EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id AND (
+        n.kind!='loop' OR o.origin IS NOT 'user' OR
+        EXISTS(SELECT 1 FROM open_loop_docs d WHERE d.loop_id=o.id) OR
+        EXISTS(SELECT 1 FROM knowledge_dependencies d WHERE d.node_id=o.id)
+      )) tracked FROM open_loops o
      WHERE o.id=? AND ${ownedOpenTask} AND ${knowledgeOwnerReadPredicate(db, "o.id")}
+       AND NOT EXISTS(SELECT 1 FROM knowledge_owner_changes c WHERE c.owner_id=o.id
+         AND (c.kind!='loop' OR c.operation!='update'))
        AND octet_length(title)<=720 AND length(title)<=180
        AND (deadline_json IS NULL OR (octet_length(deadline_json)<=2048 AND json_valid(deadline_json)))
        AND NOT EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id AND n.validity!='current')`);
