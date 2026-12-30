@@ -153,8 +153,8 @@
       "controls": ["library-brand-title", "library-sidebar"]
     },
     {
-      "reason": "Signing in to ChatGPT never replaces a model the owner chose, so there is no switch to confirm.",
-      "controls": ["chatgpt-confirm-switch"]
+      "reason": "Signing in to a plan never replaces a model the owner chose, so there is no switch to confirm.",
+      "controls": ["chatgpt-confirm-switch", "claude-code-confirm-switch"]
     },
     {
       "reason": "The recommended model is the first choice of its service, so no separate button picks it.",
