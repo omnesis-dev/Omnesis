@@ -342,6 +342,10 @@ final class DesktopSourceHealthMonitor {
     /// The connection the shown reports came from; a refresh on the same one keeps them on screen.
     private var reported: ObjectIdentifier?
     private var retryingInitialHealth = false
+    /// Reads are numbered as they start, so an answer that comes after a later read's is dropped.
+    private var started = 0
+    private var published = 0
+
     init(initialStatuses: [DesktopSourceHealth] = []) {
         statuses = Dictionary(initialStatuses.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
         loaded = !initialStatuses.isEmpty
@@ -381,17 +385,7 @@ final class DesktopSourceHealthMonitor {
         guard let api else { return }
         while !Task.isCancelled, generation == requestGeneration {
             do {
-                let rows = try await api.sourceHealth()
-                guard !Task.isCancelled, generation == requestGeneration else { return }
-                statuses = Dictionary(
-                    rows.map { ($0.sourceId, $0.following(statuses[$0.sourceId])) }, uniquingKeysWith: { _, latest in latest }
-                )
-                awaitingActivation = []
-                retryingInitialHealth = false
-                failure = nil
-                loaded = true
-                revision += 1
-                onUpdate?()
+                guard try await read(api, for: requestGeneration) else { return }
             } catch {
                 guard !Task.isCancelled, generation == requestGeneration else { return }
                 // A failed recheck must immediately invalidate retained success. Only an
@@ -405,5 +399,32 @@ final class DesktopSourceHealthMonitor {
             let delay = retryingInitialHealth ? min(.seconds(3), refreshInterval) : refreshInterval
             do { try await Task.sleep(for: delay) } catch { return }
         }
+    }
+
+    /// Reads the reports now rather than at the next interval, after an action that changes them. What
+    /// goes wrong is left to the observation, which reads again shortly.
+    func refresh(api: DesktopAPI) async {
+        guard reported == ObjectIdentifier(api) else { return }
+        _ = try? await read(api, for: generation)
+    }
+
+    /// Publishes the current reports. Returns false once this observation is over.
+    private func read(_ api: DesktopAPI, for requestGeneration: UUID) async throws -> Bool {
+        started += 1
+        let number = started
+        let rows = try await api.sourceHealth()
+        guard !Task.isCancelled, generation == requestGeneration else { return false }
+        guard number > published else { return true }
+        published = number
+        statuses = Dictionary(
+            rows.map { ($0.sourceId, $0.following(statuses[$0.sourceId])) }, uniquingKeysWith: { _, latest in latest }
+        )
+        awaitingActivation = []
+        retryingInitialHealth = false
+        failure = nil
+        loaded = true
+        revision += 1
+        onUpdate?()
+        return true
     }
 }

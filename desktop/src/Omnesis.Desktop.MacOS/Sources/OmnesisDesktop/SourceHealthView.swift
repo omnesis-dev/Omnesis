@@ -77,9 +77,14 @@ struct DesktopSourceHealthView: View {
         return status.title
     }
 
+    /// The notes by name, so one that matters is seen without opening their page.
     private var notesSummary: String {
-        let count = reports.reduce(0) { $0 + $1.collectionNotes.count }
-        return count == 1 ? reports.lazy.flatMap(\.collectionNotes).first?.title ?? "1 note" : "\(count) notes"
+        var titles: [String] = []
+        for title in reports.flatMap(\.collectionNotes).map(\.title) where !titles.contains(title) {
+            titles.append(title)
+        }
+        let more = titles.count > 2 ? ["\(titles.count - 2) more"] : []
+        return (titles.prefix(2) + more).joined(separator: " · ")
     }
 
     private func member(_ report: DesktopSourceHealth) -> some View {

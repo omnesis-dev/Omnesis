@@ -134,6 +134,26 @@ final class DesktopSourceCurrencyTests: XCTestCase {
         }
     }
 
+    func testADeviceDoesNotRepeatTheWholeOrItsOwnQuestion() throws {
+        let read = #""currency":{"standard":"read","checkedThrough":"\#(checked)"}"#
+        let aside = #""currency":{"standard":"vouched","vouchedThrough":"\#(vouched)","setAside":true}"#
+        let question = #""notices":[{"kind":"set-aside","severity":"info","title":"T","actions":["keep-waiting"]}]"#
+        let shared = try health("""
+        {"sourceId":"s","state":"synced",\(read),"members":[
+          {"sourceId":"s","deviceId":"one","state":"synced",\(read)},
+          {"sourceId":"s","deviceId":"two","state":"idle",\(aside),\(question)},
+          {"sourceId":"s","deviceId":"three","state":"idle",\(aside)}
+        ]}
+        """)
+        let parts = try DesktopSourceCurrencyView.parts(source: source(), status: shared) { $0 }
+        XCTAssertEqual(parts.map(\.id), ["whole", "one", "two", "three"])
+        XCTAssertEqual(parts.map(\.note), [
+            "Omnesis can look at this source, but it can’t prove that nothing is missing.", nil, nil,
+            "Omnesis is not waiting for this device.",
+        ])
+        XCTAssertEqual(parts.map(\.dates.count), [1, 1, 1, 1])
+    }
+
     func testEachDeviceShowsItsDatesAndTakesItsAnswer() async throws {
         let status = try health("""
         {"sourceId":"s","state":"synced","currency":{"standard":"vouched","vouchedThrough":"\(vouched)","stopped":true},"members":[

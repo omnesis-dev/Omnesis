@@ -36,6 +36,8 @@ struct DesktopSourceCurrency: Decodable {
     /// Dates closer together than this read as the same moment.
     private static let sameMoment: TimeInterval = 60
 
+    static let notWaiting = "Omnesis is not waiting for this device."
+
     /// Its dates, strongest claim first, then a sentence where the dates alone would claim too much
     /// or say nothing.
     func facts(now: Date = Date()) -> (dates: [String], note: String?) {
@@ -48,7 +50,7 @@ struct DesktopSourceCurrency: Decodable {
            vouched.map({ checked.timeIntervalSince($0) >= Self.sameMoment }) ?? true {
             dates.append("Last looked \(Self.moment(checked, now: now))")
         }
-        if setAside { return (dates, "Omnesis is not waiting for this device.") }
+        if setAside { return (dates, Self.notWaiting) }
         if dates.isEmpty { return (dates, "No read has finished yet.") }
         if standard == "read" {
             return (dates, "Omnesis can look at this source, but it can’t prove that nothing is missing.")
@@ -75,9 +77,9 @@ enum DesktopWaitingDecision: String, CaseIterable, Identifiable {
     }
 
     /// A device already set aside is not being waited for, so waiting starts again.
-    func title(noticeKind: String) -> String {
+    func title(for notice: DesktopSourceHealth.Notice) -> String {
         switch self {
-        case .keepWaiting: noticeKind == "set-aside" ? "Wait for it again" : "Keep waiting"
+        case .keepWaiting: notice.isSetAside ? "Wait for it again" : "Keep waiting"
         case .stopWaiting: "Stop waiting"
         }
     }
@@ -90,6 +92,13 @@ struct DesktopNoticeActions: Decodable {
     init(from decoder: Decoder) {
         let names = (try? decoder.singleValueContainer().decode([String].self)) ?? []
         decisions = names.compactMap(DesktopWaitingDecision.init(rawValue:))
+    }
+}
+
+extension DesktopSourceHealth.Notice {
+    /// Says that Omnesis no longer waits for the device, and offers to wait for it again.
+    var isSetAside: Bool {
+        kind == "set-aside"
     }
 }
 
@@ -117,23 +126,29 @@ struct DesktopSourceCurrencyView: View {
     let decide: @MainActor (DesktopWaitingDecision, String) async throws -> Void
 
     /// What there is to say, or nothing when the library reports none of it. With several devices, a
-    /// whole that has no date says nothing its parts do not.
+    /// whole that has no date says nothing its parts do not, and a part does not repeat the note of the
+    /// whole above it or what its own question says.
     static func parts(source: DesktopSource, status: DesktopSourceHealth?, name: (String) -> String) -> [Part] {
         guard let status else { return [] }
         let members = status.members ?? []
         let several = members.count > 1
         // A report that names no device is the one device's, when only one collects the source.
         let only = DesktopSourceActionPolicy(source: source, devices: []).members
+        let whole = status.currency?.facts()
+        let shared = several && whole?.dates.isEmpty == false ? whole?.note : nil
         let reports = (members.isEmpty ? [status] : members).compactMap { report -> Part? in
             guard let deviceId = report.deviceId ?? (only.count == 1 ? only.first : nil) else { return nil }
             let facts = report.currency?.facts()
+            let questions = report.displayNotices.filter { !$0.decisions.isEmpty }
+            let said = facts?.note == shared
+                || (facts?.note == DesktopSourceCurrency.notWaiting && questions.contains(where: \.isSetAside))
             let part = Part(
-                id: deviceId, device: several ? name(deviceId) : nil, dates: facts?.dates ?? [], note: facts?.note,
-                questions: report.displayNotices.filter { !$0.decisions.isEmpty }, deviceId: deviceId
+                id: deviceId, device: several ? name(deviceId) : nil, dates: facts?.dates ?? [], note: said ? nil : facts?.note,
+                questions: questions, deviceId: deviceId
             )
             return part.dates.isEmpty && part.note == nil && part.questions.isEmpty ? nil : part
         }
-        guard let whole = status.currency?.facts(), reports.isEmpty || several,
+        guard let whole, reports.isEmpty || several,
               !whole.dates.isEmpty || (reports.isEmpty && whole.note != nil) else { return reports }
         return [Part(id: "whole", dates: whole.dates, note: whole.note)] + reports
     }
@@ -164,31 +179,73 @@ struct DesktopSourceCurrencyView: View {
             }
             .accessibilityElement(children: .combine).accessibilityIdentifier("source-settings-currency-\(part.id)")
             if let deviceId = part.deviceId {
-                ForEach(part.questions) { question($0, deviceId: deviceId) }
+                ForEach(part.questions) { notice in
+                    DesktopWaitingQuestion(notice: notice, deviceId: deviceId) { try await decide($0, deviceId) }
+                        .padding(.top, DesktopDesignTokens.Space.small)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
     }
+}
 
-    private func question(_ notice: DesktopSourceHealth.Notice, deviceId: String) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                ForEach([notice.detail].compactMap { $0 } + (notice.steps ?? []), id: \.self) { line in
-                    Text(line).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+/// A notice that asks about one device, with its answers. One answer is given at a time, and one that
+/// could not be saved says so under the buttons, which stay where they were.
+private struct DesktopWaitingQuestion: View {
+    let notice: DesktopSourceHealth.Notice
+    let deviceId: String
+    let answer: @MainActor (DesktopWaitingDecision) async throws -> Void
+    @State private var answering: DesktopWaitingDecision?
+    @State private var failure: String?
+
+    private var kind: DesktopStatusKind {
+        notice.isSetAside ? .paused : .attention
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
+            Image(systemName: kind.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(kind.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                words
+                HStack(spacing: DesktopDesignTokens.Space.small) {
+                    ForEach(notice.decisions) { button($0) }
                 }
-            }
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
-                ForEach(notice.decisions) { decision in
-                    DesktopActionButton(
-                        title: decision.title(noticeKind: notice.kind), workingTitle: "Saving…", doneTitle: "Saved",
-                        identifier: "source-settings-\(decision.rawValue)-\(deviceId)"
-                    ) { try await decide(decision, deviceId) }
+                if let failure {
+                    Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("source-settings-waiting-error-\(deviceId)")
                 }
             }
         }
-        .padding(.top, DesktopDesignTokens.Space.small)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+            Text(notice.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
+            ForEach([notice.detail].compactMap { $0 } + (notice.steps ?? []), id: \.self) { line in
+                Text(line).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+
+    private func button(_ decision: DesktopWaitingDecision) -> some View {
+        DesktopActionButton(
+            title: decision.title(for: notice), workingTitle: "Saving…", doneTitle: "Saved", showsFailure: false,
+            identifier: "source-settings-\(decision.rawValue)-\(deviceId)"
+        ) {
+            failure = nil
+            answering = decision
+            defer { answering = nil }
+            do {
+                try await answer(decision)
+            } catch {
+                if !(error is CancellationError) { failure = error.localizedDescription }
+                throw error
+            }
+        }
+        .disabled(answering.map { $0 != decision } ?? false)
     }
 }
