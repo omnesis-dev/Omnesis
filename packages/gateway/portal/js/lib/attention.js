@@ -55,6 +55,11 @@ export function waitingKinds(attention) {
     .map((item) => ({ ...item, label: t(`access.approvals.kind.${item.kind}`) }));
 }
 
+/** Whether some topic could not be read, so an empty list does not mean that nothing waits. */
+export function attentionFailed(attention) {
+  return Object.values(attention).some(({ failed }) => failed === true);
+}
+
 /**
  * Everything that waits as one entry, `{ count, href, text }`, or null while nothing does. One kind
  * is named and opened directly; several are counted together and open the page that lists them.

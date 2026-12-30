@@ -26,6 +26,7 @@ export const access = {
   "access.approvals.kind.tasks": "待确认的 Claude 任务",
   "access.approvals.emptyTitle": "没有等待你处理的内容",
   "access.approvals.emptyBody": "当应用或设备需要你批准时，会显示在这里。",
+  "access.approvals.unread": "部分请求无法检查。Omnesis 会继续尝试。",
   "access.attention.all": { other: "有 {number} 项等待你批准。" },
   "access.approvals.review": "审核",
   "access.waiting.ariaLabel": "等待你确认的设备",

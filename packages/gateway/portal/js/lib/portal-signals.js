@@ -512,11 +512,11 @@ export function useSignalsHealthy(signals = null) {
 }
 
 /**
- * Reads `refresh()` every `SIGNAL_FALLBACK_MS` while the signals are not healthy (and at once when
- * a hidden tab comes back into view meanwhile); nothing while they are, since a signal then says
- * when to read.
+ * Reads `refresh()` every `SIGNAL_FALLBACK_MS` while the signals are not healthy or the last read
+ * `failed` (and at once when a hidden tab comes back into view meanwhile); nothing otherwise, since
+ * a signal then says when to read.
  */
-export function useSignalFallback(refresh, { enabled = true, signals = null } = {}) {
+export function useSignalFallback(refresh, { enabled = true, failed = false, signals = null } = {}) {
   const healthy = useSignalsHealthy(signals);
-  useVisiblePoll(refresh, SIGNAL_FALLBACK_MS, { enabled: enabled && !healthy });
+  useVisiblePoll(refresh, SIGNAL_FALLBACK_MS, { enabled: enabled && (failed || !healthy) });
 }

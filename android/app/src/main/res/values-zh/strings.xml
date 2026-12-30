@@ -2368,6 +2368,8 @@
     <string name="approvals_tasks">待确认的 Claude 任务</string>
     <string name="approvals_empty_title">没有等待你处理的内容</string>
     <string name="approvals_empty_body">当应用或设备需要你批准时，会显示在这里。</string>
+    <string name="approvals_unread">部分请求无法检查。Omnesis 会继续尝试。</string>
+    <string name="access_auth_compare_code">助手的登录页面是否显示此代码？</string>
     <string name="models_title">模型</string>
     <string name="models_loading">正在加载模型…</string>
     <string name="models_backends_caption">服务器和提供商密钥，供所有模型共用</string>

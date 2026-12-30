@@ -26,6 +26,7 @@ export const access = {
   "access.approvals.kind.tasks": "確認が必要なClaudeタスク",
   "access.approvals.emptyTitle": "待っているものはありません",
   "access.approvals.emptyBody": "アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。",
+  "access.approvals.unread": "一部のリクエストを確認できませんでした。Omnesis は再試行を続けます。",
   "access.attention.all": { other: "{number}件の承認が待っています。" },
   "access.approvals.review": "確認",
   "access.waiting.ariaLabel": "あなたの承認を待っているデバイス",

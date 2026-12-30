@@ -21941,6 +21941,7 @@ div.privacy-watch-audit-row:hover {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.approvals-unread { max-width: 640px; margin: 0 0 16px; font-size: 13px; }
 .approvals-list { margin: 0; padding: 0; max-width: 640px; list-style: none; border: 1px solid var(--border); border-radius: 9px; }
 .approvals-list li + li { border-top: 1px solid var(--border); }
 .approvals-row {

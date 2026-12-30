@@ -2393,6 +2393,8 @@
     <string name="approvals_tasks">Attività Claude da confermare</string>
     <string name="approvals_empty_title">Niente in attesa</string>
     <string name="approvals_empty_body">Quando un’app o un dispositivo ha bisogno della tua approvazione, compare qui.</string>
+    <string name="approvals_unread">Alcune richieste non sono state controllate. Omnesis continua a riprovare.</string>
+    <string name="access_auth_compare_code">La pagina di accesso dell’assistente mostra questo codice?</string>
     <string name="models_title">Modelli</string>
     <string name="models_loading">Caricamento dei modelli…</string>
     <string name="models_backends_caption">Server e chiavi dei provider, condivisi da tutti i modelli</string>

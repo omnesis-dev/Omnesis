@@ -3376,7 +3376,7 @@ extension AppStore {
     /// home banner offers to review. Refreshed on every foreground and after
     /// a review sheet closes; never polled.
     public var pendingAccessRequests: [AccessPendingRequest] {
-        adminCoord.pendingAccessRequests
+        adminCoord.pendingAccess.requests
     }
 
     /// Refresh the waiting access requests from the gateway's overview.

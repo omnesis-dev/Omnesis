@@ -2403,6 +2403,8 @@
     <string name="approvals_tasks">Tareas de Claude por confirmar</string>
     <string name="approvals_empty_title">No hay nada pendiente</string>
     <string name="approvals_empty_body">Cuando una app o un dispositivo necesite tu aprobación, aparecerá aquí.</string>
+    <string name="approvals_unread">No se pudieron comprobar algunas solicitudes. Omnesis sigue intentándolo.</string>
+    <string name="access_auth_compare_code">¿La página de inicio de sesión del asistente muestra este código?</string>
     <string name="models_title">Modelos</string>
     <string name="models_loading">Cargando modelos…</string>
     <string name="models_backends_caption">Servidores y claves de proveedores, compartidos por todos los modelos</string>

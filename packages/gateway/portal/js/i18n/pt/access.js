@@ -30,6 +30,7 @@ export const access = {
   "access.approvals.kind.tasks": "Tarefas do Claude para confirmar",
   "access.approvals.emptyTitle": "Nada esperando por você",
   "access.approvals.emptyBody": "Quando um app ou dispositivo precisar da sua aprovação, ele aparecerá aqui.",
+  "access.approvals.unread": "Não foi possível verificar algumas solicitações. O Omnesis continua tentando.",
   "access.attention.all": { one: "Uma aprovação espera por você.", other: "{number} aprovações esperam por você." },
   "access.approvals.review": "Revisar",
   "access.waiting.ariaLabel": "Dispositivos aguardando seu OK",

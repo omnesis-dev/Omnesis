@@ -2473,6 +2473,8 @@
     <string name="approvals_tasks">Задачи Claude на подтверждение</string>
     <string name="approvals_empty_title">Ничего не ожидает</string>
     <string name="approvals_empty_body">Когда приложению или устройству понадобится ваше одобрение, это появится здесь.</string>
+    <string name="approvals_unread">Не удалось проверить некоторые запросы. Omnesis продолжает попытки.</string>
+    <string name="access_auth_compare_code">Показан ли этот код на странице входа ассистента?</string>
     <string name="models_title">Модели</string>
     <string name="models_loading">Загрузка моделей…</string>
     <string name="models_backends_caption">Серверы и ключи провайдеров, общие для всех моделей</string>

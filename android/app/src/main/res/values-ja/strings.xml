@@ -2368,6 +2368,8 @@
     <string name="approvals_tasks">確認が必要なClaudeタスク</string>
     <string name="approvals_empty_title">待っているものはありません</string>
     <string name="approvals_empty_body">アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。</string>
+    <string name="approvals_unread">一部のリクエストを確認できませんでした。Omnesis は再試行を続けます。</string>
+    <string name="access_auth_compare_code">アシスタントのサインインページにこのコードが表示されていますか？</string>
     <string name="models_title">モデル</string>
     <string name="models_loading">モデルを読み込み中…</string>
     <string name="models_backends_caption">サーバーとプロバイダーのキー（すべてのモデルで共有）</string>

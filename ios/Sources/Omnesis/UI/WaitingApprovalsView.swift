@@ -13,7 +13,8 @@ extension AppStore {
         return WaitingApprovals(
             devices: PendingPairingRequests.shared.waitingCount(nowMillis: nowMillis),
             access: accessLivePendingRequests(pendingAccessRequests, nowMillis: Int64(nowMillis)).count,
-            decisions: pendingDecisions
+            decisions: pendingDecisions,
+            failed: PendingPairingRequests.shared.failed || adminCoord.pendingAccess.failed
         )
     }
 
@@ -35,9 +36,13 @@ struct WaitingApprovalsView: View {
     @Binding var menuOpen: Bool
     let onOpen: (WaitingApprovalKind) -> Void
 
+    /// How often requests that could not be read are read again while the page is open.
+    private static let retryInterval: Duration = .seconds(20)
+
     var body: some View {
+        let waiting = store.waitingApprovals()
         NavigationStack {
-            WaitingApprovalsContent(waiting: store.waitingApprovals(), onOpen: onOpen)
+            WaitingApprovalsContent(waiting: waiting, onOpen: onOpen)
                 .navigationTitle("Approvals waiting")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -48,6 +53,11 @@ struct WaitingApprovalsView: View {
                 .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
                 .refreshable { await store.refreshWaitingApprovals() }
                 .task(id: router.approvalRevision) { await store.refreshWaitingApprovals() }
+                .task(id: waiting.failed) {
+                    while waiting.failed, await (try? Task.sleep(for: Self.retryInterval)) != nil {
+                        await store.refreshWaitingApprovals()
+                    }
+                }
         }
     }
 }
@@ -60,14 +70,19 @@ struct WaitingApprovalsContent: View {
 
     var body: some View {
         Form {
-            if waiting.entries.isEmpty {
+            if waiting.failed {
                 Section {
-                    PageHeader(
-                        title: String(localized: "Nothing is waiting for you"),
-                        detail: String(localized: "When an app or a device needs your approval, it shows here.")
+                    GroupedRow(
+                        title: String(localized: "Some requests could not be checked. Omnesis keeps trying."),
+                        symbol: "exclamationmark.triangle",
+                        titleColor: Theme.danger,
+                        symbolColor: Theme.danger
                     )
+                    .accessibilityIdentifier("approvals.unread")
                 }
-            } else {
+                .groupedRows()
+            }
+            if !waiting.entries.isEmpty {
                 Section {
                     ForEach(waiting.entries) { entry in
                         GroupedOpenRow { onOpen(entry.kind) } label: {
@@ -77,6 +92,13 @@ struct WaitingApprovalsContent: View {
                     }
                 }
                 .groupedRows()
+            } else if !waiting.failed {
+                Section {
+                    PageHeader(
+                        title: String(localized: "Nothing is waiting for you"),
+                        detail: String(localized: "When an app or a device needs your approval, it shows here.")
+                    )
+                }
             }
         }
         .groupedPage()
@@ -88,6 +110,15 @@ struct WaitingApprovalsContent: View {
 #Preview("Approvals waiting — every kind") {
     NavigationStack {
         WaitingApprovalsContent(waiting: PreviewMocks.waitingApprovals) { _ in }
+            .navigationTitle("Approvals waiting")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("Approvals waiting — could not be checked") {
+    NavigationStack {
+        WaitingApprovalsContent(waiting: WaitingApprovals(devices: 0, access: 0, decisions: PendingDecisions(failed: true))) { _ in }
             .navigationTitle("Approvals waiting")
             .navigationBarTitleDisplayMode(.inline)
     }

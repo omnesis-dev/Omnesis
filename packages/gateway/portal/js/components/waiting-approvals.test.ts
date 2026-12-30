@@ -107,3 +107,17 @@ test("the Approvals waiting page has one row per kind, each opening the page tha
   expect(host.querySelector(".approvals-list")).toBeNull();
   expect(host.textContent).toContain("Nothing is waiting for you");
 });
+
+test("the Approvals waiting page says when a list could not be read, and never that nothing waits", async () => {
+  const unread = "Some requests could not be checked. Omnesis keeps trying.";
+  const none = attention();
+  await act(async () => render(h(ApprovalsView, { attention: { ...none, access: { ...none.access, failed: true } } }), host));
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(unread);
+  expect(host.textContent).not.toContain("Nothing is waiting for you");
+  const some = attention({ answers: 3 });
+  await act(async () => render(h(ApprovalsView, { attention: { ...some, devices: { ...some.devices, failed: true } } }), host));
+  expect(host.textContent).toContain(unread);
+  expect(host.querySelectorAll("a.approvals-row")).toHaveLength(1);
+  await act(async () => render(h(ApprovalsView, { attention: some }), host));
+  expect(host.querySelector('[role="status"]')).toBeNull();
+});

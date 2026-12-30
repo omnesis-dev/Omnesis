@@ -44139,6 +44139,64 @@
         }
       }
     },
+    "Does the assistant’s sign-in page show this code?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt die Anmeldeseite des Assistenten diesen Code?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿La página de inicio de sesión del asistente muestra este código?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La page de connexion de l’assistant affiche-t-elle ce code ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pagina di accesso dell’assistente mostra questo codice?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントのサインインページにこのコードが表示されていますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트의 로그인 페이지에 이 코드가 표시되나요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A página de login do assistente mostra este código?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показан ли этот код на странице входа ассистента?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助手的登录页面是否显示此代码？"
+          }
+        }
+      }
+    },
     "Domain": {
       "localizations": {
         "de": {
@@ -111125,6 +111183,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分较早的文档无法读取，因此这只是粗略估计。"
+          }
+        }
+      }
+    },
+    "Some requests could not be checked. Omnesis keeps trying.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Anfragen konnten nicht geprüft werden. Omnesis versucht es weiter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron comprobar algunas solicitudes. Omnesis sigue intentándolo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines demandes n’ont pas pu être vérifiées. Omnesis réessaie."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcune richieste non sono state controllate. Omnesis continua a riprovare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のリクエストを確認できませんでした。Omnesis は再試行を続けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 요청을 확인하지 못했습니다. Omnesis가 계속 다시 시도합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar algumas solicitações. O Omnesis continua tentando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить некоторые запросы. Omnesis продолжает попытки."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分请求无法检查。Omnesis 会继续尝试。"
           }
         }
       }

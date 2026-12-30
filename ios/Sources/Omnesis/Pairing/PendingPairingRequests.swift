@@ -92,6 +92,8 @@ public final class PendingPairingRequests {
     public private(set) var requests: [GatewayPairingApprovalRequest] = []
     /// Devices that reached the gateway through the owner's Tailscale network.
     public private(set) var tailscaleRequests: [TailscaleJoinRequest] = []
+    /// Some of them could not be read, so empty lists do not mean that no device waits.
+    public private(set) var failed = false
     /// Bumped to ask for a fresh read now: a notification arrived, or a decision was made.
     public private(set) var refreshRequests = 0
     /// Bumped to ask Devices to open Waiting for your OK.
@@ -106,7 +108,7 @@ public final class PendingPairingRequests {
     public init() {}
 
     /// Reads can overlap, and only the latest one started lands. A failure empties that kind's
-    /// list: a banner is the wrong place for a network error, and the next read asks again.
+    /// list and is marked in `failed`: a banner is the wrong place for a network error, and the next read asks again.
     /// A kind without a client is not asked and reads as empty.
     public func refresh(cloud: (any GatewayPairingApproving)?, tailscale: (any TailscaleJoinDeciding)?) async {
         guard !frozen else { return }
@@ -115,9 +117,11 @@ public final class PendingPairingRequests {
         async let cloudRows = Self.read(cloud)
         async let joinRows = Self.read(tailscale)
         let (incoming, joins) = await (cloudRows, joinRows)
-        guard current == generation, !frozen else { return }
-        requests = incoming
-        tailscaleRequests = joins
+        // A cancelled read says nothing about what waits.
+        guard !Task.isCancelled, current == generation, !frozen else { return }
+        requests = incoming ?? []
+        tailscaleRequests = joins ?? []
+        failed = incoming == nil || joins == nil
     }
 
     /// How many devices can still be decided at `nowMillis`.
@@ -154,18 +158,20 @@ public final class PendingPairingRequests {
         generation += 1
         requests = []
         tailscaleRequests = []
+        failed = false
         focusedRequestId = nil
         consumedOpenRequests = openRequests
     }
 
-    private nonisolated static func read(_ client: (any GatewayPairingApproving)?) async -> [GatewayPairingApprovalRequest] {
+    private nonisolated static func read(_ client: (any GatewayPairingApproving)?) async -> [GatewayPairingApprovalRequest]? {
         guard let client else { return [] }
-        return await (try? client.pairingApprovalRequests()) ?? []
+        do { return try await client.pairingApprovalRequests() } catch { return gatewayLacksRoute(error) ? [] : nil }
     }
 
-    private nonisolated static func read(_ client: (any TailscaleJoinDeciding)?) async -> [TailscaleJoinRequest] {
+    /// Nil when the list could not be read. A gateway without the route has none.
+    private nonisolated static func read(_ client: (any TailscaleJoinDeciding)?) async -> [TailscaleJoinRequest]? {
         guard let client else { return [] }
-        return await (try? client.tailscaleJoinRequests()) ?? []
+        do { return try await client.tailscaleJoinRequests() } catch { return gatewayLacksRoute(error) ? [] : nil }
     }
 
     #if DEBUG
@@ -173,6 +179,7 @@ public final class PendingPairingRequests {
     public func seedForPreview(_ seeded: [GatewayPairingApprovalRequest]?, tailscale: [TailscaleJoinRequest] = []) {
         generation += 1
         frozen = seeded != nil
+        failed = false
         requests = seeded ?? []
         tailscaleRequests = seeded == nil ? [] : tailscale
     }
