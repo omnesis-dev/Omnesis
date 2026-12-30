@@ -5,6 +5,8 @@ import { z } from "zod";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
+import { unresolvedAnswerRoute } from "./cue-index.js";
+import { answerRouteGuard } from "./answer-routes.js";
 import { localDay, shiftDay } from "./orientation-clock.js";
 import { deadlineLabel, activeDeadline, ownedOpenTask } from "./orientation-index.js";
 import { liveOriginals } from "./related-originals.js";
@@ -109,9 +111,12 @@ export function taskCandidates(
   });
   const tracked = candidates.filter((task) => task.tracked);
   const omit = new Set<string>();
+  let routeCheck: ReturnType<typeof taskRouteCheck> | undefined;
+  const allowHint = (id: string, selector: string | null) =>
+    (routeCheck ??= taskRouteCheck(db, w, check))(id, selector);
   function assess(group: { id: string }[]) {
     check();
-    const fences = knowledgeNodeFences(db, group, "page-hint");
+    const fences = knowledgeNodeFences(db, group, { allowHint });
     if (group.length > 1 && fences.every((f) => f.hidden)) {
       const middle = group.length >> 1;
       assess(group.slice(0, middle));
@@ -172,4 +177,72 @@ export function taskCandidates(
     });
   }
   return result;
+}
+
+/** A later message can challenge a task or one of its premises without
+ * changing any of the documents it cites. Only the automatic highlight
+ * pauses. The task, its schedule and its evidence stay with the owner. */
+function taskRouteCheck(db: Database.Database, w: OrientationWindow, check: () => void) {
+  const source = db.prepare<[string], string>("SELECT source_id FROM documents WHERE id=?").pluck();
+  const allows = answerRouteGuard(db, undefined, (id) => {
+    const account = source.get(id);
+    return !!account && !isBrainExcludedSource(w.excludedSources, account);
+  });
+  // A selected claim on a large page costs one indexed lookup. A whole
+  // task may cover several claims. Inspect their state before considering
+  // a lead, since a completed review can leave a disputed statement.
+  type Row = { id: string; meaning: number; revision: number; disputed: number; routed: number };
+  const select = `SELECT c.id,c.meaning_revision meaning,n.revision,
+    (c.epistemic_status='disputed' OR EXISTS(
+      SELECT 1 FROM knowledge_dependencies d WHERE d.node_id=c.node_id
+      AND d.claim_id=c.id AND d.relation='contradicts')) AS disputed,
+    EXISTS(SELECT 1 FROM knowledge_routing_hints
+      WHERE node_id=c.node_id AND claim_id=c.id AND ${unresolvedAnswerRoute}) AS routed
+    FROM knowledge_claims c JOIN knowledge_nodes n ON n.id=c.node_id WHERE c.node_id=?`;
+  const whole = db.prepare<[string], Row>(select + " LIMIT 65");
+  const one = db.prepare<[string, string], Row>(select + " AND c.id=?");
+  // Fetch text and supporting versions only for statements with a lead.
+  const statement = db
+    .prepare<[string, string], string>(
+      "SELECT text FROM knowledge_claims WHERE node_id=? AND id=? AND octet_length(text)<=4096",
+    )
+    .pluck();
+  const support = db.prepare<
+    [string, string],
+    { targetKind: "source"; targetId: string; inputVersion: string }
+  >(`
+    SELECT 'source' AS targetKind,d.target_id AS targetId,json_extract(d.input_version_json,'$') AS inputVersion
+    FROM knowledge_dependencies d JOIN knowledge_claims c ON c.node_id=d.node_id AND c.id=d.claim_id
+    WHERE d.node_id=? AND d.claim_id=? AND d.target_kind='source' AND d.relation='supports'
+      AND (c.support_logic!='any' OR d.ref IN (SELECT value FROM json_each(c.witness_refs_json))) LIMIT 65`);
+  let leads = 0;
+  const cache = new Map<string, boolean>();
+  function active(nodeId: string, claimId: string | null) {
+    const rows = claimId === null ? whole.all(nodeId) : one.all(nodeId, claimId);
+    if (rows.length > 64 || (claimId !== null && !rows.length)) return false;
+    for (const { id, meaning, revision, disputed, routed } of rows) {
+      if (disputed) return false;
+      if (!routed) continue;
+      if (++leads > 64) return false;
+      const text = statement.get(nodeId, id);
+      if (!text) return false;
+      const refs = support.all(nodeId, id);
+      if (
+        refs.length > 64 ||
+        !allows({ nodeId, id, text, meaningRevision: meaning }, revision, refs)
+      )
+        return false;
+    }
+    return true;
+  }
+  return (id: string, selector: string | null) => {
+    check();
+    const key = JSON.stringify([id, selector]);
+    const known = cache.get(key);
+    if (known !== undefined) return known;
+    if (cache.size >= 256) return false;
+    const allowed = active(id, selector);
+    cache.set(key, allowed);
+    return allowed;
+  };
 }

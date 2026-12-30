@@ -3,7 +3,7 @@
 
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { isDistinctRoutingReference, isRoutingReference, routingTerms } from "./routing-terms.js";
-import { routingTransition } from "./routing-values.js";
+import { routedFieldComparison, routingTransition } from "./routing-values.js";
 import type { originalHeader } from "./reply-links.js";
 import type Database from "better-sqlite3";
 
@@ -57,7 +57,11 @@ export function earlierReferenceReader(
       .flatMap(({ id, revision }) => (header(id)?.revision === revision ? (lookup(id) ?? []) : []));
   }
   let candidates: ReturnType<typeof readRecent> | undefined;
-  return (asked: NonNullable<ReturnType<typeof referenceSubject>>, parent: string) => {
+  return (
+    asked: NonNullable<ReturnType<typeof referenceSubject>>,
+    parent: string,
+    statement?: string,
+  ) => {
     const request = lookup(parent);
     if (request?.code !== asked.code) return;
     const topics = request.topic.filter((t) => asked.topic.includes(t));
@@ -77,6 +81,14 @@ export function earlierReferenceReader(
       .pluck()
       .get(first.id)
       ?.trim();
+    if (statement !== undefined) {
+      // A matching reference alone says nothing about a settled fact.
+      // Use only a change the ordinary matcher can also recognize.
+      if (!body || /[<>“”«»"„\r\n]/u.test(body)) return;
+      return routedFieldComparison(body, new Set([asked.code]), true)?.(statement) === "different"
+        ? first.id
+        : undefined;
+    }
     const word = body?.replace(/[.!。！]$/u, "");
     return word && routingTransition.exec(word)?.[0] === word ? first.id : undefined;
   };

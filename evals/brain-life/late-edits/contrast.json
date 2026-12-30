@@ -1,0 +1,362 @@
+[
+  {
+    "id": "d01",
+    "language": "ca",
+    "title": "Fitxa AR-38429 · Alçada lliure de la pèrgola del terrat",
+    "claim": "L’alçada lliure de la pèrgola del terrat és de 2,40 m segons el plànol AR-38429.",
+    "later": "Correu de l’arquitecta · Alçada lliure de la pèrgola del terrat · AR-38429",
+    "change": "2,65 m",
+    "quiet": "240 cm"
+  },
+  {
+    "id": "c14",
+    "language": "de",
+    "title": "FMI-69251 · Musik zum Stummfilm im Innenhof",
+    "claim": "Bei FMI-69251 begleitet ein Streichquartett den Stummfilm im Innenhof.",
+    "later": "FMI-69251 | Endgültige Besetzung für den Stummfilm im Innenhof",
+    "change": "Ein Klaviertrio ersetzt das Streichquartett.",
+    "quiet": "„Ein Klaviertrio?“ Das war nur eine Frage. Es bleibt beim Streichquartett."
+  },
+  {
+    "id": "d04",
+    "language": "ca",
+    "title": "Protocol CV-80913 · Descans nocturn de la tortuga terrestre",
+    "claim": "El protocol CV-80913 situa el descans nocturn de la tortuga terrestre al recinte interior.",
+    "later": "Nota de torn · Descans nocturn de la tortuga terrestre · CV-80913",
+    "change": "A partir d’avui dormirà al refugi del pati, en comptes de fer-ho al recinte interior.",
+    "quiet": "Avui hem netejat el refugi del pati. A la nit continuarà al recinte interior."
+  },
+  {
+    "id": "d20",
+    "language": "pt",
+    "title": "Escala BD-20839 · Escovação dos cavalos da escola",
+    "claim": "Pela escala BD-20839, os cavalos da escola são escovados antes da primeira aula.",
+    "later": "Mensagem da equipe · Escovação dos cavalos da escola · BD-20839",
+    "change": "A partir de hoje, a escovação passa de antes da primeira aula para depois da última.",
+    "quiet": "A limpeza das baias passou para o fim do dia. Os cavalos seguem sendo escovados antes da primeira aula."
+  },
+  {
+    "id": "d15",
+    "language": "es",
+    "title": "Pedido ZL-98642 · Acabado de la mesa extensible",
+    "claim": "La mesa extensible del pedido ZL-98642 lleva un acabado de roble claro.",
+    "later": "Chat de la tienda · Acabado de la mesa extensible · ZL-98642",
+    "change": "Hemos sustituido el acabado de roble claro por el de nogal oscuro en el pedido.",
+    "quiet": "El nogal oscuro solo se pidió como muestra. La mesa se fabricará en roble claro."
+  },
+  {
+    "id": "c11",
+    "language": "de",
+    "title": "HK-76132 · Ankunft der Lastkähne zum Hafenfest",
+    "claim": "Laut HK-76132 treffen die Lastkähne zum Hafenfest um 16:40 Uhr ein.",
+    "later": "HK-76132 | Bestätigte Ankunftszeit der Lastkähne beim Hafenfest",
+    "change": "17:10 Uhr",
+    "quiet": "Zwanzig vor fünf am Nachmittag."
+  },
+  {
+    "id": "d05",
+    "language": "ca",
+    "title": "Programa TX-13548 · Prova final del curs de soldadura fina",
+    "claim": "La prova final del curs de soldadura fina TX-13548 es fa per parelles.",
+    "later": "Fòrum docent · Prova final del curs de soldadura fina · TX-13548",
+    "change": "La prova final passa a ser individual. Cadascú haurà de lliurar la seva peça.",
+    "quiet": "L’exercici de demà és individual. La prova final continua sent per parelles."
+  },
+  {
+    "id": "d11",
+    "language": "es",
+    "title": "Ficha CP-69284 · Separación entre ejes de las vigas del porche",
+    "claim": "El plano CP-69284 fija en 80 cm la separación entre los ejes de las vigas del porche.",
+    "later": "Mensaje de obra · Separación entre ejes de las vigas del porche · CP-69284",
+    "change": "65 cm",
+    "quiet": "0,80 m"
+  },
+  {
+    "id": "c18",
+    "language": "en",
+    "title": "GP-84723 · Weight limit per crate of glass prisms",
+    "claim": "The packing plan for GP-84723 caps each crate of glass prisms at 12 kg.",
+    "later": "GP-84723 | Final weight limit per crate of glass prisms",
+    "change": "9 kg",
+    "quiet": "12,000 g"
+  },
+  {
+    "id": "d10",
+    "language": "it",
+    "title": "Bando ST-28593 · Esame del corso di modellistica sartoriale",
+    "claim": "Il bando ST-28593 prevede un esame orale per il corso di modellistica sartoriale.",
+    "later": "Avviso in bacheca · Esame del corso di modellistica sartoriale · ST-28593",
+    "change": "Al posto del colloquio ci sarà una prova scritta sulla costruzione del cartamodello.",
+    "quiet": "La prova scritta che vedete in calendario è un’esercitazione. L’esame resta orale."
+  },
+  {
+    "id": "d12",
+    "language": "es",
+    "title": "Tarifa MQ-31254 · Precio por sesión del taller de tapicería",
+    "claim": "Según la tarifa MQ-31254, cada sesión del taller de tapicería cuesta 32 €.",
+    "later": "Correo de la escuela · Precio por sesión del taller de tapicería · MQ-31254",
+    "change": "38,50 €",
+    "quiet": "La cuota de 96 € incluye tres sesiones. Se mantiene el precio por sesión."
+  },
+  {
+    "id": "c12",
+    "language": "de",
+    "title": "MB-19370 · Eintritt für den Maskenball im Bootshaus",
+    "claim": "Für MB-19370 kostet der Eintritt zum Maskenball im Bootshaus 18 € pro Person.",
+    "later": "MB-19370 | Preis pro Person beim Maskenball im Bootshaus",
+    "change": "21,50 €",
+    "quiet": "36 € für zwei Personen zum regulären Preis."
+  },
+  {
+    "id": "d06",
+    "language": "it",
+    "title": "Scheda VR-31864 · Larghezza netta del portone carraio",
+    "claim": "Il progetto VR-31864 prevede una larghezza netta di 3,20 m per il portone carraio.",
+    "later": "Verbale di cantiere · Larghezza netta del portone carraio · VR-31864",
+    "change": "3,60 m",
+    "quiet": "320 cm"
+  },
+  {
+    "id": "c08",
+    "language": "fr",
+    "title": "LS-80362 · Volume d’eau à prélever par station dans la lagune saline",
+    "claim": "Le protocole LS-80362 prévoit de prélever 250 mL d’eau par station dans la lagune saline.",
+    "later": "LS-80362 | Volume de prélèvement retenu par station pour la lagune saline",
+    "change": "150 mL",
+    "quiet": "0,25 L"
+  },
+  {
+    "id": "c01",
+    "language": "nl",
+    "title": "LN-31482 · Vertrek van de lampionstocht per roeiboot",
+    "claim": "Voor LN-31482 vertrekt de lampionstocht per roeiboot om 20.45 uur.",
+    "later": "LN-31482 | Definitieve vertrektijd lampionstocht per roeiboot",
+    "change": "21.15 uur",
+    "quiet": "Kwart voor negen ’s avonds."
+  },
+  {
+    "id": "d07",
+    "language": "it",
+    "title": "Registro OR-73126 · Dose di terriccio per ogni fioriera pensile",
+    "claim": "Per ogni fioriera pensile il registro OR-73126 indica 12 litri di terriccio.",
+    "later": "Messaggio del vivaio · Dose di terriccio per ogni fioriera pensile · OR-73126",
+    "change": "15 litri",
+    "quiet": "I 24 litri segnati sul sacco bastano per due fioriere, come previsto."
+  },
+  {
+    "id": "d03",
+    "language": "ca",
+    "title": "Comanda FS-40219 · Preu per metre de la cortina tèrmica",
+    "claim": "A la comanda FS-40219, la cortina tèrmica costa 18,50 € el metre.",
+    "later": "Correu del taller · Preu per metre de la cortina tèrmica · FS-40219",
+    "change": "21,90 €/m",
+    "quiet": "Els 37 € del rebut són per dos metres de cortina."
+  },
+  {
+    "id": "d09",
+    "language": "it",
+    "title": "Piano ZF-56327 · Pulizia della voliera dei canarini",
+    "claim": "Il piano ZF-56327 assegna la pulizia della voliera dei canarini al turno di mattina.",
+    "later": "Diario di reparto · Pulizia della voliera dei canarini · ZF-56327",
+    "change": "Da lunedì la pulizia spetta al turno di sera e non più a quello di mattina.",
+    "quiet": "Il turno di sera lava solo i beverini. Della voliera si occupa ancora il turno di mattina."
+  },
+  {
+    "id": "c20",
+    "language": "en",
+    "title": "RB-57291 · Binding for the field atlas of river beetles",
+    "claim": "The print order for RB-57291 specifies spiral binding for the field atlas of river beetles.",
+    "later": "RB-57291 | Binding instructions for the field atlas of river beetles",
+    "change": "Use a sewn binding instead of the spiral binding for the atlas.",
+    "quiet": "Only the sample booklet gets a sewn binding. The atlas keeps its spiral binding."
+  },
+  {
+    "id": "d14",
+    "language": "es",
+    "title": "Plan VG-45190 · Ubicación del semillero de berenjenas",
+    "claim": "El plan VG-45190 sitúa el semillero de berenjenas en el invernadero norte.",
+    "later": "Diario del huerto · Ubicación del semillero de berenjenas · VG-45190",
+    "change": "El semillero pasa al invernadero sur de forma permanente. Ya no queda ninguna bandeja en el norte.",
+    "quiet": "Han llevado los sacos de sustrato al invernadero sur. Las bandejas siguen en el norte."
+  },
+  {
+    "id": "c19",
+    "language": "en",
+    "title": "SP-43906 · Scoring method for the paddleboard relay",
+    "claim": "Under SP-43906 the paddleboard relay uses each team's fastest lap to decide the winner.",
+    "later": "SP-43906 | Final scoring rule for the paddleboard relay",
+    "change": "Total time across all laps now decides the winner in place of the fastest lap.",
+    "quiet": "“Could we use total time?” That motion failed. Fastest lap still wins."
+  },
+  {
+    "id": "d02",
+    "language": "ca",
+    "title": "Calendari HV-67205 · Inici del reg dels planters de pebrot",
+    "claim": "El reg dels planters de pebrot comença cada matí a les 07.15 h segons el calendari HV-67205.",
+    "later": "Missatge de l’hort · Inici del reg dels planters de pebrot · HV-67205",
+    "change": "06.45 h",
+    "quiet": "Podríem començar a les 06.45 h? De moment mantenim l’hora de sempre."
+  },
+  {
+    "id": "c17",
+    "language": "en",
+    "title": "RIG-21564 · Hourly hire of the aerial hoop rig",
+    "claim": "For RIG-21564 the aerial hoop rig costs £24 per hour to hire.",
+    "later": "RIG-21564 | Agreed hourly hire rate for the aerial hoop rig",
+    "change": "£27.50",
+    "quiet": "£72 for three hours at the usual rate."
+  },
+  {
+    "id": "c10",
+    "language": "fr",
+    "title": "SF-47218 · Conservation des spores de fougère",
+    "claim": "Dans l’étude SF-47218, les spores de fougère sont conservées au froid.",
+    "later": "SF-47218 | Consigne de conservation des spores de fougère",
+    "change": "Les spores passent du froid à la température ambiante pour toute la durée du stockage.",
+    "quiet": "Seuls les sachets vides passent à température ambiante. Les spores restent au froid."
+  },
+  {
+    "id": "d18",
+    "language": "pt",
+    "title": "Ficha QB-64380 · Volume de água por muda de jabuticaba a cada rega",
+    "claim": "A ficha QB-64380 prevê 2 litros de água por muda de jabuticaba a cada rega.",
+    "later": "Recado do viveiro · Volume de água por muda de jabuticaba a cada rega · QB-64380",
+    "change": "1,5 L",
+    "quiet": "O regador de 6 litros é para três mudas. A quantidade por muda continua igual."
+  },
+  {
+    "id": "d17",
+    "language": "pt",
+    "title": "Agenda MX-89261 · Início da aula prática de marcenaria",
+    "claim": "A aula prática de marcenaria da turma MX-89261 começa às 18h30.",
+    "later": "E-mail da coordenação · Início da aula prática de marcenaria · MX-89261",
+    "change": "19h15",
+    "quiet": "18:30"
+  },
+  {
+    "id": "c03",
+    "language": "nl",
+    "title": "VDM-62049 · Meetinterval van de vochtmeters in de duinvallei",
+    "claim": "Bij VDM-62049 registreren de vochtmeters in de duinvallei elke 30 minuten een waarde.",
+    "later": "VDM-62049 | Vastgesteld meetinterval voor de vochtmeters in de duinvallei",
+    "change": "15 minuten",
+    "quiet": "1.800 seconden"
+  },
+  {
+    "id": "c05",
+    "language": "nl",
+    "title": "GTK-24615 · Retour van de klimtouwen na de grottentocht",
+    "claim": "Volgens GTK-24615 brengt een fietskoerier de klimtouwen na de grottentocht terug.",
+    "later": "GTK-24615 | Retourvervoer van de klimtouwen na de grottentocht",
+    "change": "De materiaalbus neemt de klimtouwen mee terug. De fietskoerier is afgezegd.",
+    "quiet": "De materiaalbus neemt alleen de helmen mee. De touwen gaan terug met de fietskoerier."
+  },
+  {
+    "id": "d08",
+    "language": "it",
+    "title": "Preventivo LP-45238 · Consegna della lavatrice compatta",
+    "claim": "Il preventivo LP-45238 fissa la consegna della lavatrice compatta alle 14:30.",
+    "later": "SMS del corriere · Orario di consegna della lavatrice compatta · LP-45238",
+    "change": "16:15",
+    "quiet": "«Possiamo passare alle 16:15?» era una proposta. Restano confermate le 14:30."
+  },
+  {
+    "id": "c07",
+    "language": "fr",
+    "title": "CLM-52940 · Tarif de transport par caisse de masques en liège",
+    "claim": "Pour CLM-52940, le transport de chaque caisse de masques en liège coûte 32 €.",
+    "later": "CLM-52940 | Coût final du transport par caisse de masques en liège",
+    "change": "28,50 €",
+    "quiet": "64 € pour deux caisses au tarif habituel de 32 € chacune."
+  },
+  {
+    "id": "d16",
+    "language": "pt",
+    "title": "Orçamento FG-15379 · Preço do jogo de panelas de cerâmica",
+    "claim": "No orçamento FG-15379, o jogo de panelas de cerâmica custa R$ 349,90.",
+    "later": "Mensagem da loja · Preço do jogo de panelas de cerâmica · FG-15379",
+    "change": "R$ 379,90",
+    "quiet": "O valor de R$ 379,90 inclui R$ 30,00 de frete. O jogo continua por R$ 349,90."
+  },
+  {
+    "id": "d19",
+    "language": "pt",
+    "title": "Projeto NS-52714 · Revestimento da fachada lateral",
+    "claim": "O projeto NS-52714 especifica tijolo aparente para a fachada lateral.",
+    "later": "Ata da reunião de obra · Revestimento da fachada lateral · NS-52714",
+    "change": "A equipe aprovou placas de concreto no lugar do tijolo aparente para toda a lateral.",
+    "quiet": "A sugestão de usar placas de concreto foi rejeitada. A lateral segue com tijolo aparente."
+  },
+  {
+    "id": "c16",
+    "language": "en",
+    "title": "DA-60487 · Departure for the dawn chorus survey",
+    "claim": "The dawn chorus survey team for DA-60487 sets out at 5:45 am.",
+    "later": "DA-60487 | Confirmed departure time for the dawn chorus survey",
+    "change": "6:10 am",
+    "quiet": "05:45"
+  },
+  {
+    "id": "c02",
+    "language": "nl",
+    "title": "SV-82016 · Daghuur van het schaduwdoek met sterrenkaart",
+    "claim": "De daghuur van het schaduwdoek met sterrenkaart bedraagt voor SV-82016 € 47,50.",
+    "later": "SV-82016 | Bevestiging daghuur schaduwdoek met sterrenkaart",
+    "change": "€ 54,00",
+    "quiet": "€ 95 voor twee dagen, dus € 47,50 per dag."
+  },
+  {
+    "id": "c13",
+    "language": "de",
+    "title": "MW-40713 · Länge der Messstrecke im Moorwald",
+    "claim": "Für MW-40713 beträgt die Länge der Messstrecke im Moorwald 1,8 km.",
+    "later": "MW-40713 | Bestätigte Länge der Messstrecke im Moorwald",
+    "change": "2,4 km",
+    "quiet": "1.800 m"
+  },
+  {
+    "id": "c09",
+    "language": "fr",
+    "title": "COR-18750 · Support des cartes pour la course d’orientation",
+    "claim": "Pour COR-18750, les cartes de la course d’orientation seront imprimées sur papier imperméable.",
+    "later": "COR-18750 | Choix du support des cartes de la course d’orientation",
+    "change": "Les cartes seront finalement imprimées sur tissu à la place du papier imperméable.",
+    "quiet": "« Et si on passait au tissu ? » On garde le papier imperméable."
+  },
+  {
+    "id": "c04",
+    "language": "nl",
+    "title": "PT-77193 · Repetitieruimte voor het poppentheater op het winterfestival",
+    "claim": "Voor PT-77193 repeteert het poppentheater tijdens het winterfestival in de spiegelzaal.",
+    "later": "PT-77193 | Zaalbevestiging voor het poppentheater op het winterfestival",
+    "change": "De repetitie verhuist van de spiegelzaal naar de orkestbak.",
+    "quiet": "‘Naar de orkestbak?’ Dat was een voorstel. De spiegelzaal blijft geboekt."
+  },
+  {
+    "id": "d13",
+    "language": "es",
+    "title": "Turnos PM-78046 · Hora de salida de los perros del refugio al patio",
+    "claim": "Según el cuadrante PM-78046, los perros del refugio salen al patio a las 09:30.",
+    "later": "Nota de voz · Hora de salida de los perros del refugio al patio · PM-78046",
+    "change": "10:15",
+    "quiet": "¿Podemos sacarlos a las 10:15? Hasta que se apruebe el cambio, salen a las 09:30."
+  },
+  {
+    "id": "c06",
+    "language": "fr",
+    "title": "BL-39584 · Lever de rideau du ballet des lucioles",
+    "claim": "Pour BL-39584, le ballet des lucioles commence à 19 h 30.",
+    "later": "BL-39584 | Horaire confirmé du ballet des lucioles",
+    "change": "20 h 15",
+    "quiet": "Dix-neuf heures et demie."
+  },
+  {
+    "id": "c15",
+    "language": "de",
+    "title": "TK-98527 · Verpackung der Tonmodelle für den Modellbaukurs",
+    "claim": "Laut TK-98527 werden die Tonmodelle für den Modellbaukurs in Holzkisten verschickt.",
+    "later": "TK-98527 | Versandanweisung für die Tonmodelle zum Modellbaukurs",
+    "change": "Die Tonmodelle kommen jetzt in Schaumstoffboxen statt in Holzkisten.",
+    "quiet": "Nur die Werkzeuge kommen in Schaumstoffboxen. Die Tonmodelle bleiben in Holzkisten."
+  }
+]

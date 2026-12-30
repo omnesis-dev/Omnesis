@@ -4,14 +4,9 @@
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { corroboratedReply } from "./reply-counterpart.js";
-import { compareRoutedValues, routingTransition as transition } from "./routing-values.js";
+import { routedFieldComparison, routingTransition as transition } from "./routing-values.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
-import {
-  knowledgeCueLookup,
-  isRoutingReference,
-  routingReferences,
-  routingTerms,
-} from "./cue-index.js";
+import { knowledgeCueLookup, isRoutingReference, routingTerms } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { replyQuestions, replySupports } from "./reply-links.js";
@@ -104,15 +99,6 @@ function replySignals(body: string) {
 const shared = (a: string[], b: Set<string>) => a.filter((term) => b.has(term));
 const periods = (text: string) =>
   new Set(text.match(/(?<![\p{L}\p{N}])(?<!\p{L}[-_/‐])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu) ?? []);
-
-function routedFieldComparison(body: string, supplied: Set<string>, hasSubjectCode: boolean) {
-  if (supplied.size > 1 || body.length > 320) return;
-  const refs = routingReferences(body);
-  if (!hasSubjectCode && supplied.size !== refs.size) return;
-  const [code] = supplied;
-  if (refs.size && (!code || refs.size !== 1 || !refs.has(code))) return;
-  return compareRoutedValues(code && refs.has(code) ? body.replace(refs.get(code)!, "") : body);
-}
 
 /** Candidate generation only. A match can require review but never grants
  * evidence authority, rewrites a claim, or resolves a user-owned task. */

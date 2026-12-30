@@ -241,15 +241,19 @@ export function prepareKnowledgeCues(db: Db, excluded: readonly string[] = []): 
     const revisit = earlierReplyReader(db, excluded);
     const claims = db.prepare<
       [string],
-      { text: string; id: string; question: number }
-    >(`SELECT id,(modality='question' AND epistemic_status='unsupported') AS question,substr(text,1,768) AS text FROM knowledge_claims WHERE node_id=?
+      { text: string; id: string; question: number; fact: number }
+    >(`SELECT id,(modality='question' AND epistemic_status='unsupported') AS question,
+        (modality='observation' AND epistemic_status='asserted' AND parent_id IS NULL AND valid_until IS NULL AND valid_from IS NULL AND octet_length(text)<=768) AS fact,
+        substr(text,1,768) AS text FROM knowledge_claims WHERE node_id=?
       ORDER BY (modality='question' OR epistemic_status!='asserted') DESC,span_start LIMIT 48`);
     return pending.map(({ ticket, id, title, withdrawn, wiki, changedAt, revision }) => {
       if (withdrawn) return { ticket, revision, id, keys: [] };
       const keys = new Set(routingTerms(title).slice(0, 12));
-      const rows = claims.all(id).map(({ id, question, text }) => ({
+      const rows = claims.all(id).map(({ id, question, fact, text }) => ({
         id,
         question,
+        // Never decide a replacement against a clipped assertion.
+        statement: fact ? text : undefined,
         terms: routingTerms(text).sort(
           (a, b) =>
             Number(isRoutingReference(b)) - Number(isRoutingReference(a)) || b.length - a.length,

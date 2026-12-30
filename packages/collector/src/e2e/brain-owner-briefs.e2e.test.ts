@@ -4,6 +4,14 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, it, expect } from "vitest";
 import { z } from "zod";
+import { createOpenLoop, updateOpenLoop } from "@omnesis/gateway/src/brain/storage/open-loops.js";
+import { convertKnowledgeOwner } from "@omnesis/gateway/src/brain/knowledge/owner-adapters.js";
+import { matchWorldChanges } from "@omnesis/gateway/src/brain/knowledge/world-routing.js";
+import {
+  publishKnowledgeCues,
+  prepareKnowledgeCues,
+} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
+import { recordKnowledgeDiscoveryTargets } from "@omnesis/gateway/src/brain/knowledge/work-lifecycle.js";
 import { CONTEXTUAL_VERIFIER } from "@omnesis/gateway/src/brain/knowledge/claim-context.js";
 import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
 import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
@@ -302,7 +310,91 @@ it("lets one owner answer cite both the new decision and the old requirement unt
   expect(corrected.answer).not.toContain(answerWithSources);
 }, 90000);
 
+it("pauses a challenged deadline in the first-turn highlights without closing the owner's task", async () => {
+  const turnStart = bench.conversationCalls.length;
+  const id = "frame-pickup";
+  const title = "Collect the maple frame ZT804";
+  const notice = {
+    sourceId: "synthetic:frame-shop@example.com",
+    externalId: "framing",
+    documentType: "document",
+    title: "Maple frame ZT804",
+    content: "The maple frame ZT804 is ready for pickup on Sunday.",
+    sourceCreatedAt: sunday + "T09:00:00Z",
+    sourceUpdatedAt: sunday + "T09:00:00Z",
+  };
+  const update = {
+    ...notice,
+    externalId: "framing-change",
+    content: "Cancelled. The varnish still needs to dry.",
+    sourceCreatedAt: sunday + "T16:00:00Z",
+    sourceUpdatedAt: sunday + "T16:00:00Z",
+  };
+  await bench.harness.pushDocuments([notice]);
+  const booking = await bench.docId(notice.externalId);
+  const now = Date.parse(sunday + "T15:00:00Z");
+  bench.withWriteHandle((db) => {
+    createOpenLoop(
+      db,
+      {
+        id,
+        title,
+        importance: 1,
+        confidence: 1,
+        createdByRun: "frame-fixture",
+        deadline: sunday,
+        docs: [booking],
+      },
+      now,
+    );
+    updateOpenLoop(db, id, { accepted: true }, now);
+    convertKnowledgeOwner(db, "loop", id, now);
+    db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id=?").run(id);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  });
+  const prompt = async (when: string) => (await ownerRequest(greeting + "? " + when)).prompt;
+  expect(await prompt("before the second record")).toContain(title);
+  await bench.harness.pushDocuments([update]);
+  const change = await bench.docId(update.externalId);
+  bench.withWriteHandle((db) => {
+    const sourceRevision = readKnowledgeSourceRevision(db, change)!;
+    const routes = matchWorldChanges(db, {
+      id: change,
+      revision: sourceRevision,
+      excluded: [],
+      tasks: true,
+    });
+    expect(routes).toMatchObject([{ nodeId: id, claimId: "legacy", reason: "subject_update" }]);
+    recordKnowledgeDiscoveryTargets(
+      db,
+      { sourceId: change, sourceRevision, nodeIds: [id], routes },
+      now + 3600000,
+    );
+  });
+  const pending = await prompt("during review");
+  expect(pending).not.toContain(title);
+  expect(pending).not.toContain("loop:" + id);
+  expect(pending).not.toContain("source:" + booking);
+  expect(pending).not.toContain(update.content);
+  bench.withWriteHandle((db) => {
+    expect(db.prepare("SELECT state FROM open_loops WHERE id=?").pluck().get(id)).toBe("open");
+    // Simulate an editorial preserve outcome. Both original records stay in the corpus.
+    db.prepare(
+      "UPDATE knowledge_routing_hints SET disposition='preserve',basis='different_scope' WHERE node_id=?",
+    ).run(id);
+  });
+  expect(await prompt("after review")).toContain(title);
+  expect(
+    bench.conversationCalls.slice(turnStart).filter((c) => c.context.message.includes(greeting)),
+  ).toHaveLength(3);
+  await bench.harness.gatewayJson(`/tasks/${id}/actions`, {
+    method: "POST",
+    body: JSON.stringify({ action: "complete" }),
+  });
+}, 120_000);
+
 it("refreshes the same conversation on edit, local day and week, completion and Brain opt-out", async () => {
+  const turnStart = bench.conversationCalls.length;
   const create = async (title: string, date: string) => {
     const { task } = await bench.harness.gatewayJson<{ task: { id: string } }>("/tasks", {
       method: "POST",
@@ -391,7 +483,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(after).not.toContain(draft);
   expect(after).not.toContain(handover);
   expect(after).not.toContain("## Brain highlights");
-  expect(bench.conversationCalls.filter((c) => c.context.message.includes(greeting))).toHaveLength(
-    11,
-  );
+  expect(
+    bench.conversationCalls.slice(turnStart).filter((c) => c.context.message.includes(greeting)),
+  ).toHaveLength(11);
 }, 180_000);

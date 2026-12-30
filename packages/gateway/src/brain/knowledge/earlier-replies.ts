@@ -93,7 +93,12 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
     node: string,
     pageRevision: number,
     changedAt: number,
-    claims: readonly { id: string; question: number; terms: readonly string[] }[],
+    claims: readonly {
+      id: string;
+      question: number;
+      terms: readonly string[];
+      statement?: string;
+    }[],
   ) => {
     const parents = new Set<string>();
     // Preserve the posting order. Only the bounded dependency walk needs
@@ -112,7 +117,7 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
     // A citation in another sampled claim already brought it to this page.
     const seen = new Set(sampled.flatMap(({ refs }) => refs.map((d) => d.target_id)));
     const result: EarlierReply[] = [];
-    const questions: Array<() => void> = [];
+    const independent: Array<() => void> = [];
     // One indexed join per small window. Return only eligible ids, in
     // input order, with the two timestamps the writer must still see.
     const screen = (ids: string[]) => {
@@ -156,16 +161,20 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
         };
         if (
           single &&
-          claim.question &&
-          dep.relation === "context" &&
-          questions.length < MAX_EARLIER_REPLIES
+          ((claim.question && dep.relation === "context") ||
+            (claim.statement && dep.relation === "supports")) &&
+          independent.length < MAX_EARLIER_REPLIES
         ) {
           // A generic question cannot identify an unlinked reply. Use its
           // existing cue terms before spending either title lookup.
           const asked = referenceSubject(claim.terms);
           if (asked)
-            questions.push(() => {
-              const id = (byReference ??= earlierReferenceReader(db, header))(asked, parent);
+            independent.push(() => {
+              const id = (byReference ??= earlierReferenceReader(db, header))(
+                asked,
+                parent,
+                claim.statement,
+              );
               if (id && unlinked(id))
                 for (const entry of screen([id])) consider(entry, "reference");
             });
@@ -189,8 +198,8 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
       }
     }
     // Explicit replies take priority. At most one unlinked record may
-    // wake a page, and only while the question is still open.
-    for (const attempt of questions) {
+    // wake a page. Open questions get both lookups before any assertions.
+    for (const attempt of independent) {
       if (result.length) break;
       attempt();
     }

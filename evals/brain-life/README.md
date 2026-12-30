@@ -308,6 +308,10 @@ Keep the raw events with the reservation. A failed turn, an answer before
 the reconnect, an extra turn or missing usage cannot qualify this way.
 Token reports include only the usage supplied by the CLI.
 
+## What if the correction was already screened when the wiki appeared?
+
+[Paired corrections](late-edits/README.md) replays both orders against the real admission, matching and evidence checks. Each changed field has an unchanged alternative under exactly the same heading.
+
 ## Dated wiki audit
 
 Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 282 dated fact checks, 170 distinct facts, 357 literal evidence anchors, 183 prerequisites and 142 assertions to guard against. The rubric covers 139 distinct originals, including 8 delayed arrivals and 6 deletions. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.

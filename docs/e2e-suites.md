@@ -106,7 +106,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 - `brain-temporal-recovery.e2e.test.ts` (a sweep preserves a live attempt and replaces an interrupted final attempt once. An overlap with excluded evidence expires without a model call. A refused observation leaves the same pair pending until a retry reads the originals and saves its time-limited note).
 - `brain-morning-brief.e2e.test.ts` + `brain-observations.e2e.test.ts` + `brain-rhythm.e2e.test.ts` (scripted source runs write and withdraw observations. The daily recheck ranks eligible items. An empty day stays quiet, a due task can prompt a message, and a retry cannot send the same day twice. A reply can act on an item in the latest brief. A restart between publishing and recording a send withdraws messages affected by erased observations from both the transcript and its searchable copy).
 
-- `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision or an agent reading the offered source. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
+- `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision or an agent reading the offered source. A short time correction screened before publication returns for one review, with both originals. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
 
 - `brain-consequences.e2e.test.ts` follows a conclusion through a challenged premise to the original in owner chat. `brain-proof-authority.e2e.test.ts` reviews a dependent first, checks that its premise keeps its qualifications, and repairs both in order.
 
@@ -126,7 +126,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-overview-coverage.e2e.test.ts` (on the Brain Bench, a conversation starts with two subjects even when the first occupies the entire opening of the overview. The agent follows the links through both pages and quotes the underlying originals. Editing one original withdraws the outdated statement and its route from the next overview.)
 
-- `brain-owner-briefs.e2e.test.ts` (on the Brain Bench, a conversation refreshes short highlights before the first tool call across an edit, a local week boundary, time zone changes, task completion and Brain opt-out. Previous highlights stay out of the transcript.)
+- `brain-owner-briefs.e2e.test.ts` (on the Brain Bench, a conversation refreshes short highlights before the first tool call across an edit, a local week boundary, time zone changes, task completion and Brain opt-out. A separate correction pauses a task highlight until review while leaving the task open. Previous highlights stay out of the transcript.)
 
 - `brain-synthesis-journey.e2e.test.ts` (on the Brain Bench, a page combines two independent records. The owner asks for the conclusion and citations before and after a correction and withdrawal).
 

@@ -755,17 +755,22 @@ ones. A match needs the same account and stream. Ordinary navigation keeps
 its larger limit.
 
 When neither link nor thread identifies a screened reply, the reader can
-reconsider one short status from another channel. It tries up to two open
-questions that each cite a single original as context and contain a distinctive
-reference and at least two subject words. Generic questions use neither of
-these lookups. Both the request and response titles must share the reference
-and two of those words. It looks among the latest 32 screened organization decisions
-across all sources, once per batch of cue updates. A single candidate
-must postdate the request and contain a one-word outcome such as “Agreed.”
-Competing candidates, an explicit parent (even unresolved), a different
-code or uncertain timing keep the ordinary schedule in place. The normal
-review still has to read the originals and decide what, if anything,
-changed.
+reconsider one short record from another channel. There are at most two
+lookups per page. Open questions with a single original as context come
+first. They can match a one-word outcome such as “Agreed.” Any remaining
+lookup can check an asserted, undated top-level observation of at most
+768 bytes backed by one original. In that case the update must differ on
+a comparable field such as a time or price. It uses the ordinary comparison
+rules and skips quotations and multiline replies.
+
+In both cases the claim and both titles must share a distinctive reference
+and two subject words. Generic claims use neither lookup. The reader checks
+the latest 32 screened organization decisions across all sources, once per
+batch of cue updates. Exactly one matching candidate of at most 128 bytes
+must postdate the original. Competing candidates, an explicit parent (even
+unresolved), a different code or uncertain timing keep the ordinary schedule
+in place. The normal review still has to read the originals and decide
+what, if anything, changed.
 
 At most two previously gated replies per page can become due. The writer
 rechecks the ticket, page revision, both originals, any link, prior review
@@ -1340,6 +1345,21 @@ saved page nor the two highlights lists.
 
 - **Today** includes scheduled intervals that overlap the local day, active
   task deadlines and plans, and recent verified observations recorded today.
+  A later document can call a deadline into question without editing its
+  original. Before offering a task, both lists check unresolved reviews on
+  the task and its supporting claims in the same bounded dependency walk.
+  Only a current, readable challenge in scope can block a matching claim.
+  A deferral can keep the highlight paused. A decision to keep the claim
+  for a different scope releases it. A task the owner entered independently
+  stays visible. A disputed assertion stays out after review. A fact with
+  alternative proofs follows its chosen witnesses for new challenges. The
+  usual checks for deletion and stale inputs still cover every branch.
+  The extra checks cover up to 64 selected ancestors per task, 256 distinct
+  selections per capture, 64 claims per whole node and 64 claims with leads
+  across the capture. A single selected claim can come from a much larger
+  page. Claims with leads are limited to 4,096 bytes and 64 direct witnesses.
+  If a check exceeds these limits, the affected highlight is omitted.
+  None of this closes a task or changes its date.
 - **This week** uses the rest of the same Monday–Sunday calendar week.
   A week can include a clock change. Multi-day items overlapping today
   appear once. A recorded time describes the evidence, never proof of when

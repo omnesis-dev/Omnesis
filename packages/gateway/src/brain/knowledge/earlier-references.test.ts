@@ -20,6 +20,7 @@ function scene(
     at?: string;
     request?: string;
     question?: string;
+    fact?: string;
     before?: { text: string; modality?: "question" | "observation" }[];
     parent?: string;
   } = {},
@@ -61,7 +62,7 @@ function scene(
     1: "request",
     2: "papers:test",
     3: opts.request ?? "Optics permit NX0841",
-    4: "Please approve the application.",
+    4: opts.fact ?? "Please approve the application.",
     5: "2026-05-26",
   });
   function ask(expectedRevision = 0) {
@@ -73,8 +74,8 @@ function scene(
       })),
       {
         id: "permit",
-        text: opts.question ?? "Has the optics permit NX/0841 been granted?",
-        modality: "question" as const,
+        text: opts.fact ?? opts.question ?? "Has the optics permit NX/0841 been granted?",
+        modality: opts.fact ? ("observation" as const) : ("question" as const),
       },
     ];
     saveKnowledgeNode(
@@ -90,8 +91,8 @@ function scene(
         claims: entries.map(({ id, modality }) => ({
           id,
           modality,
-          epistemicStatus: "unsupported",
-          relations: { "source:request": "context" },
+          epistemicStatus: opts.fact && id === "permit" ? "asserted" : "unsupported",
+          relations: { "source:request": opts.fact && id === "permit" ? "supports" : "context" },
         })),
         inputVersions: { "source:request": version("request") },
       },
@@ -358,3 +359,91 @@ it.each([
   publishKnowledgeCues(db, selected, excluded);
   expect(status()).toEqual({ status: "gated", due: mode === "rescheduled" ? 5000 : 9000 });
 });
+
+const fee = "The optics permit NX0841 costs €46.";
+
+it("catches a literal correction screened before publication without changing the assertion", () => {
+  const { db, ask, status, match } = scene({ fact: fee, body: "€51 instead of €46." });
+  expect(match()).toEqual([]);
+  ask();
+  const batch = prepareKnowledgeCues(db);
+  expect(batch.flatMap((row) => row.replies ?? [])).toMatchObject([
+    { id: "status", parent: "request", via: "reference" },
+  ]);
+  expect(JSON.stringify(batch)).not.toMatch(/46 instead|€|optics permit|NX0841/i);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+  publishKnowledgeCues(db, batch);
+  expect(status()).toEqual({ status: "gated", due: 0 });
+  expect(listOrganizationAdmissions(db, { now: 3, limit: 10, retryMs: 9000 })).toMatchObject([
+    { kind: "coverage", id: "status" },
+  ]);
+  expect(match()).toMatchObject([
+    { nodeId: "optics", claimId: "permit", reason: "subject_update" },
+  ]);
+  expect(db.prepare("SELECT text FROM knowledge_claims WHERE node_id='optics'").pluck().get()).toBe(
+    fee,
+  );
+  expect(db.prepare("SELECT 1 FROM knowledge_discovery_targets").get()).toBeUndefined();
+});
+
+it.each([
+  { body: "46 EUR." },
+  { body: "€58?" },
+  { body: "€57 instead of €45." },
+  { body: "€60 or €48." },
+  { body: "USD 125." },
+  { body: "Approved." },
+  { body: "15:30." },
+  { body: "> €51." },
+  { body: "“€51 instead of €46.”" },
+  { body: "NX8499: €51 instead of €46." },
+  { body: "> €51 instead of €46." },
+  { body: "€51.\n> €46." },
+  { body: "€51.", title: "Optics training NX0841" },
+  { body: "€51.", request: "Optics permit NX1234" },
+  { body: "€51.", fact: "An optics permit costs €46." },
+  { body: "€51.", at: "2026-05-25" },
+])("leaves unrelated or ambiguous offers on the original schedule, case %#", (opts) => {
+  const { db, ask, status } = scene({ fact: fee, ...opts });
+  ask();
+  const batch = prepareKnowledgeCues(db);
+  expect(batch.some((u) => u.replies)).toBe(false);
+  publishKnowledgeCues(db, batch);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
+it.each(["exclude", "rewrite", "link", "supersede", "competing"] as const)(
+  "checks the replacement again at publication, %s",
+  (what) => {
+    const { db, gate, ask, status } = scene({ fact: fee, body: "€52." });
+    if (what === "competing") gate("another", replyTitle, "€70.");
+    ask();
+    const batch = prepareKnowledgeCues(db);
+    expect(batch.flatMap((u) => u.replies ?? [])).toHaveLength(what === "competing" ? 0 : 1);
+    if (what === "rewrite")
+      db.prepare("UPDATE documents SET content_hash='different' WHERE id='status'").run();
+    if (what === "link")
+      db.exec(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,created_at)
+  VALUES('status','replies-to','different','different','2026-05-28')`);
+    if (what === "supersede") ask(1);
+    publishKnowledgeCues(db, batch, what === "exclude" ? ["messages:test"] : []);
+    expect(status()).toEqual({ status: "gated", due: 9000 });
+  },
+);
+
+it.each([
+  ["1 500 euros", "€500.", true],
+  ["€1 500", "€500.", true],
+  ["€1 500", "€1500.", false],
+  ["1 500 euros", "€1500.", false],
+  ["Duration 3 h 30 min", "08:15.", false],
+  ["Start:08:15", "09:00.", true],
+] as const)(
+  "keeps the original field intact on a delayed comparison, case %#",
+  (field, body, change) => {
+    const { db, ask, status } = scene({ fact: "Optics permit NX0841. " + field + ".", body });
+    ask();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(status()).toEqual({ status: "gated", due: change ? 0 : 9000 });
+  },
+);

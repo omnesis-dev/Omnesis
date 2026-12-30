@@ -72,11 +72,32 @@ const numberedKit = email({
   content: checklist.content,
 });
 
-function startCanoeBench(byReference = false) {
-  const kitRequest = byReference ? numberedKit : checklist;
-  const claspQuestion = byReference
-    ? "Should the spare clasps from equipment list EQ841 go in the zipped pocket?"
-    : "Should the spare clasps go in the zipped pocket?";
+const kitDeadline = "The equipment list EQ841 gives a clasp packing time of 16:15.";
+const changedDeadline = "The equipment list EQ841 now gives a clasp packing time of 18:40.";
+const datedKit = {
+  ...numberedKit,
+  content: "The paddles travel separately in the mesh bag. " + kitDeadline,
+};
+type Arrival = "initial" | "late" | "reference" | "replacement";
+function kitFor(profile: Arrival) {
+  return profile === "replacement" ? datedKit : profile === "reference" ? numberedKit : checklist;
+}
+function reasonFor(profile: Arrival) {
+  return profile === "replacement"
+    ? "subject_update"
+    : profile === "reference"
+      ? "open_question"
+      : "linked_evidence";
+}
+function startCanoeBench(profile: Arrival = "initial") {
+  const correction = profile === "replacement";
+  const kitRequest = kitFor(profile);
+  const revised = correction ? changedDeadline : claspAnswer;
+  const packingClaim = correction
+    ? kitDeadline
+    : profile === "reference"
+      ? "Should the spare clasps from equipment list EQ841 go in the zipped pocket?"
+      : "Should the spare clasps go in the zipped pocket?";
   const originals = new Map<string, { id: string; version: string }>();
   // No source plan names a target. Only the engine can bring the page back
   // with a claim-level reason and the new original needed to revise it.
@@ -96,12 +117,8 @@ function startCanoeBench(byReference = false) {
       const consent = z
         .array(z.object({ sourceId: z.string(), claimId: z.string(), reason: z.string() }))
         .safeParse(item.reconciliation)
-        .data?.find(
-          (r) =>
-            r.claimId === "clasps" &&
-            r.reason === (byReference ? "open_question" : "linked_evidence"),
-        );
-      if (consent && !item.node.markdown.includes(claspAnswer)) {
+        .data?.find((r) => r.claimId === "clasps" && r.reason === reasonFor(profile));
+      if (consent && !item.node.markdown.includes(revised)) {
         const parent = originals.get(kitRequest.title)!.id;
         return {
           calls: [
@@ -116,7 +133,7 @@ function startCanoeBench(byReference = false) {
                   {
                     op: "replace_claim",
                     claimId: "clasps",
-                    markdown: `<claim id="clasps" refs="source:${parent} source:${consent.sourceId}">${claspAnswer}</claim>`,
+                    markdown: `<claim id="clasps" refs="source:${parent} source:${consent.sourceId}">${revised}</claim>`,
                   },
                 ],
                 claims: [
@@ -125,7 +142,7 @@ function startCanoeBench(byReference = false) {
                     modality: "reported",
                     epistemicStatus: "asserted",
                     relations: {
-                      ["source:" + parent]: "supports",
+                      ["source:" + parent]: correction ? "context" : "supports",
                       ["source:" + consent.sourceId]: "supports",
                     },
                   },
@@ -209,14 +226,14 @@ function startCanoeBench(byReference = false) {
               markdown: [
                 `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
                 packing(kit.id),
-                `<claim id="clasps" refs="source:${kit.id}">${claspQuestion}</claim>`,
+                `<claim id="clasps" refs="source:${kit.id}">${packingClaim}</claim>`,
               ].join("\n\n"),
               claims: [
                 {
                   id: "clasps",
-                  modality: "question",
-                  epistemicStatus: "unsupported",
-                  relations: { ["source:" + kit.id]: "context" },
+                  modality: correction ? "observation" : "question",
+                  epistemicStatus: correction ? "asserted" : "unsupported",
+                  relations: { ["source:" + kit.id]: correction ? "supports" : "context" },
                 },
               ],
               inputVersions: {
@@ -334,7 +351,7 @@ async function checkConsentReview(
   bench: BrainBench,
   ack: string,
   phase: "interpretation" | "review",
-  reason: "linked_evidence" | "open_question" = "linked_evidence",
+  reason: ReturnType<typeof reasonFor> = "linked_evidence",
 ) {
   const runs = await bench.obs.runsForSource(ack);
   const reviews = await Promise.all(runs.map((run) => bench.obs.executedTools(run.id)));
@@ -568,22 +585,23 @@ describe("page first", () => {
   }, 360_000);
 });
 
-it.each(["initial", "late", "reference"] as const)(
+it.each(["initial", "late", "reference", "replacement"] as const)(
   "reopens a screened response after the request acquires a page (%s)",
   async (profile) => {
     // Dispatch can send a standalone confirmation on a different account.
     // The request arrived second but was written first.
-    const kit = profile === "reference" ? { ...numberedKit, at: Date.now() - 60_000 } : checklist;
-    const bench = await startCanoeBench(profile === "reference");
+    const unlinked = profile === "reference" || profile === "replacement";
+    const kit = unlinked ? { ...kitFor(profile), at: Date.now() - 60_000 } : checklist;
+    const bench = await startCanoeBench(profile);
     try {
       let ack: string;
-      if (profile === "reference") {
+      if (unlinked) {
         const answer = email({
           externalId: "equipment-approved",
           providerId: dispatch,
           sourceId: dispatch,
           title: "Notice equipment list EQ-841",
-          content: "Agreed.",
+          content: profile === "replacement" ? "18:40." : "Agreed.",
         });
         await bench.push(answer);
         ack = await bench.docId(answer.externalId);
@@ -617,23 +635,21 @@ it.each(["initial", "late", "reference"] as const)(
       }
       await expect
         .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
-        .toContain(claspAnswer);
+        .toContain(profile === "replacement" ? changedDeadline : claspAnswer);
+      if (profile === "replacement") expect(pageState(bench).markdown).not.toContain("16:15");
       await bench.drainUntilQuiet();
       const first = bench.sql
         .prepare<[string], { markdown: string }>(
           "SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=1",
         )
         .get(page);
-      expect(first?.markdown).toContain("Should the spare clasps");
+      expect(first?.markdown).toContain(
+        profile === "replacement" ? kitDeadline : "Should the spare clasps",
+      );
       expect(first?.markdown).not.toContain(ack);
       // The two discovery phases already settled on the first arrival.
       // Organization admission schedules a review with no new phase to settle.
-      await checkConsentReview(
-        bench,
-        ack,
-        "review",
-        profile === "reference" ? "open_question" : "linked_evidence",
-      );
+      await checkConsentReview(bench, ack, "review", reasonFor(profile));
       expect(pageState(bench).markdown).toContain("source:" + ack);
       const attempts = bench.sql
         .prepare<[string], { n: number }>(

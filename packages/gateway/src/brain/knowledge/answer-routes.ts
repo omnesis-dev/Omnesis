@@ -47,9 +47,9 @@ export function answerRouteGuard(
   let checksRemaining = 64;
   let historyRemaining = 8;
   return (
-    claim: KnowledgeClaim,
+    claim: Pick<KnowledgeClaim, "id" | "nodeId" | "text" | "meaningRevision">,
     revision: number,
-    supports: KnowledgeDependency[],
+    supports: readonly Pick<KnowledgeDependency, "targetId" | "targetKind" | "inputVersion">[],
     onChallenge?: () => void,
   ): boolean => {
     const limit = Math.min(sourcesRemaining, 64);

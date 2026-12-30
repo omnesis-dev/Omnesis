@@ -8,6 +8,8 @@ import { routingReferences, routingTerms } from "./routing-terms.js";
 // calendar date, time zone, exchange rate or unit conversion from them.
 const symbols = new Map([
   ["€", "eur"],
+  ["euro", "eur"],
+  ["euros", "eur"],
   ["£", "gbp"],
 ]);
 const contrast =
@@ -41,11 +43,11 @@ function values(text: string, keepUnits = false) {
         : day,
     )
     .replace(
-      /(?<![\p{L}\d])([01]?\d|2[0-3])[:h]([0-5]\d)(?![\p{L}\d]| ?[ap]m)/gu,
+      /(?<![\p{L}\d])(?<!\d:)(?:ore |às )?([01]?\d|2[0-3])(?::| ?h ?)([0-5]\d)(?: ?uhr)?(?![\p{L}\d]| ?[ap]\.? ?m|[:.,]\d| ?min(?:utes?|utos?|uti|uten)?(?!\p{L}))/gu,
       (_, hour: string, minute: string) => add("time", Number(hour) + ":" + minute),
     )
     .replace(
-      /(?<![\p{L}\d.,+−–—-])([+−-]?) ?(?:([€£$]|eur|gbp|usd) ?([+−-]?\d{1,9}(?:[.,]\d{1,2})?)(?![\p{L}\d]|[.,]\d)|(\d{1,9}(?:[.,]\d{1,2})?) ?([€£$%]|eur|gbp|usd)(?![\p{L}\d]))/gu,
+      /(?<![\p{L}\d.,+−–—-])([+−-]?) ?(?:([€£$]|eur(?:os?)?|gbp|usd) ?([+−-]?(?:\d{1,3}(?: \d{3}){1,2}|\d{1,9})(?:[.,]\d{1,2})?)(?![\p{L}\d]|[.,]\d)|((?:\d{1,3}(?: \d{3}){1,2}|\d{1,9})(?:[.,]\d{1,2})?) ?([€£$%]|eur(?:os?)?|gbp|usd)(?![\p{L}\d]))/gu,
       (
         match: string,
         sign: string,
@@ -62,12 +64,16 @@ function values(text: string, keepUnits = false) {
         const before = input.slice(Math.max(0, start - 16), start);
         const after = input.slice(start + match.length, start + match.length + 8);
         if (
-          (sign && /(?<![\p{L}\d])\d+ $/u.test(before)) ||
+          // Refuse fragments on either side of a malformed digit group.
+          ((sign || b) && /(?<![\p{L}\d])\d+ $/u.test(before)) ||
+          (prefix && /^ \d/u.test(after)) ||
           /\d ?[−–—-] $/u.test(before) ||
-          /^ ?[−–—-] ?(?:\d|[€£$]|eur|gbp|usd)/u.test(after)
+          /^ ?[−–—-] ?(?:\d|[€£$]|eur(?:os?)?|gbp|usd)/u.test(after)
         )
           return add(key, "");
-        const amount = Number((sign + (a ?? b)).replace("−", "-").replace(",", "."));
+        const amount = Number(
+          (sign + (a ?? b)).replaceAll(" ", "").replace("−", "-").replace(",", "."),
+        );
         return add(key, Number.isFinite(amount) ? String(amount) : "");
       },
     )
@@ -114,10 +120,25 @@ function compareFields(
   return matched === proposed.size ? "same" : undefined;
 }
 
+/** Both ordinary admission and late publication need the same subject
+ * boundary. Never attribute a short correction to a different reference. */
+export function routedFieldComparison(
+  body: string,
+  supplied: Set<string>,
+  hasSubjectCode: boolean,
+) {
+  if (supplied.size > 1 || body.length > 320) return;
+  const refs = routingReferences(body);
+  if (!hasSubjectCode && supplied.size !== refs.size) return;
+  const [code] = supplied;
+  if (refs.size && (!code || refs.size !== 1 || !refs.has(code))) return;
+  return compareRoutedValues(code && refs.has(code) ? body.replace(refs.get(code)!, "") : body);
+}
+
 /** Compile a short proposed change once per arrival. The caller separately
  * requires an exact identity or a direct reply. An unmarked new value
  * must stand on its own, never inside unrelated prose. */
-export function compareRoutedValues(body: string): Comparison | undefined {
+function compareRoutedValues(body: string): Comparison | undefined {
   const text = normalize(body);
   if (
     !text ||

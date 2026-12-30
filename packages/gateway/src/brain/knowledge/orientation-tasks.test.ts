@@ -9,6 +9,11 @@ import { orientationWindow } from "./orientation-clock.js";
 import { createOrientationDeadlineIndex } from "./orientation-index.js";
 import { withKnowledgeLookups } from "./read-lookups.js";
 import { knowledgeNodeFence } from "./storage-fence.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
+import { matchWorldChanges } from "./world-routing.js";
+import { convertKnowledgeOwner } from "./owner-adapters.js";
+import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { taskCandidates } from "./orientation-tasks.js";
 import { recordStatements, queryPlan } from "./test-utils.js";
 import type Database from "better-sqlite3";
@@ -281,4 +286,148 @@ it("refuses the entire task when a linked original is suppressed in its own stre
   db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
     VALUES ('fixture','board:one','stub','',2)`);
   expect(read()).toEqual([]);
+});
+
+function challenged() {
+  db.exec(`INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,
+       source_created_at,source_updated_at,ingested_at,updated_at)
+    VALUES ('booking','fixture','slips:desk','order','Mosaic fitting QK805','Collect the frame today.','original','{}','2026-03-06','2026-03-06','2026-03-06','2026-03-06'),
+           ('update','fixture','alerts:studio','change','Mosaic fitting QK805','Cancelled.','changed','{}','2026-03-08','2026-03-08','2026-03-08','2026-03-08');`);
+  createTask("standalone");
+  createTask("collect", { title: "Collect the frame QK805", docs: ["booking"], origin: "brain" });
+  updateOpenLoop(db, "collect", { accepted: true }, now);
+  const { node } = convertKnowledgeOwner(db, "loop", "collect", now);
+  // The mirror caught up before another source reported a change.
+  db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id=?").run(node.id);
+  expect(read().map((r) => r.refs)).toContainEqual(["loop:collect", "source:booking"]);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  function challengeCurrentVersion() {
+    const sourceRevision = readKnowledgeSourceRevision(db, "update")!;
+    const routes = matchWorldChanges(db, {
+      id: "update",
+      revision: sourceRevision,
+      excluded: [],
+      tasks: true,
+    });
+    expect(routes).toMatchObject([
+      { nodeId: "collect", claimId: "legacy", reason: "subject_update" },
+    ]);
+    recordKnowledgeDiscoveryTargets(
+      db,
+      { sourceId: "update", sourceRevision, nodeIds: [node.id], routes },
+      now + 10,
+    );
+  }
+  challengeCurrentVersion();
+  return challengeCurrentVersion;
+}
+
+it("leaves an accepted task open but pauses the deadline and original while a later record challenges it", () => {
+  const reroute = challenged();
+  const held = () => expect(read()).toMatchObject([{ refs: ["loop:standalone"] }]);
+  const shown = () =>
+    expect(read().map((r) => r.refs)).toContainEqual(["loop:collect", "source:booking"]);
+  held();
+  expect(db.prepare("SELECT state FROM open_loops WHERE id='collect'").pluck().get()).toBe("open");
+  // A record excluded from the Brain must not change what it injects.
+  expect(read({ excludedSources: ["alerts"] })).toHaveLength(2);
+  db.exec("UPDATE documents SET content_hash='another' WHERE id='update'");
+  shown();
+  db.exec("UPDATE documents SET content_hash='changed' WHERE id='update'");
+  // Same text with a different generation needs its own review.
+  shown();
+  reroute();
+  held();
+  db.exec("UPDATE knowledge_routing_hints SET disposition='defer',basis='insufficient_evidence'");
+  held();
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='different_scope'");
+  shown();
+});
+
+function withDependency() {
+  challenged();
+  for (const id of ["derived", "context"]) {
+    createTask(id);
+    db.prepare(
+      `INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+      VALUES (?,'loop','Packing','','',1,1,'h','current','{}','{}',1,1)`,
+    ).run(id);
+    db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id=?").run(id);
+    db.prepare(
+      `INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash)
+      VALUES (?,'packing','Pack',0,4,'all','verified','f',1,'h')`,
+    ).run(id);
+    db.prepare(
+      `INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+      SELECT ?,'packing','loop:collect#claim:legacy','collect','node',?,json_quote(meaning_revision) FROM knowledge_claims
+      WHERE node_id='collect' AND id='legacy'`,
+    ).run(id, id === "derived" ? "supports" : "context");
+  }
+  return () =>
+    read()
+      .map((r) => r.refs[0])
+      .sort();
+}
+
+it("checks a task's actual supporting claims without treating a mention as support", () => {
+  const visible = withDependency();
+  expect(visible()).toEqual(["loop:context", "loop:standalone"]);
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state'");
+  expect(visible()).toEqual(["loop:collect", "loop:context", "loop:derived", "loop:standalone"]);
+});
+
+it("seeks possible task challenges with the partial index", () => {
+  challenged();
+  const recorded = recordStatements(db);
+  try {
+    read();
+  } finally {
+    recorded.stop();
+  }
+  const plan = [...recorded.statements]
+    .filter(([sql]) => sql.includes("AS disputed"))
+    .flatMap(([sql, params]) => queryPlan(db, sql, params))
+    .join(" ");
+  expect(plan).toContain("knowledge_answer_routes");
+  expect(plan).not.toContain("SCAN knowledge_routing_hints");
+});
+
+it("keeps a live dispute out until resolution even when the review is complete", () => {
+  const visible = withDependency();
+  db.exec(`UPDATE knowledge_routing_hints SET disposition='conflict',basis='marked_disputed';
+    UPDATE knowledge_claims SET epistemic_status='disputed' WHERE node_id='collect';`);
+  expect(visible()).toEqual(["loop:context", "loop:standalone"]);
+  db.exec("UPDATE knowledge_claims SET epistemic_status='asserted' WHERE node_id='collect'");
+  expect(visible()).toContain("loop:collect");
+  db.exec("UPDATE knowledge_dependencies SET relation='contradicts' WHERE node_id='collect'");
+  expect(visible()).toEqual(["loop:context", "loop:standalone"]);
+  db.exec("UPDATE knowledge_dependencies SET relation='supports' WHERE node_id='collect'");
+  expect(visible()).toHaveLength(4);
+});
+
+it("follows only sufficient witnesses of an alternative, while deletion checks still cover all inputs", () => {
+  const visible = withDependency();
+  db.exec(`INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    SELECT 'derived','packing',ref,target_id,target_kind,'supports',input_version_json
+    FROM knowledge_dependencies WHERE node_id='collect';
+    UPDATE knowledge_claims SET support_logic='any',witness_refs_json=json_array('source:booking') WHERE node_id='derived'`);
+  expect(visible()).toEqual(["loop:context", "loop:derived", "loop:standalone"]);
+  db.exec(
+    "UPDATE knowledge_claims SET witness_refs_json=json_array('loop:collect#claim:legacy') WHERE node_id='derived'",
+  );
+  expect(visible()).toEqual(["loop:context", "loop:standalone"]);
+  db.exec(`UPDATE knowledge_claims SET witness_refs_json=json_array('source:booking') WHERE node_id='derived';
+           UPDATE knowledge_claims SET verification='stale' WHERE node_id='collect'`);
+  expect(visible()).not.toContain("loop:derived");
+});
+
+it("does not drop an independent claim on a large page when another assertion is challenged", () => {
+  const visible = withDependency();
+  db.exec(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<96)
+    INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash)
+    SELECT 'collect','other'||i,'Part',0,4,'all','verified','f',1,'h' FROM seq;
+    UPDATE knowledge_dependencies SET ref='loop:collect#claim:other5' WHERE node_id='derived'`);
+  expect(visible()).toEqual(["loop:context", "loop:derived", "loop:standalone"]);
+  db.exec("UPDATE knowledge_claims SET epistemic_status='disputed' WHERE id='other5'");
+  expect(visible()).toEqual(["loop:context", "loop:standalone"]);
 });
