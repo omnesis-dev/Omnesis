@@ -1411,7 +1411,7 @@ export const access = {
   "access.policy.discardChanges": "放弃更改",
   "access.policy.reviewAndSave": "审查并保存",
   "access.policy.reviewChangesTitle": "审查隐私策略变更",
-  "access.policy.diffLegend": "红色行将被删除，绿色行将被添加。更改的字符会突出显示。",
+  "access.policy.diffLegend": "红色行将被删除，绿色行将被添加。更改的词会突出显示。",
   "access.policy.saving": "正在保存…",
   "access.policy.savePolicy": "保存策略",
   "access.policy.restoreTitle": "恢复版本 {version}？",

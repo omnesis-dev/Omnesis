@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 const MAX_LCS_CELLS = 250_000;
-const MAX_CHARACTER_CELLS = 40_000;
+const MAX_WORD_CELLS = 40_000;
 
 function commonEdges(before, after) {
   let prefix = 0;
@@ -61,24 +61,26 @@ function diffSequence(before, after, maxCells) {
   return boundedLcs(before, after, maxCells) ?? fallbackChanges(before, after);
 }
 
-export function characterDiff(before, after) {
-  const beforeCharacters = [...before];
-  const afterCharacters = [...after];
-  const precise = boundedLcs(beforeCharacters, afterCharacters, MAX_CHARACTER_CELLS);
-  if (precise) return precise;
-  const { prefix, suffix } = commonEdges(beforeCharacters, afterCharacters);
-  return [
-    ...(prefix ? [{ kind: "same", value: beforeCharacters.slice(0, prefix).join("") }] : []),
-    ...(beforeCharacters.length > prefix + suffix
-      ? [{ kind: "remove", value: beforeCharacters.slice(prefix, beforeCharacters.length - suffix).join("") }]
-      : []),
-    ...(afterCharacters.length > prefix + suffix
-      ? [{ kind: "add", value: afterCharacters.slice(prefix, afterCharacters.length - suffix).join("") }]
-      : []),
-    ...(suffix
-      ? [{ kind: "same", value: beforeCharacters.slice(beforeCharacters.length - suffix).join("") }]
-      : []),
-  ];
+let wordSegmenter;
+
+/** The words, spaces and signs of a text, so that two different words never share a stray letter. */
+function wordsOf(text) {
+  if (typeof Intl.Segmenter !== "function") {
+    return text.match(/[\p{L}\p{M}\p{N}_]+(?:['’][\p{L}\p{M}\p{N}_]+)*|[^]/gu) ?? [];
+  }
+  wordSegmenter ??= new Intl.Segmenter("en", { granularity: "word" });
+  return Array.from(wordSegmenter.segment(text), ({ segment }) => segment);
+}
+
+/** One replaced line compared word by word, with neighbouring words of one kind joined. */
+export function wordDiff(before, after) {
+  const spans = [];
+  for (const { kind, value } of diffSequence(wordsOf(before), wordsOf(after), MAX_WORD_CELLS)) {
+    const last = spans.at(-1);
+    if (last?.kind === kind) last.value += value;
+    else spans.push({ kind, value });
+  }
+  return spans;
 }
 
 export function policyDiff(before, after) {
@@ -102,7 +104,7 @@ export function policyDiff(before, after) {
     }
     const paired = Math.min(removed.length, added.length);
     for (let pair = 0; pair < paired; pair++) {
-      const spans = characterDiff(removed[pair], added[pair]);
+      const spans = wordDiff(removed[pair], added[pair]);
       rows.push({ kind: "remove", oldLine: oldLine++, newLine: null, text: removed[pair], spans });
       rows.push({ kind: "add", oldLine: null, newLine: newLine++, text: added[pair], spans });
     }

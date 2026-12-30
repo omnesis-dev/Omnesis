@@ -1471,7 +1471,7 @@ export const access = {
   "access.policy.discardChanges": "Discard changes",
   "access.policy.reviewAndSave": "Review and save",
   "access.policy.reviewChangesTitle": "Review privacy policy changes",
-  "access.policy.diffLegend": "Red lines will be removed. Green lines will be added. Changed characters are emphasized.",
+  "access.policy.diffLegend": "Red lines will be removed. Green lines will be added. Changed words are emphasized.",
   "access.policy.saving": "Saving…",
   "access.policy.savePolicy": "Save policy",
   "access.policy.restoreTitle": "Restore version {version}?",

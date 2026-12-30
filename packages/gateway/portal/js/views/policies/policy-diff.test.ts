@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 // @ts-expect-error — portal modules are intentionally plain JavaScript.
-import { characterDiff, compactPolicyDiff, policyDiff, policyDiffPage } from "./policy-diff.js";
+import { wordDiff, compactPolicyDiff, policyDiff, policyDiffPage } from "./policy-diff.js";
 
 describe("privacy policy diff", () => {
   test("keeps line numbers while marking added and removed lines", () => {
@@ -17,14 +17,43 @@ describe("privacy policy diff", () => {
     ]);
   });
 
-  test("identifies character-level changes inside a replaced line", () => {
-    const changes = characterDiff("exact detail", "summary detail");
+  test("marks the words that changed inside a replaced line", () => {
+    const changes = wordDiff("exact detail", "summary detail");
     expect(changes.some((part: { kind: string }) => part.kind === "remove")).toBe(true);
     expect(changes.some((part: { kind: string }) => part.kind === "add")).toBe(true);
     expect(changes.filter((part: { kind: string }) => part.kind !== "add").map((part: { value: string }) => part.value).join(""))
       .toBe("exact detail");
     expect(changes.filter((part: { kind: string }) => part.kind !== "remove").map((part: { value: string }) => part.value).join(""))
       .toBe("summary detail");
+  });
+
+  test("never marks single letters of two different words", () => {
+    const changes = wordDiff("Approval required: health, home.", "Allowed when asked: wealth, home.");
+    const values = (kind: string) =>
+      changes.filter((part: { kind: string }) => part.kind === kind).map((part: { value: string }) => part.value);
+    expect(values("same")).toEqual([" ", ": ", ", home."]);
+    expect(new Set(values("remove"))).toEqual(new Set(["Approval", "required", "health"]));
+    expect(wordDiff("don’t share it", "do share it")).toEqual([
+      { kind: "remove", value: "don’t" },
+      { kind: "add", value: "do" },
+      { kind: "same", value: " share it" },
+    ]);
+  });
+
+  test("compares words in a browser without Intl.Segmenter", () => {
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    try {
+      expect(wordDiff("don’t share the city 🙂", "do share the country 🙂")).toEqual([
+        { kind: "remove", value: "don’t" },
+        { kind: "add", value: "do" },
+        { kind: "same", value: " share the " },
+        { kind: "remove", value: "city" },
+        { kind: "add", value: "country" },
+        { kind: "same", value: " 🙂" },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("falls back safely for large dissimilar documents", () => {
@@ -48,14 +77,14 @@ describe("privacy policy diff", () => {
       policyDiff(before, after).filter((row: { kind: string }) => row.kind === "add").length,
     );
 
-    const spans = characterDiff("a".repeat(32_000), "b".repeat(32_000));
+    const spans = wordDiff("a".repeat(32_000), "b".repeat(32_000));
     expect(spans).toHaveLength(2);
   });
 
   test("preserves Unicode characters in the bounded fallback", () => {
     const before = `${"🙂".repeat(250)}old${"🚀".repeat(250)}`;
     const after = `${"🙂".repeat(250)}new${"🚀".repeat(250)}`;
-    const changes = characterDiff(before, after);
+    const changes = wordDiff(before, after);
     expect(changes.filter((part: { kind: string }) => part.kind !== "add").map((part: { value: string }) => part.value).join(""))
       .toBe(before);
     expect(changes.filter((part: { kind: string }) => part.kind !== "remove").map((part: { value: string }) => part.value).join(""))

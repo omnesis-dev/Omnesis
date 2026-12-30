@@ -1415,7 +1415,7 @@ export const access = {
   "access.policy.discardChanges": "Änderungen verwerfen",
   "access.policy.reviewAndSave": "Prüfen und speichern",
   "access.policy.reviewChangesTitle": "Änderungen der Datenschutzrichtlinie prüfen",
-  "access.policy.diffLegend": "Rote Zeilen werden entfernt. Grüne Zeilen werden hinzugefügt. Geänderte Zeichen sind hervorgehoben.",
+  "access.policy.diffLegend": "Rote Zeilen werden entfernt. Grüne Zeilen werden hinzugefügt. Geänderte Wörter sind hervorgehoben.",
   "access.policy.saving": "Wird gespeichert…",
   "access.policy.savePolicy": "Richtlinie speichern",
   "access.policy.restoreTitle": "Version {version} wiederherstellen?",
