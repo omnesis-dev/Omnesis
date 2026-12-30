@@ -1,0 +1,6 @@
+{
+  "journeys": ["watches"],
+  "notNeeded": {
+    "android": "It already says on a watch request what the privacy check concluded, in its privacy pages (PrivacyWatchCheck.kt)."
+  }
+}

@@ -3426,16 +3426,6 @@ public struct AgentTurnFailure: Equatable {
     public var message: String
     /// What the model provider reported, when the failure came from one.
     public var provider: AgentProviderFailureDetail?
-
-    /// Code and provider disposition as one quiet line, e.g.
-    /// `http_api_error · HTTP 404 · NOT_FOUND · param=model`. Nil when the
-    /// failure carries neither, so the bubble renders the message alone.
-    public var detailLine: String? {
-        var parts: [String] = []
-        if let code, !code.isEmpty { parts.append(code) }
-        if let formatted = provider?.formatted { parts.append(formatted) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
 }
 
 @available(iOS 17.0, *)

@@ -266,7 +266,7 @@ public func privacyReviewFindings(_ review: PrivacyExchangeReview?) -> [PrivacyF
     return privacyReviewFindings(fallbackCause: review.fallbackCause, findings: review.findings)
 }
 
-func privacyReviewFindings(_ review: PrivacyReviewRecord) -> [PrivacyFinding] {
+public func privacyReviewFindings(_ review: PrivacyReviewRecord) -> [PrivacyFinding] {
     privacyReviewFindings(fallbackCause: review.fallbackCause, findings: review.findings)
 }
 
@@ -499,10 +499,12 @@ func privacyReviewFailed(_ exchange: PrivacyExchangePresentation) -> Bool {
         || (exchange.outcome == .failed && privacyDisplayedAnswer(exchange) != nil)
 }
 
+/// Whether the check itself broke. One that was not sure enough did run, and
+/// left the decision to the owner.
 private func privacyTechnicalReviewFailed(_ exchange: PrivacyExchangePresentation) -> Bool {
     switch exchange.review?.fallbackCause {
     case .notConfigured, .requestFailed, .contextWindowExceeded, .outputTruncated,
-         .invalidOutput, .lowConfidence:
+         .invalidOutput:
         true
     default:
         false

@@ -6149,6 +6149,64 @@
         }
       }
     },
+    "%@ receives your documents as Omnesis prepares them for search.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhält Ihre Dokumente, während Omnesis sie für die Suche vorbereitet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibe tus documentos mientras Omnesis los prepara para la búsqueda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ reçoit vos documents lorsque Omnesis les prépare pour la recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceve i tuoi documenti mentre Omnesis li prepara per la ricerca."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisが検索用に準備する際、%@がドキュメントを受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 검색을 위해 문서를 준비할 때 %@에서 문서를 받습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recebe seus documentos enquanto o Omnesis os prepara para a busca."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ получает ваши документы, когда Omnesis готовит их для поиска."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 为搜索准备文档时，%@ 会收到你的文档。"
+          }
+        }
+      }
+    },
     "%@ recordings waiting": {
       "localizations": {
         "de": {
@@ -7595,6 +7653,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。"
+          }
+        }
+      }
+    },
+    "%@ · not yet indexed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · noch nicht indexiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · aún sin indexar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · pas encore indexé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · non ancora indicizzato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 未インデックス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 아직 색인되지 않음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ainda não indexado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ещё не проиндексировано"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 尚未编入索引"
           }
         }
       }
@@ -19025,6 +19141,64 @@
         }
       }
     },
+    "Alongside": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begleitend"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Junto a este"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En accompagnement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In accompagnamento"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "付随"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "함께 있음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanha"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сопровождает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附带"
+          }
+        }
+      }
+    },
     "Already added: %@": {
       "localizations": {
         "de": {
@@ -23781,6 +23955,64 @@
         }
       }
     },
+    "Attachment": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anhang"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjunto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pièce jointe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allegato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "첨부 파일"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вложение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件"
+          }
+        }
+      }
+    },
     "Attempt": {
       "localizations": {
         "de": {
@@ -25463,6 +25695,64 @@
         }
       }
     },
+    "Bookmark": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lesezeichen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favori"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segnalibro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブックマーク"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "북마크"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorito"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закладка"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "书签"
+          }
+        }
+      }
+    },
     "Both are matched by name only. Anyone else with one of these names will be merged too.": {
       "localizations": {
         "de": {
@@ -26271,6 +26561,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "日历"
+          }
+        }
+      }
+    },
+    "Calendar event": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalendertermin"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evento del calendario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Événement du calendrier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evento del calendario"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カレンダーの予定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더 일정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evento do calendário"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Событие календаря"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日历活动"
           }
         }
       }
@@ -30447,6 +30795,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在选择的值从首次同步起生效。之后也可以在数据源的设置中更改任意一项。"
+          }
+        }
+      }
+    },
+    "Cited": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zitiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인용됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цитируется"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已引用"
           }
         }
       }
@@ -35261,6 +35667,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接"
+          }
+        }
+      }
+    },
+    "Contains": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enthält"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contiene"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contient"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contiene"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含む"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "포함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contém"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Содержит"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含"
           }
         }
       }
@@ -59045,6 +59509,64 @@
         }
       }
     },
+    "It is no longer in your library. Start a new conversation to keep asking.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie ist nicht mehr in Ihrer Bibliothek. Beginnen Sie eine neue Unterhaltung, um weiterzufragen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya no está en tu biblioteca. Inicia una conversación nueva para seguir preguntando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle n’est plus dans votre bibliothèque. Commencez une nouvelle conversation pour continuer à poser vos questions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è più nella tua libreria. Inizia una nuova conversazione per continuare a chiedere."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブラリにはもうありません。質問を続けるには新しい会話を始めてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이브러리에 더 이상 없습니다. 계속 질문하려면 새 대화를 시작하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ela não está mais na sua biblioteca. Inicie uma nova conversa para continuar perguntando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Его больше нет в вашей библиотеке. Начните новый разговор, чтобы продолжить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已不在你的资料库中。请开始新对话以继续提问。"
+          }
+        }
+      }
+    },
     "It is told only that the watch fired. What it matched is shared only as your privacy policy allows.": {
       "localizations": {
         "de": {
@@ -68499,6 +69021,64 @@
         }
       }
     },
+    "Near duplicate": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast identisch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casi duplicado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quasi identique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quasi duplicato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほぼ重複"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "거의 동일"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quase duplicado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Почти совпадает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近似重复"
+          }
+        }
+      }
+    },
     "Needs Codex 0.147 or later: check with codex --version, and run codex update if it is older. Codex opens the sign-in as soon as you add the server. Start a new thread afterwards.": {
       "localizations": {
         "de": {
@@ -69365,6 +69945,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "新地址"
+          }
+        }
+      }
+    },
+    "New conversation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Unterhaltung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva conversación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle conversation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova conversazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい会話"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый разговор"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新对话"
           }
         }
       }
@@ -70529,6 +71167,64 @@
         }
       }
     },
+    "Next in sequence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächstes in der Folge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente en la secuencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivant dans la séquence"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Successivo nella sequenza"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "続き"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 순서"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo na sequência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующий по порядку"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后续"
+          }
+        }
+      }
+    },
     "Next part": {
       "localizations": {
         "de": {
@@ -71573,60 +72269,60 @@
         }
       }
     },
-    "No connected computer can read %@ right now. Start Omnesis on the one that does, then try again.": {
+    "No connected computer can read %@ right now. Start Omnesis on the one that does. This page moves on by itself.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Derzeit kann kein verbundener Computer %@ lesen. Starten Sie Omnesis auf dem zuständigen Computer und versuchen Sie es erneut."
+            "value": "Derzeit kann kein verbundener Computer %@ lesen. Starten Sie Omnesis auf dem zuständigen Computer. Diese Seite geht dann von selbst weiter."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ahora ningún ordenador conectado puede leer %@. Inicia Omnesis en el que lo hace y vuelve a intentarlo."
+            "value": "Ningún ordenador conectado puede leer %@ ahora mismo. Inicia Omnesis en el que lo hace. Esta página avanzará sola."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun ordinateur connecté ne peut lire %@ pour le moment. Démarrez Omnesis sur celui qui la lit, puis réessayez."
+            "value": "Aucun ordinateur connecté ne peut lire %@ pour le moment. Démarrez Omnesis sur celui qui s’en charge. Cette page avance ensuite toute seule."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al momento nessun computer collegato può leggere %@. Avvia Omnesis su quello che la legge, poi riprova."
+            "value": "Nessun computer connesso può leggere %@ in questo momento. Avvia Omnesis su quello che lo fa. Questa pagina prosegue da sola."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在、%@を読み取れる接続中のコンピュータがありません。読み取るコンピュータでOmnesisを起動してから、もう一度お試しください。"
+            "value": "現在、%@を読み取れる接続済みのコンピュータがありません。読み取りを行うコンピュータでOmnesisを起動してください。このページは自動的に次へ進みます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지금 %@을(를) 읽을 수 있는 연결된 컴퓨터가 없습니다. 읽는 컴퓨터에서 Omnesis를 시작한 다음 다시 시도하세요."
+            "value": "지금은 연결된 컴퓨터 중 %@을(를) 읽을 수 있는 것이 없습니다. 읽는 컴퓨터에서 Omnesis를 시작하세요. 이 페이지는 자동으로 넘어갑니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum computador conectado pode ler %@ agora. Inicie o Omnesis no que a lê e tente novamente."
+            "value": "Nenhum computador conectado consegue ler %@ agora. Inicie o Omnesis no que faz isso. Esta página avança sozinha."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сейчас ни один подключённый компьютер не может читать %@. Запустите Omnesis на нужном компьютере и повторите попытку."
+            "value": "Сейчас ни один подключённый компьютер не может читать %@. Запустите Omnesis на том, который это делает. Эта страница продолжит сама."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前没有已连接的电脑能读取 %@。请在负责读取的电脑上启动 Omnesis，然后重试。"
+            "value": "目前没有已连接的电脑可以读取 %@。请在负责读取的电脑上启动 Omnesis。此页面会自动继续。"
           }
         }
       }
@@ -79693,6 +80389,122 @@
         }
       }
     },
+    "Omnesis couldn’t finish this answer. Try asking again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte diese Antwort nicht abschließen. Fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no pudo terminar esta respuesta. Vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu terminer cette réponse. Reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non è riuscito a completare questa risposta. Prova a chiedere di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisはこの回答を完了できませんでした。もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 이 답변을 완료하지 못했습니다. 다시 질문해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu concluir esta resposta. Tente perguntar de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не удалось закончить этот ответ. Спросите ещё раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法完成此回答。请重新提问。"
+          }
+        }
+      }
+    },
+    "Omnesis couldn’t reach your AI model. Check your internet connection, or the computer it runs on, then ask again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte Ihr KI-Modell nicht erreichen. Prüfen Sie Ihre Internetverbindung oder den Computer, auf dem es läuft, und fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no pudo conectar con tu modelo de IA. Comprueba tu conexión a internet o el ordenador donde se ejecuta y vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu joindre votre modèle d’IA. Vérifiez votre connexion internet ou l’ordinateur sur lequel il tourne, puis reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non è riuscito a raggiungere il tuo modello di IA. Controlla la connessione a internet o il computer su cui è in esecuzione, poi chiedi di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OmnesisはAIモデルに接続できませんでした。インターネット接続、またはモデルが動作しているコンピュータを確認してから、もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 AI 모델에 연결할 수 없습니다. 인터넷 연결이나 모델이 실행되는 컴퓨터를 확인한 후 다시 질문하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu acessar seu modelo de IA. Verifique sua conexão com a internet ou o computador em que ele é executado e pergunte de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не удалось связаться с вашей моделью ИИ. Проверьте подключение к интернету или компьютер, на котором она работает, и спросите снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法连接到你的 AI 模型。请检查网络连接或运行该模型的电脑，然后重新提问。"
+          }
+        }
+      }
+    },
     "Omnesis dismissed this and won’t suggest it again.": {
       "localizations": {
         "de": {
@@ -80501,6 +81313,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "那台机器未安装 Omnesis"
+          }
+        }
+      }
+    },
+    "Omnesis prepares everything in your library again for this model. Search keeps working while it does.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis bereitet für dieses Modell alles in Ihrer Bibliothek neu vor. Die Suche funktioniert währenddessen weiter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis vuelve a preparar todo el contenido de tu biblioteca para este modelo. La búsqueda sigue funcionando mientras tanto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis prépare à nouveau toute votre bibliothèque pour ce modèle. La recherche continue de fonctionner pendant ce temps."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis prepara di nuovo tutta la tua libreria per questo modello. Nel frattempo la ricerca continua a funzionare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisはこのモデル用にライブラリ全体を準備し直します。その間も検索は使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 이 모델에 맞춰 라이브러리 전체를 다시 준비합니다. 그동안에도 검색은 계속 작동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis prepara tudo na sua biblioteca de novo para este modelo. A busca continua funcionando enquanto isso."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis заново подготовит всю вашу библиотеку для этой модели. Поиск при этом продолжит работать."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 会为此模型重新准备资料库中的所有内容。期间搜索仍可正常使用。"
           }
         }
       }
@@ -83633,6 +84503,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "在手机上打开 %@，使用其关联设备设置。"
+          }
+        }
+      }
+    },
+    "Open AI settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Einstellungen öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir ajustes de IA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les réglages d’IA"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri le impostazioni IA"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI設定を開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 설정 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir ajustes de IA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки ИИ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 AI 设置"
           }
         }
       }
@@ -96687,6 +97615,64 @@
         }
       }
     },
+    "Reply": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwort"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuesta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponse"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답장"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resposta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回复"
+          }
+        }
+      }
+    },
     "Request": {
       "localizations": {
         "de": {
@@ -100921,6 +101907,64 @@
         }
       }
     },
+    "Same content": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleicher Inhalt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo contenido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même contenu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso contenuto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ内容"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 내용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo conteúdo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "То же содержимое"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相同内容"
+          }
+        }
+      }
+    },
     "Same device, new credentials: its watches and history stay, and its old credentials stop working. Run the command on that machine, or on the machine replacing it.": {
       "localizations": {
         "de": {
@@ -100979,6 +102023,180 @@
         }
       }
     },
+    "Same item elsewhere": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleiches Element an anderer Stelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo elemento en otro lugar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même élément ailleurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso elemento altrove"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の場所の同じ項目"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 곳의 같은 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo item em outro lugar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тот же элемент в другом месте"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他位置的同一项目"
+          }
+        }
+      }
+    },
+    "Same phone number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleiche Telefonnummer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo número de teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même numéro de téléphone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesso numero di telefono"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ電話番号"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 전화번호"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo número de telefone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тот же номер телефона"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相同电话号码"
+          }
+        }
+      }
+    },
+    "Same picture": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleiches Bild"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misma imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même image"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stessa immagine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ画像"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 사진"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesma imagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "То же изображение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相同图片"
+          }
+        }
+      }
+    },
     "Same sources and filters as Answer": {
       "localizations": {
         "de": {
@@ -101033,6 +102251,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "与 Answer 相同的数据源和过滤器"
+          }
+        }
+      }
+    },
+    "Same thread": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleicher Thread"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismo hilo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même fil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stessa conversazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じスレッド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 스레드"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesma conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Та же цепочка"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一会话"
           }
         }
       }
@@ -104339,6 +105615,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "将触发发送到"
+          }
+        }
+      }
+    },
+    "Send information to %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informationen an %@ senden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Enviar información a %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer des informations à %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inviare informazioni a %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@に情報を送信しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에 정보를 보낼까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informações para %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлять информацию в %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要向 %@ 发送信息吗？"
           }
         }
       }
@@ -116871,6 +118205,64 @@
         }
       }
     },
+    "The answer was cut off before it finished. Try asking again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antwort wurde vorzeitig abgebrochen. Fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La respuesta se cortó antes de terminar. Vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réponse a été coupée avant la fin. Reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La risposta si è interrotta prima della fine. Prova a chiedere di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が途中で切れました。もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답변이 완료되기 전에 끊겼습니다. 다시 질문해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A resposta foi cortada antes de terminar. Tente perguntar de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ оборвался, не закончившись. Спросите ещё раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答在完成前被截断。请重新提问。"
+          }
+        }
+      }
+    },
     "The answer was not kept.": {
       "localizations": {
         "de": {
@@ -117215,6 +118607,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "证明文档回应了此 gateway 的最新质询"
+          }
+        }
+      }
+    },
+    "The automatic privacy check could not complete, so it left the decision to you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die automatische Datenschutzprüfung konnte nicht abgeschlossen werden und überlässt die Entscheidung Ihnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La comprobación automática de privacidad no se completó, así que te dejó la decisión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le contrôle automatique de confidentialité n’a pas pu aboutir : il vous laisse donc la décision."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il controllo privacy automatico non è riuscito a completarsi, quindi ha lasciato la decisione a te."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動プライバシーチェックを完了できなかったため、判断はあなたに委ねられました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 개인정보 확인을 완료하지 못해 결정을 사용자에게 맡겼습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação automática de privacidade não pôde ser concluída, então deixou a decisão para você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматическая проверка конфиденциальности не смогла завершиться и оставила решение вам."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动隐私检查未能完成，因此将决定权交给你。"
           }
         }
       }
@@ -118259,6 +119709,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法重命名连接。"
+          }
+        }
+      }
+    },
+    "The connection to your AI model was cut off. Try asking again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindung zu Ihrem KI-Modell wurde unterbrochen. Fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se cortó la conexión con tu modelo de IA. Vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion à votre modèle d’IA a été coupée. Reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connessione al tuo modello di IA si è interrotta. Prova a chiedere di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIモデルとの接続が切れました。もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 모델과의 연결이 끊겼습니다. 다시 질문해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conexão com seu modelo de IA foi interrompida. Tente perguntar de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Соединение с вашей моделью ИИ прервалось. Спросите ещё раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与你的 AI 模型的连接已中断。请重新提问。"
           }
         }
       }
@@ -121855,6 +123363,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "旧密钥在被替换后一天内仍会参与签名。"
+          }
+        }
+      }
+    },
+    "The privacy check was not sure enough to decide, so it left the decision to you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datenschutzprüfung war sich nicht sicher genug, um zu entscheiden, und überlässt die Entscheidung Ihnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La comprobación de privacidad no estaba lo bastante segura para decidir, así que te dejó la decisión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le contrôle de confidentialité n’était pas assez sûr pour décider : il vous laisse donc la décision."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il controllo privacy non era abbastanza sicuro per decidere, quindi ha lasciato la decisione a te."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーチェックは判断できるだけの確信を持てなかったため、判断はあなたに委ねられました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인정보 확인에서 결정할 만큼 확신하지 못해 결정을 사용자에게 맡겼습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação de privacidade não teve certeza suficiente para decidir, então deixou a decisão para você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка конфиденциальности не была достаточно уверена, чтобы решить, и оставила решение вам."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私检查没有足够把握做出决定，因此将决定权交给你。"
           }
         }
       }
@@ -127017,6 +128583,180 @@
           "stringUnit": {
             "state": "translated",
             "value": "此连接或其条目已不存在。列表已刷新。"
+          }
+        }
+      }
+    },
+    "This conversation is gone": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Unterhaltung gibt es nicht mehr"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversación ya no existe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette conversation n’existe plus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa conversazione non esiste più"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話はもうありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화는 더 이상 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa não existe mais"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого разговора больше нет"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话已不存在"
+          }
+        }
+      }
+    },
+    "This conversation is still working on another question. Try again in a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Unterhaltung bearbeitet noch eine andere Frage. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversación todavía está respondiendo a otra pregunta. Inténtalo en un momento."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette conversation traite encore une autre question. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa conversazione sta ancora elaborando un’altra domanda. Riprova tra un momento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話ではまだ別の質問を処理しています。少ししてからもう一度試してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화는 아직 다른 질문을 처리하고 있습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa ainda está trabalhando em outra pergunta. Tente de novo em instantes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом разговоре ещё обрабатывается другой вопрос. Повторите попытку чуть позже."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话仍在处理另一个问题。请稍后重试。"
+          }
+        }
+      }
+    },
+    "This conversation is too long for your AI model. Start a new conversation to continue.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Unterhaltung ist zu lang für Ihr KI-Modell. Beginnen Sie eine neue Unterhaltung, um fortzufahren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversación es demasiado larga para tu modelo de IA. Inicia una nueva para continuar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette conversation est trop longue pour votre modèle d’IA. Commencez-en une nouvelle pour continuer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa conversazione è troppo lunga per il tuo modello di IA. Iniziane una nuova per continuare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話はAIモデルには長すぎます。続けるには新しい会話を始めてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화는 AI 모델이 처리하기에 너무 깁니다. 계속하려면 새 대화를 시작하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa é longa demais para seu modelo de IA. Inicie uma nova conversa para continuar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот разговор слишком длинный для вашей модели ИИ. Начните новый, чтобы продолжить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话对你的 AI 模型来说太长。请开始新对话以继续。"
           }
         }
       }
@@ -137983,6 +139723,64 @@
         }
       }
     },
+    "Use %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ verwenden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Usar %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usare %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を使用しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要使用 %@ 吗？"
+          }
+        }
+      }
+    },
     "Use 63 characters or fewer.": {
       "localizations": {
         "de": {
@@ -139661,6 +141459,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "到访"
+          }
+        }
+      }
+    },
+    "Visited": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besucht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visitado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visitato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閲覧"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "방문함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visitado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Посещено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问过"
           }
         }
       }
@@ -146973,6 +148829,470 @@
         }
       }
     },
+    "Your AI model can’t answer this conversation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Modell kann in dieser Unterhaltung nicht antworten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu modelo de IA no puede responder en esta conversación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre modèle d’IA ne peut pas répondre dans cette conversation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo modello di IA non può rispondere in questa conversazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIモデルはこの会話に回答できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 모델이 이 대화에 답할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu modelo de IA não consegue responder nesta conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша модель ИИ не может ответить в этом разговоре."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 模型无法回答此对话。"
+          }
+        }
+      }
+    },
+    "Your AI model took too long to answer. Try again, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu modelo de IA tardó demasiado en responder. Inténtalo de nuevo o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre modèle d’IA a mis trop de temps à répondre. Réessayez ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo modello di IA ha impiegato troppo tempo a rispondere. Riprova o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIモデルの回答に時間がかかりすぎました。もう一度試すか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 모델이 답변하는 데 시간이 너무 오래 걸렸습니다. 다시 시도하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu modelo de IA demorou demais para responder. Tente de novo ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша модель ИИ слишком долго отвечала. Повторите попытку или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 模型响应时间过长。请重试，或选择其他模型。"
+          }
+        }
+      }
+    },
+    "Your AI model’s service didn’t answer. Try again, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Dienst Ihres KI-Modells hat nicht geantwortet. Versuchen Sie es erneut oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio de tu modelo de IA no respondió. Inténtalo de nuevo o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service de votre modèle d’IA n’a pas répondu. Réessayez ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il servizio del tuo modello di IA non ha risposto. Riprova o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIモデルのサービスが応答しませんでした。もう一度試すか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 모델의 서비스가 응답하지 않았습니다. 다시 시도하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O serviço do seu modelo de IA não respondeu. Tente de novo ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервис вашей модели ИИ не ответил. Повторите попытку или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 模型服务没有响应。请重试，或选择其他模型。"
+          }
+        }
+      }
+    },
+    "Your AI service didn’t accept its key or sign-in. Update it in Settings, then ask again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Dienst hat den Schlüssel oder die Anmeldung nicht akzeptiert. Aktualisieren Sie das in den Einstellungen und fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu servicio de IA no aceptó la clave o el inicio de sesión. Actualízalo en Ajustes y vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre service d’IA n’a pas accepté sa clé ou sa connexion. Mettez-la à jour dans les réglages, puis reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di IA non ha accettato la chiave o l’accesso. Aggiornali nelle Impostazioni, poi chiedi di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスがキーまたはサインインを受け付けませんでした。設定で更新してから、もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스가 키 또는 로그인을 받아들이지 않았습니다. 설정에서 업데이트한 후 다시 질문하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu serviço de IA não aceitou a chave ou o login. Atualize isso nos Ajustes e pergunte de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервис ИИ не принял ключ или вход. Обновите их в настройках и спросите снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 服务未接受密钥或登录。请在设置中更新，然后重新提问。"
+          }
+        }
+      }
+    },
+    "Your AI service has reached its usage limit. Try again later, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Dienst hat sein Nutzungslimit erreicht. Versuchen Sie es später erneut oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu servicio de IA ha alcanzado su límite de uso. Inténtalo más tarde o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre service d’IA a atteint sa limite d’utilisation. Réessayez plus tard ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di IA ha raggiunto il limite di utilizzo. Riprova più tardi o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスが利用上限に達しました。しばらくしてからもう一度試すか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스가 사용 한도에 도달했습니다. 나중에 다시 시도하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu serviço de IA atingiu o limite de uso. Tente mais tarde ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервис ИИ достиг лимита использования. Повторите попытку позже или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 服务已达到使用上限。请稍后重试，或选择其他模型。"
+          }
+        }
+      }
+    },
+    "Your AI service is receiving too many requests. Wait a moment, then ask again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Dienst erhält zu viele Anfragen. Warten Sie einen Moment und fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu servicio de IA está recibiendo demasiadas solicitudes. Espera un momento y vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre service d’IA reçoit trop de demandes. Patientez un instant, puis reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di IA sta ricevendo troppe richieste. Attendi un momento, poi chiedi di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスへのリクエストが多すぎます。少し待ってから、もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스에 요청이 너무 많습니다. 잠시 기다린 후 다시 질문하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu serviço de IA está recebendo solicitações demais. Aguarde um momento e pergunte de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервис ИИ получает слишком много запросов. Подождите немного и спросите снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 服务收到的请求过多。请稍等片刻，然后重新提问。"
+          }
+        }
+      }
+    },
+    "Your AI service no longer offers this model. Choose another model, then ask again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr KI-Dienst bietet dieses Modell nicht mehr an. Wählen Sie ein anderes Modell und fragen Sie erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu servicio de IA ya no ofrece este modelo. Elige otro modelo y vuelve a preguntar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre service d’IA ne propose plus ce modèle. Choisissez-en un autre, puis reposez votre question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di IA non offre più questo modello. Scegli un altro modello, poi chiedi di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスはこのモデルの提供を終了しました。別のモデルを選んでから、もう一度質問してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스에서 이 모델을 더 이상 제공하지 않습니다. 다른 모델을 선택한 후 다시 질문하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu serviço de IA não oferece mais este modelo. Escolha outro modelo e pergunte de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервис ИИ больше не предлагает эту модель. Выберите другую модель и спросите снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 服务不再提供此模型。请选择其他模型，然后重新提问。"
+          }
+        }
+      }
+    },
+    "Your AI service says your account is out of credit. Add credit there, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laut Ihrem KI-Dienst ist das Guthaben Ihres Kontos aufgebraucht. Laden Sie es dort auf oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu servicio de IA indica que tu cuenta se ha quedado sin crédito. Añade crédito allí o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre service d’IA indique que votre compte n’a plus de crédit. Ajoutez-en auprès du service ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di IA segnala che il tuo account ha esaurito il credito. Aggiungi credito lì o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスのアカウント残高がなくなっています。サービス側で残高を追加するか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스 계정의 크레딧이 모두 소진되었습니다. 해당 서비스에서 크레딧을 충전하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu serviço de IA informa que sua conta está sem crédito. Adicione crédito lá ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервис ИИ сообщает, что на счёте закончились средства. Пополните его там или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 服务表示你的账户额度已用完。请在该服务中充值，或选择其他模型。"
+          }
+        }
+      }
+    },
     "Your Omnesis account was deleted, so this gateway is no longer linked to it and has no address outside your home network. Devices already paired keep working at home. You can link this gateway to another account.": {
       "localizations": {
         "de": {
@@ -149293,6 +151613,64 @@
         }
       }
     },
+    "Your privacy policy allows this watch.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Datenschutzrichtlinie erlaubt diesen Watch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu política de privacidad permite este Watch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre règle de confidentialité autorise cette Watch."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy consente questo Watch."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーポリシーはこのWatchを許可しています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인정보 보호 정책이 이 Watch를 허용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua política de privacidade permite este Watch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша политика конфиденциальности разрешает этот Watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的隐私策略允许此 Watch。"
+          }
+        }
+      }
+    },
     "Your privacy policy approved it": {
       "localizations": {
         "de": {
@@ -149409,6 +151787,122 @@
         }
       }
     },
+    "Your privacy policy asked you to decide.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Datenschutzrichtlinie hat Sie um eine Entscheidung gebeten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu política de privacidad te pidió que decidieras."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre règle de confidentialité vous a demandé de décider."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy ti ha chiesto di decidere."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーポリシーがあなたの判断を求めました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인정보 보호 정책이 결정을 요청했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua política de privacidade pediu que você decidisse."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша политика конфиденциальности попросила вас решить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的隐私策略曾要求你做决定。"
+          }
+        }
+      }
+    },
+    "Your privacy policy asks you to decide.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Datenschutzrichtlinie bittet Sie zu entscheiden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu política de privacidad te pide que decidas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre règle de confidentialité vous demande de décider."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy chiede a te di decidere."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーポリシーがあなたの判断を求めています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인정보 보호 정책에 따라 결정이 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua política de privacidade pede que você decida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша политика конфиденциальности просит вас решить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的隐私策略要求你做决定。"
+          }
+        }
+      }
+    },
     "Your privacy policy denied this watch request.": {
       "localizations": {
         "de": {
@@ -149463,6 +151957,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的隐私策略拒绝了此 Watch 请求。"
+          }
+        }
+      }
+    },
+    "Your privacy policy does not allow this watch.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Datenschutzrichtlinie erlaubt diesen Watch nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu política de privacidad no permite este Watch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre règle de confidentialité n’autorise pas cette Watch."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy non consente questo Watch."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーポリシーはこのWatchを許可していません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인정보 보호 정책이 이 Watch를 허용하지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua política de privacidade não permite este Watch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша политика конфиденциальности не разрешает этот Watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的隐私策略不允许此 Watch。"
           }
         }
       }

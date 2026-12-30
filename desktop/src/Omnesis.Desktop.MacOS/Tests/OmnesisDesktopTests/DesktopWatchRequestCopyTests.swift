@@ -9,7 +9,7 @@ import XCTest
 final class DesktopWatchRequestCopyTests: XCTestCase {
     private func detail(
         status: String = "pending", revision: Int = 1, resolvedBy: PrivacySubscriptionResolver? = nil,
-        pushDetail: String = "existence", task: PrivacyWatchTaskDestination? = nil
+        pushDetail: String = "existence", task: PrivacyWatchTaskDestination? = nil, review: PrivacyReviewRecord? = nil
     )
         -> PrivacySubscriptionApprovalDetail {
         PrivacySubscriptionApprovalDetail(
@@ -22,7 +22,7 @@ final class DesktopWatchRequestCopyTests: XCTestCase {
             revisionId: "r", revision: revision, createdAt: 1000, expiresAt: 2000, resolvedAt: status == "pending" ? nil : 1500,
             condition: PrivacySubscriptionCondition(description: "An invoice"),
             reaction: PrivacySubscriptionReaction(instruction: "Summarise it."),
-            categories: [], policyRevision: "p7", resolvedBy: resolvedBy, deliverTo: task
+            categories: [], policyRevision: "p7", privacyReview: review, resolvedBy: resolvedBy, deliverTo: task
         )
     }
 
@@ -53,6 +53,19 @@ final class DesktopWatchRequestCopyTests: XCTestCase {
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(), reviewed: false), "Approve this watch?")
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(revision: 3), reviewed: false), "Approve watch revision 3?")
         XCTAssertEqual(DesktopWatchRequestCopy.subtitle(detail()), "Invented assistant wants a watch on your private index.")
+    }
+
+    func testACheckThatReachedNoAnswerWaitsForTheOwner() {
+        func status(_ cause: PrivacyReviewFallbackCause?) -> String {
+            let review = PrivacyReviewRecord(
+                recipeVersion: "v1", provider: nil, model: nil, confidence: 0.4, policyRevision: "p7",
+                findings: [], rationale: "", fallbackCause: cause
+            )
+            return DesktopWatchRequestCopy.status(detail(review: review), reviewed: true).1
+        }
+        XCTAssertEqual(status(nil), "Your privacy policy asks you")
+        XCTAssertEqual(status(.lowConfidence), "Waiting for you")
+        XCTAssertEqual(status(.requestFailed), "Waiting for you")
     }
 
     func testADecidedRequestIsTitledByWhoDecidedIt() {

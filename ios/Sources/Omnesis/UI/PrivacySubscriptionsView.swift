@@ -145,9 +145,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                                 ].compactMap(\.self).joined(separator: " ")
                             )
                         }
-                        if let review = detail.privacyReview {
-                            PrivacyWatchCheckCard(review: review)
-                        }
+                        PrivacyWatchCheckCard(detail: detail)
                         trustedTextSection(
                             title: "What the agent says it will do",
                             text: detail.reaction.instruction,

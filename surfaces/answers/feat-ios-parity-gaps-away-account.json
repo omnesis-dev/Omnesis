@@ -1,0 +1,7 @@
+{
+  "journeys": ["away/account"],
+  "notNeeded": {
+    "macos": "Both already say the certificate can take a few minutes.",
+    "linux-windows": "Both already say the certificate can take a few minutes."
+  }
+}

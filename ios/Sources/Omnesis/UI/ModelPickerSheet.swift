@@ -47,6 +47,8 @@ struct ModelPickerSheet: View {
     /// A model outside the gateway's machine, waiting for the owner to agree
     /// to send it the small copies.
     @State private var remoteImageOption: ModelManagement.PickerOption?
+    /// A search model waiting for the owner to agree to what it brings.
+    @State private var searchOption: ModelManagement.PickerOption?
     /// A model waiting for the owner to say which pictures it describes.
     @State private var describerOption: ModelManagement.PickerOption?
     private var initialSearch = ""
@@ -107,7 +109,8 @@ struct ModelPickerSheet: View {
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
         previewSearch: String = "",
-        previewRecent: [RecentModelEntry] = []
+        previewRecent: [RecentModelEntry] = [],
+        previewSearchOption: ModelManagement.PickerOption? = nil
     ) {
         self.init(
             cap: cap,
@@ -123,6 +126,7 @@ struct ModelPickerSheet: View {
         _path = State(initialValue: previewSelectedBackend.map { [$0] } ?? [])
         _recent = State(initialValue: previewRecent)
         initialSearch = previewSearch
+        _searchOption = State(initialValue: previewSearchOption)
     }
     #endif
 
@@ -186,6 +190,7 @@ struct ModelPickerSheet: View {
             recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
             onConfirm: { apply($0) }
         ))
+        .modifier(SearchModelConfirmation(option: $searchOption, question: searchQuestion, onConfirm: { apply($0) }))
         .tint(Theme.accent)
         .presentationDragIndicator(.visible)
     }
@@ -246,7 +251,17 @@ struct ModelPickerSheet: View {
             remoteImageOption = option
             return
         }
+        if searchQuestion(option) != nil {
+            searchOption = option
+            return
+        }
         apply(option)
+    }
+
+    private func searchQuestion(_ option: ModelManagement.PickerOption) -> ModelManagement.SearchModelQuestion? {
+        ModelManagement.searchModelQuestion(
+            option, capabilityRole: cap.role, currentlyConfigured: currentlyConfigured, overview: overview
+        )
     }
 
     private func apply(_ option: ModelManagement.PickerOption) {

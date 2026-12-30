@@ -583,7 +583,7 @@ extension AddSourceCopy {
     static func noHost(_ name: String) -> String {
         String(
             format: NSLocalizedString(
-                "No connected computer can read %@ right now. Start Omnesis on the one that does, then try again.",
+                "No connected computer can read %@ right now. Start Omnesis on the one that does. This page moves on by itself.",
                 comment: ""
             ),
             name

@@ -1,0 +1,7 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "The portal already explains a failed answer by its cause, says that a conversation was not found, and names link types in words.",
+    "linux-windows": "It already says that a conversation is gone and offers a new one, explains a failed answer by its reason, and names link types in words."
+  }
+}

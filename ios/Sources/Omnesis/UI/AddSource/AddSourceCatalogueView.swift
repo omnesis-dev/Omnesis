@@ -37,6 +37,9 @@ struct AddSourceCatalogueView: View {
             // SwiftUI can cancel this while the page stays or comes back, without starting it again. The load
             // runs on its own, so that it still ends in the catalogue or an error.
             .task(id: store.admin == nil) { await Task { await load() }.value }
+            .task(id: hasNoComputer) {
+                await ComputerWatch.run(while: { hasNoComputer }, look: { await load() })
+            }
             .onAppear { if isLeaving { onDone() } }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
             .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
@@ -53,6 +56,11 @@ struct AddSourceCatalogueView: View {
                     }
                 }
             }
+    }
+
+    /// Nothing can be read yet, for want of a computer that would.
+    private var hasNoComputer: Bool {
+        catalogue?.offers.isEmpty == true
     }
 
     /// The stack keeps a page that is told to go while another lies on top of
