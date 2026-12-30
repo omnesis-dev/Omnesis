@@ -84,6 +84,8 @@
     "restore-backup-code-label": "restore-code",
     "restore-invitation-code": "invitation-code",
     "restore-invitation-code-label": "invitation-code",
+    "restore-close": "restore-later",
+    "restore-replace": "restore-apply-question",
     "restore-start-and-verify": "restore-start",
     "runtime-prompt-content": "runtime-prompt",
     "background-review-recovery": "pending-restore",
