@@ -1324,6 +1324,20 @@ tagged or oversized overview falls back to whole, independently supported observ
 their page and heading, or just the route to the root. No prompt text
 confers permission to cite a source.
 
+When the overview has more than sixteen claims, check up to sixteen
+independent observations. The owner's question can bring a later
+observation forward by matching a distinctive reference or two subject
+terms. Try the best match first, even when its evidence is a direct
+original. Give each supporting wiki page a turn before filling the
+remaining spaces in priority order. Ties follow the saved page order.
+Do this before spending the read and output budgets. Recheck every chosen
+observation and leave out any with expired or unavailable support.
+At most eight readable pages get links. A context link or unchosen
+alternative may fill an unused place after the supporting pages. If a
+shared heading frees enough space, a link can point to the observations
+it supports by number, starting at one. This view changes neither the
+saved page nor the two highlights lists.
+
 - **Today** includes scheduled intervals that overlap the local day, active
   task deadlines and plans, and recent verified observations recorded today.
 - **This week** uses the rest of the same Monday–Sunday calendar week.

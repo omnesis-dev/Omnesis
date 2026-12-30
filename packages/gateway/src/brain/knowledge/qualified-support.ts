@@ -88,6 +88,8 @@ export function readQualifiedKnowledgeSupport(
     asOf?: number;
     now?: number;
     capturedRefs?: readonly string[];
+    /** For a ranked preview, spend the read and delivery budgets in selection order. */
+    inCaptureOrder?: boolean;
     captureAuthority?: boolean;
     /** Optional owner previews can skip expensive originals, never grant support. */
     allowSourceRead?: (id: string) => boolean;
@@ -121,6 +123,10 @@ function qualifiedSupport(
       return { verifiedSupport, truncated: true };
     const at = options.asOf ?? options.now ?? systemClock();
     const prefix = node.kind === "loop" ? "loop" : "wiki";
+    const selected = options.capturedRefs?.map((ref) => {
+      const start = `${prefix}:${nodeId}#claim:`;
+      return ref.startsWith(start) ? ref.slice(start.length) : "";
+    });
     const claims = knowledgeLookup<
       (string | number)[],
       {
@@ -140,21 +146,9 @@ function qualifiedSupport(
       ${options.asOf === undefined ? "" : "AND (valid_from IS NOT NULL OR valid_until IS NOT NULL)"}
       ${options.capturedRefs ? `AND id IN (SELECT value FROM json_each(?))` : ""}
       ORDER BY span_start,id LIMIT 17`,
-    ).all(
-      nodeId,
-      at,
-      at,
-      ...(options.capturedRefs
-        ? [
-            JSON.stringify(
-              options.capturedRefs.map((ref) => {
-                const prefixRef = `${prefix}:${nodeId}#claim:`;
-                return ref.startsWith(prefixRef) ? ref.slice(prefixRef.length) : "";
-              }),
-            ),
-          ]
-        : []),
-    );
+    ).all(nodeId, at, at, ...(selected ? [JSON.stringify(selected)] : []));
+    if (selected && options.inCaptureOrder)
+      claims.sort((a, b) => selected.indexOf(a.id) - selected.indexOf(b.id));
     let truncated = claims.length > 16;
     let bytes = 0;
     const views = new KnowledgeReferenceReader(

@@ -1,7 +1,4 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "noEmit": true
-  },
-  "include": ["*.ts", "*.mts"]
+  "extends": "../../tsconfig.lint.json",
+  "include": ["**/*.ts", "**/*.mts"]
 }

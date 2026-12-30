@@ -9,6 +9,7 @@ import {
   adjudicate as compare,
   checkCitation,
   summarize,
+  meteredStories,
 } from "../../../brain-life/decisions/mixed-chat-grades.mts";
 import { collectPending } from "../../../brain-life/decisions/mixed-chat-run.mts";
 import { digest } from "../../../brain-life/decisions/cases.mts";
@@ -88,6 +89,66 @@ it.each([
     expect(started).toEqual(order);
   },
 );
+
+it("drops both versions of a story from the matched cost comparison after any missing receipt", () => {
+  const pairs = [
+    [0, 2],
+    [1, 3],
+  ];
+  const decisions = [
+    [true, false, false, false],
+    [true, true, false, true],
+  ];
+  const known = [true, true, false, true];
+  function arm(rate) {
+    const fee = { inputTokens: rate, cachedTokens: 40, outputTokens: 17, ms: 10 };
+    return {
+      plan: { order: [0, 1, 2, 3] },
+      captured: new Map(
+        [0, 1, 2, 3].map((i) => [
+          i,
+          {
+            calls: [{ fee }],
+            outcome: { rounds: 1, reads: [], leads: 0, actions: [], chatMs: 10 },
+          },
+        ]),
+      ),
+    };
+  }
+  const a = arm(10),
+    b = arm(20);
+  const cost = () => meteredStories(pairs, [a, b], decisions, known);
+  expect(cost()).toMatchObject({
+    stories: 2,
+    questions: 4,
+    answerable: 3,
+    changeInCorrect: { net: 2 },
+    arms: [
+      { correct: 1, requests: 4, input: 200, cached: 160 },
+      { correct: 3, requests: 4, input: 240, cached: 160 },
+    ],
+  });
+  b.captured.set(0, { calls: [{}], outcome: { failure: "interrupted" } });
+  expect(cost()).toMatchObject({
+    stories: 1,
+    questions: 2,
+    answerable: 2,
+    changeInCorrect: { net: 2 },
+    arms: [
+      { correct: 0, input: 100, cached: 80 },
+      { correct: 2, input: 120, cached: 80 },
+    ],
+  });
+  expect(summarize(b)).toMatchObject({
+    assigned: 4,
+    started: 4,
+    complete: 3,
+    unmetered: 1,
+    costComplete: false,
+  });
+  a.captured.get(3).calls = [{}];
+  expect(cost()).toBeNull();
+});
 
 it("requires a matched roster, two anonymous votes and only disputed tiebreaks", () => {
   const library = worlds("practice", true);

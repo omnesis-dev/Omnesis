@@ -124,6 +124,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-noticing-limits.e2e.test.ts` (on the Brain Bench, repeated refusals narrow the next day's search allowance. The run finishes reading a long original in pages and cites the final passage).
 
+- `brain-overview-coverage.e2e.test.ts` (on the Brain Bench, a conversation starts with two subjects even when the first occupies the entire opening of the overview. The agent follows the links through both pages and quotes the underlying originals. Editing one original withdraws the outdated statement and its route from the next overview.)
+
 - `brain-owner-briefs.e2e.test.ts` (on the Brain Bench, a conversation refreshes short highlights before the first tool call across an edit, a local week boundary, time zone changes, task completion and Brain opt-out. Previous highlights stay out of the transcript.)
 
 - `brain-synthesis-journey.e2e.test.ts` (on the Brain Bench, a page combines two independent records. The owner asks for the conclusion and citations before and after a correction and withdrawal).

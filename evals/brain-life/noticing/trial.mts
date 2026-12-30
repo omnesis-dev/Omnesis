@@ -51,6 +51,35 @@ export function scenes(input: unknown) {
   return entries;
 }
 
+const flip = scene.omit({ pairs: true }).extend({
+  alternateReason: line,
+  changes: z.strictObject({ first: slug, second: slug, body: line, primaryPair: z.boolean() }),
+});
+// The two versions must never be visible in the same window. Keep the
+// first versions together, then replay the same order after one edit each.
+export function pairedScenes(input: unknown = read("switches")) {
+  const stories = z.array(flip).nonempty().parse(input);
+  return scenes(
+    [false, true].flatMap((alternate) =>
+      stories.map(({ id, language, records, changes: c, reason, alternateReason }) => {
+        const one = records.find((r) => r.id === c.first),
+          two = records.find((r) => r.id === c.second);
+        if (!one || !two || one.via === two.via || c.body === two.body)
+          throw Error("Invalid changed pair");
+        return {
+          id: (alternate ? "b-" : "a-") + id,
+          language,
+          reason: alternate ? alternateReason : reason,
+          records: records.map((r) =>
+            alternate && r.id === c.second ? { ...r, body: c.body } : r,
+          ),
+          pairs: alternate === c.primaryPair ? [] : [[c.first, c.second]],
+        };
+      }),
+    ),
+  );
+}
+
 export function counts() {
   return { expected: 0, offered: 0, useful: 0, complete: 0, exact: 0, top: 0, quiet: 0 };
 }
@@ -70,6 +99,7 @@ export function credit(target: ReturnType<typeof counts>, wanted: Pair[], leads:
 export function populate(
   db: ReturnType<typeof createFreshTestMemoryDatabase>,
   records: Scene["records"],
+  reverse = false,
 ) {
   const docs = [...records]
     .sort((a, b) => b.hours - a.hours)
@@ -87,7 +117,7 @@ export function populate(
         sourceUpdatedAt: at,
       };
     });
-  upsertDocuments(db, docs);
+  upsertDocuments(db, reverse ? docs.reverse() : docs);
   const ids = new Map(
     db
       .prepare<[], { id: string; external_id: string }>("SELECT id,external_id FROM documents")
@@ -105,17 +135,24 @@ export function populate(
 
 // The second pass assumes all offered records were read with no observation.
 // It credits additional discoveries and charges every unnecessary reread.
-function run(episodes: Scene[], desk: Scene["records"], trace: boolean) {
+function run(
+  episodes: Scene[],
+  desk: Scene["records"],
+  trace: boolean,
+  reverse = false,
+  paired = false,
+) {
   const cfg = resolveBrainSettings();
   if (cfg.synthesisLookbackMs !== 7 * 86400000) throw Error("Check the protocol window");
   const first = counts(),
     both = counts(),
     timings: number[] = [];
+  const matches: boolean[] = [];
   let protectedChecks = 0;
   for (const episode of episodes) {
     const db = createFreshTestMemoryDatabase();
     try {
-      const ids = populate(db, [...episode.records, ...desk]);
+      const ids = populate(db, [...episode.records, ...desk], reverse);
       const recent = new RecentComparisons();
       const offered: Pair[] = [];
       for (let i = 0; i < 2; i++) {
@@ -126,7 +163,11 @@ function run(episodes: Scene[], desk: Scene["records"], trace: boolean) {
         if (leads.length > 3) throw Error("Offer budget exceeded");
         recent.complete(leads, new Set(leads.flatMap((l) => l.ids)), at);
         for (const lead of leads) offered.push(pair.parse(lead.ids.map((id) => ids.get(id))));
-        if (i === 0) credit(first, episode.pairs, offered);
+        if (i === 0) {
+          const before = first.exact;
+          credit(first, episode.pairs, offered);
+          if (paired) matches.push(first.exact > before);
+        }
       }
       credit(both, episode.pairs, offered);
       if (trace)
@@ -165,7 +206,15 @@ function run(episodes: Scene[], desk: Scene["records"], trace: boolean) {
   }
   timings.sort((a, b) => a - b);
   const ms = (p: number) => Number(timings[Math.ceil(timings.length * p) - 1]!.toFixed(3));
-  return { noise: desk.length, first, both, protectedChecks, p50ms: ms(0.5), p95ms: ms(0.95) };
+  return {
+    noise: desk.length,
+    first,
+    both,
+    protectedChecks,
+    ...(paired ? pairedTotals(matches) : {}),
+    p50ms: ms(0.5),
+    p95ms: ms(0.95),
+  };
 }
 
 // Compress unrelated weeks onto the same calendar. A new stream cannot
@@ -189,6 +238,28 @@ function multiplex(entries: Scene[], size: number) {
   return batches;
 }
 
+export function pairedTotals(matches: boolean[]) {
+  const pairs = matches.length / 2;
+  if (!Number.isInteger(pairs)) throw Error("Missing opposite history");
+  return {
+    pairs,
+    bothVersions: matches.slice(0, pairs).filter((ok, i) => ok && matches[i + pairs]).length,
+  };
+}
+
+export function pairedPacks(episodes: Scene[], size: number) {
+  if (!Number.isInteger(size) || size < 1) throw Error("Invalid pack size");
+  const n = episodes.length / 2;
+  if (
+    !Number.isInteger(n) ||
+    episodes
+      .slice(0, n)
+      .some((a, i) => !a.id.startsWith("a-") || episodes[n + i]?.id !== "b-" + a.id.slice(2))
+  )
+    throw Error("Unmatched history");
+  return [...multiplex(episodes.slice(0, n), size), ...multiplex(episodes.slice(n), size)];
+}
+
 export function background() {
   return z
     .array(z.tuple([z.number(), line, line]))
@@ -198,27 +269,47 @@ export function background() {
     );
 }
 
-export function evaluate(bank: "practice" | "transfer" | "challenge", trace = false) {
-  const episodes = scenes(read(bank));
+export function evaluate(
+  bank: "practice" | "transfer" | "challenge" | "references" | "switches",
+  trace = false,
+  reverse = false,
+) {
+  const paired = bank === "switches";
+  const episodes = paired ? pairedScenes() : scenes(read(bank));
   const desk = background();
   return {
     bank,
+    ...(reverse ? { reversed: true } : {}),
     episodes: episodes.length,
     control: episodes.filter((e) => !e.pairs.length).length,
     languages: new Set(episodes.map((e) => e.language)).size,
     records: episodes.reduce((n, e) => n + e.records.length, 0),
-    runs: [[], desk].map((d) => run(episodes, d, bank === "practice" && trace)),
-    busy: [3, 6].map((size) => ({ size, ...run(multiplex(episodes, size), desk, false) })),
+    runs: [[], desk].map((d) => run(episodes, d, bank === "practice" && trace, reverse, paired)),
+    busy: [3, 6].map((size) => ({
+      size,
+      ...run(
+        paired ? pairedPacks(episodes, size) : multiplex(episodes, size),
+        desk,
+        false,
+        reverse,
+        paired,
+      ),
+    })),
   };
 }
 if (import.meta.main) {
   const result = evaluate(
-    process.argv.includes("--challenge")
-      ? "challenge"
-      : process.argv.includes("--transfer")
-        ? "transfer"
-        : "practice",
+    process.argv.includes("--switches")
+      ? "switches"
+      : process.argv.includes("--challenge")
+        ? "challenge"
+        : process.argv.includes("--references")
+          ? "references"
+          : process.argv.includes("--transfer")
+            ? "transfer"
+            : "practice",
     process.argv.includes("--trace"),
+    process.argv.includes("--reverse"),
   );
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }

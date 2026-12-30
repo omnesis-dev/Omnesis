@@ -15,6 +15,9 @@ d=evals/brain-life/noticing
 node --import tsx "$d/trial.mts"
 node --import tsx "$d/trial.mts" --transfer
 node --import tsx "$d/trial.mts" --challenge
+node --import tsx "$d/trial.mts" --references
+node --import tsx "$d/trial.mts" --switches
+node --import tsx "$d/trial.mts" --switches --reverse
 ```
 
 Each run inserts fictional originals into a clean SQLite database and
@@ -22,6 +25,36 @@ uses the gateway's reflection planner, including the history of recent
 comparisons. Compare 31 practice histories, 40 transfer histories and
 72 further histories separately. The busier versions put several histories
 together with unrelated records. `--trace` is for the practice set only.
+
+## Does a shared identifier justify attention?
+
+`--references` adds 56 histories, 373 originals and eight languages.
+Two independent readers recovered all 28 pairs and 28 quiet histories
+without the labels. `--switches` changes the body of just one record
+in each of 32 stories in seven languages. Both records keep the same
+identifier. The new text either establishes or breaks the practical
+connection. A reader who saw just one version of each story recovered
+all 32 labels, and a separate reader recovered all 32 opposite labels.
+
+Each version gets its own database. When several histories share a window,
+keep the same neighbours and separate the two versions. `bothVersions`
+counts windows where the first shortlist exactly matches the intended
+pairs **before and after** the edit. `--reverse` reverses the insertion
+order and preserves source dates. The trial also withdraws an original
+from every intended pair and checks that no suggestion includes it.
+[Query-time joins](https://arxiv.org/abs/2606.15971) motivate trying a
+shared key. [CUE-R](https://arxiv.org/abs/2604.05467) motivates changing
+the context to test whether it affected the result.
+
+The ordinary planner found zero pairs on these two sets. An exploratory
+matcher spent up to sixteen short reads across sources to find a common
+code inside two original bodies. An initial rule found three of 28 pairs
+in four offers. A second rule that also considered multipart identifiers
+found five pairs in six offers on the same set. On the changed stories
+it found six pairs in ten offers and got both versions right on just three
+of 32 stories. Four unnecessary proposals exceeded the limit of one.
+These rules stay outside the product. A shared identifier can be a useful
+search clue even when it is a poor reason to suggest a connection.
 
 ## Compare inspection strategies manually
 

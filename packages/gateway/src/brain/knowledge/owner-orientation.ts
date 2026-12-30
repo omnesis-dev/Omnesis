@@ -30,7 +30,14 @@ export function captureOwnerOrientation(
     withKnowledgeLookups(db, () => {
       check();
       const { canOpen, otherPages } = ownerRouteLookup(db, check);
-      const root = ownerLifeOverview(db, request.now, request.rootMaxChars, check, canOpen);
+      const root = ownerLifeOverview(
+        db,
+        request.now,
+        request.rootMaxChars,
+        check,
+        canOpen,
+        request.retainedOnly ? "" : request.query,
+      );
       check();
       let validUntil = root.validUntil ?? Infinity;
       // Dispatch can cross an expiry even if no excerpt was requested

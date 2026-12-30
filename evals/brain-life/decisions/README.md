@@ -424,6 +424,10 @@ either one. Each manual invocation takes at most the given number of new
 questions, so you can alternate batches. Each started question has a durable
 reservation. A missing charge record stops the batch. Investigate before
 resuming. Resuming skips every started question, even an interrupted one.
+Retain the exact capture revisions for later reporting. The study checks
+its harness, including the grading code, before reading either folder.
+Compare older runs in their original checkouts. The new cost breakdown
+below appears on fresh runs.
 
 ```sh
 umask 077
@@ -463,3 +467,11 @@ the current record. A missing original can hide a later error in this
 breakdown. Use the overlapping headline error counts for the total number
 of unsupported answers and choices on unresolved questions. The breakdown
 is descriptive and does not change the rubric or the model's input.
+
+An interrupted question earns zero credit. The report counts every issued
+request, but cannot count tokens from a missing receipt. When
+`costComplete` is false, use `meteredStories` as a sensitivity check.
+It compares costs and correct decisions over the same stories, retaining
+a story only when both methods have a complete response and a usage receipt
+for every request in both versions. This can omit the slowest or most
+difficult cases. Report that denominator alongside the full result.

@@ -100,6 +100,47 @@ export function summarize({ plan, captured }: Study) {
   };
 }
 
+// Sensitivity check only. The headline result below charges every assigned
+// question, including an interrupted request. For a fair secondary cost
+// comparison, drop the *entire* story if even one version lost a receipt.
+export function meteredStories(
+  pairs: readonly (readonly [number, number])[],
+  arms: readonly Study[],
+  decisions: readonly boolean[][],
+  answerable: readonly boolean[],
+) {
+  const complete = pairs.filter((pair) =>
+    pair.every((i) =>
+      arms.every((arm) => {
+        const entry = arm.captured.get(i);
+        const result = reply(entry);
+        return (
+          entry?.calls.length &&
+          entry.calls.length === result?.rounds &&
+          entry.calls.every((c) => c.fee)
+        );
+      }),
+    ),
+  );
+  if (!complete.length) return null;
+  const kept = complete.flat();
+  return {
+    stories: complete.length,
+    questions: kept.length,
+    answerable: kept.filter((i) => answerable[i]).length,
+    changeInCorrect: pairedGain(complete, decisions[0]!, decisions[1]!),
+    arms: arms.map(({ plan, captured }, j) => {
+      const subset = new Map(kept.map((i) => [i, captured.get(i)!]));
+      const { requests, input, cached, output, lookups, opened } = summarize({
+        plan,
+        captured: subset,
+      });
+      const correct = kept.filter((i) => decisions[j]![i]).length;
+      return { correct, requests, input, cached, output, lookups, opened };
+    }),
+  };
+}
+
 const grade = z
   .strictObject({
     key: z.string(),
@@ -301,6 +342,12 @@ export function adjudicate(
   const decisions = wins.map((success) => success.map((v, i) => v && !!scenes[i]!.need.length));
   return {
     graded: required.size,
+    meteredStories: meteredStories(
+      pairs,
+      arms,
+      decisions,
+      scenes.map((s) => s.need.length > 0),
+    ),
     disagreed: disputed.size,
     grades,
     pairs: pairedGain(pairs, wins[0]!, wins[1]!),
