@@ -135,6 +135,16 @@ export const en = {
     "No recent {sourceName} permission check has arrived from any contributing device. Open Omnesis on {deviceName} or another contributing device to verify background access. If a device no longer contributes this source, remove it from Paired devices.",
   "push.sourcePerm.title": "Source permission needs attention",
   "push.sourcePerm.body": "{sourceName} on {deviceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "A source has stopped",
+  "push.sourceStopped.body":
+    "Nothing has arrived from {sources} on {deviceName} for longer than usual. Newer data may be missing.",
+  "push.sourceStopped.holdingBody":
+    "Nothing has arrived from {sources} on {deviceName} for longer than usual. Waiting on it: {watches}.",
+  "push.quietDevice.title": "Is {deviceName} still in use?",
+  "push.quietDevice.body":
+    "It has sent nothing for two weeks, and Omnesis still waits for it. Open it to let it catch up, or stop waiting for it in Sources.",
+  "push.quietDevice.holdingBody":
+    "It has sent nothing for two weeks, and Omnesis still waits for it. Waiting on it: {watches}. Open it to let it catch up, or stop waiting for it in Sources.",
   "push.privacy.title": "Privacy review needed",
   "push.privacy.body": "Open Omnesis to review a response.",
   "push.tailscale.waitingTitle": "Device waiting to join",

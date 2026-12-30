@@ -289,6 +289,8 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       ...(deps.tailscaleEmbed ? { tailscaleEmbed: true } : {}),
       capabilities: {
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
+        // Devices may report how current they leave a source on its own route.
+        sourceFrontiers: { min: 1, max: 1 },
         ...appCapabilities(getDictationStatus !== undefined, labStatus()),
         ...(experimentalEnabled()
           ? {

@@ -80,6 +80,7 @@ import {
   type PendingItemNomination,
   type PendingNomination,
   type WatchFailure,
+  type TimerRow,
 } from "./state.js";
 import {
   renderKey,
@@ -92,6 +93,7 @@ import {
 } from "./trace.js";
 import { lexicalHitOffset, scanLexical, type LexicalMatch, type LexicalScan } from "./lexical.js";
 import { accumulatedContext, investigationFor } from "./judgement-context.js";
+import { silencePlans, type SilencePlan, type SilencePort, type WatchHold } from "./silence.js";
 import { ITEM_CONTEXT_NOTE } from "./providers.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
@@ -346,6 +348,14 @@ export interface EngineOptions {
    * Supplied, it is the instant timers are drained through at the journal head.
    */
   readonly timeReachedMs?: number;
+  /**
+   * Whether the sources a deadline relies on have been heard from past it.
+   *
+   * Supplied, a deadline that means "nothing arrived" is decided only at the
+   * journal head, and only once this says so; until then the watch holds it.
+   * Absent, the clock alone decides, which is right for a replay.
+   */
+  readonly silence?: SilencePort;
   /**
    * First unread event when a host delivers a bounded slice. It participates
    * only in the deadline tie check. The next pass owns its dispatch and cursor.
@@ -613,6 +623,15 @@ export class WatchEngine {
   private consumed = 0;
   /** The watch's horizon in epoch ms, or null when it declared none. */
   private readonly horizonMs: number | null;
+  /** Timers decided by silence, by node. Empty without a {@link SilencePort}. */
+  private readonly silencePlans: ReadonlyMap<string, SilencePlan>;
+  /** Set for the last drain of a run, the only one that may read silence. */
+  private atJournalHead = false;
+  /** Past its horizon, and kept only for a deadline that came due before it. */
+  private windingDown = false;
+  /** A held deadline is firing: the one thing a watch winding down may say. */
+  private firingOwed = false;
+  private readonly heldDeadlines = new Map<string, WatchHold>();
 
   constructor(private readonly options: EngineOptions) {
     this.watchId = options.watchId ?? options.watch.name;
@@ -668,6 +687,10 @@ export class WatchEngine {
       Object.entries(options.watch.constants ?? {}).map(([name, c]) => [name, c.value]),
     );
 
+    this.silencePlans = options.silence
+      ? silencePlans(options.watch, options.ontology.tableNames())
+      : new Map();
+
     const horizon = options.watch.expires_at;
     this.horizonMs = horizon === undefined ? null : Date.parse(horizon);
 
@@ -689,6 +712,11 @@ export class WatchEngine {
    * The store is closed on every path, including a failure — a leaked handle
    * outlives the run and holds a file open.
    */
+  /** Deadlines that have passed and that this run could not settle. */
+  get holds(): readonly WatchHold[] {
+    return [...this.heldDeadlines.values()];
+  }
+
   /** Events this run dispatched or replayed, in journal order. */
   get eventsConsumed(): number {
     return this.consumed;
@@ -733,7 +761,7 @@ export class WatchEngine {
       // When the earliest pending timer comes due. Only an event this watch
       // dispatches can arm or clear a timer, so it is re-read after each of
       // those and after a yield, and an event passed over leaves it standing.
-      let nextDueMs = this.store.nextTimerDueAt(this.watchId);
+      let nextDueMs = this.nextTimerDueAt();
       // The newest event passed over whose cursor advance is still to be
       // written. Passing over an event writes nothing else, so a run of them
       // shares one cursor write instead of one transaction each. A crash
@@ -774,7 +802,7 @@ export class WatchEngine {
         // does next.
         if (shouldYield?.() === true) {
           await new Promise<void>((resolve) => setImmediate(resolve));
-          nextDueMs = this.store.nextTimerDueAt(this.watchId);
+          nextDueMs = this.nextTimerDueAt();
         }
 
         this.currentSeq = event.seq;
@@ -861,7 +889,11 @@ export class WatchEngine {
           // Past its horizon the watch is not asking a question any more, so
           // nothing it would have said is worth saying. Retired rather than
           // deleted, because a ledger a watch vanished from cannot be read.
-          if (expired) {
+          //
+          // Unless a deadline from before the horizon is still held. The watch
+          // then reads on for what could cancel it, and says nothing else.
+          this.windingDown = expired && this.owesHeldDeadline();
+          if (expired && !this.windingDown) {
             this.consumed = index;
             this.store.setActive(this.watchId, false);
             this.trace.end("expired");
@@ -884,7 +916,7 @@ export class WatchEngine {
           return "continue";
         });
         if (outcome === "stop") break;
-        nextDueMs = this.store.nextTimerDueAt(this.watchId);
+        nextDueMs = this.nextTimerDueAt();
       }
 
       // Events passed over at the end of the slice. A watch that paused or
@@ -905,12 +937,16 @@ export class WatchEngine {
       const end = this.options.journal.at(-1);
       const reachedMs = this.options.timeReachedMs ?? (end ? Date.parse(end.occurredAt) : null);
       if (reachedMs !== null && !this.paused && this.store.isActive(this.watchId)) {
+        this.atJournalHead = true;
+        this.windingDown = this.hasExpired(reachedMs) && this.owesHeldDeadline();
         if (this.accumulatesJudgements) await this.catchUpAssessments(reachedMs);
-        else
+        if (!this.accumulatesJudgements || (this.silencePlans.size > 0 && !this.paused)) {
           await this.transact(async () => {
+            this.heldDeadlines.clear();
             await this.drainTimers(reachedMs);
             return this.paused ? "stop" : "continue";
           });
+        }
       }
 
       // The horizon is a fact about time passing, not about the journal, so a
@@ -928,6 +964,7 @@ export class WatchEngine {
         realNowMs !== undefined &&
         !this.paused &&
         this.hasExpired(realNowMs) &&
+        !this.owesHeldDeadline() &&
         this.store.isActive(this.watchId)
       ) {
         await this.transact(() => {
@@ -2745,6 +2782,7 @@ export class WatchEngine {
 
   private fireSink(fromId: string, signal: Signal): void {
     if (!this.store.isActive(this.watchId)) return;
+    if (this.windingDown && !this.firingOwed) return;
 
     const payload = evaluateMap(
       this.options.watch.sink.output_map,
@@ -2957,8 +2995,14 @@ export class WatchEngine {
     rendered: string,
     seq: number,
     revisionMs?: number,
+    armMs?: number,
   ): number | null {
-    const live = this.store.cellsForKey(this.watchId, node.id, keyHash);
+    const cells = this.store.cellsForKey(this.watchId, node.id, keyHash);
+    // An instance whose deadline had passed before this arm happened is over.
+    // It is still stored only because its silence is not settled, so the arm
+    // neither replaces it nor is refused because of it.
+    const live =
+      armMs === undefined ? cells : cells.filter((cell) => !this.pastDeadline(node, cell, armMs));
 
     if (mode === "spawn") {
       const ceiling = "max_live_instances" in node ? node.max_live_instances : undefined;
@@ -2975,7 +3019,9 @@ export class WatchEngine {
       return this.store.nextInstance(this.watchId, node.id, keyHash);
     }
 
-    if (live.length === 0) return 0;
+    if (live.length === 0) {
+      return cells.length === 0 ? 0 : this.store.nextInstance(this.watchId, node.id, keyHash);
+    }
 
     if (mode === "ignore") {
       this.trace.record(seq, node.id, rendered, "ignored", "an instance is already live");
@@ -2997,7 +3043,9 @@ export class WatchEngine {
       // starts the lifecycle over.
       for (const cell of live) this.store.dropCell(this.watchId, node.id, keyHash, cell.instance);
       this.trace.record(seq, node.id, rendered, "reset");
-      return 0;
+      return cells.length === live.length
+        ? 0
+        : this.store.nextInstance(this.watchId, node.id, keyHash);
     }
 
     // accumulate: the cell survives and is fed rather than replaced.
@@ -3026,6 +3074,7 @@ export class WatchEngine {
     keyHash: string,
     rendered: string,
   ): void {
+    if (this.windingDown) return;
     // Validate the new evidence before reset is allowed to discard a good timer.
     // Relative waits keep their event anchor. An absolute reminder may precede
     // the source event itself (e.g. a booking dated at check-in).
@@ -3052,6 +3101,7 @@ export class WatchEngine {
       rendered,
       signal.seq,
       node.until ? armedAt : undefined,
+      this.happenedMs(signal),
     );
     if (instance === null) return;
 
@@ -3838,6 +3888,19 @@ export class WatchEngine {
     // A cancel for a key ends every instance armed under it. A backfilled
     // cancellation preceding an amended absolute deadline belongs to the old revision.
     for (const cell of cells) {
+      // Judged by when it happened: a reply sent after the deadline does not
+      // undo that there was none by then, however late the deadline is settled.
+      if (this.pastDeadline(node, cell, this.happenedMs(signal))) {
+        this.trace.record(
+          signal.seq,
+          node.id,
+          renderKey(signal.key),
+          "ignored",
+          "happened after the deadline",
+          cell.instance,
+        );
+        continue;
+      }
       if (
         node.type === "stateful.wait" &&
         node.until &&
@@ -3904,7 +3967,7 @@ export class WatchEngine {
   private async catchUpAssessments(untilMs: number): Promise<void> {
     const end = Math.min(this.horizonMs ?? Infinity, untilMs);
     while (!this.paused && this.store.isActive(this.watchId)) {
-      const due = this.store.nextTimerDueAt(this.watchId);
+      const due = this.nextTimerDueAt();
       if (due === null || due > end) return;
       const result = await this.transact(async () => {
         await this.drainTimers(due);
@@ -3932,127 +3995,195 @@ export class WatchEngine {
   }
 
   private async fireDueTimers(untilMs: number): Promise<void> {
+    // Instances with a held timer. Whatever else such an instance owes comes
+    // later than the held one, so it waits behind it.
+    const waiting = new Set<string>();
     for (;;) {
       if (this.paused || !this.store.isActive(this.watchId)) return;
-      const due = this.store.dueTimers(this.watchId, untilMs);
-      if (due.length === 0) return;
+      const timer = this.store
+        .dueTimers(this.watchId, untilMs)
+        .find((due) => !waiting.has(instanceOf(due)) && !this.hold(due, waiting));
+      if (!timer) return;
 
-      const timer = due[0]!;
-      this.clock.advanceTo(timer.dueAtMs);
-
-      // The timer is journaled: it gets a sequence number of its own, so the
-      // trace attributes an expiry to the timer rather than to whichever event
-      // happened to be in flight.
-      const seq = this.store.takeTimerSeq(this.watchId);
-      this.currentSeq = seq;
-
-      const node = this.nodes.get(timer.nodeId);
-      if (!node) {
-        this.store.clearTimer(
-          this.watchId,
-          timer.nodeId,
-          timer.keyHash,
-          timer.instance,
-          timer.kind,
-        );
+      if (this.silencePlans.get(timer.nodeId)?.kind !== timer.kind) {
+        await this.fireTimer(timer);
         continue;
       }
+      // Settled after the fact, and evaluated as of the instant it was about:
+      // `$today` in a query held overnight is still the day it came due.
+      const reached = this.clock.position;
+      this.clock.position = timer.dueAtMs;
+      this.firingOwed = true;
+      try {
+        await this.fireTimer(timer);
+      } finally {
+        this.firingOwed = false;
+        this.clock.position = Math.max(reached, this.clock.position);
+      }
+    }
+  }
 
-      // Consumed only once the work it schedules has been done. Clearing it up
-      // front means a failure mid-evaluation loses the deadline outright, and
-      // repairing the watch could never recover the firing it owed.
-      const consume = (): void =>
-        this.store.clearTimer(
-          this.watchId,
-          timer.nodeId,
-          timer.keyHash,
-          timer.instance,
-          timer.kind,
-        );
-
-      const rendered = renderKey(timer.key);
-      const signal: Signal = {
-        seq,
-        atMs: timer.dueAtMs,
-        payload: { timerId: node.id, dueAt: new Date(timer.dueAtMs).toISOString() },
+  /** Whether a due timer has to wait for silence, recording that it does. */
+  private hold(timer: TimerRow, waiting: Set<string>): boolean {
+    const plan = this.silencePlans.get(timer.nodeId);
+    if (!plan || plan.kind !== timer.kind || !this.options.silence) return false;
+    if (this.atJournalHead) {
+      const verdict = this.options.silence.established(plan.subjects, timer.dueAtMs);
+      if (verdict.established && !this.stillWeighing(plan)) return false;
+      this.heldDeadlines.set(instanceOf(timer), {
+        nodeId: timer.nodeId,
         key: timer.key,
-        firedBy: node.id,
-        provenance: new Map(),
-      };
+        dueAtMs: timer.dueAtMs,
+        waitingOn: verdict.established ? [] : verdict.waitingOn,
+      });
+    }
+    waiting.add(instanceOf(timer));
+    return true;
+  }
 
-      if (timer.kind === "tick" && node.type === "source.time") {
-        consume();
-        this.trace.record(seq, node.id, SINGLETON_KEY, "fired");
-        const payload = evaluateMap(
-          node.output_map,
-          { event: signal.payload, native: signal.payload, constants: this.constants },
-          signal.payload,
-        );
-        await this.propagate(node.id, this.emit(node, signal, payload));
-        // Catch-up re-arms from the boundary, so an outage produces the
-        // boundaries it missed in order rather than a burst at the resume.
-        const next = WatchEngine.nextTick(node, timer.dueAtMs, this.tz);
-        if (next !== null) this.store.setTimer({ ...timer, dueAtMs: next });
-        continue;
-      }
+  /** Something that arrived may yet cancel, and has not been judged. */
+  private stillWeighing(plan: SilencePlan): boolean {
+    if (plan.weighing.size === 0) return false;
+    return (
+      this.parkedQueue().some((parked) => plan.weighing.has(parked.row.nodeId)) ||
+      this.store
+        .dueTimers(this.watchId, Number.MAX_SAFE_INTEGER)
+        .some((timer) => timer.kind === "poll" && plan.weighing.has(timer.nodeId))
+    );
+  }
 
-      const cell = this.store
-        .cellsForKey(this.watchId, timer.nodeId, timer.keyHash)
-        .find((c) => c.instance === timer.instance);
-      if (!cell) {
-        consume();
-        continue;
-      }
+  /** The earliest timer a drain before the journal head could fire. */
+  private nextTimerDueAt(): number | null {
+    return this.store.nextTimerDueAt(
+      this.watchId,
+      [...this.silencePlans].map(([nodeId, plan]) => ({ nodeId, kind: plan.kind })),
+    );
+  }
 
-      const cellSignal: Signal = {
-        ...signal,
-        payload: cell.payload,
-        key: cell.key,
-        provenance: new Map(Object.entries(cell.provenance)),
-      };
+  /** A deadline from before the horizon that has not been settled. */
+  private owesHeldDeadline(): boolean {
+    if (this.horizonMs === null || this.silencePlans.size === 0) return false;
+    return this.store
+      .dueTimers(this.watchId, this.horizonMs)
+      .some((timer) => this.silencePlans.get(timer.nodeId)?.kind === timer.kind);
+  }
 
-      if (timer.kind === "wait") {
-        // For a wait, the deadline expiring *is* the fire.
-        consume();
-        this.store.dropCell(this.watchId, timer.nodeId, timer.keyHash, timer.instance);
-        this.trace.record(seq, node.id, rendered, "fired", "the wait elapsed", timer.instance);
-        const payload = evaluateMap(node.output_map, this.scopeFor(cellSignal), cell.payload);
-        await this.propagate(
-          node.id,
-          this.emit(node, cellSignal, payload, undefined, timer.instance),
-        );
-        continue;
-      }
+  /** When a signal's subject happened, never later than the journal saw it. */
+  private happenedMs(signal: Signal): number {
+    return Math.min(signal.atMs, this.signalObservationMs(signal));
+  }
 
-      if (timer.kind === "poll" && node.type === "sql") {
-        consume();
-        // Re-run the query without an arm. The cell already holds the payload
-        // the original arm carried, so bindings stay the ones it was armed on.
-        await this.armSql(node, cellSignal, timer.keyHash, rendered, timer.instance);
-        continue;
-      }
+  private pastDeadline(node: WatchNode, cell: NodeCell, atMs: number): boolean {
+    return (
+      this.silencePlans.get(node.id)?.kind === "wait" &&
+      cell.deadlineAtMs !== null &&
+      cell.deadlineAtMs < atMs
+    );
+  }
 
-      if (
-        timer.kind === "poll" &&
-        node.type === "decision" &&
-        (cell.deadlineAtMs === null ||
-          (this.options.timeReachedMs ?? this.clock.nowMs) < cell.deadlineAtMs)
-      ) {
-        consume();
-        await this.armDecision(node, cellSignal, timer.keyHash, rendered, cell);
-        continue;
-      }
+  private async fireTimer(timer: TimerRow): Promise<void> {
+    this.clock.advanceTo(timer.dueAtMs);
 
-      if (timer.kind === "poll" && node.type === "llm") {
-        consume();
-        await this.armLlm(node, cellSignal, timer.keyHash, rendered, timer.instance);
-        continue;
-      }
+    // The timer is journaled: it gets a sequence number of its own, so the
+    // trace attributes an expiry to the timer rather than to whichever event
+    // happened to be in flight.
+    const seq = this.store.takeTimerSeq(this.watchId);
+    this.currentSeq = seq;
 
+    const node = this.nodes.get(timer.nodeId);
+    if (!node) {
+      this.store.clearTimer(this.watchId, timer.nodeId, timer.keyHash, timer.instance, timer.kind);
+      return;
+    }
+
+    // Consumed only once the work it schedules has been done. Clearing it up
+    // front means a failure mid-evaluation loses the deadline outright, and
+    // repairing the watch could never recover the firing it owed.
+    const consume = (): void =>
+      this.store.clearTimer(this.watchId, timer.nodeId, timer.keyHash, timer.instance, timer.kind);
+
+    const rendered = renderKey(timer.key);
+    const signal: Signal = {
+      seq,
+      atMs: timer.dueAtMs,
+      payload: { timerId: node.id, dueAt: new Date(timer.dueAtMs).toISOString() },
+      key: timer.key,
+      firedBy: node.id,
+      provenance: new Map(),
+    };
+
+    if (timer.kind === "tick" && node.type === "source.time") {
+      consume();
+      this.trace.record(seq, node.id, SINGLETON_KEY, "fired");
+      const payload = evaluateMap(
+        node.output_map,
+        { event: signal.payload, native: signal.payload, constants: this.constants },
+        signal.payload,
+      );
+      await this.propagate(node.id, this.emit(node, signal, payload));
+      // Catch-up re-arms from the boundary, so an outage produces the
+      // boundaries it missed in order rather than a burst at the resume.
+      const next = WatchEngine.nextTick(node, timer.dueAtMs, this.tz);
+      if (next !== null) this.store.setTimer({ ...timer, dueAtMs: next });
+      return;
+    }
+
+    const cell = this.store
+      .cellsForKey(this.watchId, timer.nodeId, timer.keyHash)
+      .find((c) => c.instance === timer.instance);
+    if (!cell) {
+      consume();
+      return;
+    }
+
+    const cellSignal: Signal = {
+      ...signal,
+      payload: cell.payload,
+      key: cell.key,
+      provenance: new Map(Object.entries(cell.provenance)),
+    };
+
+    if (timer.kind === "wait") {
+      // For a wait, the deadline expiring *is* the fire.
       consume();
       this.store.dropCell(this.watchId, timer.nodeId, timer.keyHash, timer.instance);
-      this.trace.record(seq, node.id, rendered, "expired", undefined, timer.instance);
+      this.trace.record(seq, node.id, rendered, "fired", "the wait elapsed", timer.instance);
+      const payload = evaluateMap(node.output_map, this.scopeFor(cellSignal), cell.payload);
+      await this.propagate(
+        node.id,
+        this.emit(node, cellSignal, payload, undefined, timer.instance),
+      );
+      return;
     }
+
+    if (timer.kind === "poll" && node.type === "sql") {
+      consume();
+      // Re-run the query without an arm. The cell already holds the payload
+      // the original arm carried, so bindings stay the ones it was armed on.
+      await this.armSql(node, cellSignal, timer.keyHash, rendered, timer.instance);
+      return;
+    }
+
+    if (
+      timer.kind === "poll" &&
+      node.type === "decision" &&
+      (cell.deadlineAtMs === null ||
+        (this.options.timeReachedMs ?? this.clock.nowMs) < cell.deadlineAtMs)
+    ) {
+      consume();
+      await this.armDecision(node, cellSignal, timer.keyHash, rendered, cell);
+      return;
+    }
+
+    if (timer.kind === "poll" && node.type === "llm") {
+      consume();
+      await this.armLlm(node, cellSignal, timer.keyHash, rendered, timer.instance);
+      return;
+    }
+
+    consume();
+    this.store.dropCell(this.watchId, timer.nodeId, timer.keyHash, timer.instance);
+    this.trace.record(seq, node.id, rendered, "expired", undefined, timer.instance);
   }
 
   // -------------------------------------------------------------------------
@@ -4167,6 +4298,11 @@ function clockInstantMs(event: {
   readonly observedAt: string;
 }): number {
   return Math.min(Date.parse(event.occurredAt), Date.parse(event.observedAt));
+}
+
+/** One instance of one node, as a set key. */
+function instanceOf(timer: TimerRow): string {
+  return JSON.stringify([timer.nodeId, timer.keyHash, timer.instance]);
 }
 
 /** Bounded role/direction evidence; identities belong in structural filters. */

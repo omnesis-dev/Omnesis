@@ -38,6 +38,7 @@ import {
   createSourceBody,
   importHistoryBody,
   patchSourceBody,
+  sourceWaitingBody,
   setCredentialsBody,
   sourceAddBody,
   sourceDiscoverBody,
@@ -694,6 +695,20 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         ),
       );
       return c.json({ source });
+    },
+  );
+
+  // Whether to keep waiting for a device that has gone quiet.
+  app.post(
+    "/admin/sources/:id/devices/:deviceId/waiting",
+    scope.admin(),
+    validateJson(sourceWaitingBody),
+    async (c) => {
+      const id = SourceId(c.req.param("id"));
+      const deviceId = tryDeviceId(c.req.param("deviceId"));
+      if (!deviceId) throw new BadRequestError("invalid device id");
+      await sourceService.decideWaiting(id, deviceId, c.req.valid("json").decision);
+      return c.json({ ok: true });
     },
   );
 

@@ -44,6 +44,30 @@ export function coverageIsVouched(coverage: HistoryCoverage | undefined): boolea
   return coverage === "complete";
 }
 
+/**
+ * What one sync establishes about how current the source is.
+ *
+ * The host dates the read itself. A source adds what only it knows: whether
+ * the service was asked at all, whether the answer was complete, and what it
+ * could not reach.
+ */
+export interface SyncFrontier {
+  /**
+   * False when this sync answered from what it already held and asked the
+   * service nothing, so it says nothing new about how current the source is.
+   */
+  upstreamRead?: false;
+  /**
+   * Everything the service knew by this instant is in the pages of this cycle.
+   * `"read-start"` is the claim of a source that follows a change feed to its
+   * end; an instant is one a relaying service stated itself. Only a source
+   * whose definition declares `frontier.vouches` may set it.
+   */
+  vouchedThrough?: "read-start" | (string & {});
+  /** Parts of the source this sync could not read, named as the owner knows them. */
+  gaps?: string[];
+}
+
 export interface SourceWatermark {
   guarantee: "change-cut" | "snapshot" | "best-effort-scan" | "observation";
   semanticTimeThrough?: string;
@@ -340,6 +364,13 @@ export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
 
   /** Coverage claim for this completed sync round. Must be omitted on partial pages. */
   watermark?: SourceWatermark;
+
+  /**
+   * How current this sync leaves the source. Read on the page that ends a
+   * cycle, except `gaps`, which count from any page. Omitted, the cycle is
+   * taken as an ordinary read that vouches for nothing.
+   */
+  frontier?: SyncFrontier;
 }
 
 // ---------------------------------------------------------------------------
@@ -461,6 +492,8 @@ export function syncPage<TCursor extends SyncCursor>(
     issues?: SyncIssue[];
     /** Coverage claim for the completed sync (only valid when `hasMore` is false). */
     watermark?: SourceWatermark;
+    /** See `SyncResult.frontier`. */
+    frontier?: SyncFrontier;
     /** Source-declared structural edges for this page. */
     edges?: EdgeDeclaration[];
   },
@@ -479,6 +512,7 @@ export function syncPage<TCursor extends SyncCursor>(
     issues: opts?.issues,
     permissionDenied: opts?.permissionDenied,
     watermark: opts?.watermark,
+    frontier: opts?.frontier,
   };
 }
 

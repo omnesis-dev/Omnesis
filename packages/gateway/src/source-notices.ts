@@ -6,6 +6,7 @@ import {
   aggregateDrivingMobilePermissionCapability,
   type MobilePermissionState,
 } from "@omnesis/types/mobile-permission-health";
+import { HELD_WATCH_PATIENCE } from "./source-frontiers/service.js";
 import { plainSourceError } from "./source-error-text.js";
 import type { SourceNotice, SyncIssueStatus, SyncRemediation } from "@omnesis/types";
 import type { DisplaySyncStatus } from "./sync-status.js";
@@ -19,7 +20,12 @@ export interface ReplicaDisputeContext {
   deletedBy: string[];
 }
 
+/** A device can hold what it read this long before it is more than ordinary. */
+const QUEUED_ORDINARY_MS = 24 * 60 * 60 * 1000;
+
 export interface SourceNoticeContext {
+  /** Injectable clock for tests. */
+  now?: number;
   /** Present only on a member of a replicated source that holds disputed items. */
   dispute?: ReplicaDisputeContext;
 }
@@ -66,6 +72,9 @@ export function buildSourceNotices(
   for (const issue of status.issues ?? []) notices.push(issueNotice(issue));
   if (context.dispute && context.dispute.count > 0) {
     notices.push(disputeNotice(context.dispute, status.unitName));
+  }
+  if (status.currency) {
+    notices.push(...currencyNotices(status, failure !== null, context.now ?? Date.now()));
   }
   const coverage = coverageNotice(status);
   if (coverage) notices.push(coverage);
@@ -200,6 +209,95 @@ function issueNotice(issue: SyncIssueStatus): SourceNotice {
     ...(issue.remediation ? { steps: remediationSteps(issue.remediation) } : {}),
     since: new Date(issue.since).toISOString(),
   };
+}
+
+/** What the source's own dates say, beyond the failure already named. */
+function currencyNotices(status: DisplaySyncStatus, failing: boolean, now: number): SourceNotice[] {
+  const currency = status.currency!;
+  const notices: SourceNotice[] = [];
+  const reached =
+    currency.standard === "vouched" ? currency.vouchedThrough : currency.checkedThrough;
+  if (currency.setAside) {
+    notices.push({
+      kind: "set-aside",
+      severity: "info",
+      title: "Not waiting for this device",
+      detail: "It counts again as soon as it reports.",
+      actions: ["keep-waiting"],
+    });
+    return notices;
+  }
+  if (currency.quiet) {
+    notices.push({
+      kind: "quiet-device",
+      severity: "warning",
+      title: "Is this device still in use?",
+      detail:
+        "It has sent nothing for two weeks. Omnesis still waits for it, so nothing that depends " +
+        "on this source can be sure that everything has arrived.",
+      steps: [
+        "Open Omnesis on the device to let it catch up.",
+        "Or choose in Sources to stop waiting for it. Unpairing the device does the same.",
+      ],
+      actions: ["keep-waiting", "stop-waiting"],
+      ...(reached ? { since: reached } : {}),
+    });
+  } else if (currency.stopped && !failing) {
+    const looked = currency.standard === "vouched" && currency.checkedThrough !== undefined;
+    notices.push({
+      kind: "stopped",
+      severity: "warning",
+      title: looked
+        ? "It can no longer tell whether anything is missing"
+        : "It has stopped reporting",
+      detail: looked
+        ? "It is still being read, but no recent read could establish that everything arrived."
+        : "Nothing has been read from it for much longer than is usual, so newer data may be missing.",
+      ...(reached ? { since: reached } : {}),
+    });
+  }
+  const held = (currency.heldWatches ?? []).filter(
+    (watch) => failing || currency.stopped || now - Date.parse(watch.dueAt) >= HELD_WATCH_PATIENCE,
+  );
+  if (held.length > 0) {
+    const names = joinNames(held.slice(0, 3).map((watch) => `“${watch.name}”`));
+    const more = held.length > 3 ? `, and ${held.length - 3} more` : "";
+    notices.push({
+      kind: "holding-watches",
+      severity: "warning",
+      title: `Holding up ${held.length} ${held.length === 1 ? "watch" : "watches"}`,
+      detail:
+        `${names}${more} ${held.length === 1 ? "has" : "have"} passed a deadline and ` +
+        `${held.length === 1 ? "waits" : "wait"} to hear from this source before deciding.`,
+      since: held.map((watch) => watch.dueAt).sort()[0],
+    });
+  }
+  // A part that is also an issue is explained there.
+  const explained = new Set(
+    (status.issues ?? []).flatMap((issue) => [issue.subject, issue.message]),
+  );
+  const gaps = (currency.gaps ?? []).filter((gap) => !explained.has(gap));
+  if (gaps.length > 0) {
+    notices.push({
+      kind: "unread-parts",
+      severity: "warning",
+      title:
+        gaps.length === 1 ? "One part could not be read" : `${gaps.length} parts could not be read`,
+      detail: sentence(joinNames(gaps.slice(0, 5)) + (gaps.length > 5 ? ", and more" : "")),
+    });
+  }
+  const queued = currency.queued;
+  if (queued) {
+    const waiting = queued.oldestAt ? now - Date.parse(queued.oldestAt) : 0;
+    notices.push({
+      kind: "waiting-to-send",
+      severity: waiting >= QUEUED_ORDINARY_MS ? "warning" : "info",
+      title: `${queued.count} ${queued.count === 1 ? "item is" : "items are"} waiting on the device`,
+      detail: "They are sent the next time it can reach the gateway.",
+      ...(queued.oldestAt ? { since: queued.oldestAt } : {}),
+    });
+  }
+  return notices;
 }
 
 function disputeNotice(dispute: ReplicaDisputeContext, unitName: string | undefined): SourceNotice {

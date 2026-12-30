@@ -137,6 +137,16 @@ export const de: Record<GatewayI18nKey, string> = {
     "Von keinem beitragenden Gerät kam kürzlich eine Berechtigungsprüfung für {sourceName}. Öffnen Sie Omnesis auf {deviceName} oder einem anderen beitragenden Gerät, um den Hintergrundzugriff zu prüfen. Trägt ein Gerät nicht mehr bei, entfernen Sie es aus den gekoppelten Geräten.",
   "push.sourcePerm.title": "Quellenberechtigung braucht Aufmerksamkeit",
   "push.sourcePerm.body": "{sourceName} auf {deviceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "Eine Quelle meldet sich nicht mehr",
+  "push.sourceStopped.body":
+    "Von {sources} auf {deviceName} kommt seit ungewöhnlich langer Zeit nichts mehr an. Neuere Daten könnten fehlen.",
+  "push.sourceStopped.holdingBody":
+    "Von {sources} auf {deviceName} kommt seit ungewöhnlich langer Zeit nichts mehr an. Darauf warten: {watches}.",
+  "push.quietDevice.title": "Wird {deviceName} noch verwendet?",
+  "push.quietDevice.body":
+    "Das Gerät hat seit zwei Wochen nichts gesendet, und Omnesis wartet noch darauf. Öffne dort Omnesis, damit es aufholt, oder beende das Warten unter „Quellen“.",
+  "push.quietDevice.holdingBody":
+    "Das Gerät hat seit zwei Wochen nichts gesendet, und Omnesis wartet noch darauf. Darauf warten: {watches}. Öffne dort Omnesis, damit es aufholt, oder beende das Warten unter „Quellen“.",
   "push.privacy.title": "Datenschutzprüfung nötig",
   "push.privacy.body": "Öffnen Sie Omnesis, um eine Antwort zu prüfen.",
   "push.tailscale.waitingTitle": "Gerät wartet auf Beitritt",

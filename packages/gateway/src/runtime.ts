@@ -41,6 +41,11 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { SourceFrontierService } from "./source-frontiers/service.js";
+import { SourceStoppedNotifier } from "./push/producers/source-stopped.js";
+import { listSyncStatesForSource, getSourceMeta } from "./data/repositories/SyncStateRepository.js";
+import { listMobilePermissionHealthForSource } from "./data/repositories/MobilePermissionHealthRepository.js";
+import { isAuthFailureMessage, SyncStatusRegistry } from "./sync-status.js";
 import { DesktopLan } from "./desktop-lan.js";
 import { resolveGatewayLocale } from "./i18n/index.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
@@ -314,7 +319,6 @@ import {
 import { isWatchV2Plan } from "./subscriptions/watch-v2-plan.js";
 import { buildOntologySnapshot, promptPeopleDirectory } from "./watch/ontology.js";
 import { gatewaySyncPhaseSignals } from "./watch/signals.js";
-import { SyncStatusRegistry } from "./sync-status.js";
 import { AuthFlowRegistry } from "./auth-flows.js";
 import { ImportFlowRegistry } from "./import-flows.js";
 import { MetricsRegistry } from "./metrics.js";
@@ -362,7 +366,6 @@ import {
 } from "./push/producers/source-permission.js";
 import { resolveReauthBackoffConfig } from "./push/reauth-reminder-policy.js";
 import { getDevice, listDevices } from "./data/repositories/DeviceRepository.js";
-import { getSourceMeta } from "./data/repositories/SyncStateRepository.js";
 import { WatchApprovalNotifier } from "./push/watch-approval-notifier.js";
 import { PrivacyApprovalNotifier } from "./privacy/approval-notifier.js";
 import { ConversationNotifier } from "./agent/conversation-notifier.js";
@@ -2762,6 +2765,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // document pushed into a queue that nothing drains, behind a log line claiming
   // the journal is recording for a runtime that does not exist.
   const replayClock = watchReplayClock();
+  const sourceFrontiers = new SourceFrontierService(db);
   const watchV2 = journal.ok
     ? tryStart("the watch journal", () =>
         startWatchV2({
@@ -2774,6 +2778,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           bus: eventBus,
           storageKey: storageEncryption.watchDbKey,
           signals: gatewaySyncPhaseSignals({ syncStatus, importFlows }),
+          onDrained: (pass) => sourceFrontiers.drained(pass),
           tunables: watchTunables,
           ...(replayClock
             ? {}
@@ -2840,6 +2845,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       enabled: () => labFeatureEnabled(db, "watches"),
       stores: watchStores.stores,
       journal: watchV2.store,
+      // A replay is the whole of what happened: its own clock settles deadlines.
+      ...(replayClock
+        ? {}
+        : { silence: (ontology: Ontology) => sourceFrontiers.silence(ontology) }),
       journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
       documentText: (document, terms, match) => ioGate.watchDocumentText(document, terms, match),
       itemText: (request) => ioGate.watchItemText(request),
@@ -2917,6 +2926,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // firing nobody reviewed.
       wake: () => agentWakeDelivery(() => wakeAnchors),
     });
+    sourceFrontiers.heldWatches = () => watchV2Engine.heldWatches();
     if (!replayClock) scheduler.schedule(watchV2Engine.task);
     // A watch and its anchor live in two stores that cannot share a transaction,
     // so a crash between the two writes can leave an anchor whose watch no longer
@@ -3451,6 +3461,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     tokenUsageBuffer,
     principalCredentialUsageBuffer,
     backgroundJobs,
+    sourceFrontiers,
     onDocumentsUpserted: (sourceId, count) => {
       wsServer.broadcast(makeEvent("documents.upserted", { sourceId, count }));
       // Nudge the date-enrichment pass to pick up freshly ingested docs promptly.
@@ -4807,6 +4818,48 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     category: "watches",
     tracker: new StatelessTracker(),
   });
+  const sourceStoppedNotifier = new SourceStoppedNotifier({
+    frontiers: sourceFrontiers,
+    writeGate,
+    publisher: pushBroadcaster,
+    sourceName: (sourceId, sourceType) => {
+      const meta = getSourceMeta(db);
+      return meta[sourceId]?.label?.trim() || meta[sourceType]?.label?.trim() || sourceType;
+    },
+    // A lapsed sign-in and an overdue phone check have reminders of their own.
+    // Neither says that a watch is waiting, so that is always said here.
+    toldElsewhere: ({ source, contributor, watches }) =>
+      watches.length === 0 &&
+      (listMobilePermissionHealthForSource(db, source.id).some(
+        (row) => row.deviceId === contributor.deviceId,
+      ) ||
+        listSyncStatesForSource(db, source.id).some(
+          (row) => row.last_error !== null && isAuthFailureMessage(row.last_error),
+        )),
+    locale: gatewayLocale,
+  });
+  const sourceStoppedTask = {
+    name: "sources.stopped",
+    runner: "main" as const,
+    priority: "background" as const,
+    periodMs: 5 * 60_000,
+    startDelayMs: 5 * 60_000,
+    latencyBudgetMs: 60_000,
+    initialArgs: undefined,
+    isIdle: (result: { notified: number }) => result.notified === 0,
+    async run() {
+      return { kind: "done" as const, value: await sourceStoppedNotifier.scan() };
+    },
+  };
+  scheduleAfterRepairs(sourceStoppedTask);
+  const sourceStoppedJob = periodicJob(sourceStoppedTask, {
+    scheduler,
+    displayName: "Stopped sources",
+    description:
+      "Tells you once when a source has been silent for much longer than usual or holds up a watch, and asks about a phone or browser that has sent nothing for two weeks.",
+    category: "auth",
+    tracker: new StatelessTracker(),
+  });
   const sourcePermissionReminderTask = {
     name: "auth.mobilePermissionReminders",
     runner: "main" as const,
@@ -4883,6 +4936,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ...mcpEventDeliveriesBundle.jobs,
     firingFollowUpJob,
     sourcePermissionReminderJob,
+    sourceStoppedJob,
     ...derivationSlaBundle.jobs,
     noteAgentDrainJob,
   ]);

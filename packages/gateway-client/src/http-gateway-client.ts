@@ -80,6 +80,7 @@ import type {
   DocumentInput,
   AccountId,
   FilterListPublication,
+  SourceFrontierReport,
   SourceId,
   SourceType,
   ProviderId,
@@ -1439,6 +1440,8 @@ export class HttpGatewayClient implements GatewayClient {
     filterLists?: FilterListPublication[];
     sourceVersion?: number;
     fullReadComplete?: boolean;
+    /** How current the page leaves the source; see `SourceFrontierReport`. */
+    frontier?: SourceFrontierReport;
   }): Promise<UpsertWithCursorResponse> {
     return (await this.request("/documents/with-cursor", () => {
       if (this.peerDocumentItems) return { method: "POST", body: JSON.stringify(args) };

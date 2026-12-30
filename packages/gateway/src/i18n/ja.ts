@@ -135,6 +135,16 @@ export const ja: Record<GatewayI18nKey, string> = {
     "データを提供するどのデバイスからも、最近の{sourceName}の権限確認が届いていません。{deviceName}か別の提供デバイスでOmnesisを開き、バックグラウンドアクセスを確認してください。このソースを提供しなくなったデバイスは、ペアリング済みデバイスから削除してください。",
   "push.sourcePerm.title": "ソースの権限の確認が必要",
   "push.sourcePerm.body": "{deviceName}の{sourceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "ソースからの受信が止まっています",
+  "push.sourceStopped.body":
+    "{deviceName}の{sources}から、通常より長い間データが届いていません。新しいデータが欠けている可能性があります。",
+  "push.sourceStopped.holdingBody":
+    "{deviceName}の{sources}から、通常より長い間データが届いていません。待機中: {watches}。",
+  "push.quietDevice.title": "{deviceName}はまだ使っていますか？",
+  "push.quietDevice.body":
+    "2週間データが送られておらず、Omnesisはまだ待っています。その端末でOmnesisを開いて同期するか、「ソース」で待機をやめてください。",
+  "push.quietDevice.holdingBody":
+    "2週間データが送られておらず、Omnesisはまだ待っています。待機中: {watches}。その端末でOmnesisを開いて同期するか、「ソース」で待機をやめてください。",
   "push.privacy.title": "プライバシーレビューが必要",
   "push.privacy.body": "Omnesisを開いて回答を確認してください。",
   "push.tailscale.waitingTitle": "参加待ちのデバイス",

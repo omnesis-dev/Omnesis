@@ -55,6 +55,7 @@ import {
   type TableWrite,
   type UpsertWithCursorResponse,
 } from "@omnesis/source-sdk";
+import { CycleFrontier } from "./cycle-frontier.js";
 import { assertManagedSourceAccess, managedAccessRemediation } from "./managed-source-access.js";
 import { sourceDisplayMeta } from "./source-display-meta.js";
 import { assertsPresence, pageSnapshot } from "./page-snapshot.js";
@@ -936,6 +937,12 @@ export class SourceSyncRunner {
         }
         return documents.slice(written);
       };
+      // Dated before the first fetch: whatever the service learns while the
+      // pages are read may already be behind the walk. A run that begins by
+      // replaying a stored page cannot date the read that produced it.
+      const frontier = pendingStructuredPage
+        ? undefined
+        : new CycleFrontier(source, status.syncIntervalMs);
       let hasMore = true;
       // TODO: End the tick with a log.error when a structured page carries no rows, deletes or
       // documents, leaves the cursor unchanged and still says hasMore; it is refetched at once
@@ -1221,6 +1228,7 @@ export class SourceSyncRunner {
                 // coverage claim. Existing providers remain useful and honest via
                 // the generic observation fallback until they opt into a stronger
                 // provider-reported guarantee.
+                frontier: frontier?.report(result),
                 watermark: result.hasMore
                   ? undefined
                   : (result.watermark ?? { guarantee: "observation" }),
@@ -1421,6 +1429,7 @@ export class SourceSyncRunner {
             // Forward the source's forward-looking consent deadline. See
             // the structured branch above for the verbatim-pass-through rationale.
             consentExpiresAt: result.consentExpiresAt,
+            frontier: frontier?.report(result),
             watermark: result.hasMore
               ? undefined
               : (result.watermark ?? { guarantee: "observation" }),

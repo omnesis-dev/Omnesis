@@ -20,7 +20,13 @@ import type {
   ConnectionState,
   AccountDescriptor,
 } from "@omnesis/source-sdk";
-import type { ProviderId, ResyncContent, SourceId, MultiDeviceMode } from "@omnesis/types";
+import type {
+  MultiDeviceMode,
+  ProviderId,
+  ResyncContent,
+  SourceFrontierSupport,
+  SourceId,
+} from "@omnesis/types";
 import type { SourceStatus } from "./source-lifecycle.js";
 
 /**
@@ -197,6 +203,8 @@ export interface RegisteredSource {
    * its type or every source. See `SourceDescriptor.defaultSyncInterval`.
    */
   defaultSyncInterval?: string;
+  /** See `SourceDefinition.frontier`. */
+  frontier?: SourceFrontierSupport;
   /** See `SourceDescriptor.contentRetention`. */
   contentRetention?: "complete" | "best-effort";
   /** Source-owned typed document projection contracts forwarded on each page. */

@@ -6,12 +6,13 @@ import { isActionableMobilePermissionState } from "@omnesis/types/mobile-permiss
 import {
   SourceId,
   tryDeviceId,
-  type DeviceId,
-  type SyncRemediation,
-  type SyncIssueStatus,
-  type SourceNotice,
 } from "@omnesis/types";
 import { syncErrorRemediationCodec } from "./data/json-columns.js";
+import type { SourceCurrencyView,
+  DeviceId,
+  SyncRemediation,
+  SyncIssueStatus,
+  SourceNotice } from "@omnesis/types";
 import type { MobilePermissionHealth } from "@omnesis/types/mobile-permission-health";
 import type { SyncStateSummary } from "./data/repositories/SyncStateRepository.js";
 
@@ -132,6 +133,8 @@ export interface DisplaySyncStatus {
    */
   providerId?: string;
   state: DisplaySyncState;
+  /** How current this leaves the source, or this device's part of it. */
+  currency?: SourceCurrencyView;
   unitName?: string;
   /**
    * Per-source progress payload. Field names match `SyncProgress` (the

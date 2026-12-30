@@ -51,6 +51,8 @@ import {
   type ItemTextReader,
   type JudgeProvider,
   type RecallScorer,
+  type SilencePort,
+  type WatchHold,
   type WatchFailure,
   type WatchDefinition,
   type WatchFiring,
@@ -214,6 +216,12 @@ export interface EngineHostDeps {
    * Absent, nothing does; storage-only tests run that way.
    */
   readonly itemFallback?: ItemPlanFallback;
+  /**
+   * Whether the sources a deadline listens to have been heard from past it.
+   * Called before the journal is read, so what it knows is in what is read.
+   * Absent, a deadline is settled by the clock.
+   */
+  readonly silence?: (ontology: Ontology) => SilencePort;
   readonly eventsPerWatch?: number;
   readonly now?: () => number;
   readonly observeFiring?: (watchId: string, firing: WatchFiring) => void;
@@ -245,6 +253,13 @@ export interface EngineHostDeps {
    */
   readonly agentIntegration?: () => boolean;
   readonly wakeCaps?: Partial<DeliveryCaps>;
+}
+
+/** A watch with a deadline that has passed and is not settled yet. */
+export interface HeldWatch {
+  readonly watchId: string;
+  readonly name: string;
+  readonly holds: readonly WatchHold[];
 }
 
 /** The ontology one pass validates its watches against. */
@@ -550,6 +565,9 @@ export class WatchEngineHost {
   /** First Watch for the next cooperatively-preempted pass. */
   private nextWatchId: string | null = null;
 
+  /** Deadlines each watch is holding, replaced by every pass over it. */
+  private readonly held = new Map<string, readonly WatchHold[]>();
+
   private readonly caps: DeliveryCaps;
   private readonly wakeCaps: DeliveryCaps;
 
@@ -587,8 +605,20 @@ export class WatchEngineHost {
     return this.ontology.coverage();
   }
 
+  /**
+   * The active watches with a deadline that has passed and is not settled, as
+   * of the last pass over each.
+   */
+  heldWatches(): HeldWatch[] {
+    return [...this.held].flatMap(([watchId, holds]) => {
+      const stored = this.deps.definitions.get(watchId);
+      return stored?.status === "active" ? [{ watchId, name: stored.name, holds }] : [];
+    });
+  }
+
   /** Erase everything the runtime holds for a watch — what removing one means. */
   forget(watchId: string): void {
+    this.held.delete(watchId);
     this.state.forget(watchId);
   }
 
@@ -1239,6 +1269,7 @@ export class WatchEngineHost {
     // cancellation can tie a deadline across a slice boundary. Never let the
     // host clock sweep that timer while older journal work is still waiting.
     const timeReachedMs = this.now();
+    const silence = this.deps.silence?.(ontology);
     const page = this.deps.journal.read(from, this.eventsPerWatch + 1);
     let events = page.slice(0, this.eventsPerWatch);
     // A watch an item recompile moved onto items hears nothing from a producer
@@ -1268,7 +1299,8 @@ export class WatchEngineHost {
     // be carried forward by, and a pass that returned here would leave it
     // waiting for an unrelated document to arrive and drag the clock past it.
     // A parked nomination waiting on judge budget is in the same position.
-    const trace = await new WatchEngine({
+    const engine = new WatchEngine({
+      ...(silence ? { silence } : {}),
       watch: parsedWatch,
       watchId,
       ontology,
@@ -1299,7 +1331,10 @@ export class WatchEngineHost {
       // loop inside SQLite's busy handler instead of yielding.
       serializeWrites: (write) => this.deps.writes.run(write),
       ...(shouldYield ? { shouldYield } : {}),
-    }).run();
+    });
+    const trace = await engine.run();
+    if (engine.holds.length > 0) this.held.set(watchId, engine.holds);
+    else this.held.delete(watchId);
 
     await this.deps.writes.run(() =>
       Promise.resolve(this.deps.traces.record(trace, new Date(this.now()).toISOString())),

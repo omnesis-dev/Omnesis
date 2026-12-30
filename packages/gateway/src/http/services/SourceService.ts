@@ -24,16 +24,8 @@ import {
   DEVICE_HOSTED_SOURCE_TYPES,
   RESYNC_MODES,
   SOURCE_HOSTING_DEVICE_KINDS,
-  type ContentPassStatus,
-  type MultiDeviceMode,
-  type PendingContentPass,
-  type ResyncContent,
-  type ResyncContentSupport,
-  type ResyncMode,
   SCOPE_WRITE_ALL,
   DeviceId,
-  type DeviceRecord,
-  type Scope,
 } from "@omnesis/types";
 import { sourceContainerListState } from "../../domain/SourceContainers.js";
 import {
@@ -148,6 +140,16 @@ import {
   SourceModeTransitionCoordinator,
   type SourceModeTransitionAdoption,
 } from "./SourceModeTransitionCoordinator.js";
+import type { SourceFrontierService } from "../../source-frontiers/service.js";
+import type { SourceNoticeAction,
+  ContentPassStatus,
+  MultiDeviceMode,
+  PendingContentPass,
+  ResyncContent,
+  ResyncContentSupport,
+  ResyncMode,
+  DeviceRecord,
+  Scope } from "@omnesis/types";
 import type { DeleteDeviceResult } from "../../push/mobile-permission-operations.js";
 import type { LegacyOwnershipAction, LegacyOwnershipTable } from "../../analytics-db.js";
 import type { AccountDescriptor } from "@omnesis/source-sdk";
@@ -204,6 +206,8 @@ const SOURCE_WIRE_UPGRADE_REMEDIATION = {
  * here keeps the constructor free of 10+ positional dependencies; the
  * service is instantiated once in createServer() and shared by admin.ts.
  */
+type SourceViews = NonNullable<ReturnType<ReturnType<SourceFrontierService["views"]>["get"]>>;
+
 export interface SourceServiceDeps {
   db: Db;
   writeGate: WriteGate;
@@ -224,6 +228,8 @@ export interface SourceServiceDeps {
    * the source.
    */
   sourceDataRemoval: SourceDataRemovalService;
+  /** How current each source is. Absent in tests that do not read it. */
+  sourceFrontiers?: SourceFrontierService;
   sourceWriteEpochFence?: SourceWriteEpochFence;
   /** Idempotent DuckDB adoption invoked between durable prepare and SQLite finalize. */
   sourceModeTransitionAdoption?: SourceModeTransitionAdoption;
@@ -893,6 +899,20 @@ export class SourceService {
         this.assertMemberConfigContract(device, source.type, memberScopedParams);
       }
     }
+  }
+
+  /** Record whether the owner still waits for a device's part of a source. */
+  async decideWaiting(id: SourceId, deviceId: DeviceId, decision: SourceNoticeAction) {
+    const known = this.deps.sourceFrontiers?.views().get(id)?.devices.has(deviceId);
+    if (!known) throw new NotFoundError("device does not contribute to this source");
+    const now = Date.now();
+    const { writeGate } = this.deps;
+    if (decision === "stop-waiting") {
+      await writeGate.markSourceFrontier(id, deviceId, "set-aside", now);
+      return;
+    }
+    await writeGate.markSourceFrontier(id, deviceId, "set-aside", null);
+    await writeGate.markSourceFrontier(id, deviceId, "quiet-kept", now);
   }
 
   /** The owner first, then every other member — the devices a source's events reach. */
@@ -3570,6 +3590,7 @@ export class SourceService {
     // job is to show that something is wrong.
     const statuses: DisplaySyncStatus[] = [];
     const now = Date.now();
+    const currencies = this.deps.sourceFrontiers?.views();
     for (const id of ids) {
       const sourceId = trySourceId(id);
       if (!sourceId) {
@@ -3584,6 +3605,7 @@ export class SourceService {
           registeredBy.get(sourceId),
           permissionBy.get(sourceId) ?? [],
           now,
+          currencies?.get(id),
         ),
       );
     }
@@ -3630,6 +3652,29 @@ export class SourceService {
   }
 
   /**
+   * A source whose every device was unpaired has nobody left to read it. What
+   * it last synced is no claim about now, so it does not go on reading as
+   * synced.
+   */
+  private applyUnpaired(status: DisplaySyncStatus, source: SourceRecord): void {
+    if (status.state === "paused" || status.state === "needs-auth" || status.state === "error")
+      return;
+    // The gateway hosts these itself, and any paired device may feed them.
+    if (GATEWAY_HOSTED_SOURCE_TYPES.has(source.type)) return;
+    const hosts = this.membersOf(source).flatMap((id) => getDevice(this.deps.db, id) ?? []);
+    if (hosts.length === 0 || hosts.some((device) => device.revokedAt === null)) return;
+    const device = hosts[0]!;
+    status.state = "error";
+    status.errorMessage = `"${device.name}" is no longer paired, and nothing else reads this source. What it synced is kept.`;
+    status.remediation = {
+      summary: "The device that reads this source is no longer paired",
+      steps: ["Pair the device with the gateway again to resume it, or remove the source."],
+      restartRequired: false,
+    };
+    delete status.progress;
+  }
+
+  /**
    * Display sync status for one source, from its live rows; `null` when the
    * gateway knows nothing about it.
    */
@@ -3645,6 +3690,7 @@ export class SourceService {
       registered,
       listMobilePermissionHealthForSource(this.deps.db, id),
       Date.now(),
+      this.deps.sourceFrontiers?.views().get(id),
     );
   }
 
@@ -3664,6 +3710,7 @@ export class SourceService {
     registered: SourceRecord | undefined,
     permissions: readonly MobilePermissionReportRow[],
     now: number,
+    currency?: SourceViews,
   ): DisplaySyncStatus {
     const active = (deviceId: string | null | undefined) =>
       !deviceId || !isDeviceForgotten(this.deps.db, deviceId);
@@ -3691,6 +3738,10 @@ export class SourceService {
       now,
       registered?.enabled === true ? permission?.health : undefined,
     );
+    if (currency) {
+      const { devices: _parts, ...whole } = currency;
+      status.currency = whole;
+    }
     // Filter preparation can span several sync cycles and gateway restarts.
     const cursorAuthority = registered
       ? new Set(
@@ -3808,6 +3859,7 @@ export class SourceService {
               }
             : {}),
           ...(restoredClaims > 0 ? { restoredClaims } : {}),
+          ...(currency?.devices.has(deviceId) ? { currency: currency.devices.get(deviceId)! } : {}),
         };
       });
       for (const member of status.members) {
@@ -3848,9 +3900,14 @@ export class SourceService {
           count > 0 ? { dispute: { count, deletedBy } } : {},
         );
       }
+      if (registered) this.applyUnpaired(status, registered);
       return status;
     } else if (registered) {
       applyWireRefusal(status, registered.deviceId);
+      // A question about the one device there is belongs on the source itself.
+      const only = currency?.devices.size === 1 ? [...currency.devices.values()][0] : undefined;
+      if (only && status.currency) status.currency = { ...status.currency, ...only };
+      this.applyUnpaired(status, registered);
     }
     status.notices = buildSourceNotices(status);
     return status;

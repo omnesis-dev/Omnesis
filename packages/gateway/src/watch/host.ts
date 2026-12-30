@@ -25,6 +25,7 @@
 
 import { createLogger, experimentalEnabled, type Logger } from "@omnesis/core";
 import { getSourceDocumentProfile } from "../data/repositories/SourceDocumentProfileRepository.js";
+import { indexPublishedThrough } from "../search/retrieval-coverage.js";
 import { Materializer, type DrainResult, type JournalTableSchema } from "./materializer.js";
 import { capture, captureDeclaration, MaterializerQueue } from "./queue.js";
 import { isReplayingHistory, type SyncPhaseSignals } from "./replaying-history.js";
@@ -71,10 +72,24 @@ export interface WatchV2HostOptions {
   readonly wakeDrain?: () => void;
   readonly wakeEvaluation?: () => void;
   readonly tunables?: WatchV2Tunables;
+  /**
+   * Told what each drain left behind it, for whoever has to know that data
+   * stored earlier is in the journal by now.
+   */
+  readonly onDrained?: (pass: DrainPass) => void;
   /** Overridable so a test can drive the gate without setting an env var. */
   readonly enabled?: () => boolean;
   /** Live Lab admission; the environment gate still constructs a host for hot opt-in. */
   readonly active?: () => boolean;
+}
+
+export interface DrainPass {
+  /** Everything captured before this instant is in the journal. */
+  readonly journaledThrough: number;
+  /** Every index publication there was when the drain ran is in the journal. */
+  readonly indexSwept: boolean;
+  /** How far the index had published before the drain read it. */
+  readonly indexPublished: string | null;
 }
 
 export interface WatchV2Host {
@@ -88,6 +103,10 @@ export interface WatchV2Host {
   readonly writes: WriteLease;
   outboxStats(): Promise<WatchOutboxStats | null>;
   stop(): void;
+}
+
+function indexPublishedBoundary(indexDb: Db | null): string | null {
+  return indexDb ? indexPublishedThrough(indexDb) : null;
 }
 
 /**
@@ -197,6 +216,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
     pending: 0,
     degraded: 0,
     droppedRedeliveries: 0,
+    indexSwept: false,
     idle: true,
   });
   const pruneOutbox = async (): Promise<void> => {
@@ -229,6 +249,8 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         }
         // DuckDB reads and JSON decoding do not need the Watch writer. Doing
         // them first keeps the single SQLite write turn short.
+        const indexPublished = options.onDrained ? indexPublishedBoundary(options.indexDb) : null;
+        const drainFrom = Date.now();
         const beforeOutboxCursor = materializer.outboxCursor();
         const analyticsBatch = await materializer.loadAnalyticsBatch();
         // The runtime writes this file from its own task on the same thread.
@@ -277,6 +299,15 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
               `the drain is behind`,
           );
           reportedDrops = dropped;
+        }
+        // A drain that left analytics unread, or that is still finding what an
+        // earlier process missed, says nothing about what came before it.
+        if (result.pending === 0 && !materializer.catchingUp && active()) {
+          options.onDrained?.({
+            journaledThrough: Math.min(drainFrom, queue.oldestAt ?? drainFrom),
+            indexSwept: result.indexSwept,
+            indexPublished,
+          });
         }
         // Even a duplicate-only burst should stay on the active cadence.
         // Include arrivals during the drain, after either input snapshot.

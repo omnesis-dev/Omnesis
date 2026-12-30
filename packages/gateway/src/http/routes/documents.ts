@@ -38,6 +38,7 @@ import {
   revokeSyncAttemptBody,
   setSyncStateBody,
   sourceSyncMetaBody,
+  sourceFrontierReportSchema,
   upsertWithCursorBody,
 } from "../schemas/index.js";
 import { toRecentDocumentDto, toListedDocumentDto } from "../dto/document-dto.js";
@@ -512,6 +513,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
           : sourceService.sourceWireAuthority([body.sourceId], auth),
         callerScopes: auth.scopes,
         inventoryDeviceId: auth.deviceId ?? "",
+        reporterDeviceId: auth.deviceId ?? undefined,
         snapshotDeviceId: auth.deviceId ?? "",
         inventoryLeaseGeneration: body.inventoryPage
           ? sourceService.membershipInventoryLeaseGeneration(body.sourceId)
@@ -1541,6 +1543,27 @@ export function mountSyncStateRoutes(
       wipeEpoch,
     });
   });
+
+  // A device that delivers its data in separate requests says here how current
+  // that leaves the source, once everything the report speaks for is stored.
+  app.post(
+    "/sync-state/:sourceId/frontier",
+    scope.writeAny(),
+    validateJson(sourceFrontierReportSchema),
+    async (c) => {
+      const sourceId = requireSourceId(c.req.param("sourceId"));
+      const auth = c.get("auth");
+      enforceWriteScopeForSource(auth.scopes, sourceId);
+      // Refuses a device that does not host the source.
+      sourceService.cursorRowFor(sourceId, auth);
+      const stored = await documentService.reportFrontier(
+        sourceId,
+        auth.deviceId,
+        c.req.valid("json"),
+      );
+      return c.json({ ok: stored });
+    },
+  );
 
   app.post("/sync-state/:sourceId", scope.writeAny(), validateJson(setSyncStateBody), async (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));

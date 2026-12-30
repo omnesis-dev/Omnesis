@@ -66,6 +66,7 @@ import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
+import { createSourceFrontiersTable } from "./repositories/SourceFrontierRepository.js";
 import { createPictureDocumentIndex } from "./picture-documents.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
@@ -479,6 +480,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "remember when the owner was told that an app stopped checking its watches",
     invalidatesSourceCursors: false,
     up: addEventPollStoppedTold,
+  },
+  {
+    key: "2026-12-30-source-frontiers",
+    description: "keep how current each contributing device leaves each source",
+    invalidatesSourceCursors: false,
+    up: createSourceFrontiersTable,
   },
 ];
 
