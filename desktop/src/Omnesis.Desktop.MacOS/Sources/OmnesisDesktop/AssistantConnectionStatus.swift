@@ -168,6 +168,7 @@ final class DesktopAssistantConnections {
     private var nextCheck = Duration.seconds(30)
     private var context: DesktopAPIContext?
     private var epoch = UUID()
+    private var observing = false
     private var request: (id: UUID, task: Task<Void, Never>)?
     private var retiring: Task<Void, Never>?
 
@@ -185,6 +186,7 @@ final class DesktopAssistantConnections {
         checking = false
         failure = false
         nextCheck = .seconds(30)
+        observing = false
     }
 
     func refresh(context: DesktopAPIContext) async {
@@ -227,8 +229,9 @@ final class DesktopAssistantConnections {
         guard !Task.isCancelled, context?.isCurrent != false else { return }
         // A page that appears again can start observing before its last observation has ended. Under a fresh epoch,
         // neither the end of that one nor the read it canceled is taken for this one's.
-        if self.context === context { bind(nil) }
+        if observing { bind(nil) }
         bind(context)
+        observing = true
         let generation = epoch
         while !Task.isCancelled, context?.isCurrent == true, epoch == generation {
             if let context { await refresh(context: context) }
