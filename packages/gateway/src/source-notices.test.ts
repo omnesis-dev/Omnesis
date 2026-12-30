@@ -121,6 +121,61 @@ describe("buildSourceNotices", () => {
     });
   });
 
+  test.each([
+    [
+      "Cannot read the folder at /srv/notes: ENOENT: no such file or directory, lstat '/srv/notes'",
+      "Cannot read the folder at /srv/notes: it isn’t there any more. It may have been moved, or its disk disconnected.",
+    ],
+    [
+      "EACCES: permission denied, scandir '/srv/notes'",
+      "Omnesis can’t read /srv/notes: its permissions don’t allow it.",
+    ],
+    ["EIO: i/o error, read", "Omnesis can’t read a file or folder: its disk doesn’t answer."],
+    [
+      "TypeError: fetch failed",
+      "The device couldn’t connect. Check its network. Omnesis tries again by itself.",
+    ],
+    [
+      "NSURLErrorDomain Code=-1009 offline",
+      "The device couldn’t connect. Check its network. Omnesis tries again by itself.",
+    ],
+    [
+      "NSURLErrorDomain Code=-1200 failure",
+      "The device couldn’t complete the request. Check its connection.",
+    ],
+    [
+      'Gateway error 507: {"error":"No room."}',
+      "There isn’t enough free space for new items. Collection continues by itself once there is room.",
+    ],
+    [
+      'Gateway error 409: {"error":"Another computer is collecting this source."}',
+      "Another computer is collecting this source.",
+    ],
+    [
+      'Gateway error 500: {"error":"TypeError: x is undefi',
+      "Your library couldn’t take in the new items.",
+    ],
+  ])("%s is said in plain words, with the report kept as detail", (errorMessage, title) => {
+    expect(buildSourceNotices({ ...base, state: "error", errorMessage })).toEqual([
+      {
+        kind: "error",
+        severity: "error",
+        title,
+        detail: errorMessage,
+        steps: ["It is retried on the next sync."],
+      },
+    ]);
+  });
+
+  test.each(["store locked", "EWEIRD: something, lstat '/srv/notes'", undefined])(
+    "an error with no plain words (%s) keeps the general title",
+    (errorMessage) => {
+      const [notice] = buildSourceNotices({ ...base, state: "error", errorMessage });
+      expect(notice!.title).toBe("The last sync failed");
+      expect(notice!.detail).toBe(errorMessage);
+    },
+  );
+
   test("needs-auth asks for a reconnect, naming the account when it can", () => {
     const [auth] = buildSourceNotices({
       ...base,
