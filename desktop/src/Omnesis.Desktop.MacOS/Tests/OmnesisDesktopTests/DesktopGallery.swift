@@ -35,11 +35,13 @@ enum DesktopGallery {
     /// Opens the window on a state, lets `prepare` bring it to what the picture shows, and photographs it.
     ///
     /// `helpDelay` is how long a wait stays quiet before it explains itself: `.zero` photographs the explanation.
-    /// `size` is for a page that looks different in a window made smaller.
+    /// `size` is for a page that looks different in a window made smaller, and `activityHeld` stops what an answer's
+    /// tools find on its first line, which otherwise rolls past.
     static func photograph(
         _ name: String,
         size: CGSize = DesktopGallery.size,
         helpDelay: Duration = .seconds(30),
+        activityHeld: Bool = false,
         open: @MainActor () async throws -> Scene,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
@@ -49,7 +51,8 @@ enum DesktopGallery {
             let suite = "dev.omnesis.gallery." + UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             let page = DesktopGalleryPage(
-                name: name, store: scene.store, size: size, appearance: appearance, helpDelay: helpDelay, defaults: defaults
+                name: name, store: scene.store, size: size, appearance: appearance, helpDelay: helpDelay,
+                activityHeld: activityHeld, defaults: defaults
             )
             do {
                 try await page.settle()
@@ -81,7 +84,8 @@ final class DesktopGalleryPage {
     private let appearance: NSAppearance.Name
 
     fileprivate init(
-        name: String, store: DesktopStore, size: CGSize, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults
+        name: String, store: DesktopStore, size: CGSize, appearance: NSAppearance.Name, helpDelay: Duration, activityHeld: Bool,
+        defaults: UserDefaults
     ) {
         self.name = name
         self.store = store
@@ -92,6 +96,7 @@ final class DesktopGalleryPage {
             .omnesisTheme()
             .defaultAppStorage(defaults)
             .environment(\.desktopHelpDelay, helpDelay)
+            .environment(\.askActivityFrozen, activityHeld)
             .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark)
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []

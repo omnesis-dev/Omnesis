@@ -18,7 +18,7 @@ final class DesktopGalleryAskLiveTests: XCTestCase {
         _ name: String, opening id: String = "conversation-1", _ reply: PortalFixture.Reply, _ extra: DesktopGalleryLibrary.Answers = [:],
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
-        try await DesktopGallery.photograph("gallery-ask-" + name) {
+        try await DesktopGallery.photograph("gallery-ask-" + name, activityHeld: true) {
             try await Library([Ask.open: reply].merging(Library.colours) { $1 }.merging(extra) { $1 }).at(.ask)
         } prepare: { page in
             try await page.open(conversation: id)
@@ -212,11 +212,9 @@ final class DesktopGalleryAskLiveTests: XCTestCase {
 
     private func ended(_ reason: String, _ failure: Object? = nil, after text: String? = nil) -> PortalFixture
         .Reply {
-        var end: Object = ["stopReason": reason]
-        if let failure {
-            end["failure"] = ["message": "refused", "retryable": true, "backend": "home", "model": "fictional-chat"].merging(failure) { $1 }
-        }
-        return live((text.map { [Ask.says($0)] } ?? []) + [Ask.event("message.end", end)], busy: false)
+        let said = text.map { [Ask.says($0)] } ?? []
+        let error = failure.map { [Ask.event("error", ["message": "refused"].merging($0) { $1 })] } ?? []
+        return live(said + error + [Ask.event("message.end", ["stopReason": reason])], busy: false)
     }
 
     func testAnAnswerThatEndedEarly() async throws {

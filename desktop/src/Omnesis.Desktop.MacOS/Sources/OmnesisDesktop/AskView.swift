@@ -234,7 +234,7 @@ private struct DesktopAskContent: View {
                 .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
             if chat.hasTranscript {
                 // The stored answers do not say which model wrote each one, so the line names only who answers next.
-                Group {
+                VStack(spacing: 0) {
                     if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, next: true) }
                 }
                 .padding(.top, DesktopDesignTokens.Space.small)
