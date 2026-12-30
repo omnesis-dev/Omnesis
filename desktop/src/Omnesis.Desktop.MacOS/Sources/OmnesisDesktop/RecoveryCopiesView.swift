@@ -44,7 +44,7 @@ struct DesktopRecoveryCopiesSection: View {
             }
         }
         .desktopPage(isPresented: Binding(get: { flow?.preview != nil }, set: { if !$0 { flow?.dismissReview() } })) {
-            if let flow, let preview = flow.preview { DesktopRecoveryCopyConfirmation(flow: flow, preview: preview).omnesisTheme() }
+            if let flow, let preview = flow.preview { DesktopRecoveryCopyConfirmation(flow: flow, preview: preview).omnesisTheme().desktopPageButtons() }
         }
         .task {
             if flow == nil { flow = DesktopRecoveryCopiesFlow { [weak store] name, params in

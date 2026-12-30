@@ -94,7 +94,7 @@ struct DesktopRootView: View {
                 DesktopUpdateStanding(title: "Updating Omnesis") { DesktopUpdateProgressRow() }
             } else if let restore = store.activeRestore {
                 NavigationStack {
-                    DesktopRestoreBackupView(flow: restore, atRoot: true)
+                    DesktopRestoreBackupView(flow: restore, atRoot: true).desktopPageButtons()
                 }.id(ObjectIdentifier(restore))
             } else if store.state.canOpenLibrary { libraryNavigation }
             else if store.showsStartingScreen { DesktopStartingView() }
@@ -102,6 +102,7 @@ struct DesktopRootView: View {
                 NavigationStack {
                     // Before the library opens, the setup screen shows its own state and failures.
                     DesktopOnboardingView()
+                        .desktopPageButtons()
                         // A page opened over setup names the window; this names it again afterwards.
                         .navigationTitle("Omnesis")
                         .modifier(DesktopRootPages())
@@ -110,7 +111,7 @@ struct DesktopRootView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !store.state.canOpenLibrary { DesktopHeldQuestionNotice() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !store.state.canOpenLibrary { DesktopHeldQuestionNotice().desktopPageButtons() } }
         .onChange(of: DesktopActionRouter.shared.pending?.id, initial: true) {
             if DesktopActionRouter.shared.pending != nil { store.destination = .ask }
         }
@@ -182,6 +183,7 @@ struct DesktopRootView: View {
                 .zIndex(1)
                 page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .desktopPageButtons()
                 .background(DesktopTheme.canvas)
                 .overlay(alignment: .bottomTrailing) {
                     if let version = availableUpdate, !showsStrips {
