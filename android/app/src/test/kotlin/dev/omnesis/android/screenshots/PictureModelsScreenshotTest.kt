@@ -203,7 +203,7 @@ class PictureModelsScreenshotTest {
     @Composable
     private fun SearchPage(status: ImageSearchStatus = searching, outcome: PictureModelsUi.CopiesOutcome? = null) = ModelPickerContent(
         cap = embedder, overview = overview, currentlyConfigured = status.state != "off", imageSearch = status,
-        pictures = PictureModelsUi(copies = copies, copiesOutcome = outcome), pictureActions = PictureModelActions(catalog),
+        pictures = PictureModelsUi(copies = copies, deletesCopies = true, copiesOutcome = outcome), pictureActions = PictureModelActions(catalog),
     )
 
     @Test fun search_copies() = capture("search_copies") { SearchPage() }
@@ -217,7 +217,7 @@ class PictureModelsScreenshotTest {
     @Test
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
     fun search_steps_german() = capture("search_steps_german", dark = true) {
-        SearchPage(ImageSearchStatus("off", images = 5_787, bytes = 354_000_000))
+        SearchPage(ImageSearchStatus("off", images = 5_787, bytes = 354_000_000), PictureModelsUi.CopiesOutcome.Deleted(12))
     }
 
     // --- Resync ---
