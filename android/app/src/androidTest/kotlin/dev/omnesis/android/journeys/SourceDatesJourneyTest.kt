@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import java.time.Duration
 import java.time.Instant
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +30,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @LargeTest
 class SourceDatesJourneyTest : JourneyTest() {
+    private val photos = PhonePhotos(device)
+
+    @After
+    fun leaveThePhoneAsItWas() = photos.deleteAll()
+
     @Test
     fun aSourceThatStoppedSaysWhichWatchWaitsForIt() {
         launchPaired()
@@ -86,8 +92,11 @@ class SourceDatesJourneyTest : JourneyTest() {
     @Test
     fun thisPhoneReportsWhenItLastLookedAtItsPhotos() {
         val before = Instant.now().minus(CLOCK_DIFFERENCE)
+        photos.add("dated.jpg", photos.jpeg(640, 480))
         launchAtPhoneSetup()
         addPhotosInPhoneSetup()
+        // A phone gives a date once it has read its library to the end.
+        repeat(3) { syncPhotos() }
         var checked: Instant? = null
         waitUntil(PAIRING_TIMEOUT_MS, { "the phone never reported on its photos" }) {
             checked = gateway.checkedThrough("photos:local")

@@ -8,8 +8,10 @@ import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -102,6 +104,13 @@ abstract class JourneyTest {
         waitForTag("agentComposer")
         tap("menu.toggle")
         tap("menu.settings")
+    }
+
+    /** One sync asked for on the Settings page, seen through to its end. */
+    protected fun syncPhotos() {
+        val ready = hasContentDescription("Sync Photos") and isEnabled()
+        tapNode(ready)
+        waitFor(ready, "the photos never finished syncing", PAIRING_TIMEOUT_MS)
     }
 
     protected fun tap(tag: String) {

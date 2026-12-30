@@ -10,7 +10,6 @@ import android.net.ConnectivityManager
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.exifinterface.media.ExifInterface
@@ -109,13 +108,6 @@ class PhotoCopiesJourneyTest : JourneyTest() {
     }
 
     private fun openPhotosSettings() = tapNode(hasContentDescription("Manage Photos"))
-
-    /** One sync asked for on the Settings page, seen through to its end. */
-    private fun syncPhotos() {
-        val ready = hasContentDescription("Sync Photos") and isEnabled()
-        tapNode(ready)
-        waitFor(ready, "the photos never finished syncing", PAIRING_TIMEOUT_MS)
-    }
 
     /** The app tells the gateway which photos still exist once a day: make that day be over. */
     private fun letTheDailyLibraryCheckRun() {
