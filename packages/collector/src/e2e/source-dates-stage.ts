@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * What the source-date journeys of the phone apps find on their gateway:
+ * What the source-date journeys of the apps and the portal find on their gateway:
  *
  *  - `example-mail`, read by one computer, vouches for what it holds and then
  *    stopped days ago, with a watch whose deadline has passed waiting on it.
@@ -137,8 +137,13 @@ interface Status {
   currency?: { heldWatches?: Array<{ name: string }> };
 }
 
-export async function stageSourceDates(url: string, configDir: string): Promise<void> {
-  const admin = caller(url, readFileSync(join(configDir, "token"), "utf8").trim());
+export async function stageSourceDates(gateway: {
+  url: string;
+  token: string;
+  dbPath: string;
+}): Promise<void> {
+  const { url } = gateway;
+  const admin = caller(url, gateway.token);
   const computer = await device(url, admin, {
     name: "office computer",
     kind: "collector",
@@ -179,7 +184,7 @@ export async function stageSourceDates(url: string, configDir: string): Promise<
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
-  const db = new Database(join(configDir, "omnesis.db"), { timeout: 10_000 });
+  const db = new Database(gateway.dbPath, { timeout: 10_000 });
   try {
     const moveBack = db.prepare(
       `UPDATE source_frontiers
@@ -201,5 +206,9 @@ if (process.argv[1] === import.meta.filename) {
     process.stderr.write("usage: source-dates-stage.ts <gateway url> <config dir>\n");
     process.exit(2);
   }
-  await stageSourceDates(new URL(url).origin, configDir);
+  await stageSourceDates({
+    url: new URL(url).origin,
+    token: readFileSync(join(configDir, "token"), "utf8").trim(),
+    dbPath: join(configDir, "omnesis.db"),
+  });
 }

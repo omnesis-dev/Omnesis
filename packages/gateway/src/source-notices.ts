@@ -11,6 +11,9 @@ import { plainSourceError } from "./source-error-text.js";
 import type { SourceNotice, SyncIssueStatus, SyncRemediation } from "@omnesis/types";
 import type { DisplaySyncStatus } from "./sync-status.js";
 
+/** A source last looked at longer ago than this is not being read any more. */
+const READS_GO_ON_WITHIN = 24 * 60 * 60 * 1000;
+
 /**
  * What one device's replica keeps alive against a sibling's deletion: how many
  * items, and the names of the devices that reported them gone.
@@ -211,6 +214,14 @@ function issueNotice(issue: SyncIssueStatus): SourceNotice {
   };
 }
 
+/** Whether reads go on that no longer establish that everything arrived. */
+function stillRead(currency: NonNullable<DisplaySyncStatus["currency"]>, now: number): boolean {
+  if (currency.standard !== "vouched" || !currency.checkedThrough) return false;
+  const checked = Date.parse(currency.checkedThrough);
+  const vouched = currency.vouchedThrough ? Date.parse(currency.vouchedThrough) : -Infinity;
+  return checked > vouched && now - checked < READS_GO_ON_WITHIN;
+}
+
 /** What the source's own dates say, beyond the failure already named. */
 function currencyNotices(status: DisplaySyncStatus, failing: boolean, now: number): SourceNotice[] {
   const currency = status.currency!;
@@ -243,7 +254,7 @@ function currencyNotices(status: DisplaySyncStatus, failing: boolean, now: numbe
       ...(reached ? { since: reached } : {}),
     });
   } else if (currency.stopped && !failing) {
-    const looked = currency.standard === "vouched" && currency.checkedThrough !== undefined;
+    const looked = stillRead(currency, now);
     notices.push({
       kind: "stopped",
       severity: "warning",

@@ -383,6 +383,19 @@ describe("how current it is", () => {
     expect(title({ standard: "vouched", stopped: true, checkedThrough })).toBe(
       "It can no longer tell whether anything is missing",
     );
+    // A read that vouched moves both dates, so equal ones mean that no read followed.
+    const vouchedThrough = checkedThrough;
+    expect(title({ standard: "vouched", stopped: true, checkedThrough, vouchedThrough })).toBe(
+      "It has stopped reporting",
+    );
+    expect(
+      title({
+        standard: "vouched",
+        stopped: true,
+        checkedThrough: "2026-03-06T09:00:00.000Z",
+        vouchedThrough: "2026-03-05T09:00:00.000Z",
+      }),
+    ).toBe("It has stopped reporting");
   });
 
   test("a failing source is not also called stopped, and names what it blocks", () => {

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { request } from "node:https";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { z } from "zod";
 import type { Journey } from "../journey.js";
 import type { Stage } from "../stage.js";
@@ -30,14 +33,37 @@ function pictureFolder(): string {
   return folder;
 }
 
-/** Turns Image Understanding on or off in Omnesis Lab, which these applications have no page for. */
-async function understandImages(enabled: boolean): Promise<void> {
+/** Reads what `scripts/picture-gateway.sh` exports about its library. */
+async function environment(): Promise<(name: string) => string> {
   const exports = await readFile(join(pictureFolder(), "env"), "utf8");
-  const value = (name: string): string => {
+  return (name) => {
     const quoted = new RegExp(`^export ${name}=(.*)$`, "mu").exec(exports)?.[1];
     if (!quoted) throw new Error(`The library of the pictures has no ${name}.`);
     return quoted.replaceAll(/\\(.)/gu, "$1");
   };
+}
+
+/** Adds a computer that stopped with a watch waiting on it, and a phone nobody has used for weeks. */
+async function addSilentDevices(): Promise<void> {
+  const value = await environment();
+  const certificate = value("NODE_EXTRA_CA_CERTS");
+  const program = new URL("../../../collector/src/e2e/source-dates-stage.ts", import.meta.url);
+  await promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      fileURLToPath(program),
+      value("OMNESIS_GATEWAY_URL"),
+      dirname(dirname(certificate)),
+    ],
+    { env: { ...process.env, NODE_EXTRA_CA_CERTS: certificate } },
+  );
+}
+
+/** Turns Image Understanding on or off in Omnesis Lab, which these applications have no page for. */
+async function understandImages(enabled: boolean): Promise<void> {
+  const value = await environment();
   const ca = await readFile(value("NODE_EXTRA_CA_CERTS"));
   const status = await new Promise<number | undefined>((resolve, reject) => {
     const asked = request(
@@ -335,6 +361,47 @@ export const picturesJourneys: readonly Journey[] = [
       await stage.click(`model-choice-${SEARCH}-none`);
       await stage.read(/^Your pictures are found by their text only$/u);
       await stage.picture("off");
+    },
+  },
+  {
+    id: "silent-devices",
+    title: "See which source fell silent and what it holds up, then answer for a phone nobody uses",
+    areas: ["sources"],
+    starts: "pictures",
+    async run(stage) {
+      await addSilentDevices();
+      const open = async (source: string): Promise<void> => {
+        await stage.click("sidebar-place-sources");
+        await stage.click("sources-table", { part: `${source}:local` });
+      };
+      const wait = "source-settings-keep-waiting-";
+      const stop = "source-settings-stop-waiting-";
+
+      await open("example-mail");
+      await stage.read(/^It has stopped reporting$/u);
+      await stage.read(/^Holding up 1 watch$/u);
+      await stage.read(/^Everything through /u);
+      await stage.picture("stopped");
+
+      await open("android-call-log");
+      const kept = await stage.first(wait);
+      await stage.read(/^On .*: Is this device still in use\?$/u);
+      await stage.picture("asked");
+      await stage.click(kept);
+      await stage.read(/^On .*: It has stopped reporting$/u);
+      await stage.gone(kept);
+
+      await open("android-app-usage");
+      const stopped = await stage.first(stop);
+      await stage.click(stopped);
+      await stage.read(/^On .*: Not waiting for this device$/u);
+      await stage.gone(stopped);
+      await stage.picture("set-aside");
+      const again = await stage.first(wait);
+      await stage.click(again);
+      await stage.read(/^On .*: It has stopped reporting$/u);
+      await stage.gone(again);
+      await stage.picture("waited-for-again");
     },
   },
 ];

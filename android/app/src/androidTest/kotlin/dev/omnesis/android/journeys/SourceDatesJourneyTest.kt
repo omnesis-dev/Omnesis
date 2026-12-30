@@ -46,14 +46,15 @@ class SourceDatesJourneyTest : JourneyTest() {
     }
 
     @Test
-    fun keepingAQuietPhoneCountedTakesTheQuestionAway() {
+    fun aQuietPhoneThatStillCountsIsReportedAsStopped() {
         launchPaired()
         openSource("Android Call Log")
         shows(QUIET)
         shows("On old phone")
         tapNode(button("Keep waiting"))
+        shows(STOPPED)
         goes(QUIET)
-        assertEquals("the gateway still asks", emptyList<String>(), gateway.noticeKinds("android-call-log:local"))
+        assertEquals(listOf("stopped"), gateway.noticeKinds("android-call-log:local"))
     }
 
     /** Answers in the notice sheet of the phone itself, then changes the answer there. */
@@ -76,8 +77,9 @@ class SourceDatesJourneyTest : JourneyTest() {
         device.pressBack()
 
         tapNode(button("Wait for it again"))
+        shows(STOPPED)
         goes(SET_ASIDE)
-        assertEquals("the phone is still set aside", emptyList<String>(), gateway.noticeKinds("android-app-usage:local"))
+        assertEquals(listOf("stopped"), gateway.noticeKinds("android-app-usage:local"))
     }
 
     /** The one source here that this phone reads: its own report reaches the gateway and comes back as a date. */
@@ -115,7 +117,7 @@ class SourceDatesJourneyTest : JourneyTest() {
         waitUntil(STEP_TIMEOUT_MS, { "“$text” stayed" }) { !onScreen(hasText(text, substring = true)) }
 
     private companion object {
-        const val STOPPED = "It can no longer tell whether anything is missing"
+        const val STOPPED = "It has stopped reporting"
         const val QUIET = "Is this device still in use?"
         const val SET_ASIDE = "Not waiting for this device"
         const val PROVES_NOTHING = "This source can be read, but it can’t prove that nothing is missing."
