@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { proofPolicyDueSql } from "./proof-policy.js";
-import { WIKI_EDITORIAL_GROWTH_SQL } from "./wiki-review-signals.js";
+import { importantReviewDelaySql, WIKI_EDITORIAL_GROWTH_SQL } from "./wiki-review-signals.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import type Database from "better-sqlite3";
 
@@ -64,7 +64,9 @@ export function listDueKnowledgeReviews(
   const importance = hasLoops
     ? "COALESCE(l.importance,json_extract(n.metadata_json,'$.importance'),0)"
     : "COALESCE(json_extract(n.fields_json,'$.importance'),json_extract(n.metadata_json,'$.importance'),0)";
-  const defaultDelay = `CASE WHEN COALESCE(json_extract(n.metadata_json,'$.volatility'),0)>=0.7 OR ${importance}>=0.7 THEN ${options.soonDelayMs} WHEN json_extract(n.metadata_json,'$.activity')='active' THEN ${options.routineDelayMs} ELSE ${options.maxReviewIntervalMs} END`;
+  const defaultDelay = `CASE WHEN COALESCE(json_extract(n.metadata_json,'$.volatility'),0)>=0.7 THEN ${options.soonDelayMs}
+    WHEN ${importance}>=0.7 THEN ${importantReviewDelaySql(db, options.soonDelayMs, options.routineDelayMs, last)}
+    WHEN json_extract(n.metadata_json,'$.activity')='active' THEN ${options.routineDelayMs} ELSE ${options.maxReviewIntervalMs} END`;
   const loopDeadline = hasLoops
     ? "CASE WHEN l.state='open' THEN CAST(strftime('%s',COALESCE(json_extract(l.deadline_json,'$.date'),CASE WHEN json_type(l.deadline_json)='text' THEN json_extract(l.deadline_json,'$') END)) AS REAL)*1000 END"
     : "NULL";

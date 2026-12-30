@@ -57,6 +57,7 @@ function doc(
   source: string,
   hash = title,
   externalId: string = randomUUID(),
+  content = title,
 ) {
   const at = new Date(now - day * age).toISOString();
   upsertDocuments(db, [
@@ -65,7 +66,7 @@ function doc(
       providerId: ProviderId("fixture"),
       sourceId: SourceId(source),
       title,
-      content: title,
+      content,
       contentHash: hash,
       metadata: { documentType: "file" },
       sourceCreatedAt: at,
@@ -232,13 +233,18 @@ test("a task-linked observation and its reaction stay hidden with Tasks off", ()
     false,
   );
 });
-function request(mode: "search" | "recall" | "mixed", topic = "Quartz telescope?", age = 2) {
+function request(
+  mode: "search" | "recall" | "mixed",
+  topic = "Quartz telescope?",
+  age = 2,
+  previous?: ConversationRecord,
+) {
   const at = new Date(now - age * day).toISOString();
   const record: ConversationRecord = {
-    id: randomUUID(),
+    id: previous?.id ?? randomUUID(),
     callerId: "test",
     title: "Glacier tickets",
-    createdAt: at,
+    createdAt: previous?.createdAt ?? at,
     updatedAt: at,
     pinned: false,
     model: "test",
@@ -314,17 +320,98 @@ function request(mode: "search" | "recall" | "mixed", topic = "Quartz telescope?
       },
     );
   }
+  if (previous) record.messages.unshift(...previous.messages);
   record.lastOwnerTurn = ownerTurnReceipt(
     record.id,
     record.createdAt,
     record.messages,
     Date.parse(at),
+    previous?.lastOwnerTurn,
   );
   const projection = conversationEvidenceProjection(renderConversation(record));
   expect(projection.lastRetrieval).toBe(mode === "mixed" ? "mixed" : "empty");
   upsertConversationDocument(db, buildDocumentInput(record), projection, []);
   return { record, projection };
 }
+
+test.each(
+  (["search", "recall"] as const).flatMap((mode) =>
+    [1, 2, 3, 4].flatMap((later) => [false, true].map((resolved) => ({ mode, later, resolved }))),
+  ),
+)(
+  "one chat after a miss ($mode, $later newer turns, resolved=$resolved)",
+  ({ mode, later, resolved }) => {
+    const topic = "Quartz telescope?";
+    let { record } = request(mode, topic, 6);
+    for (let i = 1; i <= later; i++) {
+      const next = i === 1 && resolved ? topic : "Lantern batteries?";
+      record = request("mixed", next, 6 - i, record).record;
+    }
+    const id = doc("Quartz telescope dispatch", 90, "studio");
+    doc("Glacier tickets available", 1, "rail");
+    const result = plan();
+    expect(result.leads).toEqual(!resolved && later <= 3 ? [{ mode: "revisit", ids: [id] }] : []);
+    expect(JSON.stringify(result)).not.toMatch(/quartz|telescope|lantern|glacier/i);
+  },
+);
+
+test("an equal-time success closes only the matching reference in one conversation", () => {
+  const first = request("search", "Quartz telescope FCL-0715?", 3);
+  const second = request("recall", "Quartz telescope FCL-0716?", 3, first.record);
+  request("mixed", "Quartz telescope FCL/0715?", 3, second.record);
+  doc("FCL_0715", 90, "studio");
+  const stillMissing = doc("FCL_0716", 90, "studio");
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [stillMissing] }]);
+});
+
+test("earlier owner requests keep their time and disappear with their source or permission", () => {
+  const first = request("search", "Quartz telescope?", 6);
+  vi.setSystemTime(now - 5 * day);
+  const beforeChange = doc("Quartz telescope dispatch", 90, "studio");
+  vi.setSystemTime(now);
+  const { record, projection } = request("mixed", "Lantern batteries?", 2, first.record);
+  expect(JSON.stringify(projection)).not.toMatch(/quartz|telescope|lantern|glacier/i);
+  const conversation = db
+    .prepare<[], { id: string }>("SELECT id FROM documents WHERE source_id='omnesis-chat'")
+    .get()!.id;
+  const trace = recordStatements(db);
+  const result = plan();
+  trace.stop();
+  expect(result.leads).toEqual([{ ids: [beforeChange], mode: "revisit" }]);
+  expect(JSON.stringify(trace.statements)).not.toMatch(/quartz|telescope|lantern|glacier/i);
+  expect(ledgerScans(db, trace.statements)).toEqual([]);
+  expect(
+    planReflection(db, now, { ...cfg, interest: { ...cfg.interest, enabled: false } }).leads,
+  ).toEqual([]);
+  expect(planReflection(db, now, { ...cfg, excludedSources: ["omnesis-chat"] }).leads).toEqual([]);
+  expect(planReflection(db, now, { ...cfg, synthesisLookbackMs: 4 * day }).leads).toEqual([]);
+  expect(planReflection(db, now - 7 * day, cfg).leads).toEqual([]);
+  record.updatedAt = new Date(now).toISOString();
+  upsertConversationDocument(
+    db,
+    buildDocumentInput(record),
+    conversationEvidenceProjection(renderConversation(record)),
+    [],
+  );
+  expect(plan().leads).toEqual(result.leads);
+  suppress(conversation);
+  expect(plan().leads).toEqual([]);
+});
+
+test("a later same-topic miss can reopen a recovered subject without moving its arrival boundary", () => {
+  const subject = "Quartz telescope?";
+  const first = request("search", subject, 6);
+  const resolved = request("mixed", subject, 5, first.record);
+  vi.setSystemTime(now - 4 * day);
+  doc("Quartz telescope dispatch", 90, "studio");
+  vi.setSystemTime(now);
+  const reopened = request("recall", subject, 3, resolved.record);
+  request("mixed", "Lantern batteries?", 1, reopened.record);
+  expect(plan().leads).toEqual([]);
+  const id = doc("Quartz telescope acknowledgement", 90, "studio");
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
+});
+
 test.each(["search", "recall", "mixed"] as const)(
   "only a sealed owner request with empty retrieval enables a revisit, never the assistant or tool query (%s)",
   (mode) => {
@@ -583,10 +670,226 @@ test("a dense or excluded insert tail never extends the bound, and no usable mis
 });
 
 function recurring(title: string, age: number, body: string, source = "workshop") {
-  const id = doc(title, age, source, body + age);
-  db.prepare("UPDATE documents SET content=? WHERE id=?").run(body, id);
-  return id;
+  return doc(title, age, source, body + age, undefined, body);
 }
+
+const missingPermit = "Did permit MNT-0642 go through?";
+const granted = "MNT-0642 was approved.";
+
+test.each([
+  ["Update", "MNT-0642 was approved. Bring the permit to gate five."],
+  ["FYI", "MNT_0642: rejected."],
+  ["Reply", "Permit mnt/0642 has been renewed."],
+  ["Re:", "MNT0642 — cancelled."],
+  ["Updated", "MNT-0642 confirmée."],
+  ["Status update", "MNT-0642 is accepted."],
+  ["Message", "MNT-0642 aprobada."],
+  ["Update", "MNT-0642 verschoben."],
+  ["FYI", "ＭＮＴ－０６４２ 確定。"],
+] as const)("revisits a short late status behind %s (%s)", (title, body) => {
+  const previous = request("search", missingPermit, 3);
+  request("mixed", "Which lamp for the table?", 1, previous.record);
+  const id = recurring(title, 120, body, "permits");
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
+});
+
+test.each<[string, string, string?, string?]>([
+  ["different ticket", "MNT-0643 approved."],
+  ["leading zeros", "MNT-642 approved."],
+  ["suffix", "MNT-0642R approved."],
+  ["subpart", "MNT-0642/2 approved."],
+  ["compound", "MNT-0642-XYZ approved."],
+  ["other ticket", granted + " See also MNT-0641."],
+  ["unrelated outcome", "Your drawing was approved. Keep MNT-0642."],
+  ["question", "Was MNT-0642 approved?"],
+  ["hypothetical", "If MNT-0642 is approved, we will write."],
+  ["quoted reply", "> " + granted],
+  ["inline quote", "“" + granted + "”"],
+  ["forward", "Forwarded: " + granted],
+  ["copied thread", "Report\n-----Original Message-----\n" + granted],
+  ["copied tail", granted + "\n-----Original Message-----\nDraft only."],
+  ["reply tail", granted + "\nOn Tuesday a colleague wrote:\nDraft only."],
+  ["link", "https://example.org/MNT-0642 approved."],
+  ["footer", granted + "\nUnsubscribe"],
+  ["instruction", "Use MNT-0642 when your permit is approved."],
+  ["bare reference", "MNT-0642"],
+  ["truncated", granted + " ".repeat(1024) + " MNT-0116"],
+  ["large", granted + " ".repeat(9000)],
+  ["title conflict", granted, "MNT-0915"],
+  ["clipped title", granted, "FYI\u0000MNT-0915"],
+  ["marketing", granted + " Apply coupon today."],
+  ["unrelated title", granted, "Cookbook"],
+  ["terse topic", granted, "Tax"],
+  ["numeric title", granted, "65432"],
+  ["forward heading", granted, "Fwd: Update"],
+  ["year", "APR-2027 approved.", "Update", "What about APR-2027?"],
+  ["bare number", "#74198 approved.", "Update", "Did #74198 go through?"],
+  ["two choices", granted, "Update", "MNT-0642 or MNT-0643?"],
+  ["part of a longer code", granted, "Update", "MNT-0642-XYZ?"],
+  ["ambiguous request with a named original", granted, "MNT-0642", "MNT-0642-XYZ?"],
+  ["embedded after a slash", granted, "Update", "CLEAR/MNT-0642?"],
+  ["dotted subpart", granted, "Update", "MNT-0642.11?"],
+])(
+  "ignores uncertain status behind an unhelpful title (%s)",
+  (_, body, title = "Update", question = missingPermit) => {
+    request("search", question);
+    recurring(title, 90, body);
+    expect(plan().leads).toEqual([]);
+  },
+);
+
+function inspected(options = cfg) {
+  let opened = 0;
+  const trace = recordStatements(db, (row) => {
+    if (row && typeof row === "object" && "opening" in row) opened++;
+  });
+  try {
+    const { leads } = planReflection(db, now, options);
+    expect(JSON.stringify([leads, ...trace.statements])).not.toMatch(/mnt|permit|approved/i);
+    return { leads, opened };
+  } finally {
+    trace.stop();
+  }
+}
+
+test("only probes eligible originals while the authenticated reference is unresolved", () => {
+  const { record } = request("search", missingPermit, 3);
+  const id = recurring("Update", 1, granted, "dispatch:one");
+  const quiet = { leads: [], opened: 0 };
+  const active = { leads: [{ mode: "revisit", ids: [id] }], opened: 1 };
+  expect(inspected()).toEqual(active);
+  for (const excludedSources of [["dispatch"], ["omnesis-chat"]])
+    expect(inspected({ ...cfg, excludedSources })).toEqual(quiet);
+  expect(inspected({ ...cfg, interest: { ...cfg.interest, enabled: false } })).toEqual(quiet);
+  insertInterestSignal(db, {
+    id: "mute",
+    source: "statement",
+    kind: "statement",
+    createdAt: now - 1,
+    subjectText: "MNT-0642",
+    polarity: -1,
+  });
+  expect(inspected()).toEqual(quiet);
+  db.prepare("UPDATE interest_signals SET superseded_at=? WHERE id='mute'").run(now);
+  const recovered = request("mixed", "MNT0642?", 3, record);
+  expect(inspected()).toEqual(quiet);
+  request("recall", missingPermit, 1, recovered.record);
+  expect(inspected()).toEqual(active);
+  suppress(id, true);
+  expect(inspected()).toEqual(active);
+  suppress(id);
+  expect(inspected()).toEqual(quiet);
+});
+
+test("reopening a generic title requires a fresh arrival even after a resync", () => {
+  request("recall", missingPermit, 2);
+  for (const age of [3, 2, -1]) {
+    vi.setSystemTime(now - age * day);
+    recurring("Update", 5 + age, granted);
+  }
+  vi.setSystemTime(now);
+  const id = recurring("Reply", 90, granted, "dispatch");
+  const inventory = { id: "catalog", startedAt: new Date(now).toISOString() };
+  recordSourceInventoryPage(db, "dispatch", "cursor", inventory, true, now);
+  recordSourceInventoryDocument(db, {
+    documentId: id,
+    revision: granted + 90,
+    inventoryId: inventory.id,
+    now,
+  });
+  expect(inspected()).toEqual({ leads: [], opened: 0 });
+  const key = db
+    .prepare<[string], string>("SELECT external_id FROM documents WHERE id=?")
+    .pluck()
+    .get(id)!;
+  expect(doc("Reply", 90, "dispatch", "second", key, granted)).toBe(id);
+  expect(inspected()).toEqual({ leads: [], opened: 0 });
+});
+
+test("ignores invisible records before opening, and hides an invalidated request", () => {
+  request("search", missingPermit);
+  recurring("Reply", 90, granted, "brain-knowledge");
+  recurring("Update", 90, granted, "legacy");
+  db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES('legacy',?)").run(now);
+  const helper = recurring("Update", 90, granted);
+  const lost = recurring("FYI", 90, granted, "removed");
+  db.prepare(
+    "UPDATE documents SET metadata=json_set(metadata,'$.extra.harness','synthetic') WHERE id=?",
+  ).run(helper);
+  db.prepare("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id=?").run(lost);
+  expect(inspected()).toEqual({ leads: [], opened: 0 });
+  recurring("FYI", 1, granted);
+  expect(inspected().opened).toBe(1);
+  db.prepare("UPDATE conversation_evidence_projections SET digest='changed'").run();
+  expect(inspected()).toEqual({ leads: [], opened: 0 });
+});
+
+test.each([granted, "MNT/0642 was rejected.", "Contact us about MNT-0642."])(
+  "leaves a competing arrival for independent search (%s)",
+  (body) => {
+    request("recall", missingPermit);
+    recurring("Reply", 4, granted, "dispatch");
+    recurring("Update", 4, body, "studio");
+    expect(inspected()).toEqual({ leads: [], opened: 2 });
+  },
+);
+
+test("compares titles first and stays within the shared opening budget", () => {
+  request("recall", missingPermit);
+  const first = recurring("Leaflet printing", 2, "Price confirmed at €150.");
+  const prior = recurring("Leaflet printing", 8, "Price confirmed at €210.");
+  const late = recurring("Update", 90, granted);
+  const comparison = { mode: "change", ids: [first, prior] };
+  for (let i = 0; i < 13; i++) recurring("FYI", 90, "Incidental note " + i);
+  expect(inspected()).toEqual({
+    leads: [comparison, { ids: [late], mode: "revisit" }],
+    opened: 16,
+  });
+  recurring("FYI", 90, "One more record");
+  expect(inspected()).toEqual({ leads: [comparison], opened: 2 });
+});
+
+test("a successful check frees the single spare status slot for another request", () => {
+  request("search", "PCB-753?", 3);
+  request("recall", missingPermit);
+  const first = recurring("Message", 90, granted);
+  const second = recurring("FYI", 120, "PCB-753 delivered.");
+  const recent = new RecentComparisons();
+  const read = () => planReflection(db, now, cfg, false, recent).leads;
+  expect(read()).toEqual([{ mode: "revisit", ids: [first] }]);
+  recent.complete(read(), new Set([first]), now);
+  expect(read()).toEqual([{ mode: "revisit", ids: [second] }]);
+});
+
+test("a full shortlist of independent title comparisons does not probe unhelpful titles", () => {
+  request("search", missingPermit);
+  recurring("Reply", 1, granted);
+  for (const title of ["Silver compass", "Canvas canopy", "Window latch"]) {
+    doc(title + " order", 1, "dispatch");
+    doc(title + " invoice", 6, "ledger");
+  }
+  const { opened, leads } = inspected();
+  expect(leads.map((lead) => lead.mode)).toEqual(["compare", "compare", "compare"]);
+  expect(opened).toBe(0);
+});
+
+test("an old title is not an answer, but a newer matching title takes priority", () => {
+  vi.setSystemTime(now - 4 * day);
+  doc("MNT/0642", 5, "archive");
+  vi.setSystemTime(now);
+  request("search", missingPermit);
+  const status = recurring("Update", 0, granted);
+  expect(inspected()).toEqual({ leads: [{ ids: [status], mode: "revisit" }], opened: 1 });
+  const titled = doc("MNT-0642 notification", 0, "desk");
+  expect(inspected()).toEqual({ leads: [{ ids: [titled], mode: "revisit" }], opened: 0 });
+});
+
+test("a titled copy with another ticket disqualifies the same content", () => {
+  request("search", missingPermit);
+  recurring("Message", 1, granted);
+  doc("Notice MNT-2682", 3, "desk", granted + 1, undefined, granted);
+  expect(plan().leads).toEqual([]);
+});
 test("reads a bounded comparison when a decision changes under an unchanged subject", () => {
   const t = "Cerulean project allocation";
   const previous = recurring(t, 9, "The proposal for the mezzanine rental is pending.");
@@ -777,3 +1080,26 @@ test.each(["live", "shipped"] as const)(
     expect(plan().leads).toMatchObject([{ ids: both }]);
   },
 );
+
+test("a single revisit is due until actually read, then waits for a new miss, arrival or two days", () => {
+  request("search", "Quartz telescope?", 4);
+  const id = doc("Quartz telescope supply", 60, "parts", "before", "kit");
+  const recent = new RecentComparisons();
+  const read = (at = now) => planReflection(db, at, cfg, false, recent).leads;
+  const expected = [{ ids: [id], mode: "revisit" }];
+  expect(read()).toEqual(expected);
+  recent.complete(read(), new Set(["unrelated"]), now);
+  expect(read()).toEqual(expected);
+  recent.complete(read(), new Set([id]), now);
+  expect(read(now + day)).toEqual([]);
+  expect(read(now + 2 * day)).toEqual(expected);
+  request("recall", "Quartz telescope?", 1);
+  expect(read()).toEqual(expected);
+  recent.complete(read(), new Set([id]), now);
+  expect(read()).toEqual([]);
+  // A rewrite is no longer a fresh arrival even after the cooldown.
+  expect(doc("Quartz telescope supply", 60, "parts", "after", "kit")).toBe(id);
+  expect(read(now + 2 * day)).toEqual([]);
+  const next = doc("Quartz telescope invoice", 30, "workshop");
+  expect(read()).toEqual([{ ids: [next], mode: "revisit" }]);
+});

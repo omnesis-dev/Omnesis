@@ -291,9 +291,12 @@ that sees no rows should check `bench.puppetCalls` for the flavour it actually g
 
 For a complete Noticing journey see `brain-noticing-limits.e2e.test.ts`.
 It advances the synthetic clock across repeated refusals and checks the
-smaller search allowance and the last page of a long read. For a handoff
-to owner chat see `brain-synthesis-journey.e2e.test.ts`. It changes and
-then withdraws evidence for a conclusion that needs two originals.
+smaller search allowance and the last page of a long read.
+`brain-noticing-revisit.e2e.test.ts` follows two unanswered questions in
+one owner chat. A successful retry resolves one. When an older original
+arrives for the other, Noticing reads it once and skips it the next day.
+For a handoff to owner chat see `brain-synthesis-journey.e2e.test.ts`. It
+changes and then withdraws evidence for a conclusion that needs two originals.
 
 ## Tool cheat-sheet
 

@@ -37,7 +37,7 @@ function measure(s: Story, kind: Case, reverse: boolean) {
   const wanted: Doc = ask === "other" ? "neighbor" : "today";
   const older: Doc | undefined =
     ask === "withFirst" ? "first" : ask === "withSecond" ? "second" : undefined;
-  const expected = new Set([wanted]);
+  const expected = new Set<Doc>([wanted]);
   if (older && !missing) expected.add(older);
   const all: Doc[] = ["today", "neighbor", "first", "second"];
   if (reverse) all.reverse();

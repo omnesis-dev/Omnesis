@@ -35,19 +35,23 @@ import {
 } from "@omnesis/core";
 import { ItemizedText } from "@omnesis/types";
 import { allDailyBriefs } from "../../agent/daily-brief-history.js";
-import { completedOwnerTurnAt } from "../../agent/conversation-owner-turn.js";
+import { completedOwnerTurn } from "../../agent/conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
 
 import type { ConversationRecord } from "../../agent/conversation-store.js";
 
+type RetrievalOutcome = "empty" | "mixed" | "found" | "proof_gap";
+
 export interface RenderedConversation {
   /** Dialogue-only markdown — see module doc for what is included. */
   body: string;
   /** Optional, content-free retrieval outcome for the last completed owner turn. */
-  lastRetrieval?: "empty" | "mixed" | "found" | "proof_gap";
+  lastRetrieval?: RetrievalOutcome;
   /** Completion time is independent of later queue and metadata saves. */
   ownerTurnAt?: number;
+  /** Earlier verified turns refer to existing utterances, never copied text. */
+  priorRetrievals?: Array<{ utterance: number; at: number; outcome: RetrievalOutcome }>;
   /**
    * Pre-resolved citations harvested from `annotate.recorded` /
    * `cite_record.recorded` tool results. One entry per recording — the agent
@@ -125,17 +129,7 @@ export function stripDialogueMarkup(passage: string): string {
 }
 
 export function renderConversation(record: ConversationRecord): RenderedConversation {
-  const { body, utterances, items } = renderDialogue(record);
-  const citations = harvestCitations(record.messages);
-  const ownerTurnAt = completedOwnerTurnAt(record);
-  const lastRetrieval = ownerTurnAt !== undefined ? latestRetrieval(record) : undefined;
-  return {
-    body,
-    citations,
-    utterances,
-    items,
-    ...(lastRetrieval ? { lastRetrieval, ownerTurnAt } : {}),
-  };
+  return { ...renderDialogue(record), citations: harvestCitations(record.messages) };
 }
 
 // Historical transcripts can predate today's batch limits. Decline a hint
@@ -254,21 +248,18 @@ function proofBatch(call: RetrievalCall, result: ToolResult, hits: Set<string>) 
 }
 
 /**
- * Final complete owner turn only. A miss suggests exploring a topic if
+ * One complete owner turn only. A miss suggests exploring a topic if
  * another document arrives. It cannot establish that the answer was wrong.
  * An explicit host refusal on a prior hit counts only without a successful
  * citation or a parallel/later successful retrieval. No query, result text,
  * error message, document id or agent-authored topic crosses this boundary.
  */
-function latestRetrieval(record: ConversationRecord): RenderedConversation["lastRetrieval"] {
-  if (
-    record.origin ||
-    record.originUnrecognized ||
-    record.lastTurnFailure ||
-    record.terminalFailure
-  )
-    return;
-  const last = record.messages.at(-1);
+function turnRetrieval(
+  messages: readonly ChatMessage[],
+  start: number,
+  end: number,
+): RetrievalOutcome | undefined {
+  const last = messages[end - 1];
   if (
     last?.role !== "assistant" ||
     !joinAssistantTextParts(last) ||
@@ -278,8 +269,6 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
     )
   )
     return;
-  const start = record.messages.findLastIndex((m) => m.role === "user" && !!joinUserTextParts(m));
-  if (start < 0) return;
   const hits = new Set<string>();
   const pending = new Map<string, RetrievalCall>();
   const completed = new Set<string>();
@@ -289,8 +278,8 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
   let failedAt = -1;
   let succeededAt = -1;
   let paired = true;
-  for (let i = start + 1; i < record.messages.length - 1; i++) {
-    const message = record.messages[i]!;
+  for (let i = start + 1; i < end - 1; i++) {
+    const message = messages[i]!;
     if (message.role === "assistant") {
       for (const part of message.parts) {
         if (part.kind !== "tool_use") continue;
@@ -440,24 +429,49 @@ function messageAuthorship(
   return { author: { name: USER_LABEL, isSelf: true }, flags: ["fromSelf"] };
 }
 
-function renderDialogue(
-  record: ConversationRecord,
-): Pick<RenderedConversation, "body" | "utterances" | "items"> {
+function renderDialogue(record: ConversationRecord): Omit<RenderedConversation, "citations"> {
   const title = record.title || "(untitled)";
   const out = new ItemizedText().append(`# ${title}`);
   const utterances: ConversationUtterance[] = [];
   const evidenceStart = conversationEvidenceStart(record);
   const instantOf = messageInstant(record);
+  const receipt =
+    record.origin || record.originUnrecognized || record.lastTurnFailure || record.terminalFailure
+      ? undefined
+      : completedOwnerTurn(record);
+  const feedback: Pick<RenderedConversation, "lastRetrieval" | "ownerTurnAt" | "priorRetrievals"> =
+    {};
+  let request = -1;
+  let utterance = -1;
   let firstUserStampApplied = false;
   for (const [index, msg] of record.messages.entries()) {
     const text = msg.role === "user" ? joinUserTextParts(msg) : joinAssistantTextParts(msg);
     if (!text.length) continue;
     let label: string;
     if (msg.role === "user") {
+      request = index;
+      utterance = utterances.length;
       const stamp = firstUserStampApplied ? "" : ` (${formatStamp(record.createdAt)})`;
       firstUserStampApplied = true;
       label = `**${USER_LABEL}**${stamp}:`;
-    } else label = `**${ASSISTANT_LABEL}**:`;
+    } else {
+      label = `**${ASSISTANT_LABEL}**:`;
+      if (receipt && request >= 0) {
+        const end = index + 1;
+        const previous = receipt.prior?.find((turn) => turn.end === end);
+        if (previous) {
+          const outcome = turnRetrieval(record.messages, request, end);
+          if (outcome)
+            (feedback.priorRetrievals ??= []).push({ utterance, at: previous.at, outcome });
+        } else if (end === record.messages.length) {
+          const outcome = turnRetrieval(record.messages, request, end);
+          if (outcome) {
+            feedback.lastRetrieval = outcome;
+            feedback.ownerTurnAt = receipt.at;
+          }
+        }
+      }
+    }
     out.append("\n\n");
     out.item(
       {
@@ -475,7 +489,7 @@ function renderDialogue(
     );
   }
   const { content, items } = out.finish();
-  return { body: content, utterances, items };
+  return { body: content, utterances, items, ...feedback };
 }
 
 function joinUserTextParts(msg: Extract<ChatMessage, { role: "user" }>): string {

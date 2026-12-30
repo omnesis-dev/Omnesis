@@ -93,9 +93,9 @@ export function summarize(pairs: Response[][]) {
 
 async function study(split: Split) {
   const { rows, targets, digest } = catalog(split);
-  const all = [],
-    stable = [],
-    transitions = [];
+  const all: Response[][] = [],
+    stable: Response[][] = [],
+    transitions: Response[][] = [];
   for (const [i, scene] of rows.entries()) {
     const observed = await replay(scene);
     const pair = observed.map((row, j) => {

@@ -1513,7 +1513,13 @@ export class AgentService {
       resumedOrigin = normalized.origin;
       resumedTerminalFailure = normalized.terminalFailure;
       resumedLastTurnFailure = normalized.lastTurnFailure;
-      lastOwnerTurn = normalized.lastOwnerTurn;
+      if (
+        normalized.lastOwnerTurn &&
+        !normalized.lastTurnFailure &&
+        !normalized.terminalFailure &&
+        normalized.lastOwnerTurn.at <= Date.parse(normalized.updatedAt)
+      )
+        lastOwnerTurn = normalized.lastOwnerTurn;
       resumedControls = restoreConversationControls(normalized.controls);
       if (resumedControls.submissions.some((item) => item.status === "queued")) {
         if (resumedControls.queuedFor) {
@@ -1978,7 +1984,7 @@ export class AgentService {
               fetchMany,
               () => this.labEnabled("brain"),
               this.relatedOriginals,
-              Date.now,
+              this.turnReads.ownerClock ?? Date.now,
               this.citationReads,
             ),
           ],
@@ -2054,6 +2060,7 @@ export class AgentService {
         if (live?.session === session) {
           // The terminal observer sees committed history before another send
           // can begin. Never infer authorship from a later save or resumer.
+          const previous = live.meta.lastOwnerTurn;
           delete live.meta.lastOwnerTurn;
           if (
             this.store &&
@@ -2070,6 +2077,7 @@ export class AgentService {
                   live.meta.createdAt,
                   slimPersistedHistory(session.historySnapshot()),
                   Date.now(),
+                  previous,
                 );
             } catch {
               // This optional hint must never disrupt terminal delivery.

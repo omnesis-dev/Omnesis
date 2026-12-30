@@ -822,7 +822,7 @@ test("each restored challenge follows its own statement and the visibility of it
              ('later','invented','source-invented','later','Route','No blue sign','blue','2026-01-02','2026-01-02','2026-01-02','2026-01-02'),
              ('hours','invented','paused','hours','Route','Closed in the morning','hours','2026-01-03','2026-01-03','2026-01-03','2026-01-03');
   `);
-  const save = (db: Db, expectedRevision: number, original: boolean) => {
+  const save = (db: Db, expectedRevision: number, original: boolean, stop = ".") => {
     saveKnowledgeNode(
       db,
       {
@@ -830,7 +830,7 @@ test("each restored challenge follows its own statement and the visibility of it
         kind: "wiki",
         title: "Trail markers",
         markdown: [
-          `<claim id="colour" refs="source:doc-invented">${original ? "Red" : "Blue"} sign.</claim>`,
+          `<claim id="colour" refs="source:doc-invented">${original ? "Red" : "Blue"} sign${stop}</claim>`,
           '<claim id="access" refs="source:doc-invented">Open in the morning.</claim>',
           original
             ? '<claim id="arrow" refs="source:doc-invented">An arrow points east.</claim>'
@@ -850,6 +850,8 @@ test("each restored challenge follows its own statement and the visibility of it
   save(before, 0, true);
   save(before, 1, true);
   save(before, 2, false);
+  // A punctuation-only edit must keep the challenge to blue active during restore.
+  save(before, 3, false, "!");
   source.exec(`
     -- Valid history above the answer guard's statement comparison limit.
     UPDATE knowledge_revisions SET claims_json=claims_json||printf('%300000s','')
@@ -880,10 +882,10 @@ test("each restored challenge follows its own statement and the visibility of it
     restored.exec(
       "UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state' WHERE source_id='later'",
     );
-    save(after, 3, false);
+    save(after, 4, false);
     expect(refs(after)).toEqual(["wiki:trail#claim:colour"]);
     // Restoring both older statements also restores both challenges.
-    save(after, 4, true);
+    save(after, 5, true);
     expect(refs(after)).toEqual([]);
   } finally {
     restored.close();

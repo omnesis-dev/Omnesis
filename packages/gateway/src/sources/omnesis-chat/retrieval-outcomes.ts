@@ -33,18 +33,27 @@ export function recentRetrievalOutcomes(
     const sealed = readConversationEvidence(db, row.id, row.content);
     // Unattributed historical outcomes cannot steer owner feedback. A
     // metadata-only save cannot move an older miss ahead of a recovery.
-    const at = sealed?.ownerTurnAt;
-    if (at === undefined || at < since || at > now || !(at <= Date.parse(row.at))) return [];
-    const last = sealed?.utterances.findLast((u) => u.role === "user");
-    if (!sealed?.lastRetrieval || !last || last.end - last.start > 1600) return [];
-    // No failure details or distinction between an empty search and a
-    // refused proof are needed to select a later independent record.
-    return [
-      {
-        terms: words(row.content.slice(last.start, last.end)),
-        missed: sealed.lastRetrieval === "empty" || sealed.lastRetrieval === "proof_gap",
-        at,
-      },
-    ];
+    if (!sealed) return [];
+    const events = [...(sealed.priorRetrievals ?? [])];
+    if (sealed.ownerTurnAt !== undefined && sealed.lastRetrieval)
+      events.push({
+        utterance: sealed.utterances.findLastIndex((u) => u.role === "user"),
+        outcome: sealed.lastRetrieval,
+        at: sealed.ownerTurnAt,
+      });
+    return events.flatMap(({ at, utterance, outcome }) => {
+      const request = sealed.utterances[utterance];
+      if (at < since || at > now || !(at <= Date.parse(row.at))) return [];
+      if (request?.role !== "user" || request.end - request.start > 1600) return [];
+      // No failure details or distinction between an empty search and a
+      // refused proof are needed to select a later independent record.
+      return [
+        {
+          terms: words(row.content.slice(request.start, request.end)),
+          missed: outcome === "empty" || outcome === "proof_gap",
+          at,
+        },
+      ];
+    });
   });
 }

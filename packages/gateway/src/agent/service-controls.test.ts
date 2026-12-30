@@ -201,16 +201,16 @@ it("attributes the completed search to its author across mixed-audience restarts
   const integration = { kind: "integration", slug: "fixture" } as const;
   const device = "device:A";
   let resumeFromId: string | undefined;
-  async function search(service: AgentService, caller: ToolCaller | undefined) {
-    const { sessionId } = await service.createSession(device, { caller, resumeFromId });
+  async function search(
+    service: AgentService,
+    caller: ToolCaller | undefined,
+    fromDevice = device,
+    message = "Find the swatch",
+  ) {
+    const { sessionId } = await service.createSession(fromDevice, { caller, resumeFromId });
     resumeFromId = sessionId;
     const n = h.turns.length + 1;
-    await service.submitMessage(
-      device,
-      sessionId,
-      request("swatch-" + n, "Find the swatch"),
-      caller,
-    );
+    await service.submitMessage(fromDevice, sessionId, request("swatch-" + n, message), caller);
     await h.turnStarted(n);
     h.turns[n - 1]!.finish();
     await service["controls"].settle();
@@ -222,15 +222,27 @@ it("attributes the completed search to its author across mixed-audience restarts
   }
   const first = await search(h.service, owner);
   expect(renderConversation(first).lastRetrieval).toBe("empty");
+  const plain = await search(h.create(), owner, "device:B", "Thanks");
+  const prior = [{ at: first.lastOwnerTurn!.at, outcome: "empty", utterance: 0 }];
+  expect(renderConversation(plain).priorRetrievals).toEqual(prior);
+  expect(renderConversation(plain).lastRetrieval).toBeUndefined();
+  const next = await search(h.create(), owner);
+  expect(renderConversation(next)).toMatchObject({
+    priorRetrievals: prior,
+    lastRetrieval: "empty",
+  });
   const second = await search(h.create(), integration);
   expect(second.messages.length).toBeGreaterThan(first.messages.length);
   expect(second.lastOwnerTurn).toBeUndefined();
   expect(renderConversation(second).lastRetrieval).toBeUndefined();
+  expect(renderConversation(second).priorRetrievals).toBeUndefined();
   // An owner resume alone does not upgrade an integration's question.
   const resumed = h.create();
   await resumed.createSession("device:B", { caller: owner, resumeFromId });
   expect(renderConversation((await h.store.load(first.id))!).lastRetrieval).toBeUndefined();
-  expect(renderConversation(await search(resumed, owner)).lastRetrieval).toBe("empty");
+  const returned = renderConversation(await search(resumed, owner));
+  expect(returned.lastRetrieval).toBe("empty");
+  expect(returned.priorRetrievals).toBeUndefined();
   expect(renderConversation(await search(h.create(), undefined)).lastRetrieval).toBeUndefined();
 });
 

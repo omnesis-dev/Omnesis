@@ -26,7 +26,7 @@ const labels = [
   ["Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
 ];
 export async function occurrences(reverse = false) {
-  const results = [];
+  const results: { present: boolean; hit: boolean; extra: number; characters: number }[] = [];
   for (const [timeZone, date, hour, title] of series) {
     const db = createFreshTestMemoryDatabase();
     try {

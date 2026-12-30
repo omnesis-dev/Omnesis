@@ -17,6 +17,7 @@ import {
 import { AgentService } from "./service.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import type { RelatedOriginals } from "../brain/knowledge/related-originals.js";
 
 const owner = { kind: "operator" } as const;
 const client = "token:fixture";
@@ -28,7 +29,7 @@ afterEach(async () => {
 });
 
 function fixture(
-  reads: TurnContextReads,
+  reads: TurnContextReads & { relatedOriginals?: RelatedOriginals },
   knowledge = true,
   brain = () => false,
   tasks = () => false,
@@ -239,6 +240,38 @@ it("reads the retained owner directory alone on each disabled turn, sharing the 
   await expect(stale).rejects.toMatchObject({ name: "AbortError" });
   expect(retained.mock.calls.length).toBe(4);
   blocked.resolve("late");
+});
+
+it("uses the same owner clock for recall and the prompt across local midnight", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-01-18T11:00:00Z"));
+  const { state, reads } = orientationFixture();
+  const relatedOriginals = vi.fn<RelatedOriginals>(async () => []);
+  const { open, send, inputs } = fixture(
+    { ...reads, relatedOriginals },
+    true,
+    () => state.brain,
+    () => state.tasks,
+    true,
+  );
+  const sessionId = await open(owner, "America/Los_Angeles");
+  const question = "What changed at the workshop?";
+  for (const date of ["March 8, 2031", "March 9, 2031"]) {
+    await send(sessionId, question);
+    const turn = inputs.at(-1)!;
+    expect(turn.systemPrompt).toContain(date);
+    const recall = turn.tools.find((t) => t.name === "knowledge_recall")!;
+    await recall.invoke(
+      { question, survey: true },
+      { sessionId, messageId: turn.messageId, caller: owner },
+    );
+    expect(relatedOriginals).toHaveBeenLastCalledWith(
+      [],
+      { question, at: state.clock },
+      expect.any(AbortSignal),
+    );
+    state.clock += 60_000;
+  }
 });
 
 it("refreshes one owner date and one private overview on a live resume across local midnight", async () => {

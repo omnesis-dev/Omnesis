@@ -16,7 +16,10 @@ export class RecentComparisons {
   private readonly pending = new WeakMap<OfferedPair, string>();
 
   offer(pair: OfferedPair, identities: readonly string[], now: number) {
-    if (pair.ids.length !== 2) return true;
+    // A revisit of one late arrival has the same owner, revision and
+    // feedback signals as a pair. A newer miss reopens it immediately.
+    if (!pair.ids.length || pair.ids.length > 2 || pair.ids.length !== identities.length)
+      return true;
     const key = createHash("sha256").update(JSON.stringify(identities)).digest("hex");
     const at = this.checked.get(key);
     if (at !== undefined && at <= now && now - at < RETENTION_MS) return false;

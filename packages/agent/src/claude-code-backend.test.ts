@@ -1636,10 +1636,14 @@ describe("Claude Code tool results within the CLI's output limits", () => {
       }),
     );
     expect(recorded).toMatchObject({
-      items: [{ kind: "document" }, { code: "result_too_large" }, { code: "result_too_large" }],
+      items: [
+        { kind: "document" },
+        { code: "result_too_large", retryDocumentId: "original" },
+        { code: "result_too_large", retryDocumentId: "other" },
+      ],
     });
-    expect(delivered).toContain("knowledge_recall");
-    expect(delivered).toContain("alreadyRead");
+    expect(delivered).toContain("fetch_many");
+    expect(delivered).toContain("retryDocumentId");
     expect(delivered).not.toContain("documents from position");
     expect(reads.snapshot(context)).toMatchObject([
       { documentId: "original", full: false, spans: [{ offset: 0, length: 30_000 }] },
@@ -1649,7 +1653,7 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     expect(await cite("other", "Opening")).toMatchObject({ code: "citation_read_required" });
   });
 
-  it("recovers a cut recall through a survey when even the first item did not fit", async () => {
+  it("recovers a recall by id when even the first item did not fit", async () => {
     const { reads, fetch, context } = documents();
     const { delivered } = await deliverCall(
       asyncTool("knowledge_recall", (_, ctx) =>
@@ -1659,8 +1663,10 @@ describe("Claude Code tool results within the CLI's output limits", () => {
         ),
       ),
     );
-    expect(delivered).toContain("knowledge_recall");
-    expect(delivered).toContain("survey=true");
+    expect(delivered).toContain("fetch_many");
+    expect(JSON.parse(delivered)).toMatchObject({
+      items: [{ code: "result_too_large", retryDocumentId: "original" }],
+    });
     expect(delivered).not.toContain("fewer documents per call");
     expect(reads.snapshot(context)).toEqual([]);
   });

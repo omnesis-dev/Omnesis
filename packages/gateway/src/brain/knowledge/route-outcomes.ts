@@ -50,13 +50,33 @@ const witnessed = `EXISTS(SELECT 1 FROM knowledge_dependencies d
           AND (c.support_logic='all' OR EXISTS (
             SELECT 1 FROM json_each(c.witness_refs_json) w WHERE w.value=d.ref)))`;
 
+// Keep word boundaries, case and internal punctuation (codes, decimals,
+// negatives). Only spacing and a single declarative sentence stop can vary.
+function spaced(text: string) {
+  const spaces = [9, 10, 11, 12, 13, 160, 8239, 12288]; // ASCII whitespace, NBSPs, ideographic space
+  return `trim(${spaces.reduce((sql, code) => `replace(${sql},char(${code}),' ')`, text)})`;
+}
+
+function statement(column: "prior" | "revised") {
+  return `CASE WHEN substr(${column},-1) IN ('.','!','。','！')
+    THEN rtrim(substr(${column},1,length(${column})-1)) ELSE ${column} END`;
+}
+
 /** A reference or context edit advances meaning_revision too. Compare
  * the statement itself on an explicit review, just as on the answer path.
- * Missing or oversized history leaves the challenge open. */
+ * Each step halves runs of spaces within this one matched pair. Missing,
+ * NUL-containing or oversized history leaves the challenge open. */
 export function routedStatementReplacedSql(mode: "current" | "bound") {
   const incoming = mode === "current";
+  const collapsed = "instr(prior,'  ')=0 AND instr(revised,'  ')=0";
   return `(SELECT CASE WHEN octet_length(old.claims_json)<=262144 THEN
-      (SELECT json_extract(value,'$.text')<>${incoming ? "c.text" : "?"} FROM json_each(old.claims_json)
+      (SELECT (WITH RECURSIVE pair(prior,revised) AS (
+         SELECT ${spaced("json_extract(value,'$.text')")},${spaced(incoming ? "c.text" : "?")}
+         UNION ALL
+         SELECT replace(prior,'  ',' '),replace(revised,'  ',' ') FROM pair WHERE NOT (${collapsed}))
+       SELECT ${statement("prior")} <> ${statement("revised")} FROM pair
+       WHERE ${collapsed} AND instr(prior,char(0))=0 AND instr(revised,char(0))=0)
+       FROM json_each(old.claims_json)
        WHERE json_extract(value,'$.id')=${incoming ? "h.claim_id" : "?"} LIMIT 1) END
     FROM knowledge_revisions old WHERE old.node_id=${incoming ? "h.node_id" : "?"}
       AND old.revision=${incoming ? "coalesce(h.result_revision,h.node_revision)" : "?"})`;

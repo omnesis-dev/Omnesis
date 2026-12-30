@@ -1555,9 +1555,13 @@
         </p>
         <p>
           With interest learning enabled and Omnesis chat in scope, a search that returned nothing
-          can prompt a fresh look when a related record arrives. The comparison uses the topic of
-          your message locally. The pass gets suggested document IDs without the search text. A
-          missed search adds no preference to your interest history.
+          can prompt a fresh look when a related record arrives. The Brain can remember that gap
+          across up to three more turns in the same conversation. A successful search on the same
+          topic can close it. A short update with a matching reference number can prompt a review
+          even if its title says little. After checking a suggested record successfully, the running
+          gateway can skip suggesting it again for two days. The comparison uses the topic of your
+          message locally. The pass gets suggested document IDs without the search text. A missed
+          search adds no preference to your interest history.
         </p>
         <p>
           Each morning at <code>brain.digest.hour</code> one run rechecks every open observation, in
@@ -2231,6 +2235,12 @@
           improvement, the agent can retain the exact existing page after reviewing its claims and
           defer editorial curation to a later routine review. This does not certify completed
           curation or bypass evidence checks; new evidence can still trigger maintenance.
+        </p>
+        <p>
+          After two completed reviews find no change in an important wiki, the Brain can check it
+          less often. This applies only to stable pages with verified observations. With the default
+          settings a routine check can move from once an hour to once every six hours. Changed
+          evidence and scheduled checkpoints can still bring the page back sooner.
         </p>
         <p>
           Wiki updates preserve existing claims unless the agent explicitly records their removal

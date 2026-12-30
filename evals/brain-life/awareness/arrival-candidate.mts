@@ -21,7 +21,7 @@ export function candidate(root = resolve(import.meta.dirname, "../../../packages
     "types",
   ]) {
     const base = join(root, project, "src");
-    for (const file of readdirSync(base, { recursive: true }).sort()) {
+    for (const file of readdirSync(base, { recursive: true, encoding: "utf8" }).sort()) {
       if (!/\.[cm]?[jt]s$/.test(file) || /\.test\.[cm]?[jt]s$/.test(file)) continue;
       const bytes = readFileSync(join(base, file));
       hash.update(JSON.stringify([project, file, bytes.length])).update(bytes);

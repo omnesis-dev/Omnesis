@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { comparisonFields, routingTransition } from "../knowledge/routing-values.js";
-import { routingTerms } from "../knowledge/cue-index.js";
+import { routingReferences, routingTerms } from "../knowledge/routing-terms.js";
 import type Database from "better-sqlite3";
 
 function signals(body: string) {
@@ -19,23 +19,69 @@ function signals(body: string) {
   return { fields, words, outcomes, negative };
 }
 
-/** A repeated subject is usually routine. Look for a changed literal or a
- * different status on a shared subject. This selects a pair to inspect, never
- * a fact to publish. The caller has already checked both documents in this
- * read transaction. Retain neither text nor terms outside the plan. */
-export function repeatedSubject(db: Database.Database) {
+// A status can be the first line of a short untitled record. Require the
+// ticket itself and an explicit transition in that line. Never infer a
+// decision from an example, a link, quoted history or a clipped opening.
+function statusSubject(body: string, spelling: string) {
+  if (
+    /[?？<>"“”«»]|https?:\/\/|\b(?:forwarded|unsubscribe|sponsored|advertisement|promotion|promoted|coupon|example|sample|template)\b/u.test(
+      body,
+    ) ||
+    /^(?:on .+ wrote:|-----original message-----)\s*$/mu.test(body)
+  )
+    return;
+  const first = body.split(/[.!。\r\n]/u, 1)[0]!.trim();
+  const change = routingTransition.exec(first);
+  if (!change || change.index + change[0].length !== first.length) return;
+  const [start, link, extra] = first.slice(0, change.index).split(spelling);
+  if (
+    extra !== undefined ||
+    link === undefined ||
+    !/^(?:[:–—-]|is|was|has been|est|ist|wurde)?$/u.test(link.trim())
+  )
+    return;
+  return start!.trim();
+}
+
+/** Use a single budget for all openings in this read transaction. The caller
+ * supplies only visible originals. The comparison pass has first use. */
+export function reflectionOpenings(db: Database.Database) {
   const rows = new Map<string, ReturnType<typeof signals> | null>();
-  const read = db.prepare<[string], { opening: string | null }>(
-    `SELECT CASE WHEN octet_length(content)<=8192 THEN substr(content,1,1024) END AS opening FROM documents WHERE id=?`,
+  const read = db.prepare<[string], { opening: string | null; bytes: number }>(
+    `SELECT CASE WHEN octet_length(content)<=8192 THEN substr(content,1,1024) END AS opening,
+     octet_length(content) AS bytes FROM documents WHERE id=?`,
   );
+  let remaining = 16;
   function opening(id: string) {
-    if (!rows.has(id) && rows.size < 16) {
+    if (!rows.has(id) && remaining) {
+      remaining--;
       const text = read.get(id)?.opening;
       rows.set(id, text ? signals(text) : null);
     }
     return rows.get(id);
   }
-  return (a: string, b: string) => {
+  function statuses(ids: string[]) {
+    const index = new Map<string, { id: string; subject: string } | null>();
+    // A second mention, even without a clear status, makes the referral
+    // ambiguous. Do not pick a winner if the sample exceeds our budget.
+    if (ids.length > remaining) return index;
+    remaining -= ids.length;
+    for (const id of ids) {
+      const row = read.get(id);
+      if (!row?.opening) continue;
+      const body = row.opening.normalize("NFKC").trim().toLowerCase();
+      const refs = routingReferences(body);
+      for (const [code, spelling] of refs) {
+        const subject =
+          !index.has(code) && refs.size === 1 && Buffer.byteLength(row.opening) === row.bytes
+            ? statusSubject(body, spelling)
+            : undefined;
+        index.set(code, subject === undefined ? null : { id, subject });
+      }
+    }
+    return index;
+  }
+  function changed(a: string, b: string) {
     const first = opening(a),
       second = opening(b);
     if (!first || !second) return false;
@@ -51,5 +97,6 @@ export function repeatedSubject(db: Database.Database) {
     )
       return false;
     return [...first.words].some((w) => !routingTransition.test(w) && second.words.has(w));
-  };
+  }
+  return { changed, statuses };
 }

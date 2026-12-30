@@ -4,14 +4,19 @@
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { recentRetrievalOutcomes } from "../../sources/omnesis-chat/retrieval-outcomes.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
-import { isRoutingReference, routingTerms } from "../knowledge/cue-index.js";
+import {
+  isDistinctRoutingReference,
+  isRoutingReference,
+  routingReferences,
+  routingTerms,
+} from "../knowledge/routing-terms.js";
 import { wordOverlap } from "../interest/lookup.js";
 import { originalVisibilityClause } from "../knowledge/storage-source-fence.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { brainSourceInclusionSql, isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { staleObservationSql } from "../storage/observations.js";
-import { repeatedSubject } from "./changes.js";
+import { reflectionOpenings } from "./changes.js";
 import { reflectionBudget } from "./budget.js";
 import type { RecentComparisons } from "./recent.js";
 import type { ResolvedBrainSettings } from "../config.js";
@@ -26,9 +31,15 @@ interface Sample {
   hash: string;
   revision: string;
   title: string;
+  titleBytes: number;
   kind: string | null;
   harness: string | null;
 }
+
+// A short title could name a competing subject even when the term
+// tokenizer drops it. Only consider blank or generic headings here.
+const genericTitle =
+  /^(?:re:\s*)?(?:fyi|reply|message|notice|notification|status(?: update)?|updated?)?[:.!]?$/iu;
 
 /** Bounded index seeks in equal time slices keep one busy afternoon from
  * eclipsing the whole window. The final slice supplies an earlier baseline.
@@ -50,7 +61,7 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
       `WITH sample AS MATERIALIZED (${selection})
      SELECT d.id,d.source_id AS source,d.source_created_at AS at,d.content_hash AS hash, ${knowledgeSourceRevisionSql()} AS revision,
        ${arrival} AS arrived,
-       substr(d.title,1,240) AS title,json_extract(d.metadata,'$.documentType') AS kind,
+       substr(d.title,1,240) AS title,octet_length(d.title) AS titleBytes,json_extract(d.metadata,'$.documentType') AS kind,
        json_extract(d.metadata,'$.extra.harness') AS harness
      FROM sample s CROSS JOIN documents d ON d.rowid=s.rid
      WHERE ${included.sql} AND ${boundedOriginalHeaderSql}${visible} AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
@@ -83,7 +94,11 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
       ).all(...included.params),
     );
   }
-  return rows
+  const unnamed = new Map<
+    string,
+    Pick<Sample, "id" | "source" | "revision" | "hash"> & { at: number; arrived: number }
+  >();
+  const named = rows
     .flatMap((row, i) => {
       if (isCognitionAuthoredDocument(row.source, row.kind) || row.harness) return [];
       if (!row.hash || seen.has(row.hash)) return [];
@@ -94,18 +109,59 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
       if (extra && !(missedAt !== undefined && arrived > missedAt && arrived <= now)) return [];
       if (!extra && at <= now - 2 * width) return [];
       const subject = topic(words(row.title));
-      if (subject.terms.size < 2 && (missedAt === undefined || !subject.references.length))
+      if (subject.terms.size < 2 && (missedAt === undefined || !subject.references.length)) {
+        // Retain separate records even when their contents are identical.
+        // Seeing the same row via both indexes still counts only once.
+        if (
+          missedAt !== undefined &&
+          arrived > missedAt &&
+          arrived <= now &&
+          Buffer.byteLength(row.title) === row.titleBytes &&
+          genericTitle.test(row.title.normalize("NFKC").trim())
+        )
+          unnamed.set(row.id, {
+            id: row.id,
+            hash: row.hash,
+            source: row.source,
+            revision: row.revision,
+            at,
+            arrived,
+          });
         return [];
+      }
       seen.add(row.hash);
       return [
         { id: row.id, source: row.source, revision: row.revision, ...subject, at, arrived, extra },
       ];
     })
     .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+  // A titled copy can point elsewhere. The result must not depend on
+  // which of the title and insertion samples saw that copy first.
+  for (const [id, row] of unnamed) if (seen.has(row.hash)) unnamed.delete(id);
+  return { named, unnamed };
 }
 
 function words(text: string) {
   return new Set(routingTerms(text).filter((w) => /\p{L}/u.test(w) || isRoutingReference(w)));
+}
+
+// The reference scanner recognizes selected suffixes. Never promote the
+// recognized part of a longer name (such as an unrecognized subpart) to
+// an exact owner request.
+function requestTerms(text: string) {
+  const terms = words(text);
+  const code = [...terms].find(isRoutingReference);
+  if (!code) return terms;
+  const normalized = text.normalize("NFKC").toLowerCase();
+  const spelling = routingReferences(normalized).get(code);
+  if (!spelling) return new Set<string>();
+  const parts = normalized.split(spelling);
+  const joined = parts.some(
+    (s, i) =>
+      (i > 0 && /^[-_/‐.][\p{L}\p{N}]/u.test(s)) ||
+      (i < parts.length - 1 && /[\p{L}\p{N}][-_/‐.]$/u.test(s)),
+  );
+  return joined ? new Set<string>() : terms;
 }
 
 interface Topic {
@@ -206,7 +262,7 @@ export function planReflection(
     const votes = feedback(db, now, cfg, tasksEnabled);
     const attempts =
       cfg.interest.enabled && !isBrainExcludedSource(cfg.excludedSources, OMNESIS_CHAT_SOURCE_ID)
-        ? recentRetrievalOutcomes(db, now - cfg.synthesisLookbackMs, now, words)
+        ? recentRetrievalOutcomes(db, now - cfg.synthesisLookbackMs, now, requestTerms)
             .map(({ at, missed, terms }) => ({ at, missed, ...topic(terms) }))
             .filter((v) => v.references.length === 1 || (!v.references.length && v.terms.size >= 2))
             .sort((a, b) => b.at - a.at || Number(a.missed) - Number(b.missed))
@@ -227,11 +283,12 @@ export function planReflection(
     const missedAt = attempts.findLast((v) => v.missed)?.at;
     const leads: Lead[] = [];
     const identities = new Map<string, string>();
-    const changed = repeatedSubject(db);
-    const docs = documents(db, now, cfg, missedAt).flatMap((d) => {
+    const { changed, statuses } = reflectionOpenings(db);
+    const { named, unnamed } = documents(db, now, cfg, missedAt);
+    const consider = (d: (typeof named)[number]) => {
       const interest = votes.find((v) => matches(d, v));
       const vote = interest?.sign;
-      if (vote === -1) return [];
+      if (vote === -1) return;
       const retrieval = attempts.find((v) => matches(d, v));
       if (recent)
         identities.set(
@@ -250,9 +307,13 @@ export function planReflection(
         );
       const revisit = retrieval?.missed === true && d.arrived > retrieval.at && d.arrived <= now;
       const boost = Number(revisit) + Number(vote === 1);
-      if (revisit && !past.used.has(d.id))
-        leads.push({ ids: [d.id], mode: "revisit", subject: d, score: boost });
-      return d.extra || d.terms.size < 2 ? [] : [{ ...d, boost }];
+      return { ...d, boost, revisit: revisit && !past.used.has(d.id) };
+    };
+    const docs = named.flatMap((d) => {
+      const row = consider(d);
+      if (!row) return [];
+      if (row.revisit) leads.push({ ids: [d.id], mode: "revisit", subject: d, score: row.boost });
+      return row.extra || row.terms.size < 2 ? [] : [row];
     });
     const frequency = new Map<string, number>();
     for (const doc of docs)
@@ -285,7 +346,8 @@ export function planReflection(
     // Diverse shortlist, with a separate unconstrained search left to the model.
     const selected: Lead[] = [];
     const exposed: Pick<Lead, "ids" | "mode">[] = [];
-    for (const lead of leads.sort((a, b) => b.score - a.score)) {
+    const limit = compact ? 1 : 3;
+    function select(lead: Lead) {
       if (
         selected.some(
           (p) =>
@@ -294,7 +356,7 @@ export function planReflection(
             matches(p.subject, lead.subject),
         )
       )
-        continue;
+        return false;
       const pair = { ids: lead.ids, mode: lead.mode };
       if (
         recent &&
@@ -304,10 +366,43 @@ export function planReflection(
           now,
         )
       )
-        continue;
+        return false;
       selected.push(lead);
       exposed.push(pair);
-      if (selected.length >= (compact ? 1 : 3)) break;
+      return true;
+    }
+    for (const lead of leads.sort((a, b) => b.score - a.score)) {
+      select(lead);
+      if (selected.length >= limit) break;
+    }
+    // Only a unique short status for an unresolved, specific request
+    // can occupy one spare slot. Never displace a title comparison.
+    if (selected.length < limit && unnamed.size) {
+      const pending = attempts.filter((a) => {
+        const [code] = a.references;
+        return (
+          a.missed &&
+          code &&
+          isDistinctRoutingReference(code) &&
+          attempts.find((b) => matches(a, b)) === a &&
+          votes.find((v) => matches(a, v))?.sign !== -1 &&
+          !named.some((d) => d.arrived > a.at && d.arrived <= now && d.references.includes(code))
+        );
+      });
+      const earliest = pending.at(-1)?.at;
+      if (earliest !== undefined) {
+        const ids = [...unnamed.values()].filter((d) => d.arrived > earliest).map((d) => d.id);
+        const candidates = statuses(ids);
+        for (const attempt of pending) {
+          const code = attempt.references[0]!;
+          const hit = candidates.get(code);
+          if (!hit || (hit.subject && !attempt.terms.has(hit.subject))) continue;
+          const subject = topic(new Set([code]));
+          const row = consider({ ...unnamed.get(hit.id)!, ...subject, extra: true });
+          if (row?.revisit && select({ ids: [row.id], mode: "revisit", subject, score: row.boost }))
+            break;
+        }
+      }
     }
     return {
       compact,

@@ -376,6 +376,29 @@ it("withholds a challenged assertion and its dependants without disclosing the l
   expect(fast()).toHaveLength(3);
 });
 
+it.each([
+  [" \tPX-7\nreads\u00a0 -3.5 mm\u202f! ", false],
+  ["PX-7" + " ".repeat(65) + "reads -3.5 mm", false],
+  ["PX-7 reads -3.5 mm", false],
+  ["PX-7 reads -3.5 mm.\0Extra text", false],
+  ["PX-7 reads -3.5 mm。", false],
+  ["PX-7 reads -3.5 mm?", true],
+  ["PX-7 does not read -3.5 mm.", true],
+  ["PX7 reads -3.5 mm.", true],
+  ["PX-7 reads -35 mm.", true],
+  ["PX-7 reads 3.5 mm.", true],
+  ["PX-7 reads -3.5 Mm.", true],
+  ["PX-7 reads -3.5 m m.", true],
+] as const)("compares the routed statement after an independent edit to %s", (text, replaced) => {
+  const write = (body: string) =>
+    save({ ...detail, markdown: `<claim id="shape" refs="source:record">${body}</claim>` });
+  write("PX-7 reads -3.5 mm.");
+  challenge();
+  expect(fast()).toEqual([]);
+  write(text);
+  expect(fast()).toEqual(replaced ? ["wiki:detail#claim:shape"] : []);
+});
+
 it("tracks the deferred result across renames and reproof, but not an independently rewritten claim", () => {
   save(detail);
   challenge();
@@ -392,7 +415,13 @@ it("tracks the deferred result across renames and reproof, but not an independen
   save({ ...updated, title: "New optical catalogue" });
   expect(fast()).toEqual([]);
   save(detail);
+  const { statements, stop } = recordStatements(db);
   expect(fast()).toEqual(["wiki:detail#claim:shape"]);
+  stop();
+  const plans = [...statements]
+    .filter(([sql]) => sql.includes("FROM knowledge_revisions"))
+    .flatMap(([sql, params]) => queryPlan(db, sql, params));
+  expect(plans).toContainEqual(expect.stringMatching(/SEARCH .*node_id=.*revision=/));
 });
 
 it("allows current reproof grounded on the lead only while that support remains", () => {

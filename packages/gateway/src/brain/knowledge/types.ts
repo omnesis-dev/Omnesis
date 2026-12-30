@@ -29,6 +29,8 @@ export interface KnowledgeReviewMetadata {
   reviewDecision?: "now" | "defer" | "dormant";
   reviewReason?: string;
   reviewDecidedAt?: number;
+  /** Candidate streak. Requires matching completed work at this revision before use. */
+  quietReviews?: { revision: number; count: number };
   /** When a one-time review was last requested, by request reason. */
   reviewRequests?: Record<string, number>;
 }

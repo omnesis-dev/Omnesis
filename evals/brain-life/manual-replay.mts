@@ -28,7 +28,14 @@ function checkRoot(root: string) {
   )
     throw Error("Expected an absolute, private study directory");
 }
-export function argumentsFor<T extends string>(options: readonly T[]) {
+export function argumentsFor<T extends string>(
+  options: readonly T[],
+): {
+  mode: "dry" | "report" | "--manual-gpt-6-luna";
+  bank: T;
+  root: string;
+  guard: string | undefined;
+} {
   const [mode, bank, root, guard, ...extra] = process.argv.slice(2);
   if (
     process.env.CI ||

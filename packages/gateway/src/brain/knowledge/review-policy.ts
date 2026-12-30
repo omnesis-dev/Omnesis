@@ -41,12 +41,14 @@ export function knowledgeReviewSignals(db: Database.Database, node: KnowledgeNod
     (value): value is number =>
       typeof value === "number" && value > (node.metadata.lastReviewedAt ?? 0),
   );
+  // Scheduling receipts have no bearing on the value of the next review.
+  const { quietReviews: _quietReviews, ...metadata } = node.metadata;
   return {
     id: node.id,
     kind: node.kind,
     now,
     validity: node.validity,
-    metadata: node.metadata,
+    metadata,
     importance,
     deadlineAt,
     canonicalState: typeof fields.state === "string" ? fields.state : null,

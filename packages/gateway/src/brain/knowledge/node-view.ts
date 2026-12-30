@@ -59,6 +59,7 @@ export function knowledgeNodeView(
   for (const [key, value] of Object.entries(metadata) as Array<
     [keyof KnowledgeReviewMetadata, never]
   >) {
+    if (key === "quietReviews") continue;
     if ((EDITABLE_METADATA_KEYS as readonly string[]).includes(key))
       editable[key as keyof EditableMetadata] = value;
     else review[key as keyof typeof review] = value;
@@ -109,6 +110,7 @@ const ECHO_HINTS: Record<"claim" | "metadata" | "node", Record<string, string>> 
       "reviewDecision",
       "reviewReason",
       "reviewDecidedAt",
+      "quietReviews",
       "reviewRequests",
     ].map((key) => [key, REVIEW_ECHO]),
   ),

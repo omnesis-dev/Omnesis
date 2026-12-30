@@ -47,6 +47,7 @@ import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
 import { listKnowledgeDirectory } from "./storage-read.js";
 import { assertKnowledgeNavigation } from "./navigation.js";
+import { nextQuietReviewCount } from "./wiki-review-signals.js";
 import { readKnowledgeHistory, type KnowledgeHistoryRequest } from "./history-view.js";
 import { uncoveredKnowledgeSpans } from "./coverage.js";
 import {
@@ -362,6 +363,7 @@ export class KnowledgeService {
       parsed,
     );
     let performedVerification = false;
+    let retainedObservations = 0;
     let verifier: EntailCapability | null = null;
     let resolutionFailed = false;
     try {
@@ -505,6 +507,17 @@ export class KnowledgeService {
           (previous.witnessRefs.length > 0 &&
             previous.witnessRefs.every((ref) => verifiedSupport.some((view) => view.ref === ref))))
       ) {
+        // The retained-original path checked the exact proof, each current
+        // input version and every support relation. Hidden or time-sensitive
+        // observations cannot teach a slower review cadence.
+        if (
+          retained &&
+          !hiddenContexts.has(claim.id) &&
+          (state.modality ?? "observation") === "observation" &&
+          state.validFrom == null &&
+          state.validUntil == null
+        )
+          retainedObservations++;
         state.verification = {
           status: "verified",
           fingerprint,
@@ -682,7 +695,8 @@ export class KnowledgeService {
       }
       states.push(state);
     }
-    const priorMetadata = getKnowledgeNode(this.deps.db, input.id)?.metadata;
+    const prior = getKnowledgeNode(this.deps.db, input.id);
+    const priorMetadata = prior?.metadata;
     const metadata = {
       ...priorMetadata,
       ...input.metadata,
@@ -691,6 +705,13 @@ export class KnowledgeService {
       reviewDecision: priorMetadata?.reviewDecision,
       reviewReason: priorMetadata?.reviewReason,
       reviewDecidedAt: priorMetadata?.reviewDecidedAt,
+      quietReviews:
+        input.maintenance &&
+        prior &&
+        !hiddenRefs.size &&
+        retainedObservations === previousClaims.size
+          ? nextQuietReviewCount(this.deps.db, prior, input, previousClaims)
+          : undefined,
     };
     if (
       performedVerification &&

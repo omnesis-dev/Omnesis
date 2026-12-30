@@ -3,16 +3,28 @@
 
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
+import { MAX_PRIOR_OWNER_TURNS } from "../../agent/conversation-owner-turn.js";
 import { OMNESIS_CHAT_PROVIDER_ID, OMNESIS_CHAT_SOURCE_ID } from "./ids.js";
 import type { RenderedConversation } from "./render.js";
 import type Database from "better-sqlite3";
 
 export const CONVERSATION_AUTHORITY_POLICY = "conversation-utterance-v1";
+const retrievalOutcome = z.enum(["empty", "mixed", "found", "proof_gap"]);
 const projectionSchema = z.object({
   bodyHash: z.string().regex(/^[a-f0-9]{64}$/),
   policy: z.literal(CONVERSATION_AUTHORITY_POLICY),
-  lastRetrieval: z.enum(["empty", "mixed", "found", "proof_gap"]).optional(),
+  lastRetrieval: retrievalOutcome.optional(),
   ownerTurnAt: z.number().int().nonnegative().optional(),
+  priorRetrievals: z
+    .array(
+      z.object({
+        utterance: z.number().int().nonnegative(),
+        at: z.number().int().nonnegative(),
+        outcome: retrievalOutcome,
+      }),
+    )
+    .max(MAX_PRIOR_OWNER_TURNS)
+    .optional(),
   utterances: z
     .array(
       z.object({
@@ -33,6 +45,7 @@ export function conversationEvidenceProjection(
     ...(rendered.lastRetrieval && rendered.ownerTurnAt !== undefined
       ? { lastRetrieval: rendered.lastRetrieval, ownerTurnAt: rendered.ownerTurnAt }
       : {}),
+    ...(rendered.priorRetrievals && { priorRetrievals: rendered.priorRetrievals }),
     bodyHash: createHash("sha256").update(rendered.body).digest("hex"),
     // Exceeding the bound loses authority, never exposes an unqualified body.
     utterances: rendered.utterances.length <= 2048 ? rendered.utterances : [],

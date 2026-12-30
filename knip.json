@@ -34,7 +34,7 @@
         "evals/brain-life/associative/run.mts",
         "evals/brain-life/choice-calibration/manual.mts",
         "evals/brain-life/{standing,selectors,route-growth,decisions}/trial.mts",
-        "evals/brain-life/decisions/{locators,answer}.mts",
+        "evals/brain-life/decisions/{locators,answer,mixed-study,mixed-worker,mixed-answer,mixed-chat-run}.mts",
         "evals/brain-life/noticing/{manual,adjudicate}.mts",
         "evals/brain-life/referents/{manual,lookups,prepare}.mts",
         "evals/brain-life/consequences/{index,visibility}.mts",

@@ -826,8 +826,10 @@ export function buildKnowledgeTools(
         : placementReads
           ? placementReads.acceptNode(result)
           : result;
+    const { quietReviews: _quietReviews, ...metadata } = accepted.node.metadata;
     return {
       ...accepted,
+      node: { ...accepted.node, metadata },
       verificationSummary: savedProofFeedback(service.deps.db, accepted.node),
     };
   };

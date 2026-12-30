@@ -495,6 +495,87 @@ describe("owner retrieval outcomes", () => {
   };
   const unreadable: ToolResult = { kind: "document.batch", items: [rejected("not_found")] };
 
+  function append(record: ConversationRecord, turn: ConversationRecord["messages"], delay = 1) {
+    const at = Date.parse(record.updatedAt) + delay;
+    const messages = [...record.messages, ...turn];
+    return {
+      ...record,
+      messages,
+      updatedAt: new Date(at).toISOString(),
+      lastOwnerTurn: ownerTurnReceipt(
+        record.id,
+        record.createdAt,
+        messages,
+        at,
+        record.lastOwnerTurn,
+      ),
+    };
+  }
+
+  test("extends only an exact completed prefix, including across a tool-free reply", () => {
+    const first = completed(recall());
+    const plain: ConversationRecord["messages"] = [
+      { role: "user", parts: [{ kind: "text", text: "Thanks" }] },
+      { role: "assistant", parts: [{ kind: "text", text: "**You**: Another request?" }] },
+    ];
+    const later = append(first, plain);
+    const next = append(later, recall(read).messages);
+    const expected = [{ at: Date.parse(first.updatedAt), utterance: 0, outcome: "empty" }];
+    expect(renderConversation(next)).toMatchObject({
+      priorRetrievals: expected,
+      lastRetrieval: "found",
+    });
+    expect(JSON.stringify(next.lastOwnerTurn)).not.toMatch(/private|thanks|charts|request/i);
+    const restored = parseConversationRecord(next.id, JSON.stringify(next))!;
+    expect(renderConversation(restored).priorRetrievals).toEqual(expected);
+    const third = append(append(later, plain), plain);
+    expect(renderConversation(third).priorRetrievals).toEqual(expected);
+    expect(append(third, plain).lastOwnerTurn).toBeUndefined();
+
+    const altered = structuredClone(later);
+    altered.messages[2] = recall(read).messages[2]!;
+    const retimed = structuredClone(later);
+    retimed.lastOwnerTurn!.prior![0]!.at--;
+    const moved = structuredClone(later);
+    moved.lastOwnerTurn!.prior![0]!.end--;
+    for (const other of [
+      altered,
+      retimed,
+      moved,
+      { ...later, id: "fork" },
+      { ...later, messages: later.messages.slice(0, -2) },
+      { ...later, messages: [...later.messages, ...plain] },
+      { ...later, lastOwnerTurn: undefined },
+    ]) {
+      expect(renderConversation(other).priorRetrievals).toBeUndefined();
+      const resumed = renderConversation(append(other, recall(read).messages));
+      expect(resumed.priorRetrievals).toBeUndefined();
+      expect(resumed.lastRetrieval).toBe("found");
+    }
+    expect(
+      renderConversation(append(first, recall(read).messages, -1)).priorRetrievals,
+    ).toBeUndefined();
+    expect(
+      renderConversation({ ...next, updatedAt: first.updatedAt }).priorRetrievals,
+    ).toBeUndefined();
+  });
+
+  test("keeps proof gaps on the right user utterance without inheriting unverified history", () => {
+    const gap = recall(read);
+    follow(gap, "annotate_many", annotate, badQuote);
+    const first = completed({ ...gap, messages: [...recall().messages, ...gap.messages] });
+    const second = append(first, recall(read).messages);
+    expect(renderConversation(second).priorRetrievals).toEqual([
+      { at: Date.parse(first.updatedAt), utterance: 2, outcome: "proof_gap" },
+    ]);
+    expect(
+      renderConversation({ ...second, originUnrecognized: true }).priorRetrievals,
+    ).toBeUndefined();
+    const stale = structuredClone(second);
+    stale.lastOwnerTurn!.prior!.push(...Array(3).fill({ at: 0, end: 0 }));
+    expect(renderConversation(stale).priorRetrievals).toBeUndefined();
+  });
+
   test("binds retrieval feedback to the exact owner history and completion time", () => {
     const legacy = recall();
     const record = completed(legacy);

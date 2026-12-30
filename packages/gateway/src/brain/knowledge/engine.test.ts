@@ -58,6 +58,8 @@ import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { KnowledgeService } from "./service.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { KnowledgeEngine, type KnowledgeEngineDeps } from "./engine.js";
+import { listDueKnowledgeReviews } from "./review-selection.js";
+import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { directKnowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
 import { EXHAUSTED_SOURCE_REST_MS } from "./engine-intake.js";
 import { fitKnowledgeFrontierItem, knowledgeFrontierPreflight } from "./engine-frontier.js";
@@ -4341,6 +4343,408 @@ describe("knowledge coordinator", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
+  describe("spacing complete, unchanged wiki reviews", () => {
+    const hour = 3_600_000;
+    const page = "calibration";
+    const materials = '<claim id="tools" refs="source:kit">Bring charcoal and paper.</claim>';
+    const versions = () => ({
+      "source:input": service.referenceRevision("source:input"),
+      "source:kit": "k1",
+    });
+    const node = () => getKnowledgeNode(db, page)!;
+    const forget = () =>
+      db
+        .prepare(
+          "UPDATE knowledge_nodes SET metadata_json=json_remove(metadata_json,'$.quietReviews') WHERE id=?",
+        )
+        .run(page);
+    const due = () =>
+      listDueKnowledgeReviews(db, { ...settings.knowledge, now, limit: 1 }).map((row) => row.id);
+
+    beforeEach(async () => {
+      source();
+      source("kit", "k1", "Bring charcoal and paper.");
+      service = new KnowledgeService({
+        ...service.deps,
+        getEntailmentVerifier: async () => ({
+          verify: async () => ({ label: "entailment" as const }),
+          dispose() {},
+        }),
+      });
+      engine = new KnowledgeEngine({ ...engine.deps, service });
+      await service.save({
+        id: page,
+        kind: "wiki",
+        title: "Workshop",
+        markdown:
+          '<claim id="fact" refs="source:input">The workshop begins Friday.</claim>\n' + materials,
+        expectedRevision: 0,
+        inputVersions: versions(),
+        metadata: { importance: 0.9, quietReviews: { count: 4, revision: 1 } },
+      });
+      expect(node().metadata.quietReviews).toBeUndefined();
+      db.exec("DELETE FROM knowledge_changes");
+    });
+
+    async function pass(partial = false) {
+      now += hour;
+      await engine.tick();
+      const batch = batchFor(page);
+      if (!batch) return false;
+      const offered = (await engine.next(batch.id, batch.runId)).items.find(
+        (item) => item.id === page,
+      )!;
+      expect(offered.review).toBe(true);
+      expect(offered.node!.readOnly.review).not.toHaveProperty("quietReviews");
+      await engine.saveNode(
+        batch.id,
+        batch.runId,
+        page,
+        offered.inputFingerprint,
+        {
+          id: page,
+          kind: "wiki",
+          title: offered.node!.title,
+          markdown: offered.node!.markdown,
+          expectedRevision: offered.node!.revision,
+          inputVersions: versions(),
+        },
+        partial ? ["tools"] : offered.pendingClaimIds,
+        {
+          batchId: batch.id,
+          runId: batch.runId,
+          placementLibrary: { collection: "wiki", revision: 0 },
+        },
+        { status: "standalone", reason: "Self-contained workshop reference." },
+      );
+      await engine.next(batch.id, batch.runId);
+      return true;
+    }
+
+    it.each([false, true])(
+      "runs the same day of review turns with receipt retention %s",
+      async (keep) => {
+        const turns: number[] = [];
+        const start = now;
+        for (let h = 1; h <= 24; h++) {
+          if (h === 5) engine = new KnowledgeEngine(engine.deps);
+          if (await pass()) turns.push(h);
+          // The control arm forgets only the receipt. The gate, work queue,
+          // batch planner, full read, save and completion are identical.
+          if (!keep) forget();
+        }
+        expect(turns).toEqual(
+          keep ? [1, 2, 4, 8, 14, 20] : Array.from({ length: 24 }, (_, i) => i + 1),
+        );
+        // With no observable update at 08:15 elapsed, the next purely
+        // editorial opportunity is 45 minutes away in the control, 5h45 here.
+        expect(turns.find((h) => h > 8.25)).toBe(keep ? 14 : 9);
+        expect(node().metadata.lastVerifiedAt).toBe(start);
+        expect(node().revision).toBe(1 + turns.length);
+        expect(
+          db.prepare("SELECT count(*) FROM knowledge_revisions WHERE node_id=?").pluck().get(page),
+        ).toBe(1 + turns.length);
+        expect(decisions).toBe(turns.length);
+        expect(JSON.stringify(decisionStates)).not.toContain("quietReviews");
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) FROM knowledge_work WHERE reason='review' AND status='completed'",
+            )
+            .pluck()
+            .get(),
+        ).toBe(turns.length);
+      },
+    );
+
+    it.each([false, true])(
+      "repairs an unexpected correction on the same intake tick with receipt retention %s",
+      async (keep) => {
+        let turns = 0;
+        for (let h = 1; h <= 8; h++) {
+          if (await pass()) turns++;
+          if (!keep) forget();
+        }
+        expect(turns).toBe(keep ? 4 : 8);
+        now += hour / 4;
+        source("input", "v2", "The workshop begins Saturday.");
+        expect(service.reference(`wiki:${page}#claim:fact`)).toMatchObject({
+          stale: true,
+          verified: false,
+        });
+        await engine.tick();
+        const batch = batchFor("input");
+        const discovery = (await engine.next(batch.id, batch.runId)).items.find(
+          (item) => item.source,
+        )!;
+        await engine.completeSource(
+          batch.id,
+          batch.runId,
+          discovery.id,
+          discovery.inputFingerprint,
+        );
+        const offer = (await engine.next(batch.id, batch.runId)).items.find(
+          (item) => item.id === page,
+        )!;
+        await engine.saveNode(
+          batch.id,
+          batch.runId,
+          page,
+          offer.inputFingerprint,
+          {
+            id: page,
+            kind: "wiki",
+            title: offer.node!.title,
+            expectedRevision: offer.node!.revision,
+            markdown:
+              '<claim id="fact" refs="source:input">The workshop begins Saturday.</claim>\n' +
+              materials,
+            inputVersions: versions(),
+          },
+          offer.pendingClaimIds,
+        );
+        expect(node().metadata.quietReviews).toBeUndefined();
+        expect(node().markdown).toContain("Saturday");
+        expect(node().markdown).toContain(materials);
+        expect(service.reference(`wiki:${page}#claim:fact`)).toMatchObject({
+          stale: false,
+          verified: true,
+        });
+      },
+    );
+
+    async function quiet() {
+      await pass();
+      await pass();
+      engine = new KnowledgeEngine(engine.deps);
+      now += hour;
+      expect(node().metadata.quietReviews).toEqual({ revision: 3, count: 2 });
+      expect(due()).toEqual([]);
+    }
+
+    it.each(["source removed", "record removed", "other stream"] as const)(
+      "drops spacing when a matching removal is pending (%s)",
+      async (action) => {
+        await quiet();
+        withdrawInput(action);
+        expect(due()).toEqual(action === "other stream" ? [] : [page]);
+      },
+    );
+
+    it.each(["knowledge_save", "knowledge_edit"] as const)(
+      "keeps scheduling details out of %s results",
+      async (name) => {
+        now += hour;
+        await engine.tick();
+        const batch = batchFor(page);
+        const entries = buildKnowledgeTools(service, {
+          batchId: batch.id,
+          runId: batch.runId,
+          engine,
+          parallel: true,
+        });
+        const call = (tool: string, args: unknown = {}) =>
+          entries
+            .find((entry) => entry.name === tool)!
+            .invoke(args, { sessionId: "test", messageId: "test" });
+        await call("knowledge_next_frontier");
+        await call("knowledge_fetch", { id: page, editing: true });
+        await call("knowledge_list", { kind: "wiki" });
+        const response = await call(name, {
+          node:
+            name === "knowledge_edit"
+              ? { id: page, edits: [] }
+              : {
+                  id: page,
+                  kind: "wiki",
+                  title: node().title,
+                  expectedRevision: node().revision,
+                  markdown: node().markdown,
+                },
+          reviewedClaimIds: ["tools", "fact"],
+          placementAssessment: {
+            status: "standalone",
+            reason: "Self-contained workshop reference.",
+          },
+        });
+        expect(response).toMatchObject({
+          kind: "structured",
+          data: { node: { metadata: { importance: 0.9 } } },
+        });
+        expect(node().metadata.quietReviews).toEqual({ revision: 2, count: 1 });
+        expect(response).not.toHaveProperty("data.node.metadata.quietReviews");
+      },
+    );
+
+    it("does not count a partial save that carries a verified neighbor", async () => {
+      await pass();
+      await pass(true);
+      expect(node().metadata.quietReviews).toBeUndefined();
+      const batch = batchFor(page);
+      expect(
+        (await engine.next(batch.id, batch.runId)).items.find((item) => item.id === page)
+          ?.pendingClaimIds,
+      ).toEqual(["fact"]);
+    });
+
+    it("does not learn from a saved page interrupted before settlement", async () => {
+      await pass();
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockRejectedValueOnce(
+        new Error("paused before settlement"),
+      );
+      await expect(pass()).rejects.toThrow("paused before settlement");
+      const batch = batchFor(page);
+      expect(node().metadata.quietReviews).toEqual({ revision: 3, count: 2 });
+      await writeGate["knowledge.abandonBatch"]({ batchId: batch.id, notBefore: now }, now);
+      now += 12 * hour;
+      engine = new KnowledgeEngine(engine.deps);
+      expect(await pass()).toBe(true);
+      expect(node().metadata.quietReviews?.count ?? 0).toBeLessThan(2);
+    });
+
+    it("seeks completion and challenge history by page and revision", async () => {
+      await quiet();
+      const { statements, stop } = recordStatements(db);
+      try {
+        due();
+      } finally {
+        stop();
+      }
+      const [sql, params] = [...statements].find(([query]) => query.includes("quietReviews"))!;
+      const plan = queryPlan(db, sql, params);
+      expect(plan).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /SEARCH f .*knowledge_frontier_result .*node_id=.*result_revision=/,
+          ),
+          expect.stringMatching(
+            /SEARCH knowledge_routing_hints .*knowledge_answer_routes .*node_id=/,
+          ),
+          expect.stringMatching(
+            /SEARCH knowledge_discovery_targets .*knowledge_discovery_target_nodes .*node_id=/,
+          ),
+          expect.stringMatching(/SEARCH dep .*node_id=/),
+        ]),
+      );
+      expect(
+        plan.some((step) =>
+          /^SCAN (f|w|dep|d|knowledge_routing_hints|knowledge_discovery_targets)\b/.test(step),
+        ),
+      ).toBe(false);
+    });
+
+    it("spaces stable checks even when the optional decision provider is absent", async () => {
+      engine.deps.decisions.getDecision = () => null;
+      expect(await pass()).toBe(true);
+      expect(await pass()).toBe(true);
+      expect(await pass()).toBe(false);
+      expect(decisions).toBe(0);
+    });
+
+    it("withdraws spacing for changed evidence before the cascade reaches the wiki", async () => {
+      await quiet();
+      db.exec("UPDATE documents SET title='Revised schedule' WHERE id='input'");
+      recordKnowledgeSourceChange(db, { documentId: "input", contentHash: "v1" }, now);
+      expect(due()).toEqual([page]);
+    });
+
+    it("honors a new unpaired discovery target", async () => {
+      await quiet();
+      source("notice", "update", "The workshop schedule needs a correction.");
+      recordKnowledgeDiscoveryTargets(
+        db,
+        { sourceId: "notice", sourceRevision: "update", nodeIds: [page] },
+        now,
+      );
+      expect(due()).toEqual([page]);
+    });
+
+    it("declines spacing when the discovery history cannot be checked within the bound", async () => {
+      await quiet();
+      for (let i = 0; i < 33; i++) {
+        const sourceId = `notice-${i}`;
+        source(sourceId, "v1");
+        recordKnowledgeDiscoveryTargets(db, { sourceId, sourceRevision: "v1", nodeIds: [page] }, 1);
+        if (i === 31) expect(due()).toEqual([]);
+      }
+      expect(due()).toEqual([page]);
+    });
+
+    it("lets pending or unresolved routing hints break the ordinary timer", async () => {
+      await quiet();
+      source("notice", "update", "The workshop schedule needs a correction.");
+      recordKnowledgeDiscoveryTargets(
+        db,
+        {
+          sourceId: "notice",
+          sourceRevision: "update",
+          nodeIds: [page],
+          routes: [
+            {
+              nodeId: page,
+              kind: "wiki",
+              revision: node().revision,
+              claimId: "fact",
+              reason: "linked_evidence",
+            },
+          ],
+        },
+        now,
+      );
+      // The older target alone is no longer pending. Its exact unresolved
+      // claim pair still prevents slowing down.
+      db.exec("UPDATE knowledge_discovery_targets SET created_at=1");
+      expect(due()).toEqual([page]);
+      db.exec(
+        "UPDATE knowledge_routing_hints SET disposition='defer', basis='insufficient_evidence'",
+      );
+      expect(due()).toEqual([page]);
+    });
+
+    it.each([
+      ["stale claim", "UPDATE knowledge_claims SET verification='stale'"],
+      ["question", "UPDATE knowledge_claims SET modality='question'"],
+      ["dispute", "UPDATE knowledge_claims SET epistemic_status='disputed'"],
+      ["time limit", "UPDATE knowledge_claims SET valid_until=1"],
+      [
+        "elevated uncertainty",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.uncertainty',1)",
+      ],
+      ["old proof", "UPDATE knowledge_claims SET verifier='prior'"],
+      ["new version", "UPDATE knowledge_nodes SET revision=revision+1"],
+      ["changed review", "UPDATE knowledge_frontier SET status='changed' WHERE result_revision=3"],
+      ["incomplete batch", "UPDATE knowledge_work SET status='deferred' WHERE input_revision='2'"],
+      [
+        "explicit review",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.nextReviewAt',1)",
+      ],
+      [
+        "volatility",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.volatility',1)",
+      ],
+    ])("keeps the original deadline for %s", async (_cause, mutation) => {
+      await quiet();
+      db.exec(mutation);
+      expect(due()).toEqual([page]);
+    });
+
+    it("honors checkpoint lead, maximum age and tighter operator cadence", async () => {
+      await quiet();
+      settings.knowledge.routineDelayMs = hour * 1.5;
+      now += hour / 2;
+      expect(due()).toEqual([page]);
+      settings.knowledge.routineDelayMs = 6 * hour;
+      settings.knowledge.maxReviewIntervalMs = hour * 1.5;
+      expect(due()).toEqual([page]);
+      settings.knowledge.maxReviewIntervalMs = 24 * hour;
+      expect(due()).toEqual([]);
+      db.prepare(
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.checkpointAt',?) WHERE id=?",
+      ).run(now + settings.knowledge.checkpointLeadMs, page);
+      expect(due()).toEqual([page]);
+    });
+  });
+
   it("records unchanged verified reviews separately from entailment and consumes their deadline", async () => {
     source();
     const created = now - settings.knowledge.maxReviewIntervalMs - 1;
@@ -6813,9 +7217,16 @@ it("reoffers a live challenge to the same claim after an independent sibling edi
   ).toEqual({ disposition: "revise", basis: "source_cited" });
 });
 
-it.each(["changed witness", "dropped witness", "current witness", "rewrite"] as const)(
+it.each([
+  ["changed witness", "replacement", "The workshop begins Friday.", true],
+  ["dropped witness", "replacement", "The workshop begins Friday.", true],
+  ["current witness", "reply", "The workshop begins Friday.", false],
+  ["spacing change", "original", "The  workshop begins\nFriday.", true],
+  ["punctuation change and new witness", "replacement", "The workshop begins Friday!", true],
+  ["rewrite", "replacement", "The class has moved to Monday.", false],
+] as const)(
   "explicit review checks whether a live challenge still affects the statement after a %s",
-  async (change) => {
+  async (change, target, updated, challenged) => {
     source("original");
     source("replacement", "v3", "There is an earlier plan for Friday.");
     source("reply", "r2", "Check with the workshop before Friday.");
@@ -6840,9 +7251,6 @@ it.each(["changed witness", "dropped witness", "current witness", "rewrite"] as 
       now,
     );
     now++;
-    const updated =
-      change === "rewrite" ? "The class has moved to Monday." : "The workshop begins Friday.";
-    const target = change === "current witness" ? "reply" : "replacement";
     const markdown = '<claim id="fact" refs="source:' + target + '">' + updated + "</claim>";
     await service.save({
       id: "project",
@@ -6850,13 +7258,14 @@ it.each(["changed witness", "dropped witness", "current witness", "rewrite"] as 
       title: "Workshop",
       expectedRevision: 1,
       markdown,
-      inputVersions: { ["source:" + target]: target === "reply" ? "r2" : "v3" },
+      inputVersions: {
+        ["source:" + target]: { original: "v1", replacement: "v3", reply: "r2" }[target],
+      },
     });
     db.exec("DELETE FROM knowledge_changes");
     db.prepare(
       "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='project'",
     ).run(CONTEXTUAL_VERIFIER);
-    const challenged = change === "changed witness" || change === "dropped witness";
     expect(readQualifiedKnowledgeSupport(db, "project").verifiedSupport).toHaveLength(
       challenged ? 0 : 1,
     );

@@ -488,12 +488,20 @@ export function recallTool(
         const snapshot = port.originalSnapshot?.(exposed);
         if (snapshot === null || (hitIds.length && snapshot === undefined)) return disabled;
         const commits: Array<() => void> = [];
+        // A reserved retry or unopened lead is not a delivered document.
+        // Enforce that distinction here even if a host only supplies a budget.
+        const opened = new Set<string>();
         const result = await fetchMany.invoke(
           { documents: ids.map((documentId) => ({ documentId, maxContentChars: 2048 })) },
           {
             ...ctx,
             recallSnippets: snippets,
             deliverRecallRead: (commit) => commits.push(commit),
+            deliverDocumentRead: (id, commit, index) => {
+              if (!opened.has(id)) return;
+              if (ctx.deliverDocumentRead) ctx.deliverDocumentRead(id, commit, index);
+              else commit();
+            },
             onChildStart: undefined,
             onChildResult: undefined,
           },
@@ -529,14 +537,18 @@ export function recallTool(
         // Reserve only ids that survive the transport budget. A text cut
         // can expose a prefix, so keep all its guards and grant no reads.
         const budget = ctx.structuredReadDelivery?.maxCharacters;
-        const delivered =
+        const fitted =
           budget === undefined
-            ? batch
+            ? undefined
             : fitToolResultForModel(batch, budget, {
                 timeZone: ctx.timeZone,
                 toolName: "knowledge_recall",
-              }).result;
+              });
+        const delivered = fitted?.result ?? batch;
         if (delivered.kind !== "document.batch") return disabled;
+        if (!fitted?.shrink?.cut)
+          for (const item of delivered.items)
+            if (item.kind === "document") opened.add(item.ref.documentId);
         const required = delivered.items.flatMap((item) =>
           item.kind === "document"
             ? [item.ref.documentId]

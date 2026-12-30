@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { weekday } from "./calendar-cues.js";
-import { isRoutingReference, routingTerms } from "./routing-terms.js";
+import { routingReferences, routingTerms } from "./routing-terms.js";
 
 // These are literal comparisons for selecting a review. Do not infer a
 // calendar date, time zone, exchange rate or unit conversion from them.
@@ -18,7 +18,16 @@ const condition =
 const normalize = (text: string) =>
   text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 
-function values(text: string) {
+// A prefix can drop a digit or an exception. Compare from the first
+// condition marker through the end, ignoring only sentence punctuation.
+function qualification(text: string, start: number) {
+  return text
+    .slice(start)
+    .replace(/[.!]+$/u, "")
+    .trimEnd();
+}
+
+function values(text: string, keepUnits = false) {
   const fields = new Map<string, string>();
   function add(key: string, value: string) {
     // Competing values cannot designate a unique replacement.
@@ -36,10 +45,30 @@ function values(text: string) {
       (_, hour: string, minute: string) => add("time", Number(hour) + ":" + minute),
     )
     .replace(
-      /(?<![\p{L}\d.,])([€£$]|eur|gbp|usd) ?(\d{1,9}(?:[.,]\d{1,2})?)(?![\p{L}\d]|[.,]\d)|(?<![\p{L}\d.,])(\d{1,9}(?:[.,]\d{1,2})?) ?([€£$%]|eur|gbp|usd)(?![\p{L}\d])/gu,
-      (_, prefix: string, a: string, b: string, suffix: string) => {
+      /(?<![\p{L}\d.,+−–—-])([+−-]?) ?(?:([€£$]|eur|gbp|usd) ?([+−-]?\d{1,9}(?:[.,]\d{1,2})?)(?![\p{L}\d]|[.,]\d)|(\d{1,9}(?:[.,]\d{1,2})?) ?([€£$%]|eur|gbp|usd)(?![\p{L}\d]))/gu,
+      (
+        match: string,
+        sign: string,
+        prefix: string,
+        a: string,
+        b: string,
+        suffix: string,
+        start: number,
+        input: string,
+      ) => {
         const currency = prefix ?? suffix;
-        return add(symbols.get(currency) ?? currency, String(Number((a ?? b).replace(",", "."))));
+        const key = symbols.get(currency) ?? currency;
+        // Neither endpoint of a range names a single new price.
+        const before = input.slice(Math.max(0, start - 16), start);
+        const after = input.slice(start + match.length, start + match.length + 8);
+        if (
+          (sign && /(?<![\p{L}\d])\d+ $/u.test(before)) ||
+          /\d ?[−–—-] $/u.test(before) ||
+          /^ ?[−–—-] ?(?:\d|[€£$]|eur|gbp|usd)/u.test(after)
+        )
+          return add(key, "");
+        const amount = Number((sign + (a ?? b)).replace("−", "-").replace(",", "."));
+        return add(key, Number.isFinite(amount) ? String(amount) : "");
       },
     )
     .replace(/[\p{L}\p{N}-]+/gu, (word) => {
@@ -48,15 +77,46 @@ function values(text: string) {
     })
     .replace(
       /(?<![\p{L}\d.,:/-])(\d{1,6}) ?(\p{L}{2,24})(?![\p{L}\d])/gu,
-      (_, count: string, unit: string) => add("quantity:" + unit, String(Number(count))),
+      (_, count: string, unit: string) =>
+        add("quantity:" + unit, String(Number(count))) + (keepUnits ? unit : ""),
     );
   return { fields, rest };
+}
+
+function conditionSubject(head: string) {
+  // Ignore how the ticket is written. Keep short words like “not” which
+  // are deliberately absent from the index terms used for topic matching.
+  for (const ref of routingReferences(head).values()) head = head.replace(ref, " ");
+  const { fields, rest } = values(head, true);
+  const words = rest.match(/[\p{L}\p{N}]+/gu)?.join(" ");
+  const topics = routingTerms(rest).filter(
+    (term, index) => index > 0 || !["available", "included", "applies"].includes(term),
+  );
+  return { fields, words, topics };
+}
+
+type Comparison = (claim: string) => "different" | "same" | undefined;
+
+function compareFields(
+  proposed: ReadonlyMap<string, string>,
+  current: ReadonlyMap<string, string>,
+  previous?: ReadonlyMap<string, string>,
+): ReturnType<Comparison> {
+  if (previous && [...previous].some(([key, value]) => !value || current.get(key) !== value))
+    return;
+  let matched = 0;
+  for (const [key, value] of proposed) {
+    const prior = current.get(key);
+    if (!prior || (previous && !previous.has(key))) continue;
+    if (prior !== value) return "different";
+    matched++;
+  }
+  return matched === proposed.size ? "same" : undefined;
 }
 
 /** Compile a short proposed change once per arrival. The caller separately
  * requires an exact identity or a direct reply. An unmarked new value
  * must stand on its own, never inside unrelated prose. */
-type Comparison = (claim: string) => "different" | "same" | undefined;
 export function compareRoutedValues(body: string): Comparison | undefined {
   const text = normalize(body);
   if (
@@ -69,16 +129,27 @@ export function compareRoutedValues(body: string): Comparison | undefined {
   if (scope) {
     const head = text.slice(0, scope.index);
     const tail = text.slice(scope.index + scope[0].length);
-    const qualification = text.slice(scope.index).replace(/[.!]+$/u, "");
-    const topics = routingTerms(head).filter(
-      (t) => !isRoutingReference(t) && !["available", "included", "applies"].includes(t),
-    );
-    if (!tail.trim() || !topics.length) return;
+    const proposed = qualification(text, scope.index);
+    // The unit can itself name the subject, as in “6 crates only if staffed”.
+    const subject = conditionSubject(head);
+    // The last word may be the very predicate being reversed (open/closed).
+    // Keep at least one identifying word and the rest of a compound subject.
+    const topic = subject.topics.slice(0, Math.max(1, subject.topics.length - 1));
+    if (!/[\p{L}\p{N}]/u.test(tail) || !topic.length || [...subject.fields.values()].includes(""))
+      return;
     return (claim: string) => {
       const existing = normalize(claim);
-      const words = new Set(routingTerms(existing.split(condition, 1)[0]!));
-      if (!topics.some((t) => words.has(t))) return;
-      return existing.includes(qualification) ? "same" : "different";
+      const prior = condition.exec(existing);
+      const current = conditionSubject(existing.slice(0, prior?.index));
+      // Sharing a predicate such as “costs” cannot identify the subject.
+      if (!topic.every((word, i) => current.topics[i] === word)) return;
+      if (!prior || qualification(existing, prior.index) !== proposed) return "different";
+      // Compare prices separately from the threshold, and keep the entire
+      // predicate. “Not included” can have the very same price and condition.
+      const comparison = compareFields(subject.fields, current.fields);
+      if (comparison !== "same") return comparison;
+      if (current.fields.size !== subject.fields.size) return;
+      return current.words === subject.words ? "same" : "different";
     };
   }
   const [next, old, extra] = text.split(contrast);
@@ -92,19 +163,8 @@ export function compareRoutedValues(body: string): Comparison | undefined {
     proposed.rest.replace(/(?<!\p{L})(?:at|on|à|a las|um|alle)(?!\p{L})|[\s.,!:;–—-]/gu, "")
   )
     return;
-  return (claim: string) => {
-    const current = values(normalize(claim)).fields;
-    if (previous && [...previous].some(([key, value]) => !value || current.get(key) !== value))
-      return;
-    let matched = 0;
-    for (const [key, value] of proposed.fields) {
-      const prior = current.get(key);
-      if (!prior || (previous && !previous.has(key))) continue;
-      if (prior !== value) return "different";
-      matched++;
-    }
-    return matched === proposed.fields.size ? "same" : undefined;
-  };
+  return (claim: string) =>
+    compareFields(proposed.fields, values(normalize(claim)).fields, previous);
 }
 
 /** Compare literal values on two independently sampled accounts of the

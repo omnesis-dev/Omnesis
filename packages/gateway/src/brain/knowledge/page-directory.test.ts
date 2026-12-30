@@ -5,7 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prepareTurnContext } from "../../agent/turn-context.js";
+import { directReadPort } from "../../scheduler/read-port.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { KNOWLEDGE_CONTEXT_READS, readPageNote } from "./context-reads.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { captureOwnerOrientation } from "./owner-orientation.js";
@@ -173,6 +176,32 @@ describe("pages a message names", () => {
     ]);
   });
 
+  it("gives each named subject a slot before repeating a shared heading", () => {
+    page("stone", "Onyx", 1);
+    page("gem", "Topaz", 2);
+    page("overview", "Mirage workshop", 3);
+    page("lights", "Mirage workshop: lighting", 4);
+    page("keys", "Mirage workshop – keys", 5);
+    page("seats", "Mirage workshop - seating", 6);
+    for (let i = 0; i < 32; i++) page("recent" + i, "Instrument " + i, 7 + i);
+    const refs = (query: string) => pagesNamedIn(db, query).map((page) => page.ref);
+    const question = "Compare the Mirage workshop with Onyx and Topaz.";
+    expect(refs(question)).toEqual(["wiki:overview", "wiki:gem", "wiki:stone"]);
+    expect(refs("Mirage workshop lighting, Onyx and Topaz")).toEqual([
+      "wiki:lights",
+      "wiki:gem",
+      "wiki:stone",
+    ]);
+    expect(refs("Mirage workshop lighting, Onyx, Topaz and the Mirage workshop")).toEqual([
+      "wiki:lights",
+      "wiki:overview",
+      "wiki:gem",
+    ]);
+    db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id IN ('overview','seats')");
+    expect(refs(question)).toEqual(["wiki:keys", "wiki:gem", "wiki:stone"]);
+    expect(refs("Mirage workshop")).toEqual(["wiki:keys", "wiki:lights"]);
+  });
+
   it("writes a note naming the pages to open, or nothing", () => {
     page("product", "Omnesis", 100);
     const note = namedPagesNote(db, "what is Omnesis?");
@@ -305,6 +334,32 @@ it("never replaces an explicitly named page to fit an optional lead", () => {
   const note = namedPagesNote(db, "First bridge, second bridge, third bridge and PZ964", true);
   expect(note.match(/wiki:/g)).toHaveLength(3);
   expect(note).not.toContain("wiki:four");
+});
+
+it("keeps a reference from an unmatched subtitle available to find a second subject", async () => {
+  page("order", "Spare parts PZ-964", 1);
+  page("request", "Glass workshop: reservation PZ-964", 4);
+  const query = "Compare the glass workshop with PZ964.";
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(namedPagesNote(db, query, true)).toContain("wiki:order");
+  page("tools", "Glass workshop: tools", 3);
+  page("roster", "Glass workshop: roster", 2);
+  const reads = directReadPort(KNOWLEDGE_CONTEXT_READS, db);
+  const turn = (brain: boolean) =>
+    prepareTurnContext(
+      { namedPagesNote: (q, suggest, signal) => readPageNote(reads, q, suggest, signal) },
+      { kind: "operator" },
+      query,
+      (feature) => feature === "brain" && brain,
+    )!(new AbortController().signal);
+  expect((await turn(false)).modelNote).not.toContain("wiki:order");
+  const { modelNote: note } = await turn(true);
+  expect(note).toContain("wiki:request");
+  expect(note).toContain("wiki:order");
+  expect(note?.match(/wiki:/g)).toHaveLength(3);
+  expect(namedPagesNote(db, "Glass workshop reservation PZ-964", true)).not.toContain("wiki:order");
+  db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='order'");
+  expect((await turn(true)).modelNote).not.toContain("wiki:order");
 });
 
 it("keeps owner routes short, once per subject and readable after withdrawal", () => {

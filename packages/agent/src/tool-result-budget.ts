@@ -12,7 +12,8 @@
  * A batch (`search_many`, `fetch_many`, `annotate_many`) loses whole trailing
  * items: each one left out becomes a `result_too_large` error in its slot, so
  * the batch stays index-aligned with the call and schema-valid, and the model
- * can repeat just those entries. Anything else, or a batch whose first item
+ * can repeat just those entries. Recall also gives an omitted record's ID
+ * when it fits. Anything else, or an ordinary batch whose first item
  * alone is over the budget, has its text cut, ending in a note that says how
  * much was cut and how to narrow the call.
  */
@@ -87,11 +88,16 @@ export function fitToolResultForModel(
   // Recall chooses its own documents. The caller has no list of omitted
   // document ids from which it could repeat a positional fetch_many.
   const recall = options.toolName === "knowledge_recall" && result.kind === "document.batch";
-  if (isBatch(result) && result.items.length > 1) {
-    for (let kept = result.items.length - 1; kept >= 1; kept--) {
+  if (isBatch(result)) {
+    for (let kept = result.items.length - 1; kept >= (recall ? 0 : 1); kept--) {
       const shrunk = withTrailingItemsOmitted(result, kept, recall);
-      const shrunkText = serializeToolResultForModel(shrunk, options);
+      let shrunkText = serializeToolResultForModel(shrunk, options);
       if (shrunkText.length <= budgetCharacters) {
+        if (recall && shrunk.kind === "document.batch") {
+          if (addRetries(result, shrunk, kept, budgetCharacters - shrunkText.length, options))
+            shrunkText = serializeToolResultForModel(shrunk, options);
+          else if (!kept) break;
+        }
         return {
           text: shrunkText,
           result: shrunk,
@@ -109,7 +115,9 @@ export function fitToolResultForModel(
   const advice = recall
     ? "Retry knowledge_recall with survey=true, then use fetch_many with maxContentChars and contentOffset to read the relevant documents in parts."
     : cutAdvice(result);
-  const cutText = cutWithNote(text, budgetCharacters, advice);
+  const cut = cutWithNote(text, budgetCharacters, advice);
+  const cutText =
+    recall && cut.length > budgetCharacters ? advice.slice(0, Math.max(0, budgetCharacters)) : cut;
   return {
     text: cutText,
     result,
@@ -137,12 +145,56 @@ function withTrailingItemsOmitted(result: BatchResult, kept: number, recall: boo
     kind: "error" as const,
     code: "result_too_large",
     message: recall
-      ? `Only the first ${kept} of ${total} documents fit. Retry knowledge_recall with a smaller limit and the returned document ids in alreadyRead.`
+      ? kept
+        ? "Retry knowledge_recall using alreadyRead for delivered IDs."
+        : "Retry knowledge_recall with survey=true."
       : `Not returned: the ${tool} result was too large to deliver whole, so only the first ` +
         `${kept} of ${total} ${entries} came back. Call ${tool} again with only the ${entries} ` +
         `from position ${kept + 1} on, fewer per call, or with smaller limits.`,
   }));
   return { ...result, items: [...result.items.slice(0, kept), ...omitted] } as ToolResult;
+}
+
+type Documents = Extract<BatchResult, { kind: "document.batch" }>;
+
+/** Spend only the space left after fitting the most whole originals.
+ * Cheap pointers go first so one unusually long identifier cannot
+ * crowd out the rest. IDs stay in typed fields for later citation checks. */
+function addRetries(
+  source: Documents,
+  fitted: Documents,
+  kept: number,
+  remaining: number,
+  options: ToolResultSerializationOptions,
+) {
+  const proposals = source.items.slice(kept).flatMap((entry, index) => {
+    const retryDocumentId =
+      entry.kind === "document" ? entry.ref.documentId : entry.retryDocumentId;
+    const position = kept + index;
+    const space = JSON.stringify(fitted.items[position]).length;
+    if (!retryDocumentId || retryDocumentId.length > remaining + space) return [];
+    const item = {
+      kind: "error" as const,
+      code: "result_too_large",
+      message:
+        kept && entry.kind === "document"
+          ? "Use fetch_many with this ID."
+          : "Use fetch_many with retryDocumentId as documentId and small maxContentChars.",
+      retryDocumentId,
+    };
+    // Never offer a key the host would rewrite as a local date or time.
+    const raw = JSON.stringify(item);
+    if (serializeToolResultForModel(item, options) !== raw) return [];
+    return [{ item, position, cost: raw.length - space }];
+  });
+  let changed = false;
+  for (const { item, position, cost } of proposals.sort((a, b) => a.cost - b.cost)) {
+    if (cost > remaining) break;
+    fitted.items[position] = item;
+    remaining -= cost;
+    changed = true;
+  }
+  return changed;
 }
 
 function cutAdvice(result: ToolResult): string {

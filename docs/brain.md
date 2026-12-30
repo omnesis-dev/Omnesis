@@ -63,7 +63,9 @@ An unavailable hint stays
 out of the turn. If an erasure races the lookup, optional context is discarded
 before model dispatch, even after an immediate restore. Disabling Tasks also
 drops the affected page hint. Existing conversation history is outside this
-per-turn check. A direct name match keeps priority. With the Brain
+per-turn check. Direct name matches keep priority. Distinct exact titles
+come before additional pages sharing the same opening words. Only the words
+used for those matches leave the pool of clues for other pages. With the Brain
 enabled, remaining distinctive claim terms can also surface up to two possible
 pages, including pages beyond the newest 500. This allows a comparison to find
 a second subject even when only one is named exactly.
@@ -84,8 +86,9 @@ be incomplete until the Brain processes the local queue.
 
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
-limit. For a broad question the prompt starts from the life overview. For
-precise facts it can use originals already opened this turn, batch known
+limit. The tool uses the same clock as the owner’s prompt, including on a new
+turn after local midnight. For a broad question the prompt starts from the
+life overview. For precise facts it can use originals opened this turn, batch known
 document IDs or use this tool when it lacks those IDs. Filtered searches
 can fill gaps. The tool searches the originals through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
@@ -160,6 +163,8 @@ to eight other records beside the direct reads. These unopened hits share
 4,000 serialized characters including any local time labels. They come
 from the same searches. They are dropped first when a host has to shorten
 a result. A failed automatic read can also return a `retryDocumentId`.
+When shrinking a large result the host first fits the same number of bodies,
+then preserves as many short retry IDs as the remaining space permits.
 Neither exposure authorizes a citation. A reply that reuses an earlier
 turn's recall result, preview or retry ID must open the original again.
 The check follows retained conversation history across restarts. A failed
@@ -797,7 +802,9 @@ identities give no tie-break. The match remains advisory and the router
 does not save another copy of the contact information. For a direct reply
 or an exact reference, the router also compares short, explicit replacement
 values such as a weekday, time or price in the same currency. It performs no
-time-zone, currency or unit conversion. A reply can change a value to one
+time-zone, currency or unit conversion. Keep signs on amounts. A range is
+not a single replacement price. Qualifiers such as a pricing unit can
+prevent a comparison. A reply can change a value to one
 already quoted by an independent record. If it changes just one field on
 the addressed original, that field can still receive a review. An echo
 of another field on the same original or an ambiguous bare ticket does
@@ -929,7 +936,10 @@ offer the same pair again if its source version is still current and readable.
 The agent needs a fresh read in that run to explain a decision to keep the
 claim. A partial edit or a review that skips the pair leaves it deferred.
 Replacing a citation can change the claim revision without changing the
-statement. A later explicit review can still consider the challenge when
+statement. Changing whitespace or a single closing period or exclamation
+mark cannot clear a challenge by itself. Word boundaries, internal punctuation,
+case and signs still matter. Restoring the challenged statement also brings
+back its check. A later explicit review can still consider the challenge when
 the original witness is gone. The agent checks the source again before
 explaining why the statement stands.
 
@@ -1966,6 +1976,18 @@ prove semantic duplication, and `force` never bypasses them.
 
 ## Proactive review
 
+An important wiki can earn a longer default interval. Two completed reviews
+must leave its text, title, metadata choices and verified observations intact.
+A saved page alone is insufficient. The matching review must have finished with
+an unchanged result. Each additional success doubles the usual short interval
+up to eight times, capped by the routine interval. With defaults a quiet page
+can move from one hour to two, four and finally six. A change that produces
+no signal could therefore wait five extra hours. This applies only to direct
+observations without validity dates, on pages with at most 32 references.
+A pending cue, unresolved question, new discovery target, changed original,
+uncertain or volatile page can prevent spacing. Explicit review times,
+checkpoints and maximum intervals keep their independent deadlines.
+
 Changed evidence is the main repair trigger. Bounded proactive passes also
 check deadlines, review checkpoints, volatility, importance, uncertainty and
 time since verification. Loop signals use the current canonical deadline and
@@ -2951,17 +2973,31 @@ citation, parallel success or later recovery suppresses this signal. Guessed
 document IDs alone never count. For protected citations, the host keeps
 a flag for each batch position that targeted an earlier hit. This keeps
 rejected quotations and guessed IDs out of the stored tool arguments.
-Only the latest retrieval outcome (`empty`,
-`mixed`, `found` or `proof_gap`) and its original completion time accompany the
-evidence projection. While Brain is enabled, the gateway binds that outcome
-to the exact saved transcript at the end of a successful owner turn. Opening
+The evidence projection can record retrieval outcomes (`empty`, `mixed`,
+`found` or `proof_gap`) for the last four consecutive completed owner turns.
+Each refers to an existing utterance and its original completion time. A turn
+without tools occupies a slot without creating an outcome. With Brain enabled,
+the gateway binds those boundaries to the exact saved transcript. Extending
+the window requires the old transcript to match the new prefix exactly. Opening
 the thread on another device or saving a queue cannot change who asked or
 when. Integrations, restored or edited histories and older transcripts without
 this receipt contribute no hint. Large histories above 1,024 messages or
 2,097,152 serialized characters also skip this optional check. Topic matching
 uses the owner's words locally. Search text, tool arguments and assistant prose
 are absent from the lead list. An empty search creates no interest vote and
-says nothing about whether the agent answered the question.
+says nothing about whether the agent answered the question. The same two-day
+cooldown applies to a single arrival as to a pair after a complete successful
+read. A new miss or a new arrival can bring the topic back immediately.
+
+A short status under an empty or generic title can use one remaining lead.
+This needs a distinctive reference in the unanswered request and one clear
+change for it in the sampled openings. A matching arrival with a useful
+title takes priority. The fallback skips repeated references, ambiguous
+wording and partial bodies. It requires a complete message of at most
+1,024 characters. It shares the 16 opening reads with ordinary comparisons
+and skips bodies above 8,192 bytes. If the sample exceeds the remaining
+read budget it offers nothing. The proposed ID still needs a fresh read.
+This checks uniqueness within the sample only.
 
 When the remaining daily allowance falls below a typical recent pass or only
 one run remains after earlier spend, the scheduler can leave room for repairs.

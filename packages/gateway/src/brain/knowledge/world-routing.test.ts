@@ -863,8 +863,44 @@ it.each([
   ["6 crates", "8 crates."],
   ["6 kg", "8 kg anziché 6 kg."],
   ["12%", "10% instead."],
+  ["€50", "-€50."],
+  ["-€50", "€50."],
+  ["€50", "−50,00 EUR."],
+  ["10%", "-10%."],
+  ["10%", "− 10%."],
+  ["€50", "€−50."],
+  ["€50", "- €50."],
+  ["− 10%", "10%."],
+  ["−10%", "+10%."],
+  ["€50", "-€50 rather than €50."],
+  ["Delivery available only if staffed", "Delivery unavailable only if staffed."],
+  ["Delivery unavailable only if staffed", "Delivery available only if staffed."],
+  ["Delivery included only if staffed", "Delivery not included only if staffed."],
+  ["Delivery not included only if staffed", "Delivery included only if staffed."],
+  ["Delivery is €8 only if staffed", "Delivery is not €8 only if staffed."],
+  ["Delivery is not €8 only if staffed", "Delivery is €8 only if staffed."],
+  ["Delivery €8 available only if staffed", "Delivery €8 unavailable only if staffed."],
+  ["Delivery costs €8 only if staffed", "Delivery costs −€8 only if staffed."],
+  ["Counter closed only if staffed", "Counter open only if staffed."],
   ["Delivery included", "Delivery only if the gate is staffed."],
   ["Delivery only if staffed", "Delivery unless it rains."],
+  ["Delivery only if the order totals €500", "Delivery only if the order totals €50."],
+  ["Delivery only if the order totals €50.75", "Delivery only if the order totals €50."],
+  ["Delivery only if staffed except for weekends", "Delivery only if staffed."],
+  [
+    "Delivery costs €8 only if the order totals €500",
+    "Delivery costs €5 only if the order totals €500.",
+  ],
+  ["Delivery includes 6 crates only if staffed", "Delivery includes 8 crates only if staffed."],
+  ["6 crates only if staffed", "8 crates only if staffed."],
+  ["6 crates only if staffed and open", "6 crates only if staffed."],
+  ["Delivery at 12:00 only if staffed", "Delivery at 13:00 only if staffed."],
+  ["Entry only for membership holders", "Entry only for members."],
+  ["Entry only for staff except for guests", "Entry except for guests."],
+  [
+    "Livraison uniquement si le quai est libre et ouvert",
+    "Livraison uniquement si le quai est libre.",
+  ],
   ["Livraison incluse", "Livraison uniquement si le quai est libre."],
   ["Entry for visitors", "Entry only for members."],
 ])(
@@ -880,6 +916,29 @@ it.each([
 
 it.each([
   ["€50", "€50.00"],
+  ["-€50", "−50,00 EUR."],
+  ["-10%", "−10%."],
+  ["€50", "+€50."],
+  ["€50", "€47 rather than -€50."],
+  ["€50", "€40-€60."],
+  ["€50", "€40–60."],
+  ["€40–60", "€50."],
+  ["10%", "8–12%."],
+  ["10-20%", "30%."],
+  ["10 -20%", "30%."],
+  ["10 - 20%", "30%."],
+  ["€50", "--€47."],
+  ["−€50", "€-50."],
+  ["−€50", "- €50."],
+  ["Delivery costs €7–9 only if staffed", "Delivery costs €8 only if staffed."],
+  ["Local parking costs €8 only if staffed", "Local delivery costs €5 only if staffed."],
+  ["Local parking included only if staffed", "Local delivery included only if staffed."],
+  ["Available parking only if staffed", "Available delivery only if staffed."],
+  ["Delivery €8 available only if staffed", "Parking €8 unavailable only if staffed."],
+  ["Parking unavailable only if staffed", "Delivery unavailable only if staffed."],
+  ["Delivery not included only if staffed", "Delivery not included only if staffed."],
+  ["Delivery costs −€8 only if staffed", "Delivery costs -€8 only if staffed."],
+  ["Delivery costs €8 only if staffed", "Delivery costs €7–9 only if staffed."],
   ["2026-08-12", "2026-02-31"],
   ["2026-08-12", "2026-02-29"],
   ["2026-08-12", "2026-18-18"],
@@ -907,10 +966,48 @@ it.each([
   ["6 crates", "8"],
   ["Entry for visitors", "Parking only for staff."],
   ["Entry only for members", "Entry only for members."],
+  ["Entry only for members", "Entry ONLY   FOR members !"],
+  ["Entry for members", "Entry only for."],
+  ["Entry only for members", "Entry only for visitors?"],
+  ["Entry only for members", "Entry only for visitors or members."],
+  ["Delivery only if the order totals €500", "Delivery only if the order totals €500!"],
+  ["Delivery only if staffed", "Parking only if staffed except for weekends."],
+  ["Delivery costs €50 only if staffed", "Delivery costs €50.00 only if staffed."],
+  ["Delivery costs €50 only if staffed", "Delivery costs £60 only if staffed."],
+  ["Delivery costs €50 only if staffed", "Delivery costs €60 and €80 only if staffed."],
+  ["Delivery includes 6 crates only if staffed", "Delivery includes 8 tickets only if staffed."],
+  ["6 crates only if staffed and open", "6 tickets only if staffed."],
+  ["Parking costs €8 only if staffed", "Delivery costs €5 only if staffed."],
+  ["Parking costs €8 only if staffed except for weekends", "Delivery costs €5 only if staffed."],
+  ["Delivery only if staffed except for weekends", "PM729: Delivery only if staffed."],
+  ["Delivery costs €60 and €80 only if staffed", "Delivery costs €50 only if staffed."],
 ])("does not infer a change from %s on receiving %s", (current, body) => {
   assertClaim("item", "Paper mill", "PM728: " + current + ".");
   index();
   expect(receive("PM728", body)).toEqual([]);
+});
+
+it("suppresses open questions only for a genuine repeat under the same condition", () => {
+  saveKnowledgeNode(
+    db,
+    {
+      id: "item",
+      title: "Paper mill",
+      kind: "wiki",
+      expectedRevision: 0,
+      inputVersions: { "source:first": "old" },
+      markdown: [
+        '<claim id="terms" refs="source:first">PM-728: Delivery included only if staffed.</claim>',
+        '<claim id="ask" refs="source:first">PM-728 packaging pending.</claim>',
+      ].join("\n"),
+    },
+    1,
+  );
+  index();
+  expect(receive("PM728", "Delivery included only if staffed!")).toEqual([]);
+  expect(receive("PM728", "Delivery not included only if staffed.")).toMatchObject([
+    { nodeId: "item", claimId: "terms" },
+  ]);
 });
 
 it("does not mistake authored arrivals for independent changes, preserving ordinary conversations", () => {
