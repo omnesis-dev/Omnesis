@@ -123,6 +123,12 @@ public interface INodeViewFactory
     INodeView<TimelineProps> Timeline();
     /// <summary>One event. Its actions follow the title directly.</summary>
     INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events);
+    /// <summary>Items from the owner's sources in the order they happened. Each stands beside the icon of its source, on one line that runs through all of them: beside an item the line has the colour of that item's icon, and blends into the colour of the next one before reaching it. Children are trailItem nodes.</summary>
+    INodeView<TrailProps> Trail();
+    /// <summary>One item of a trail. Its actions follow the title directly.</summary>
+    INodeView<TrailItemProps> TrailItem(TrailItemEvents events);
+    /// <summary>The assistant's own words about an item, marked with its star.</summary>
+    INodeView<RemarkProps> Remark(RemarkEvents events);
     /// <summary>Words taken from an item, with who wrote them.</summary>
     INodeView<QuotationProps> Quotation(QuotationEvents events);
     /// <summary>The difference between two texts.</summary>
@@ -243,6 +249,12 @@ public static class NodeBindings
             events, factory.Timeline(), ProtocolJson.Default.TimelineProps, null),
         "timelineItem" => new NodeBinding<TimelineItemProps>(
             events, factory.TimelineItem(new TimelineItemEvents(events)), ProtocolJson.Default.TimelineItemProps, new NodeEdit("expanded", "toggle")),
+        "trail" => new NodeBinding<TrailProps>(
+            events, factory.Trail(), ProtocolJson.Default.TrailProps, null),
+        "trailItem" => new NodeBinding<TrailItemProps>(
+            events, factory.TrailItem(new TrailItemEvents(events)), ProtocolJson.Default.TrailItemProps, null),
+        "remark" => new NodeBinding<RemarkProps>(
+            events, factory.Remark(new RemarkEvents(events)), ProtocolJson.Default.RemarkProps, null),
         "quotation" => new NodeBinding<QuotationProps>(
             events, factory.Quotation(new QuotationEvents(events)), ProtocolJson.Default.QuotationProps, null),
         "diff" => new NodeBinding<DiffProps>(
@@ -455,7 +467,7 @@ public sealed record SplitProps
 {
     /// <summary>Share of the width the first pane takes.</summary>
     public double? Ratio { get; init; }
-    /// <summary>Present when the second pane leaves a narrow window and opens over the first under this title. The window then shows a button with it, and one to close the pane.</summary>
+    /// <summary>Present when the second pane leaves a narrow window and opens over the first under this title, which shows only there. The window then shows a button with it, and one to close the pane.</summary>
     public string? SecondaryTitle { get; init; }
     /// <summary>Whether it is open there. No effect in a wide window.</summary>
     public bool? SecondaryOpen { get; init; }
@@ -919,6 +931,10 @@ public sealed record ProgressProps
 public sealed record StepsProps
 {
     public required IReadOnlyList<Step> Items { get; init; }
+    /// <summary>Shown above them on the same surface.</summary>
+    public string? Title { get; init; }
+    /// <summary>What the assistant means to do: small on a quiet surface, and struck out once done.</summary>
+    public bool? Plan { get; init; }
 }
 
 /// <summary>The outline of content that is loading.</summary>
@@ -1028,6 +1044,46 @@ public sealed class TimelineItemEvents(NodeEvents events)
         events.Raise("toggle", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
 }
 
+/// <summary>Items from the owner's sources in the order they happened. Each stands beside the icon of its source, on one line that runs through all of them: beside an item the line has the colour of that item's icon, and blends into the colour of the next one before reaching it. Children are trailItem nodes.</summary>
+public sealed record TrailProps
+{
+    public required string Label { get; init; }
+}
+
+/// <summary>One item of a trail. Its actions follow the title directly.</summary>
+public sealed record TrailItemProps
+{
+    public required string Title { get; init; }
+    /// <summary>What sort of item it is, before the title.</summary>
+    public SymbolName? Kind { get; init; }
+    public string? Subtitle { get; init; }
+    /// <summary>The day, shown on the line when it differs from the item before.</summary>
+    public string? Group { get; init; }
+    /// <summary>The source. Its color is the colour of the line.</summary>
+    public required Icon Icon { get; init; }
+}
+
+public sealed class TrailItemEvents(NodeEvents events)
+{
+    public bool HasActivate => events.Has("activate");
+    public void Activate() => events.Raise("activate", null);
+}
+
+/// <summary>The assistant's own words about an item, marked with its star.</summary>
+public sealed record RemarkProps
+{
+    public required string Text { get; init; }
+    /// <summary>Replaces text.</summary>
+    public IReadOnlyList<Span>? Spans { get; init; }
+}
+
+public sealed class RemarkEvents(NodeEvents events)
+{
+    public bool HasLink => events.Has("link");
+    public void Link(string value) =>
+        events.Raise("link", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
+}
+
 /// <summary>Words taken from an item, with who wrote them.</summary>
 public sealed record QuotationProps
 {
@@ -1035,13 +1091,13 @@ public sealed record QuotationProps
     /// <summary>Replaces text.</summary>
     public IReadOnlyList<Span>? Spans { get; init; }
     public string? Author { get; init; }
-    /// <summary>Tells the authors of one timeline apart, as #RRGGBB.</summary>
+    /// <summary>Tells the authors of one trail apart, as #RRGGBB.</summary>
     public string? AuthorColor { get; init; }
     /// <summary>The owner wrote it.</summary>
     public bool? Own { get; init; }
     /// <summary>Said in a conversation: drawn as a chat bubble.</summary>
     public bool? Spoken { get; init; }
-    /// <summary>Why it was quoted.</summary>
+    /// <summary>Why the assistant quoted it, drawn as a remark.</summary>
     public string? Note { get; init; }
     /// <summary>Replaces note.</summary>
     public IReadOnlyList<Span>? NoteSpans { get; init; }
@@ -1149,6 +1205,8 @@ public sealed class AnswerEvents(NodeEvents events)
 /// <summary>One thing the assistant did while answering.</summary>
 public sealed record ToolActivityProps
 {
+    /// <summary>look: passes by while it works, beside a line in the accent colour, with what it found sliding through below. thought: what it is thinking, its detail on lines of its own. citing: a small capsule with the moving mark. step: stays in the answer, on a quiet surface; a failed one is a warning in one line. researcher: one of several working at once, with the sources it reached. Absent: a line of a record.</summary>
+    public ActivityKind? Kind { get; init; }
     public required string Title { get; init; }
     public string? Detail { get; init; }
     public Icon? Icon { get; init; }
@@ -1157,6 +1215,8 @@ public sealed record ToolActivityProps
     /// <summary>One line of what it found. A new one slides over the last.</summary>
     public string? Current { get; init; }
     public Icon? CurrentIcon { get; init; }
+    /// <summary>The sources it reached, overlapping.</summary>
+    public IReadOnlyList<Icon>? Sources { get; init; }
     public required ActivityState State { get; init; }
     /// <summary>About to disappear.</summary>
     public bool? Fading { get; init; }

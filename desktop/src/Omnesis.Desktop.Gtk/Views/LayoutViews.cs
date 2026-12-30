@@ -287,6 +287,7 @@ internal sealed class SidePane
         Adw.ToolbarView view = Adw.ToolbarView.New();
         view.AddTopBar(header);
         view.SetContent(scroller);
+        Widget.AddCssClass("omn-beside");
         Widget.SetSidebarPosition(Gtk.PackType.End);
         Widget.SetMinSidebarWidth(280);
         Widget.SetMaxSidebarWidth(400);
@@ -318,7 +319,8 @@ internal sealed class SidePane
         string name = props.SecondaryTitle ?? "";
         title.SetTitle(name);
         open.SetLabel(name);
-        close.SetVisible(kit.Narrow);
+        // Beside the page it needs no name: what it holds explains it.
+        header.SetVisible(kit.Narrow);
         open.SetVisible(kit.Narrow && filled);
         Widget.SetSidebarWidthFraction(Math.Clamp(1 - (props.Ratio ?? 0.5), 0.1, 0.9));
         updating = true;

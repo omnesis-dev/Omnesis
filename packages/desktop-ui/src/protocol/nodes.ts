@@ -217,7 +217,7 @@ export const nodes = {
       ratio: optional(number, "Share of the width the first pane takes."),
       secondaryTitle: optional(
         string,
-        "Present when the second pane leaves a narrow window and opens over the first under this title. The window then shows a button with it, and one to close the pane.",
+        "Present when the second pane leaves a narrow window and opens over the first under this title, which shows only there. The window then shows a button with it, and one to close the pane.",
       ),
       secondaryOpen: optional(boolean, "Whether it is open there. No effect in a wide window."),
     },
@@ -577,7 +577,14 @@ export const nodes = {
   }),
   steps: node({
     doc: "The stages of a longer task.",
-    props: { items: required(list(step)) },
+    props: {
+      items: required(list(step)),
+      title: optional(string, "Shown above them on the same surface."),
+      plan: optional(
+        boolean,
+        "What the assistant means to do: small on a quiet surface, and struck out once done.",
+      ),
+    },
     events: {},
     slots: [],
   }),
@@ -676,16 +683,40 @@ export const nodes = {
     slots: ["children", "actions"],
     edits: { property: "expanded", event: "toggle" },
   }),
+  trail: node({
+    doc: "Items from the owner's sources in the order they happened. Each stands beside the icon of its source, on one line that runs through all of them: beside an item the line has the colour of that item's icon, and blends into the colour of the next one before reaching it. Children are trailItem nodes.",
+    props: { label: required(string) },
+    events: {},
+    slots: ["children"],
+  }),
+  trailItem: node({
+    doc: "One item of a trail. Its actions follow the title directly.",
+    props: {
+      title: required(string),
+      kind: optional(symbolName, "What sort of item it is, before the title."),
+      subtitle: optional(string),
+      group: optional(string, "The day, shown on the line when it differs from the item before."),
+      icon: required(icon, "The source. Its color is the colour of the line."),
+    },
+    events: { activate: null },
+    slots: ["children", "actions"],
+  }),
+  remark: node({
+    doc: "The assistant's own words about an item, marked with its star.",
+    props: { text: required(string), spans: optional(list(span), "Replaces text.") },
+    events: { link: string },
+    slots: [],
+  }),
   quotation: node({
     doc: "Words taken from an item, with who wrote them.",
     props: {
       text: required(string),
       spans: optional(list(span), "Replaces text."),
       author: optional(string),
-      authorColor: optional(string, "Tells the authors of one timeline apart, as #RRGGBB."),
+      authorColor: optional(string, "Tells the authors of one trail apart, as #RRGGBB."),
       own: optional(boolean, "The owner wrote it."),
       spoken: optional(boolean, "Said in a conversation: drawn as a chat bubble."),
-      note: optional(string, "Why it was quoted."),
+      note: optional(string, "Why the assistant quoted it, drawn as a remark."),
       noteSpans: optional(list(span), "Replaces note."),
     },
     events: { link: string },
@@ -767,12 +798,17 @@ export const nodes = {
   toolActivity: node({
     doc: "One thing the assistant did while answering.",
     props: {
+      kind: optional(
+        oneOf("ActivityKind", "look", "thought", "citing", "step", "researcher"),
+        "look: passes by while it works, beside a line in the accent colour, with what it found sliding through below. thought: what it is thinking, its detail on lines of its own. citing: a small capsule with the moving mark. step: stays in the answer, on a quiet surface; a failed one is a warning in one line. researcher: one of several working at once, with the sources it reached. Absent: a line of a record.",
+      ),
       title: required(string),
       detail: optional(string),
       icon: optional(icon),
       scope: optional(icon, "The one source it is limited to, before the detail."),
       current: optional(string, "One line of what it found. A new one slides over the last."),
       currentIcon: optional(icon),
+      sources: optional(list(icon), "The sources it reached, overlapping."),
       state: required(oneOf("ActivityState", "running", "done", "failed")),
       fading: optional(boolean, "About to disappear."),
       expanded: optional(boolean, "Present when the children can be hidden."),

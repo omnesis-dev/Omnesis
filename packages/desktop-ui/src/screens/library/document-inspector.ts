@@ -3,7 +3,7 @@
 
 import { canFollow, canOpen, openAddress } from "../../app/web-links.js";
 import { friendlyDate, friendlyDay } from "../../app/friendly-date.js";
-import { sourceIdentity } from "../../library/catalog.js";
+import { bareIcon, sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, openPerson } from "../links.js";
 import { TIMELINE_PICTURE, type DocumentPictures } from "../../library/document-pictures.js";
@@ -478,7 +478,7 @@ function timeline(state: InspectorState): Children {
       text: "Nothing is connected to this document in time yet.",
     });
   }
-  return ui.timeline(
+  return ui.trail(
     { key: "trail", name: "document-timeline", label: "Connected documents by date" },
     trail.map((event) => {
       const sourceId = event.doc?.sourceId ?? event.record?.sourceId ?? undefined;
@@ -486,17 +486,16 @@ function timeline(state: InspectorState): Children {
       const opens = event.doc?.documentId ?? event.record?.boundDocumentId ?? undefined;
       const current = opens === state.document.id;
       const title = itemTitle(event.doc?.title || event.record?.title);
-      return ui.timelineItem(
+      const time =
+        event.at && !Number.isNaN(Date.parse(event.at)) ? app.formats.time(event.at) : undefined;
+      return ui.trailItem(
         {
           name: `document-timeline-${event.eventId}`,
           title,
-          subtitle: [source?.name, current && "This document"].filter(Boolean).join(" · "),
-          time:
-            event.at && !Number.isNaN(Date.parse(event.at))
-              ? app.formats.time(event.at)
-              : undefined,
+          kind: event.doc ? undefined : "database",
+          subtitle: [time, source?.name, current && "This document"].filter(Boolean).join(" · "),
           group: friendlyDay(app.formats, event.at) ?? "Undated",
-          icon: source?.icon ?? { symbol: "document" },
+          icon: source ? bareIcon(source.icon) : { symbol: "document" },
           onActivate:
             opens && !current
               ? () =>

@@ -82,10 +82,9 @@ internal sealed class CodeCard
     /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
     public void Compare(bool compares)
     {
-        text.FontSize = compares ? 40 : Copy.IsNamed ? 20 : 13;
-        text.FontWeight = compares ? Microsoft.UI.Text.FontWeights.Bold : Copy.IsNamed ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        text.FontSize = compares ? 40 : 13;
         Element.CornerRadius = compares ? Corners.Of() : new CornerRadius(8);
-        Element.Padding = compares ? new Thickness(16) : Copy.IsNamed ? new Thickness(16, 12, 12, 12) : new Thickness(12, 4, 4, 4);
+        Element.Padding = compares ? new Thickness(16) : Copy.IsNamed ? new Thickness(12, 8, 8, 8) : new Thickness(12, 4, 4, 4);
         Element.Wear(null, ("Background", compares ? "CardBackgroundFillColorDefaultBrush" : "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
         text.CharacterSpacing = compares ? 120 : 0;
         text.TextAlignment = compares ? TextAlignment.Center : TextAlignment.Left;

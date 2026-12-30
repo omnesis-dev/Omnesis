@@ -1,0 +1,8 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "portal": "This brings Linux and Windows to how it already is there: the starting page says what is happening in a card at the side.",
+    "phones": "This brings Linux and Windows to how it already is there: the starting page says what is happening in a card at the side.",
+    "macos": "This brings Linux and Windows to how it already is there: the starting page says what is happening in a card at the side."
+  }
+}

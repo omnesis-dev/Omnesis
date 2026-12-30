@@ -239,20 +239,17 @@ export class AskScreen extends Screen {
             ),
             chat.held && ui.userMessage({ key: chat.held.id, text: chat.held.text, pending: true }),
             plan.length > 0 &&
-              ui.group(
-                {
-                  name: "chat-plan",
-                  title: `Plan · ${plan.filter(({ status }) => status === "done").length} of ${plan.length} done`,
-                },
-                ui.steps({
-                  items: plan.map(({ id, label, status }) => ({
-                    id,
-                    title: label,
-                    state:
-                      status === "done" ? "done" : status === "in_progress" ? "active" : "pending",
-                  })),
-                }),
-              ),
+              ui.steps({
+                name: "chat-plan",
+                plan: true,
+                title: `Plan · ${plan.filter(({ status }) => status === "done").length} of ${plan.length} done`,
+                items: plan.map(({ id, label, status }) => ({
+                  id,
+                  title: label,
+                  state:
+                    status === "done" ? "done" : status === "in_progress" ? "active" : "pending",
+                })),
+              }),
             researchers.length > 0 && researchView(this.#app, researchers, this.#pictures),
           ),
     );

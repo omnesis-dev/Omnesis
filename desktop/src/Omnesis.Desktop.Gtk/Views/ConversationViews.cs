@@ -422,14 +422,20 @@ internal sealed class AnswerView : GtkView<AnswerProps>
 
 internal sealed class ToolActivityView : GtkView<ToolActivityProps>
 {
+    private static readonly string[] Looks = ["omn-activity-look", "omn-activity-thought", "omn-activity-citing", "omn-activity-step", "omn-activity-researcher"];
     private readonly ToolActivityEvents events;
-    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+    private readonly Kit kit;
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
     private readonly Gtk.Button button = Gtk.Button.New();
+    private readonly Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly IconImage icon;
-    private readonly BusyMark busy = new();
+    private readonly BusyMark busy = new(10);
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label detail = Gtk.Label.New(null);
+    private readonly Gtk.Label thought = Gtk.Label.New(null);
     private readonly IconImage scope;
+    private readonly Gtk.Box sources = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly List<IconImage> sourceIcons = [];
     private readonly IconImage currentIcon;
     private readonly Gtk.Box current = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Stack currentText = Gtk.Stack.New();
@@ -438,17 +444,22 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     private readonly Gtk.Image arrow = Gtk.Image.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
     private readonly ListSlot children = new(6);
+    private SwingMark? swing;
     private bool expanded;
 
     public ToolActivityView(ToolActivityEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, kit.Appearance, 16, 18);
+        this.kit = kit;
+        icon = new IconImage(kit.Assets, kit.Appearance, 13, 13);
+        scope = new IconImage(kit.Assets, kit.Appearance, 14, 14);
+        currentIcon = new IconImage(kit.Assets, kit.Appearance, 12, 14);
         AtEnd(icon.Dispose);
-        scope = new IconImage(kit.Assets, kit.Appearance, 14, 16);
-        currentIcon = new IconImage(kit.Assets, kit.Appearance, 14, 16);
         AtEnd(scope.Dispose);
         AtEnd(currentIcon.Dispose);
+        AtEnd(() => swing?.Dispose());
+        AtEnd(() => ShowSources(null));
+        icon.Widget.AddCssClass("omn-activity-icon");
         currentText.SetTransitionType(Gtk.StackTransitionType.SlideUp);
         currentText.SetTransitionDuration(220);
         currentText.SetHexpand(true);
@@ -458,18 +469,19 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         current.Append(currentText);
         failed.AddCssClass("error");
         failed.SetAccessibleLabel("Failed");
+        title.AddCssClass("omn-activity-title");
         title.SetXalign(0);
+        title.SetEllipsize(Pango.EllipsizeMode.End);
         detail.SetXalign(0);
         detail.SetEllipsize(Pango.EllipsizeMode.End);
-        detail.AddCssClass("omn-tertiary");
-        Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        line.Append(busy.Widget);
-        line.Append(icon.Widget);
-        line.Append(title);
-        line.Append(scope.Widget);
-        line.Append(detail);
-        line.Append(failed);
-        line.Append(arrow);
+        detail.AddCssClass("omn-activity-detail");
+        thought.SetXalign(0);
+        thought.SetWrap(true);
+        thought.SetWrapMode(Pango.WrapMode.WordChar);
+        thought.SetLines(2);
+        thought.SetEllipsize(Pango.EllipsizeMode.Start);
+        thought.AddCssClass("omn-activity-detail");
+        foreach (Gtk.Widget part in new[] { icon.Widget, title, scope.Widget, detail, sources, failed, busy.Widget, arrow }) line.Append(part);
         button.SetChild(line);
         button.SetHalign(Gtk.Align.Start);
         button.AddCssClass("flat");
@@ -482,6 +494,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         children.Box.AddCssClass("omn-activity-children");
         revealer.SetChild(children.Box);
         box.Append(button);
+        box.Append(thought);
         box.Append(current);
         box.Append(revealer);
     }
@@ -490,16 +503,24 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
 
     public override void Update(ToolActivityProps props, PropertyChanges changes)
     {
-        title.SetText(props.Title);
-        detail.SetVisible(props.Detail is not null);
-        detail.SetText(props.Detail ?? "");
         bool running = props.State == ActivityState.Running;
-        busy.Show(running);
-        icon.Show(running ? null : props.Icon);
+        bool broken = props.State == ActivityState.Failed;
+        box.SetOneClass(Looks, props.Kind is { } kind ? Looks[(int)kind] : null);
+        box.SetClass("failed", broken);
+        title.SetText(props.Title);
+        bool thinks = props.Kind == ActivityKind.Thought;
+        detail.SetVisible(props.Detail is not null && !thinks);
+        detail.SetText(props.Detail ?? "");
+        thought.SetVisible(props.Detail is not null && thinks);
+        thought.SetText(props.Detail ?? "");
+        ShowWork(running, props.Kind);
+        icon.Show(props.Icon);
         if (changes.Has(nameof(ToolActivityProps.Scope))) scope.Show(props.Scope);
         if (changes.Has(nameof(ToolActivityProps.CurrentIcon))) currentIcon.Show(props.CurrentIcon);
+        if (changes.Has(nameof(ToolActivityProps.Sources))) ShowSources(props.Sources);
         ShowCurrent(props.Current);
-        failed.SetVisible(props.State == ActivityState.Failed);
+        // A step that failed says so with its own icon and colour.
+        failed.SetVisible(broken && props.Kind != ActivityKind.Step);
         box.SetClass("fading", props.Fading == true);
         bool opens = props.Expanded is not null;
         button.SetCanTarget(opens);
@@ -509,6 +530,41 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+    /// <summary>The mark that moves with an answer also moves where it cites or leaves something behind.</summary>
+    private void ShowWork(bool running, ActivityKind? kind)
+    {
+        bool swings = running && kind is ActivityKind.Citing or ActivityKind.Step;
+        busy.Show(running && !swings && kind is not (ActivityKind.Thought or ActivityKind.Researcher));
+        if (swings && swing is null)
+        {
+            swing = new SwingMark(kit.Appearance, 18);
+            if (kind == ActivityKind.Citing) line.Prepend(swing.Widget);
+            else line.Append(swing.Widget);
+        }
+
+        swing?.Widget.SetVisible(swings);
+    }
+
+    private void ShowSources(IReadOnlyList<Icon>? icons)
+    {
+        foreach (IconImage known in sourceIcons)
+        {
+            sources.Remove(known.Widget);
+            known.Dispose();
+        }
+
+        sourceIcons.Clear();
+        sources.SetVisible(icons is { Count: > 0 });
+        foreach (Icon source in icons ?? [])
+        {
+            IconImage image = new(kit.Assets, kit.Appearance, 14, 14);
+            image.Show(source);
+            image.Widget.AddCssClass("omn-overlapping");
+            sources.Append(image.Widget);
+            sourceIcons.Add(image);
+        }
+    }
 
     private void ShowCurrent(string? text)
     {
@@ -527,8 +583,6 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         Gtk.Label label = Gtk.Label.New(text);
         label.SetXalign(0);
         label.SetEllipsize(Pango.EllipsizeMode.End);
-        label.AddCssClass("caption");
-        label.AddCssClass("dim-label");
         currentText.AddChild(label);
         currentText.SetVisibleChild(label);
     }

@@ -809,7 +809,7 @@ describe("setup", () => {
     expect(ui.page.props.title).toBe("Unlock the login keyring");
     lifecycle.answers.set("unlock", () => Promise.resolve({ phase: "waiting", mode: "home" }));
     await ui.act("unlock-library");
-    expect(ui.page.props.title).toBe("Omnesis is starting…");
+    expect(ui.page.props.title).toBe("Starting your library");
   });
 
   it("names the computer as its system does", async () => {
@@ -822,19 +822,22 @@ describe("setup", () => {
     const connection = { url: "https://localhost:1", token: "t" };
     const { ui, app } = await open({ phase: "ready", mode: "home", encrypted: false, connection });
     expect(app.session.library).toBeUndefined();
-    expect(ui.page.props.title).toBe("Omnesis is starting…");
-    expect(ui.get("starting-progress").props.label).toContain("protected");
+    expect(ui.page.props.title).toBe("Checking your library");
+    expect(ui.get("starting-progress").props.title).toContain("protected");
   });
 
   it("keeps one page in place while an ordinary launch goes on", async () => {
     const { ui, app } = await open({ phase: "waiting", mode: "home", encrypted: true });
     const { id } = ui.get("starting-progress");
-    expect(ui.get("starting-progress").props.label).toContain("Starting your library");
+    expect(ui.get("starting-progress").props).toMatchObject({
+      kind: "working",
+      title: "Starting your library on this computer",
+    });
     app.session.accept({ phase: "ready", mode: "home", encrypted: false });
     await ui.settle();
     expect(ui.get("starting-progress")).toMatchObject({
       id,
-      props: { label: "Checking that your library is protected…" },
+      props: { title: "Checking that your library is protected…" },
     });
   });
 

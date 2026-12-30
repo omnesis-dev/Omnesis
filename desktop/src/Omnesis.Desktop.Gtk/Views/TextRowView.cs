@@ -52,12 +52,16 @@ internal sealed class TextRowView : GtkView<TextRowProps>
         current.Note.SetText(props.Error ?? props.Help ?? "");
         current.Note.SetClass("error", props.Error is not null);
         current.Note.SetClass("dim-label", props.Error is null);
-        current.Row.SetClass("error", props.Error is not null);
+        current.Frame.SetClass("error", props.Error is not null);
         if ((props.Error ?? props.Help) is { } note) current.Input.SetAccessibleDescription(note);
         current.Row.SetSensitive(props.Disabled != true);
         busy.Show(props.Busy == true);
         if (changes.Has(nameof(TextRowProps.Focus)) && props.Focus == true) Focus.WhenShown(current.Row, current.TakeFocus);
     }
+
+#if AUTOMATION
+    protected override Gtk.Widget Aim => Field.Input;
+#endif
 
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
 
@@ -66,8 +70,8 @@ internal sealed class TextRowView : GtkView<TextRowProps>
         TextInput input = props.Input ?? TextInput.Text;
         shownField = input switch
         {
-            TextInput.Text or TextInput.Email or TextInput.Url or TextInput.Number or TextInput.Time => new LineField(Adw.EntryRow.New(), input),
-            TextInput.Secret => new LineField(Adw.PasswordEntryRow.New(), input),
+            TextInput.Text or TextInput.Email or TextInput.Url or TextInput.Number or TextInput.Time => new LineField(input),
+            TextInput.Secret => new LineField(input),
             TextInput.Date => new DateField(),
             TextInput.Multiline => new ParagraphField(whole: props.Document == true),
         };
@@ -91,6 +95,11 @@ internal abstract class TextField
 {
     protected TextField()
     {
+        Row.SetActivatable(false);
+        Row.SetFocusable(false);
+        Row.AddCssClass("omn-field-holder");
+        Row.SetChild(Lines);
+        Lines.AddCssClass("omn-field-row");
         Note.SetXalign(0);
         Note.SetWrap(true);
         Note.SetWrapMode(Pango.WrapMode.WordChar);
@@ -103,7 +112,13 @@ internal abstract class TextField
 
     public event Action? Submitted;
 
-    public abstract Gtk.Widget Row { get; }
+    public Adw.PreferencesRow Row { get; } = Adw.PreferencesRow.New();
+
+    /// <summary>The label, the field and the note below it.</summary>
+    protected Gtk.Box Lines { get; } = Gtk.Box.New(Gtk.Orientation.Vertical, 5);
+
+    /// <summary>What draws the edge of the field.</summary>
+    public abstract Gtk.Widget Frame { get; }
 
     /// <summary>The part with the text, which has the keyboard focus.</summary>
     public abstract Gtk.Widget Input { get; }
@@ -134,94 +149,104 @@ internal abstract class TextField
 
 internal class LineField : TextField
 {
-    private readonly Adw.EntryRow row;
+    /// <summary>Enough for a number, a date or a time.</summary>
+    private const int ShortWidth = 180;
+    private readonly Gtk.Label title = Gtk.Label.New(null);
+    private readonly Gtk.Widget control;
+    private readonly Gtk.Editable editable;
     private readonly Gtk.Text text;
-    // The row itself shows what to type only while the keyboard is in it.
-    private readonly Gtk.Label example = Gtk.Label.New(null);
+    private readonly Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private bool submits;
 
-    public LineField(Adw.EntryRow row, TextInput input)
+    public LineField(TextInput input)
     {
-        this.row = row;
-        text = (Gtk.Text)row.GetDelegate()!;
-        if (input != TextInput.Secret)
+        if (input == TextInput.Secret)
         {
-            row.SetInputPurpose(input switch
+            Gtk.PasswordEntry secret = Gtk.PasswordEntry.New();
+            secret.SetShowPeekIcon(true);
+            secret.OnActivate += (_, _) => Entered();
+            (control, editable) = (secret, secret);
+        }
+        else
+        {
+            Gtk.Entry entry = Gtk.Entry.New();
+            entry.SetInputPurpose(input switch
             {
                 TextInput.Email => Gtk.InputPurpose.Email,
                 TextInput.Url => Gtk.InputPurpose.Url,
                 TextInput.Number => Gtk.InputPurpose.Number,
                 TextInput.Text or TextInput.Secret or TextInput.Date or TextInput.Time or TextInput.Multiline => Gtk.InputPurpose.FreeForm,
             });
+            entry.OnActivate += (_, _) => Entered();
+            (control, editable) = (entry, entry);
         }
 
-        // The row has one line of its own; the note goes below it inside the same row.
-        Gtk.Widget line = row.GetChild()!;
-        row.SetChild(null);
-        Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
-        lines.Append(line);
-        lines.Append(Note);
-        row.SetChild(lines);
-        row.AddCssClass("omn-text-row");
+        text = (Gtk.Text)editable.GetDelegate()!;
+        bool small = input is TextInput.Number or TextInput.Date or TextInput.Time;
+        control.SetHexpand(!small);
+        control.SetValign(Gtk.Align.Center);
+        if (small)
+        {
+            control.SetSizeRequest(ShortWidth, -1);
+            editable.SetWidthChars(1);
+        }
 
-        ((Gtk.Editable)row).OnChanged += (_, _) => RaiseChanged();
-        row.OnEntryActivated += (_, _) =>
+        control.AddCssClass("omn-control");
+        title.SetXalign(0);
+        title.SetWrap(true);
+        title.SetWrapMode(Pango.WrapMode.WordChar);
+        title.AddCssClass("omn-control-title");
+        title.SetMnemonicWidget(text);
+        line.Append(control);
+        Lines.Append(title);
+        Lines.Append(line);
+        Lines.Append(Note);
+        editable.OnChanged += (_, _) => RaiseChanged();
+
+        void Entered()
         {
             if (submits) RaiseSubmitted();
-        };
-        example.AddCssClass("omn-field-example");
-        example.SetEllipsize(Pango.EllipsizeMode.End);
-        example.SetCanTarget(false);
-        example.SetAccessibleHidden();
-        AddSuffix(example);
-        text.OnNotify += (_, change) =>
-        {
-            if (change.Pspec.GetName() == "has-focus") ShowExample();
-        };
-        Changed += ShowExample;
+        }
     }
 
-    public override Gtk.Widget Row => row;
+    public override Gtk.Widget Frame => control;
 
     public override Gtk.Widget Input => text;
 
     public override string Text
     {
-        get => row.GetText();
+        get => editable.GetText();
         set
         {
-            int caret = row.GetPosition();
-            row.SetText(value);
-            row.SetPosition(Math.Min(caret, new StringInfo(value).LengthInTextElements));
+            int caret = editable.GetPosition();
+            editable.SetText(value);
+            editable.SetPosition(Math.Min(caret, new StringInfo(value).LengthInTextElements));
         }
     }
 
     public override string Label
     {
-        set => row.SetTitle(Markup.Escape(value));
+        set
+        {
+            title.SetText(value);
+            text.SetAccessibleLabel(value);
+        }
     }
 
     public override string? Placeholder
     {
-        set
-        {
-            text.SetPlaceholderText(value);
-            example.SetText(value ?? "");
-            ShowExample();
-        }
+        set => text.SetPlaceholderText(value);
     }
 
-    private void ShowExample() => example.SetVisible(example.GetText().Length > 0 && Text.Length == 0 && !text.HasFocus);
-
-    public override void AddSuffix(Gtk.Widget widget) => row.AddSuffix(widget);
+    public override void AddSuffix(Gtk.Widget widget) => line.Append(widget);
 
     public override void SubmitsItself(bool value)
     {
         submits = value;
-        row.SetActivatesDefault(!value);
+        text.SetActivatesDefault(!value);
     }
 
-    public override void TakeFocus() => row.GrabFocusWithoutSelecting();
+    public override void TakeFocus() => text.GrabFocusWithoutSelecting();
 }
 
 /// <summary>A date as 2030-03-12, typed or picked from a calendar.</summary>
@@ -230,7 +255,7 @@ internal sealed class DateField : LineField
     private readonly Gtk.Calendar calendar = Gtk.Calendar.New();
 
     public DateField()
-        : base(Adw.EntryRow.New(), TextInput.Date)
+        : base(TextInput.Date)
     {
         Gtk.Popover popover = Gtk.Popover.New();
         popover.SetChild(calendar);
@@ -257,7 +282,7 @@ internal sealed class DateField : LineField
 
 internal sealed class ParagraphField : TextField
 {
-    private readonly Adw.PreferencesRow row = Adw.PreferencesRow.New();
+    private readonly Gtk.Widget frame;
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.TextView view = Gtk.TextView.New();
@@ -270,8 +295,7 @@ internal sealed class ParagraphField : TextField
         view.SetMonospace(whole);
         title.SetXalign(0);
         title.SetHexpand(true);
-        title.AddCssClass("caption");
-        title.AddCssClass("dim-label");
+        title.AddCssClass("omn-field-title");
         heading.Append(title);
         view.SetWrapMode(Gtk.WrapMode.WordChar);
         view.SetAcceptsTab(false);
@@ -283,17 +307,13 @@ internal sealed class ParagraphField : TextField
         placeholder.SetWrap(true);
 
         Gtk.Overlay overlay = Gtk.Overlay.New();
-        overlay.SetChild(TextLayout.Scroll(view, minimumHeight: whole ? 320 : 72, maximumHeight: whole ? 560 : 260));
+        frame = TextLayout.Scroll(view, minimumHeight: whole ? 320 : 72, maximumHeight: whole ? 560 : 260);
+        overlay.SetChild(frame);
         overlay.AddOverlay(placeholder);
 
-        Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 4);
-        lines.AddCssClass("omn-paragraph-row");
-        lines.Append(heading);
-        lines.Append(overlay);
-        lines.Append(Note);
-        row.SetChild(lines);
-        row.SetActivatable(false);
-        row.SetFocusable(false);
+        Lines.Append(heading);
+        Lines.Append(overlay);
+        Lines.Append(Note);
 
         view.GetBuffer().OnChanged += (_, _) =>
         {
@@ -319,7 +339,7 @@ internal sealed class ParagraphField : TextField
     /// <summary>The card whose surface is that of the field, if it stands on one.</summary>
     private Gtk.Widget? Card()
     {
-        for (Gtk.Widget? above = row.GetParent(); above is not null; above = above.GetParent())
+        for (Gtk.Widget? above = Row.GetParent(); above is not null; above = above.GetParent())
         {
             if (above.HasCssClass("omn-card-padding")) return above.GetParent();
         }
@@ -327,7 +347,7 @@ internal sealed class ParagraphField : TextField
         return null;
     }
 
-    public override Gtk.Widget Row => row;
+    public override Gtk.Widget Frame => frame;
 
     public override Gtk.Widget Input => view;
 
@@ -371,6 +391,8 @@ internal sealed class ParagraphField : TextField
     private void ShowLabel()
     {
         heading.SetVisible(!Bare);
+        frame.SetClass("omn-field-area", !Bare);
+        placeholder.SetClass("omn-field-hint", !Bare);
         placeholder.SetText(hint ?? (Bare ? title.GetText() : ""));
     }
 

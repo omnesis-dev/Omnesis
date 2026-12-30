@@ -421,8 +421,7 @@ describe("an answer being written", () => {
     await finish();
     expect(ui.find("chat-research")).toBeUndefined();
     expect(ui.find("chat-plan")).toBeUndefined();
-    expect(ui.text()).toContain("Done · 1 document");
-    expect(ui.text()).toContain("Letter a");
+    expect(kinds("toolActivity")).toEqual([]);
   });
 
   it("keeps the card of a watch it made", async () => {
@@ -651,9 +650,9 @@ describe("the sources of an answer", () => {
     await finish();
     // The answer stays where it is when the sources appear beside it.
     expect(ui.get("chat-transcript").id).toBe(written);
-    const items = kinds("timelineItem");
+    const items = kinds("trailItem");
     expect(items.map((node) => node.name)).toEqual(["chat-document-early", "chat-document-late"]);
-    expect(items[0]!.props).toMatchObject({ group: "Mon · 1 Sept 2025", time: "10:30" });
+    expect(items[0]!.props).toMatchObject({ group: "Mon · 1 Sept 2025", subtitle: "10:30" });
     expect(kinds("quotation")[0]!.props).toMatchObject({
       text: "It is in May",
       author: "Maya",
@@ -674,6 +673,84 @@ describe("the sources of an answer", () => {
     await ui.act("chat-document-late");
     expect(ui.find("chat-document-late")).toBeDefined();
     expect(kinds("page")).toHaveLength(2);
+  });
+
+  it("follow one line in the colours of their sources, with who said what", async () => {
+    await begin("Who is bringing what to the garden party?");
+    await say("Maya brings the lanterns, Jamie the salads, and the list has the rest.");
+    const day = Date.UTC(2025, 8, 1, 9, 30);
+    cite(
+      "chat",
+      {
+        sourceId: "chat:one",
+        documentType: "conversation",
+        title: "Garden party",
+        ts: day,
+        url: "https://example.com/chat",
+      },
+      {
+        quote: "I can bring the paper lanterns, I still have twelve of them from the summer.",
+        quoteAuthor: "Maya Reeves",
+      },
+    );
+    cite(
+      "chat",
+      { sourceId: "chat:one", documentType: "conversation", title: "Garden party", ts: day },
+      { quote: "Perfect, thank you!", quoteAuthor: "Me", quoteIsSelf: true },
+    );
+    cite(
+      "mail",
+      { sourceId: "mail:one", documentType: "email", title: "Re: What to bring", ts: day + 7e6 },
+      {
+        quote: "Two big salads and the bread are on me.",
+        quoteAuthor: "Jamie Lopez",
+        note: "Jamie confirms the food",
+      },
+    );
+    cite(
+      "list",
+      {
+        sourceId: "files:one",
+        documentType: "file",
+        mimeType: "application/pdf",
+        title: "Shopping and seating list for the garden party, final version with the changes.pdf",
+        ts: day + 9e7,
+        url: "https://example.com/list",
+      },
+      { note: "What is still missing, and who sits where" },
+    );
+    cite("page", {
+      sourceId: "notes:one",
+      documentType: "page",
+      title: "Party plan",
+      ts: day + 2e8,
+    });
+    await finish();
+
+    const items = kinds("trailItem");
+    expect(items.map(({ props }) => props.title)).toEqual([
+      "Garden party",
+      "Re: What to bring",
+      expect.stringContaining("Shopping"),
+      "Party plan",
+    ]);
+    const colours = items.map(({ props }) => (props.icon as { color?: string }).color);
+    expect(new Set(colours).size).toBe(4);
+    expect(colours).not.toContain(undefined);
+    expect(items.map(({ props }) => props.kind)).toEqual([
+      undefined,
+      undefined,
+      "document",
+      undefined,
+    ]);
+    expect(kinds("remark").map(({ props }) => props.text)).toEqual([
+      "What is still missing, and who sits where",
+    ]);
+    expect(kinds("quotation").map(({ props }) => [props.author, props.own, props.spoken])).toEqual([
+      ["Maya Reeves", false, true],
+      ["Me", true, true],
+      ["Jamie Lopez", false, false],
+    ]);
   });
 
   it("show the picture of a cited document that has one", async () => {
