@@ -225,6 +225,9 @@ final class DesktopAssistantConnections {
 
     func observe(_ context: DesktopAPIContext?) async {
         guard !Task.isCancelled, context?.isCurrent != false else { return }
+        // A page that appears again can start observing before its last observation has ended. Under a fresh epoch,
+        // neither the end of that one nor the read it canceled is taken for this one's.
+        if self.context === context { bind(nil) }
         bind(context)
         let generation = epoch
         while !Task.isCancelled, context?.isCurrent == true, epoch == generation {

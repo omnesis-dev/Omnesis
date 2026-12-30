@@ -277,6 +277,27 @@ final class DesktopAssistantConnectionStatusTests: XCTestCase {
         XCTAssertEqual(model.progress, .unknown)
     }
 
+    func testObservingAgainBeforeTheLastObservationEndedStillReadsTheConnection() async throws {
+        let fixture = try await AssistantHTTP.start()
+        defer { fixture.stop() }
+        let response = body(used: Int64(Date().timeIntervalSince1970 * 1000) - 5000)
+        try await fixture.configure(body: response, hold: true)
+        let model = DesktopAssistantConnections()
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        let first = Task { await model.observe(context) }
+        try await wait { try await fixture.requests().count == 1 }
+        try await fixture.configure(body: response)
+        first.cancel()
+        let second = Task { await model.observe(context) }
+        try await wait { if case .reached = model.progress { return true }
+            return false
+        }
+        await first.value
+        guard case .reached = model.progress else { return XCTFail("The end of the first observation ended the second") }
+        second.cancel()
+        await second.value
+    }
+
     func testNativeStatusRendersPermissionUsageAndUnavailableWithoutSuccessClaims() async throws {
         let fixture = try await AssistantHTTP.start()
         defer { fixture.stop() }
