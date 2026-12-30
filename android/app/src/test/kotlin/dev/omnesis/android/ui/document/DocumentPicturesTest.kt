@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -39,6 +40,7 @@ import dev.omnesis.android.ui.common.Loadable
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +55,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class DocumentPicturesTest {
-    @get:Rule val compose = createComposeRule()
+    // Pictures are decoded on another thread. The rule's own dispatcher would apply the result there.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createComposeRule(StandardTestDispatcher())
 
     private val gone = DocumentPreview("/documents/gone/preview")
 
