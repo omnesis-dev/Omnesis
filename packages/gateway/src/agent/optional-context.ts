@@ -6,7 +6,11 @@
 // recognized. Source restrictions and Lab permissions remain independent.
 export function withoutOwnerContext(message: string) {
   if (message.length > 65_536) return true;
-  const text = message.normalize("NFKC").toLowerCase().replaceAll("’", "'").replace(/\s+/gu, " ");
+  const text = message
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’‘ʼ]/gu, "'")
+    .replace(/\s+/gu, " ");
   // Explicit source bounds can omit any mention of memory. An ordinary
   // request for "only the date" or "just my notes" is different.
   if (
@@ -14,6 +18,18 @@ export function withoutOwnerContext(message: string) {
       text,
     ) ||
     /(?<!\p{L})(?:uniquement|seulement) (?:à partir de |d'après |selon )?(?:ce |cet |le |l')(?:texte|message|passage|extrait)(?!\p{L})/u.test(
+      text,
+    )
+  )
+    return true;
+  // An explicit wiki-only scope should not trigger unrelated automatic
+  // reads before the agent can choose the requested page. Require the
+  // restriction on the source, not just on the detail being requested.
+  if (
+    /(?<!\p{L})(?:(?:only|solely|exclusively) (?:use|consult|search|open|read|check|from|on)|(?:use|using|consult|search|open|read|check|from|on) (?:only|solely|exclusively)) [^.!?]{0,96}(?<!\p{L})wiki(?!\p{L})/u.test(
+      text,
+    ) ||
+    /(?<!\p{L})(?:use|using|consult|search|open|read|check) [^.!?]{0,96}(?<!\p{L})wiki(?: page)? (?:alone|and nothing else|only(?=[,.!?]|$))(?!\p{L})/u.test(
       text,
     )
   )
@@ -36,9 +52,9 @@ export function withoutOwnerContext(message: string) {
   )
     return true;
   const requests =
-    /(?<!\p{L})(?:(?:do not|don'?t|never|no need to) (?:use|consult|search|read|open|check|access|include|refer to|look at|look up|look through|bring in|draw on|rely on|retrieve)|ignore|forget|skip|avoid|without|refrain from|ne pas|ne (?:te sers|vous servez) pas|n'utilise(?:z)? pas|ne consulte(?:z)? pas|sans|no uses?|no consultes|sin|ohne|non (?:usare|consultare)|senza|não use|sem)(?!\p{L})/gu;
+    /(?<!\p{L})(?:(?:do not|don'?t|never|no need to) (?:use|consult|search|read|open|check|access|include|refer to|look at|look up|look through|bring in|draw on|rely on|retrieve|fetch)|ignore|forget|skip|avoid|without|refrain from|ne pas|ne (?:te sers|vous servez) pas|n'utilise(?:z)? pas|ne consulte(?:z)? pas|sans|no uses?|no consultes|sin|ohne|non (?:usare|consultare)|senza|não use|sem)(?!\p{L})/gu;
   const resource =
-    /(?<!\p{L})(?:memory|memories|wiki|brain|life overview|current context|(?:today|this week)(?:'s)? brief|personal|private|(?:know|remember) about (?:me|us)|(?:earlier|prior|past|previous) (?:chats|conversations|messages)|(?:my|our) (?:(?:saved|earlier|prior|past|previous) )?(?:data|history|records|notes|files|messages|profile|emails|documents|calendar|context|account|inbox|mailbox|mail|archives|folders|chats|conversations)|saved (?:context|notes|records|history)|mémoire|(?:mes|mon|ma|mis|mi|meine|miei|meus) (?:notes|notas|dossiers|fichiers|données|documents|datos|archivos|calendrier|agenda|correo|calendario|nachrichten|daten|akten|dateien|dati|documenti|dados|arquivos)|memoria|gedächtnis|privat\p{L}*|person(?:al|nel)\p{L}*|persönlich\p{L}*|memória)(?!\p{L})/u;
+    /(?<!\p{L})(?:originals|original (?:records?|documents?|messages?|sources?)|sources|source (?:material|documents?|records?)|originaux|originali|originales|originaldokumente|originais|memory|memories|wiki|brain|life overview|current context|(?:today|this week)(?:'s)? brief|personal|private|(?:know|remember) about (?:me|us)|(?:earlier|prior|past|previous) (?:chats|conversations|messages)|(?:my|our) (?:(?:saved|earlier|prior|past|previous) )?(?:data|history|records|notes|files|messages|profile|emails|documents|calendar|context|account|inbox|mailbox|mail|archives|folders|chats|conversations)|saved (?:context|notes|records|history)|mémoire|(?:mes|mon|ma|mis|mi|meine|miei|meus) (?:notes|notas|dossiers|fichiers|données|documents|datos|archivos|calendrier|agenda|correo|calendario|nachrichten|daten|akten|dateien|dati|documenti|dados|arquivos)|memoria|gedächtnis|privat\p{L}*|person(?:al|nel)\p{L}*|persönlich\p{L}*|memória)(?!\p{L})/u;
   for (const hit of text.matchAll(requests)) {
     if (
       /^(?:forget|ignore|skip|avoid)$/u.test(hit[0]!) &&
@@ -53,7 +69,7 @@ export function withoutOwnerContext(message: string) {
       continue;
     if (resource.test(rest)) return true;
   }
-  return /(?<!\p{L})no (?:records(?=[.!?]|$)|wiki context|brain context|personal (?:data|records|context|history)|private (?:data|records)|memory(?! of\b))(?!\p{L})/u.test(
+  return /(?<!\p{L})no (?:originals|records(?=[.!?]|$)|wiki context|brain context|personal (?:data|records|context|history)|private (?:data|records)|memory(?! of\b))(?!\p{L})/u.test(
     text,
   );
 }

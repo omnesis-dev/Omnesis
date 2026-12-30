@@ -636,6 +636,171 @@ it.each([
   },
 );
 
+const derived = "wiki:detail#claim:material";
+function planningNote(
+  modality: "proposal" | "commitment" | "reported" | "inference" | "recommendation" | "observation",
+  nested = false,
+) {
+  const inner = '<claim id="material" refs="source:record">Replace the cracked prism.</claim>';
+  save({
+    ...detail,
+    markdown: nested
+      ? '<claim id="decision" refs="source:record">Plan: ' + inner + "</claim>"
+      : inner,
+    claims: [{ id: nested ? "decision" : "material", modality }],
+  });
+}
+
+it.each(["proposal", "commitment", "reported", "inference", "recommendation"] as const)(
+  "preserves %s evidence without silently turning it into an observation",
+  (modality) => {
+    planningNote(modality);
+    // Simulate a positive verdict on a stronger summary. This remains
+    // reviewable, but is not an independent observation.
+    save({
+      markdown: '<claim id="state" refs="' + derived + '">The prism has been replaced.</claim>',
+      inputVersions: { [derived]: 1 },
+    });
+    const premise = readQualifiedKnowledgeSupport(db, "detail").verifiedSupport;
+    expect(premise.map((p) => p.ref)).toEqual([derived]);
+    expect(JSON.parse(premise[0]!.text)).toMatchObject({ semantics: { modality } });
+    expect(
+      new KnowledgeReferenceReader(db).reference("wiki:orientation#claim:state").verified,
+    ).toBe(true);
+    expect(life().text).not.toContain("has been replaced");
+    expect(readQualifiedKnowledgeSupport(db, "orientation").verifiedSupport).toEqual([]);
+    expect(captureKnowledgeRootContext(db).support).toEqual([]);
+  },
+);
+
+it.each([false, true])("does not erase attribution (enclosing = %s)", (enclosing) => {
+  const inner = '<claim id="material" refs="source:record">The new prism is installed.</claim>';
+  save({
+    ...detail,
+    markdown: enclosing
+      ? '<claim id="note" refs="source:record">Workshop report: ' + inner + "</claim>"
+      : inner,
+    claims: [{ id: enclosing ? "note" : "material", attribution: "Workshop journal" }],
+  });
+  const update = {
+    markdown: '<claim id="state" refs="' + derived + '">The new prism is installed.</claim>',
+    inputVersions: { [derived]: 1 },
+  };
+  save(update);
+  expect(life().text).not.toContain("prism is installed");
+  save({ ...update, claims: [{ id: "state", attribution: "Workshop journal" }] });
+  expect(life().text).toContain("prism is installed");
+  expect(life().text).toContain("Workshop journal");
+});
+
+it("distinguishes context from confirmation and withdraws an invalidated outcome", () => {
+  planningNote("proposal");
+  const confirmation = "The replacement is complete.";
+  db.prepare("INSERT INTO documents VALUES(?,?,?)").run("install", confirmation, "v1");
+  const entry = {
+    markdown: '<claim id="done" refs="' + derived + ' source:install">' + confirmation + "</claim>",
+    inputVersions: { [derived]: 1, "source:install": "v1" },
+  };
+  save({ ...entry, claims: [{ id: "done", relations: { "source:install": "context" } }] });
+  expect(life().text).not.toContain(confirmation);
+  save(entry);
+  expect(life().text).toContain(confirmation);
+  const captured = captureKnowledgeRootContext(db);
+  expect(captured.support).toHaveLength(1);
+  db.prepare("UPDATE documents SET content=?,content_hash='v2' WHERE id='install'").run(
+    "Correction: only the stand was replaced.",
+  );
+  expect(life().text).not.toContain(confirmation);
+  expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(false);
+  expect(readQualifiedKnowledgeSupport(db, "detail").verifiedSupport.map((v) => v.ref)).toEqual([
+    derived,
+  ]);
+});
+
+it("does not cite around a proposal by selecting its entire enclosing paragraph", () => {
+  const note =
+    '<claim id="item" refs="source:record">Workshop notes: <claim id="parent" refs="source:record">Prism: <claim id="proposal" refs="source:record">replace glass.</claim></claim></claim>';
+  save({ ...detail, markdown: note, claims: [{ id: "proposal", modality: "proposal" }] });
+  const outer = "wiki:detail#claim:item";
+  save({
+    markdown: '<claim id="installed" refs="' + outer + '">The glass has been replaced.</claim>',
+    inputVersions: { [outer]: 1 },
+  });
+  const views = readQualifiedKnowledgeSupport(db, "detail").verifiedSupport;
+  expect(views.map((v) => v.ref)).toContain("wiki:detail#claim:proposal");
+  expect(life().text).not.toContain("has been replaced");
+  expect(readQualifiedKnowledgeSupport(db, "orientation").verifiedSupport).toEqual([]);
+});
+
+it("checks enclosing plans, even through a second page", () => {
+  planningNote("proposal", true);
+  save({
+    id: "workshop",
+    kind: "wiki",
+    markdown: '<claim id="work" refs="' + derived + '">The optics bench is repaired.</claim>',
+    inputVersions: { [derived]: 1 },
+  });
+  save({
+    markdown:
+      '<claim id="result" refs="wiki:workshop#claim:work">The replacement is complete.</claim>',
+    inputVersions: { "wiki:workshop#claim:work": 1 },
+  });
+  expect(fast()).toContain(derived);
+  expect(readQualifiedKnowledgeSupport(db, "workshop").verifiedSupport).toEqual([]);
+  expect(life().text).not.toContain("replacement is complete");
+  expect(new KnowledgeReferenceReader(db).reference("wiki:orientation#claim:result").verified).toBe(
+    true,
+  );
+});
+
+it("keeps qualified restatements but stops a later promotion to an observed result", () => {
+  planningNote("proposal");
+  save({
+    id: "workshop",
+    kind: "wiki",
+    markdown: '<claim id="work" refs="' + derived + '">New optics are planned.</claim>',
+    claims: [{ id: "work", modality: "proposal" }],
+    inputVersions: { [derived]: 1 },
+  });
+  save({
+    markdown:
+      '<claim id="result" refs="wiki:workshop#claim:work">The replacement is complete.</claim>',
+    inputVersions: { "wiki:workshop#claim:work": 1 },
+  });
+  expect(readQualifiedKnowledgeSupport(db, "workshop").verifiedSupport).toHaveLength(1);
+  expect(life().text).not.toContain("replacement is complete");
+});
+
+it.each(["plan", "receipt", "all"] as const)(
+  "uses only selected witnesses on the %s path",
+  (witness) => {
+    planningNote("proposal");
+    db.prepare("INSERT INTO documents VALUES(?,?,?)").run(
+      "install",
+      "The replacement is complete.",
+      "v1",
+    );
+    save({
+      markdown:
+        '<claim id="done" refs="' +
+        derived +
+        ' source:install">The replacement is complete.</claim>',
+      claims: [{ id: "done", supportLogic: witness === "all" ? "all" : "any" }],
+      inputVersions: { [derived]: 1, "source:install": "v1" },
+    });
+    if (witness !== "all") {
+      db.prepare("UPDATE knowledge_claims SET witness_refs_json=? WHERE node_id='orientation'").run(
+        JSON.stringify([witness === "plan" ? derived : "source:install"]),
+      );
+    }
+    const shown = witness !== "plan";
+    expect(readQualifiedKnowledgeSupport(db, "orientation").verifiedSupport.length).toBe(
+      Number(shown),
+    );
+    expect(life().text.includes("replacement is complete")).toBe(shown);
+  },
+);
+
 const life = (now = 20, max = 8000) =>
   ownerLifeOverview(
     db,

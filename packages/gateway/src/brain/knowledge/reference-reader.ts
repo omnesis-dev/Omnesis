@@ -78,6 +78,7 @@ interface ReferencedNode {
   claims: KnowledgeClaim[];
   dependencies: KnowledgeDependency[];
   contexts?: Map<string, KnowledgeClaimContext>;
+  enclosesQualification?: Set<string>;
 }
 
 /** What one read shares: its traversal budget and everything it has read, in one snapshot. */
@@ -89,6 +90,9 @@ interface Evaluation {
     dependencies: readonly KnowledgeDependency[],
   ) => boolean;
   allowsAnswer?: ReturnType<typeof answerRouteGuard>;
+  /** A proposal or report remains usable on its own terms. Its
+   * qualification does not become an observation in a later summary. */
+  qualified?: WeakSet<VerificationReferenceView>;
   memo: Map<string, VerificationReferenceView>;
   nodes: Map<string, ReferencedNode>;
 }
@@ -98,6 +102,13 @@ const newEvaluation = (mayVerify?: Evaluation["mayVerify"]): Evaluation => ({
   nodes: new Map(),
   mayVerify,
 });
+
+function needsQualification(state: {
+  modality?: KnowledgeClaim["modality"];
+  attribution?: string | null;
+}) {
+  return (state.modality ?? "observation") !== "observation" || state.attribution != null;
+}
 
 /** Shared read-only support evaluation; all callers retain the same proof/privacy rules. */
 export class KnowledgeReferenceReader {
@@ -228,6 +239,16 @@ export class KnowledgeReferenceReader {
         relations: relations.get(claim.id) ?? {},
       })),
     });
+    // A paragraph includes its nested assertions. Keep the paragraph's
+    // own proof for placement, but do not let another page bypass a
+    // qualification by citing the entire paragraph instead of the child.
+    if (this.at !== undefined) {
+      for (const child of read.claims) {
+        if (!child.parentId || !needsQualification(child)) continue;
+        for (const parent of read.contexts.get(child.id)?.enclosingSemantics ?? [])
+          (read.enclosesQualification ??= new Set()).add(parent.id);
+      }
+    }
     return read.contexts;
   }
 
@@ -324,6 +345,7 @@ export class KnowledgeReferenceReader {
     let action: RecheckAction | undefined;
     let failed: KnowledgeReferenceView[] | undefined;
     let verified = false;
+    let qualified = false;
     let deadline = claim?.validUntil ?? Infinity;
     const supportAuthorities: unknown[] = [];
     let completeAuthority = true;
@@ -366,10 +388,15 @@ export class KnowledgeReferenceReader {
               }
             : undefined,
         );
+      // Trace only the proof actually used. A source listed as context
+      // or as an unused alternative cannot corroborate an outcome.
+      let hasUnqualifiedSupport = false;
       const supported = (allowsAnswer ? supports : []).map((dep) => {
         try {
           const view = this.readReference(dep.ref, path, depth + 1, evaluation);
           deadline = Math.min(deadline, view[proofDeadline] ?? Infinity);
+          if (!view.authorityScope && !evaluation.qualified?.has(view))
+            hasUnqualifiedSupport = true;
           if (this.captureAuthority) {
             completeAuthority &&= view[selectedReferenceAuthority] !== undefined;
             supportAuthorities.push([
@@ -387,6 +414,13 @@ export class KnowledgeReferenceReader {
         }
       });
       verified = supported.length > 0 && supported.every(Boolean);
+      if (verified && this.at !== undefined) {
+        qualified =
+          needsQualification(claim) || context.enclosingSemantics.some(needsQualification);
+        // Neither attributed utterances nor qualified statements alone
+        // prove a bare observation, even after a positive verdict.
+        if (!qualified && !hasUnqualifiedSupport) verified = false;
+      }
       // Placement can include surrounding assertions. A child's proof must not
       // promote unverified enclosing prose into evidence for another synthesis.
       if (verified && claim.parentId && requiresContextualProof(node.kind)) {
@@ -491,6 +525,8 @@ export class KnowledgeReferenceReader {
       stale: target.stale,
       verified,
     };
+    if (verified && claim && (qualified || read.enclosesQualification?.has(claim.id)))
+      (evaluation.qualified ??= new WeakSet()).add(view);
     if (checks && claim && !verified && !target.stale) {
       if (
         (timeline === "expired" || timeline === "future") &&

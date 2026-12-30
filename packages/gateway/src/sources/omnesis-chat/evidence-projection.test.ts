@@ -4,6 +4,9 @@ import { afterEach, expect, it } from "vitest";
 import { createDatabase } from "../../db.js";
 import { directWriteGate } from "../../write-gate.js";
 import { readSourceEvidenceAuthority, attributedSourceStatements } from "../evidence-authority.js";
+import { CONTEXTUAL_VERIFIER } from "../../brain/knowledge/claim-context.js";
+import { saveKnowledgeNode } from "../../brain/knowledge/storage.js";
+import { readQualifiedKnowledgeSupport } from "../../brain/knowledge/qualified-support.js";
 import { readKnowledgeSourceEvidence } from "../../brain/knowledge/source-evidence.js";
 import { readKnowledgeSourceRevision } from "../../brain/knowledge/source-revision.js";
 import { parseContextualEntailment } from "../../inference/contextual-entailment.js";
@@ -83,6 +86,37 @@ it("fails closed until a matching source-owned projection is sealed; labels neve
     parseContextualEntailment(verdict(frame.verifiedReferences[0].text), JSON.stringify(frame)),
   ).toBe("entailment");
   expect(readSourceEvidenceAuthority(db, id, rendered.body + " changed")?.available).toBe(false);
+});
+it("requires attribution when a positive verdict relies solely on recorded speech", async () => {
+  const { db, id, rendered } = await setup();
+  sealConversationEvidence(db, id, conversationEvidenceProjection(rendered));
+  const source = "source:" + id;
+  saveKnowledgeNode(
+    db,
+    {
+      id: "optics",
+      title: "Optics",
+      kind: "wiki",
+      expectedRevision: 0,
+      markdown:
+        '<claim id="order" refs="' +
+        source +
+        '">The telescope has been purchased.</claim>\n\n<claim id="interest" refs="' +
+        source +
+        '">I prefer observing comets.</claim>',
+      claims: [{ id: "interest", attribution: "Owner" }],
+      inputVersions: { [source]: readKnowledgeSourceRevision(db, id)! },
+    },
+    Date.now(),
+  );
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='optics'",
+  ).run(CONTEXTUAL_VERIFIER);
+  const result = readQualifiedKnowledgeSupport(db, "optics");
+  expect(result.verifiedSupport.map((s) => s.ref)).toEqual(["wiki:optics#claim:interest"]);
+  expect(JSON.parse(result.verifiedSupport[0]!.text)).toMatchObject({
+    semantics: { attribution: "Owner" },
+  });
 });
 it("partial exposure cannot borrow unseen testimony or omit the remainder of an utterance", async () => {
   const { db, id, rendered } = await setup();

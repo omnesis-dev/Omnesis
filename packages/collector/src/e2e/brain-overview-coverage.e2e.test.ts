@@ -20,6 +20,7 @@ import {
   type ConversationContext,
 } from "./brain-bench/index.js";
 
+const moved = "Did the instrument club move the pedal organ to the loft?";
 const question = "Which projects am I working on?";
 const archive = Array.from({ length: 16 }, (_, i) => `Album ${i + 1} is being digitized.`);
 const recital = "The string quartet is recording in the old mill.";
@@ -99,7 +100,25 @@ beforeAll(async () => {
     behaviors: {
       dynamic: sourceInterpretations({ sources: [], maintainNode: preserveCurrentOwner }),
     },
-    agent: { behaviors: [{ messageContains: question, plan: follow }] },
+    agent: {
+      behaviors: [
+        { messageContains: question, plan: follow },
+        {
+          messageContains: moved,
+          plan: () => ({
+            calls: [
+              call("fetch_many", {
+                documents: [
+                  { documentId: "wiki:club-inventory" },
+                  { documentId: "wiki:club-plan" },
+                ],
+              }),
+            ],
+            finalText: "The records include a proposal.",
+          }),
+        },
+      ],
+    },
   });
 }, 240_000);
 afterAll(async () => {
@@ -202,4 +221,106 @@ it("starts a broad question from two projects, follows both links and loses an o
   expect(after.first?.observations.map((f) => f.text)).not.toContain(recital);
   expect(after.first?.relatedPages.map((p) => p.ref)).toEqual(["wiki:albums"]);
   expect(after.tools).toEqual([]);
+}, 180_000);
+
+it("does not promote a proposal when a page passes its summary to the owner", async () => {
+  const proposed = "The instrument club proposed moving the pedal organ to the loft.";
+  const installed = "The pedal organ is now in the loft.";
+  const fact = "The practice room holds a folding music stand.";
+  for (const [externalId, content] of [
+    ["loft-suggestion", proposed],
+    ["loft-stand", fact],
+  ] as const)
+    await bench.push(note({ externalId, title: "Room inventory", content, ageDays: 48 }));
+  const proposal = await bench.docId("loft-suggestion");
+  const stand = await bench.docId("loft-stand");
+  if (!proposal || !stand) throw Error("Missing source records");
+
+  // Model a past editor and verifier that both overread a suggestion.
+  // The unchanged pages must remain readable, including the proposal.
+  bench.withWriteHandle((db) =>
+    db
+      .transaction(() => {
+        const root = db
+          .prepare<[], { id: string; revision: number }>(
+            "SELECT id,revision FROM knowledge_nodes WHERE kind='root'",
+          )
+          .get();
+        function publish(
+          id: string,
+          markdown: string,
+          inputVersions: Record<string, string | number>,
+          kind: "root" | "wiki" = "wiki",
+        ) {
+          const { node } = saveKnowledgeNode(
+            db,
+            {
+              id,
+              kind,
+              title: "Instrument club",
+              markdown,
+              inputVersions,
+              expectedRevision: kind === "root" ? (root?.revision ?? 0) : 0,
+              ...(id === "club-plan"
+                ? { claims: [{ id: "move", modality: "proposal" as const }] }
+                : {}),
+            },
+            Date.now() - 40 * 86_400_000,
+          );
+          db.prepare(
+            "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?",
+          ).run(CONTEXTUAL_VERIFIER, id);
+          upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+        }
+        publish("club-plan", `<claim id="move" refs="source:${proposal}">${proposed}</claim>`, {
+          ["source:" + proposal]: readKnowledgeSourceRevision(db, proposal)!,
+        });
+        publish(
+          "club-inventory",
+          `<claim id="status" refs="wiki:club-plan#claim:move">${installed}</claim>\n\n<claim id="stand" refs="source:${stand}">${fact}</claim>`,
+          {
+            "wiki:club-plan#claim:move": 1,
+            ["source:" + stand]: readKnowledgeSourceRevision(db, stand)!,
+          },
+        );
+        publish(
+          root?.id ?? "projects",
+          `<claim id="status" refs="wiki:club-inventory#claim:status">${installed}</claim>\n\n<claim id="stand" refs="wiki:club-inventory#claim:stand">${fact}</claim>`,
+          { "wiki:club-inventory#claim:status": 1, "wiki:club-inventory#claim:stand": 1 },
+          "root",
+        );
+      })
+      .immediate(),
+  );
+  const start = bench.conversationCalls.length;
+  await runAgentTurn(bench.harness, moved);
+  const turns = bench.conversationCalls
+    .slice(start)
+    .filter((c) => c.context.message.includes(moved));
+  expect(turns[0]!.context.systemPrompt).toContain(fact);
+  expect(turns[0]!.context.systemPrompt).not.toContain(installed);
+  const steps = collectToolSteps(turns.at(-1)!.context.history);
+  expect(steps[0]!.name).toBe("fetch_many");
+  expect(steps[0]!.result).toMatchObject({
+    items: [
+      {
+        document: {
+          knowledgeContext: {
+            nodeId: "club-inventory",
+            validity: "current",
+            verifiedSupport: [{ ref: "wiki:club-inventory#claim:stand" }],
+          },
+        },
+      },
+      {
+        document: {
+          knowledgeContext: {
+            nodeId: "club-plan",
+            validity: "current",
+            verifiedSupport: [{ ref: "wiki:club-plan#claim:move" }],
+          },
+        },
+      },
+    ],
+  });
 }, 180_000);

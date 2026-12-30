@@ -2282,7 +2282,10 @@
           conversation with Brain enabled, the agent can see a shorter view of a long overview. It
           checks facts that match your question first and makes room for different subjects. A short
           page directory puts matching titles and reference numbers first. Other recent subjects can
-          help with follow-up questions.
+          help with follow-up questions. The agent also checks how a summary is supported. For
+          example, a page that says a move was proposed cannot by itself establish that the move
+          happened. The proposal stays available to read. These checks depend on how the Brain
+          classified the earlier statement and can miss mistakes in the first summary.
         </p>
         <p>
           With Brain and knowledge reads on, your conversations can start with a life overview and
@@ -2309,8 +2312,8 @@
           no separate model call and are independent of your morning brief.
         </p>
         <p>
-          You can ask the agent to work from the message alone. When it recognizes a request such as
-          “Only use this message”, it skips automatic context for that turn, including the lists,
+          When the agent recognizes “Only use this message”, “Use only the workshop wiki page” or
+          “Don’t open the originals”, it skips automatic context for that turn, including the lists,
           profile, live task or note details and previously cited originals. It can miss a request.
           Earlier messages, standing instructions and tool permissions still apply. Start a new
           conversation to leave the earlier messages behind.

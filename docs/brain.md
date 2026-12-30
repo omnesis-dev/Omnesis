@@ -1370,6 +1370,21 @@ tagged or oversized overview falls back to whole, independently supported observ
 their page and heading, or just the route to the root. No prompt text
 confers permission to cite a source.
 
+At answer time, follow the selected support through each page. A bare
+observation needs at least one witness beyond attributed speech, a named
+report, a proposal, a commitment, a recommendation or an inference. Apply
+the same test to enclosing qualifiers. A paragraph can carry its own
+proof, but citing a paragraph containing a proposal alone cannot turn the
+proposal into an observation on another page. A context link or unused
+alternative cannot establish a result. This also covers positive
+verdicts saved by an earlier verifier. Keep the qualified statements on
+their own terms and the pages available for repair. This check uses the
+stored labels. A selected original still counts even when another claim
+quotes that same record. This check cannot detect a mislabeled first
+summary, decide that a second reference proves the outcome, or distinguish
+a report about a plan from a report about execution. Check originals
+when that matters.
+
 When the overview has more than sixteen claims, check up to sixteen
 independent observations. The owner's question can bring a later
 observation forward by matching a distinctive reference or two subject
@@ -1535,10 +1550,11 @@ calendar, communication and task capabilities. The full attribution,
 sensitive-data, operator and verification rules still apply. A request
 for live outside information stops at the limits of the indexed records.
 
-### Choosing an answer from the current message alone
+### Keeping automatic context out of a turn
 
-When the gateway recognizes an explicit request such as “Only use this
-message”, it omits the automatic profile, page suggestions, overview,
+When the gateway recognizes “Only use this message”, “Use only the
+workshop wiki page” or “Don’t open the originals”, it omits the
+automatic profile, page suggestions, overview,
 highlights, reopened originals and live task, note or morning brief
 attachment for that owner turn. It learns no repeat shortcut from the
 exchange. The next ordinary question is eligible again. Recognition uses
