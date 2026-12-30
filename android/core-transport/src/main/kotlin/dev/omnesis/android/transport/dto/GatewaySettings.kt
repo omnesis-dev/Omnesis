@@ -47,7 +47,12 @@ data class StorageSnapshot(
     data class Policy(val maxBytes: Long? = null, val maxDiskUsedPercent: Double? = null)
 
     @Serializable
-    data class Volume(val totalBytes: Long = 0, val availableBytes: Long = 0) {
+    data class Volume(
+        val totalBytes: Long = 0,
+        val availableBytes: Long = 0,
+        /** What to free before growth resumes, while this disk keeps it paused. An older gateway does not say. */
+        val bytesToFree: Long? = null,
+    ) {
         val usedShare: Float
             get() = if (totalBytes > 0) (1.0 - availableBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f) else 0f
     }

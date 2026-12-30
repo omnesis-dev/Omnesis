@@ -224,11 +224,13 @@ class AccessGalleryScreenshotTest {
         val gateway = object : FilterEditorGateway by fixture.gateway {
             override suspend fun unchecked(policy: SourceFilter, after: String?) = FilterUncheckedRecords(policy.sourceId,
                 listOf(FilterUncheckedRecord("archive-plan", "Archive planning notes", "older"),
-                    FilterUncheckedRecord("import-summary", "Imported project summary", "unknown")), "next-page")
+                    FilterUncheckedRecord("import-summary", "Imported project summary", "unknown"),
+                    FilterUncheckedRecord("workshop-thread", "Workshop follow-up: the revised schedule, the room list, the catering choices, the travel notes and every open question from the last call", "older")), "next-page")
         }
         show { FilterUncheckedSheet(remember { gateway.editorSession() }, fixture.policy) {} }
         compose.onNodeWithText("Archive planning notes").assertIsDisplayed()
         compose.onNodeWithText("Imported project summary").assertIsDisplayed()
+        compose.onNodeWithText("Workshop follow-up", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Load more").assertIsDisplayed()
         compose.onNodeWithText("Done").assertIsDisplayed()
     }

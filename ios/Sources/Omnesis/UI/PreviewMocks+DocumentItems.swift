@@ -26,6 +26,7 @@ struct ItemizedDocumentMock {
         lead: String = "",
         words: String? = nil,
         trail: String = "",
+        transcribed: Bool = false,
         flags: [String] = [],
         author: [String: Any]? = nil,
         parent: [String: Any]? = nil
@@ -39,6 +40,7 @@ struct ItemizedDocumentMock {
         }
         content += trail
         item["end"] = offset
+        if transcribed { item["transcribed"] = true }
         if let author { item["author"] = author }
         if let parent { item["parent"] = parent }
         items.append(item)
@@ -104,6 +106,40 @@ extension PreviewMocks {
 
     /// The message the "opened at an item" preview highlights.
     static let itemsChatFocusId = "chat-4"
+
+    /// A one-to-one chat day where two messages were voice notes.
+    static let itemsVoiceNotes: DocumentDetail = {
+        var mock = ItemizedDocumentMock()
+        mock.append("# Maya Reeves — 2026-03-14\n\n")
+        mock.item(
+            "voice-1",
+            at: "2026-03-14T17:40:00Z",
+            lead: "**17:40** Maya: ",
+            words: "The marathon entry form is open until Friday.",
+            author: maya
+        )
+        mock.append("\n")
+        mock.item(
+            "voice-2",
+            at: "2026-03-14T17:46:00Z",
+            lead: "**17:46** Maya: [Voice note, 0:21]: ",
+            words: "I read the rules twice. We each need a photo, a start time and the club name, "
+                + "so could you pick a start time for both of us?",
+            transcribed: true,
+            author: maya
+        )
+        mock.append("\n")
+        mock.item(
+            "voice-3",
+            at: "2026-03-14T17:51:00Z",
+            lead: "**17:51** You: [Voice note, 0:04]: ",
+            words: "Let us take the second wave, it starts at nine.",
+            transcribed: true,
+            flags: ["fromSelf"],
+            author: owner
+        )
+        return mock.document(id: "items-voice", sourceId: "chat:demo", title: "Maya Reeves — 2026-03-14", documentType: "conversation")
+    }()
 
     /// A group chat day: a system line, replies in the same document, an
     /// edit, a mention of the owner, a bot, a media-only message, scripts

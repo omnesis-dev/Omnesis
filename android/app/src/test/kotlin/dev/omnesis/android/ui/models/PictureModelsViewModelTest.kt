@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -178,5 +179,40 @@ class PictureModelsViewModelTest {
         val ui = vm.until { it.captionsError != null && !it.changingCaptions }
         assertEquals(why, ui.captionsError)
         assertNull(ui.olderError)
+    }
+
+    private fun search(state: String, images: Int) =
+        """{"state":"$state","sources":[{"sourceId":"photos:phone","images":$images,"bytes":9000}],"olderPictures":[]}"""
+
+    @Test fun copies_come_by_source() = runBlocking {
+        answers["GET /admin/image-search"] = search("ready", 4)
+        val vm = viewModel()
+        val following = launch { vm.follow() }
+        val read = vm.until { it.copies != null }
+        assertEquals(4, read.copies?.single()?.images)
+        assertFalse(read.underWay)
+        following.cancel()
+    }
+
+    @Test fun reading_all_pictures_again_is_said_until_it_is_done() = runBlocking {
+        answers["GET /admin/image-search"] = search("indexing", 4)
+        answers["POST /admin/image-search/reembed"] = """{"started":true}"""
+        val vm = viewModel()
+        vm.readAgain()
+        val started = vm.until { it.copies != null && !it.changingCopies }
+        assertEquals(PictureModelsUi.CopiesOutcome.ReadingAgain, started.copiesOutcome)
+        assertTrue("followed closely", started.underWay)
+        answers["GET /admin/image-search"] = search("ready", 4)
+        val following = launch { vm.follow() }
+        assertFalse(vm.until { it.copiesOutcome == null }.underWay)
+        following.cancel()
+    }
+
+    @Test fun a_refused_change_to_the_copies_says_so_and_frees_the_buttons() = runBlocking {
+        refusals["POST /admin/image-search/reembed"] = """{"error":"Choose an image search model first."}"""
+        val vm = viewModel()
+        vm.readAgain()
+        val refused = vm.until { it.copiesOutcome != null && !it.changingCopies }.copiesOutcome as PictureModelsUi.CopiesOutcome.Failed
+        assertTrue(refused.text, "Choose an image search model first." in refused.text)
     }
 }

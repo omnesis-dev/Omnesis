@@ -6,6 +6,7 @@ package dev.omnesis.android.transport.client
 import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.PictureCopies
 import dev.omnesis.android.transport.dto.ResyncContent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -83,9 +84,23 @@ class AdminClientPicturesTest {
     @Test fun older_pictures_come_from_image_search_and_are_unknown_to_an_older_gateway() = runTest {
         answer("""{"state":"ready","sources":[],"olderPictures":[{"sourceId":"mail:a","state":"failed","reason":"The service is offline."},{"state":"offered"}]}""")
         answer("""{"state":"ready","sources":[]}""")
-        assertEquals(listOf("mail:a" to "The service is offline."), gateway.client.olderPictures()?.map { it.sourceId to it.reason })
-        assertNull(gateway.client.olderPictures())
+        assertEquals(listOf("mail:a" to "The service is offline."), gateway.client.imageSearch().olderPictures?.map { it.sourceId to it.reason })
+        assertNull(gateway.client.imageSearch().olderPictures)
         assertEquals("/admin/image-search", gateway.server.takeRequest().path)
+    }
+
+    @Test fun small_copies_come_by_source() = runTest {
+        answer("""{"state":"indexing","sources":[{"sourceId":"mail:a","images":12,"bytes":34000},{"images":3}]}""")
+        val read = gateway.client.imageSearch()
+        assertEquals("indexing", read.state)
+        assertEquals(listOf(PictureCopies("mail:a", images = 12, bytes = 34_000)), read.sources)
+    }
+
+    @Test fun reading_all_pictures_again_is_a_post() = runTest {
+        answer("""{"started":true}""", code = 202)
+        gateway.client.readPicturesAgain()
+        val request = gateway.server.takeRequest()
+        assertEquals("POST /admin/image-search/reembed", "${request.method} ${request.path}")
     }
 
     @Test fun content_the_gateway_does_not_name_is_never_asked_for() = runTest {

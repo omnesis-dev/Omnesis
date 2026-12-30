@@ -38,16 +38,56 @@ export async function stopTailnetCommands(machines: readonly TailnetMachine[]): 
     throw tailnetCleanupError(failures.map((failure) => failure.reason as unknown));
 }
 
+export interface TailnetCommandResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** A started command: its process, its eventual result and the output received so far. */
+export interface StartedTailnetCommand {
+  child: ChildProcess;
+  startedAt: number;
+  result: Promise<TailnetCommandResult>;
+  output(): { stdout: string; stderr: string };
+}
+
 /** The real CLI uses this peer's official Tailscale CLI and encrypted proxy. */
 export function runCliOn(
   machine: TailnetMachine,
   caCertFile: string,
   args: readonly string[],
   extraEnv: NodeJS.ProcessEnv = {},
-): Promise<{ code: number | null; stdout: string; stderr: string }> {
+): Promise<TailnetCommandResult> {
+  return startCliOn(machine, caCertFile, args, extraEnv).result;
+}
+
+/** `runCliOn` with its process and partial output kept, for a caller that reports a hang. */
+export function startCliOn(
+  machine: TailnetMachine,
+  caCertFile: string,
+  args: readonly string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): StartedTailnetCommand {
+  return startCommandOn(machine, caCertFile, "packages/cli/src/index.ts", args, extraEnv);
+}
+
+/**
+ * Start `entry` (the real CLI, or a fixture standing in for it) under `tsx` the
+ * way `runCliOn` does: through the Windows Job wrapper there, registered with this
+ * machine so `stopTailnetCommands` closes it.
+ */
+export function startCommandOn(
+  machine: TailnetMachine,
+  caCertFile: string,
+  entry: string,
+  args: readonly string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): StartedTailnetCommand {
   const configDir = join(machine.dir, "omnesis");
   mkdirSync(configDir, { recursive: true });
-  const command = e2eTsxCommand("packages/cli/src/index.ts");
+  const startedAt = performance.now();
+  const command = e2eTsxCommand(entry);
   const child = spawnE2ESubprocess(command.command, [...command.args, ...args], {
     cwd: REPO_ROOT,
     env: tailnetFixtureEnv({
@@ -98,5 +138,5 @@ export function runCliOn(
   // Approval is observed before awaiting the CLI. A transport failure stays
   // available to that later await while teardown retains the process owner.
   void result.catch(() => {});
-  return result;
+  return { child, startedAt, result, output: () => ({ stdout, stderr }) };
 }

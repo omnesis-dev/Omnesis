@@ -214,6 +214,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
 internal sealed class ProgressView : GtkView<ProgressProps>
 {
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
+    private readonly Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
     private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly Gtk.Label label = Gtk.Label.New(null);
     private readonly Gtk.Label detail = Gtk.Label.New(null);
@@ -229,7 +230,6 @@ internal sealed class ProgressView : GtkView<ProgressProps>
         detail.AddCssClass("numeric");
         words.Append(label);
         words.Append(detail);
-        Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
         line.Append(busy.Widget);
         line.Append(words);
         box.Append(line);
@@ -244,6 +244,8 @@ internal sealed class ProgressView : GtkView<ProgressProps>
         label.SetText(props.Label ?? "");
         detail.SetText(props.Detail ?? "");
         detail.SetVisible(props.Detail is not null);
+        // A bar without words of its own stands right below what it belongs to.
+        line.SetVisible(!known || props.Label is not null || props.Detail is not null);
         // Numbers stand at the end of a bar's line; a sentence goes under the words it explains.
         words.SetOrientation(known ? Gtk.Orientation.Horizontal : Gtk.Orientation.Vertical);
         words.SetSpacing(known ? 12 : 2);
@@ -260,14 +262,25 @@ internal sealed class ProgressView : GtkView<ProgressProps>
 internal sealed class StepsView : GtkView<StepsProps>
 {
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+    private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly List<StepWidget> steps = [];
 
-    public StepsView() => box.AddCssClass("omn-steps");
+    public StepsView()
+    {
+        title.SetXalign(0);
+        title.AddCssClass("omn-plan-title");
+        box.Append(title);
+    }
 
     public override Gtk.Widget Widget => box;
 
     public override void Update(StepsProps props, PropertyChanges changes)
     {
+        bool plan = props.Plan == true;
+        box.SetClass("omn-plan", plan);
+        box.SetClass("omn-steps", !plan);
+        title.SetVisible(props.Title is not null);
+        title.SetText(props.Title ?? "");
         while (steps.Count > props.Items.Count)
         {
             box.Remove(steps[^1].Widget);
@@ -282,7 +295,7 @@ internal sealed class StepsView : GtkView<StepsProps>
                 box.Append(steps[index].Widget);
             }
 
-            steps[index].Show(props.Items[index]);
+            steps[index].Show(props.Items[index], plan);
         }
     }
 
@@ -324,7 +337,7 @@ internal sealed class StepsView : GtkView<StepsProps>
 
         public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
 
-        public void Show(Step step)
+        public void Show(Step step, bool plan)
         {
             (string icon, string? tone, string state) = step.State switch
             {
@@ -342,8 +355,11 @@ internal sealed class StepsView : GtkView<StepsProps>
             spinner.SetVisible(active);
             spinner.SetSpinning(active);
             spinner.SetAccessibleLabel(state);
+            image.SetPixelSize(plan ? 14 : 20);
+            spinner.SetSizeRequest(plan ? 14 : 20, plan ? 14 : 20);
+            Widget.SetSpacing(plan ? 8 : 12);
             title.SetText(step.Title);
-            title.SetClass("heading", active);
+            title.SetClass("omn-done", plan && step.State == StepState.Done);
             title.SetClass("dim-label", step.State is StepState.Pending or StepState.Skipped);
             detail.SetVisible(step.Detail is not null);
             detail.SetText(step.Detail ?? "");

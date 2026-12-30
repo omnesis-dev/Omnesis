@@ -687,6 +687,10 @@ day of calls, a thread, a session).
   A snapshot lists the base id; later parts follow it.
 - **Items are rendered through `ItemizedText`**, never by computing offsets.
   Hand-built `start`/`end` arithmetic is a finding even when its tests pass.
+- **Spoken words are written with `transcript()`**, not `text()`, wherever the
+  item's words are the transcript of a recording (a voice note, a voice clip).
+  That is the whole contract for the voice-note mark: every client reads the
+  item's `transcribed` field and none may look at the source.
 - **`id`** is the platform's own id, scoped so it is unique across every
   document of the source (`<chatId>:<msgId>` where the platform id is only
   unique per chat), stable for the item's life, at most 256 characters, and

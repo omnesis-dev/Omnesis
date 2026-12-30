@@ -81,7 +81,7 @@ import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
 import { createPictureDocumentIndex } from "./picture-documents.js";
-import { createDocumentItemTables } from "./document-items.js";
+import { addDocumentItemTranscribed, createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
 export interface KeyedMigration {
@@ -493,6 +493,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "remember when the owner was told that an app stopped checking its watches",
     invalidatesSourceCursors: false,
     up: addEventPollStoppedTold,
+  },
+  {
+    key: "2026-12-30-document-item-transcribed",
+    description: "mark the items whose words are the transcript of a recording",
+    invalidatesSourceCursors: false,
+    up: addDocumentItemTranscribed,
   },
   {
     key: "2026-12-27-knowledge-reconciliation-cues",

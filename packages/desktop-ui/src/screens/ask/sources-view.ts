@@ -3,9 +3,10 @@
 
 import { linkedSpans } from "../../app/text-links.js";
 import { canOpen } from "../../app/web-links.js";
-import { sourceIdentity } from "../../library/catalog.js";
+import { bareIcon, sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { fileSymbol } from "../library/document-facts.js";
 import { itemTitle } from "../library/item-title.js";
 import type { DocumentPictures } from "../../library/document-pictures.js";
 import type { App } from "../../app/app.js";
@@ -22,6 +23,10 @@ const AUTHOR_COLOURS = [
   "#BF8BA7",
   "#A0A85C",
 ];
+
+/** A file says what sort of file it is; a message or an event is told by its source. */
+const isFile = (documentType: string | undefined): boolean =>
+  documentType === "file" || documentType === "attachment";
 
 const fieldValue = (value: unknown): string =>
   value === null || value === undefined || value === "" ? "—" : String(value);
@@ -55,7 +60,7 @@ export function sourcesView(
       noteSpans: quote.note === undefined ? undefined : linkedSpans(quote.note),
       onLink,
     });
-  return ui.timeline(
+  return ui.trail(
     { name: "chat-sources", label: "Sources" },
     evidence.map((item) => {
       const { formats } = app;
@@ -68,22 +73,26 @@ export function sourcesView(
                 month: "short",
                 year: "numeric",
               })}`,
-              time: formats.date(item.at, { hour: "2-digit", minute: "2-digit" }),
             }),
       };
+      const time =
+        item.at === undefined
+          ? undefined
+          : formats.date(item.at, { hour: "2-digit", minute: "2-digit" });
       if ("record" in item) {
         const { record } = item;
         const source = record.sourceId ? sourceIdentity(app, record.sourceId) : undefined;
         const document = record.boundDocumentId;
         const table = record.tableDisplayName;
         const title = itemTitle(record.title, table || "Record");
-        return ui.timelineItem(
+        return ui.trailItem(
           {
             key: `record-${item.key}`,
             name: `chat-document-${item.key}`,
             title,
-            subtitle: record.title ? table : undefined,
-            icon: source?.icon ?? { symbol: "database" },
+            kind: "database",
+            subtitle: [time, record.title && table].filter(Boolean).join(" · ") || undefined,
+            icon: source ? bareIcon(source.icon) : { symbol: "database" },
             ...when,
             ...(document ? { onActivate: () => openDocument(app, document, record) } : {}),
           },
@@ -93,7 +102,7 @@ export function sourcesView(
               key: `field-${index}`,
               style: "caption",
               spans: [
-                { text: `${field.label}: `, tone: "secondary" },
+                { text: `${field.label}  `, tone: "tertiary" },
                 ...linkedSpans(fieldValue(field.value)),
               ],
               onLink,
@@ -106,12 +115,14 @@ export function sourcesView(
       const original = [ref.url, ref.appUrl].find(canOpen);
       const title = itemTitle(ref.title);
       const spoken = ref.documentType === "conversation";
-      return ui.timelineItem(
+      return ui.trailItem(
         {
           key: `document-${item.key}`,
           name: `chat-document-${item.key}`,
           title,
-          icon: source?.icon ?? { symbol: "document" },
+          kind: isFile(ref.documentType) ? fileSymbol(ref.mimeType) : undefined,
+          subtitle: time,
+          icon: source ? bareIcon(source.icon) : { symbol: "document" },
           ...when,
           onActivate: () => openDocument(app, ref.documentId, ref),
           actions:
@@ -127,7 +138,7 @@ export function sourcesView(
             }),
         },
         pictures.draw(ref.documentId, title),
-        note && ui.text({ key: "note", spans: linkedSpans(note), tone: "secondary", onLink }),
+        note && ui.remark({ key: "note", text: note, spans: linkedSpans(note), onLink }),
         quotes.map((quote, index) => quotation(quote, index, spoken)),
       );
     }),

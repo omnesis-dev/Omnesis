@@ -1248,6 +1248,18 @@ class PrivacyScreenshotTest {
             )
         }
 
+    /** The check reached no conclusion, so the owner decides without the policy having asked. */
+    private fun inconclusive(cause: String) =
+        watchDecided("pending", watchReview("ask", "The request names one project but not who may hear about it.").copy(fallbackCause = cause, confidence = 0.4), null)
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_check_unsure_dark() = capture("privacy_subscription_check_unsure_dark", true) { subscriptionApprovalContent(inconclusive("low_confidence")) }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_check_failed_light() = capture("privacy_subscription_check_failed_light", false) { subscriptionApprovalContent(inconclusive("request_failed")) }
+
     /* ── Content builders ── */
 
     private fun watchReview(disposition: String, rationale: String, subject: String = "user") = PrivacyReviewRecord(

@@ -112,6 +112,13 @@ struct DesktopDocumentBody: View {
                     Text(name).fontWeight(.semibold).foregroundStyle(DesktopTheme.ink)
                 }
             }
+            if case .words = block.content, item.isTranscribed {
+                Image(systemName: "mic")
+                    .foregroundStyle(DesktopTheme.secondary)
+                    .help(wording.voiceNote)
+                    .accessibilityLabel(wording.voiceNote)
+                    .accessibilityIdentifier("document-item-voice-note")
+            }
             Text(metadata(block, wording: wording)).foregroundStyle(DesktopTheme.secondary)
         }
         .font(DesktopDesignTokens.Typography.secondary)

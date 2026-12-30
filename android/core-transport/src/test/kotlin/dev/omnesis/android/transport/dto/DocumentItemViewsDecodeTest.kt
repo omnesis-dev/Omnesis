@@ -38,6 +38,14 @@ class DocumentItemViewsDecodeTest {
     }
 
     @Test
+    fun an_item_says_its_words_were_transcribed_only_when_the_gateway_does() {
+        fun item(extra: String) = document(""","items":[{"id":"m1","at":"2026-03-02T08:16:00.000Z","start":0,"end":25$extra}]""")
+            .items!!.single()
+        assertTrue(item(""","transcribed":true""").transcribed)
+        assertFalse(item("").transcribed)
+    }
+
+    @Test
     fun an_item_reads_with_its_range_author_parent_and_flags() {
         val doc = document(
             ""","items":[

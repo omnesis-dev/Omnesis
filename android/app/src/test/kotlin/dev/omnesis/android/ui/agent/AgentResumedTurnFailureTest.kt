@@ -312,4 +312,37 @@ class AgentResumedTurnFailureTest {
         assertEquals("The turn failed.", other.failure?.message)
         assertNull(other.stopReason)
     }
+
+    private fun reopen(busy: Boolean, vararg messages: ChatMessage): AgentChatState {
+        val coord = AgentCoordinator()
+        coord.applySnapshotForTesting(
+            CreateSessionResponse(
+                sessionId = "s_resumed", model = "fictional-model", backend = "openai-compatible", title = "Quarterly invoices",
+                messages = messages.toList(), messagesAreVisible = true, busy = busy,
+                lastTurnFailure = AgentTerminalFailure(code = "http_request_error", message = "The model could not be reached."),
+            ),
+            emptyList(),
+        )
+        return coord.state.value.chat
+    }
+
+    private val question = ChatMessage.User(listOf(UserPart.Text("Who sent them?")))
+    private val answered = arrayOf(
+        ChatMessage.User(listOf(UserPart.Text("How many invoices are there?"))),
+        ChatMessage.Assistant(listOf(AssistantPart.Text("There are two."))),
+    )
+
+    /** The failure on record belongs to the question nothing answered, not to the answer before it. */
+    @Test
+    fun a_resumed_question_whose_answer_never_began_gets_the_failure_itself() {
+        val answers = reopen(busy = false, *answered, question).turns.filterIsInstance<AgentTurn.Assistant>()
+        assertEquals(listOf(null, "http_request_error"), answers.map { it.failure?.code })
+        assertEquals(listOf("There are two."), answers.first().texts())
+    }
+
+    /** While the gateway is working on the question, the failure on record is an older one. */
+    @Test
+    fun a_question_being_answered_shows_no_failed_answer() {
+        assertEquals(1, reopen(busy = true, *answered, question).turns.filterIsInstance<AgentTurn.Assistant>().size)
+    }
 }

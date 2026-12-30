@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -95,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
@@ -331,6 +333,9 @@ fun AgentContent(
                     composer()
                 }
 
+                // Nothing can be asked in a conversation that is gone, so there is no composer.
+                state.conversationMissing -> MissingConversation(onNewConversation)
+
                 // The fatal-error placeholder pins the composer below it (a Column),
                 // since there is no transcript to scroll behind it.
                 fatal != null -> Column(Modifier.fillMaxSize()) {
@@ -407,6 +412,7 @@ fun AgentContent(
                         onLoadOlderMessages = onLoadOlderMessages,
                         onOpenTask = onOpenTask,
                         dailyBrief = dailyBrief,
+                        onOpenModels = onOpenModels,
                     )
                     Column(
                         Modifier
@@ -622,6 +628,31 @@ internal fun AgentActionErrorBanner(
     }
 }
 
+/** The page of a conversation the gateway no longer has, with the way on to a new one. */
+@Composable
+private fun MissingConversation(onStartNew: () -> Unit) {
+    val c = OmTheme.colors
+    Column(
+        Modifier.fillMaxSize().padding(OmTheme.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmTheme.spacing.md, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.agent_conversation_missing_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = c.textPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            stringResource(R.string.agent_conversation_missing_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onStartNew) { Text(stringResource(R.string.agent_conversation_missing_start_new)) }
+    }
+}
+
 @Composable
 private fun ContextWindowExceededCard(onNewConversation: () -> Unit) {
     Column(
@@ -814,6 +845,7 @@ private fun Transcript(
     onFlushEphemeral: (String) -> Unit,
     onOpenDocument: (String) -> Unit,
     onOpenWatch: ((String) -> Unit)?,
+    onOpenModels: () -> Unit,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 140.dp,
     onLoadOlderMessages: () -> Unit = {},
@@ -983,6 +1015,7 @@ private fun Transcript(
                         presented, catalog, onFlushEphemeral, onOpenDocument,
                         citations = state.chat.citations,
                         isStreaming = state.chat.isTurnStreaming(turn),
+                        onOpenModels = onOpenModels,
                     )
                 }
             }

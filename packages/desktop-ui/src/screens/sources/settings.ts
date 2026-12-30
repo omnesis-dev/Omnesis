@@ -315,22 +315,26 @@ export class SettingsEditor extends Model {
       local: deviceId !== undefined && deviceId === thisCollector(this.#app),
       onChange: (next) => this.#edit(group.scope, field, current, next),
     });
-    if (!draft && (!own || field.required)) return [node];
+    // The field keeps its place while the owner types in it, with and without a way back.
     return [
-      node,
       ui.stack(
-        { key: `${name}-back`, direction: "horizontal", justify: "end" },
-        ui.button({
-          name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
-          title: draft ? "Undo" : "Use Inherited Value",
-          tooltip: draft
-            ? `Undo the change to “${field.label}”`
-            : `Use the inherited value for “${field.label}”`,
-          style: "link",
-          disabled: this.#saving,
-          onActivate: () =>
-            this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
-        }),
+        { key: `${name}-own`, gap: "none" },
+        node,
+        (draft !== undefined || (own && !field.required)) &&
+          ui.stack(
+            { direction: "horizontal" },
+            ui.button({
+              name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
+              title: draft ? "Undo" : "Use Inherited Value",
+              tooltip: draft
+                ? `Undo the change to “${field.label}”`
+                : `Use the inherited value for “${field.label}”`,
+              style: "link",
+              disabled: this.#saving,
+              onActivate: () =>
+                this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
+            }),
+          ),
       ),
     ];
   }

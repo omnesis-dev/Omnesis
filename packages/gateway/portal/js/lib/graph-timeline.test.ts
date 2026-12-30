@@ -738,6 +738,12 @@ describe("phraseForLinkType", () => {
     expect(phraseForLinkType("calendar-event")).toBe("matches event");
   });
 
+  it("reads a citation by an answer like any other, from both sides", () => {
+    expect(phraseForLinkType("cited", "out")).toBe("cites");
+    expect(phraseForLinkType("cited", "in")).toBe("cited by");
+    expect(phraseForLinkType("shares-phone")).toBe("shares a phone number with");
+  });
+
   it("falls through to the raw type for unknown values", () => {
     expect(phraseForLinkType("future-edge-type")).toBe("future-edge-type");
   });

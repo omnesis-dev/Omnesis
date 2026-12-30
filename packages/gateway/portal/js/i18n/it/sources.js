@@ -293,6 +293,9 @@ export const sources = {
   "sources.add.noCollectorTitle": "Nessun collector connesso",
   "sources.add.noCollectorBody": "Le sorgenti sono annunciate da un collector in esecuzione. Avviane uno e si abbinerà automaticamente a questo gateway.",
   "sources.add.noCollectorRunFrom": "Esegui dalla cartella del progetto Omnesis",
+  "sources.add.noCollectorChecks": "Questa pagina controlla ogni pochi secondi e mostra le sorgenti appena uno si connette.",
+  "sources.add.unavailableTitle": "Nessun collector connesso offre {name}",
+  "sources.add.unavailableBody": "Avvia un collector che possa raccoglierla, o connettine uno. Questa pagina controlla ogni pochi secondi e prosegue da sola.",
 
   "sources.add.filterPlaceholder": "Filtra sorgenti…",
   "sources.add.filterLabel": "Filtra sorgenti",

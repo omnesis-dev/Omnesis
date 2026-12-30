@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.privacy
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -83,7 +86,16 @@ internal fun privacyWatchDecision(
 }
 
 internal fun privacyWatchDecision(detail: PrivacySubscriptionApprovalDetail): PrivacyWatchDecision =
-    privacyWatchDecision(detail.status, detail.resolvedBy, reviewed = detail.privacyReview != null)
+    // A check that reached no conclusion is not the policy asking.
+    privacyWatchDecision(detail.status, detail.resolvedBy, reviewed = detail.privacyReview?.let { watchCheckInconclusive(it) == null } == true)
+
+/** Why the check of a watch left the decision to the owner without concluding anything; null when it did conclude. */
+@StringRes
+internal fun watchCheckInconclusive(review: PrivacyReviewRecord): Int? = when (review.fallbackCause) {
+    in PRIVACY_REVIEW_FAILURES -> R.string.privacy_watch_check_incomplete
+    "low_confidence" -> R.string.privacy_watch_check_unsure
+    else -> null
+}
 
 /** The same reading from a list row, which says whether a review is stored without carrying it. */
 internal fun privacyWatchDecision(summary: PrivacySubscriptionApprovalSummary): PrivacyWatchDecision =
@@ -171,7 +183,11 @@ internal fun PrivacyWatchCheckCard(review: PrivacyReviewRecord, onOpenPolicy: Pr
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
         PrivacyActor(PrivacyActorKind.CHECK, "Privacy check")
-        review.rationale.trim().takeIf { it.isNotEmpty() }?.let {
+        watchCheckInconclusive(review)?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+        }
+        // A check that could not run has no words of a reviewer to quote.
+        review.rationale.trim().takeIf { it.isNotEmpty() && review.fallbackCause !in PRIVACY_REVIEW_FAILURES }?.let {
             PrivacyQuote(it, role = "privacy check summary", style = MaterialTheme.typography.bodySmall)
         }
         PrivacyFindingChips(reviewFindings(review))

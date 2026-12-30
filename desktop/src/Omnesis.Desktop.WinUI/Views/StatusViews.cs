@@ -269,13 +269,16 @@ internal sealed class ProgressView : WinView<ProgressProps>
 internal sealed class StepsView : WinView<StepsProps>
 {
     private readonly StackPanel panel = new();
+    private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
     private readonly Border card = new() { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
     private readonly List<StepLine> steps = [];
 
     public StepsView()
     {
-        card.Child = panel;
-        card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        StackPanel all = new();
+        all.Children.Add(title);
+        all.Children.Add(panel);
+        card.Child = all;
     }
 
     public override FrameworkElement Element => card;
@@ -284,6 +287,13 @@ internal sealed class StepsView : WinView<StepsProps>
 
     public override void Update(StepsProps props, PropertyChanges changes)
     {
+        bool plan = props.Plan == true;
+        card.Wear(null, ("Background", plan ? "OmnesisChoiceBrush" : "OmnesisRowBrush"), ("BorderBrush", plan ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
+        card.Padding = plan ? new Thickness(0, 10, 0, 10) : default;
+        title.Show(props.Title);
+        title.Type(plan ? "CaptionTextBlockStyle" : "BodyStrongTextBlockStyle", plan ? TextTone.Secondary : null);
+        if (plan) title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        title.Margin = plan ? new Thickness(12, 0, 12, 4) : new Thickness(16, 12, 16, 4);
         while (steps.Count > props.Items.Count)
         {
             panel.Children.RemoveAt(steps.Count - 1);
@@ -295,12 +305,12 @@ internal sealed class StepsView : WinView<StepsProps>
             if (index == steps.Count)
             {
                 steps.Add(new StepLine());
-                Border row = new() { Child = steps[index].Element, Margin = new Thickness(16, 0, 16, 0), Padding = new Thickness(0, 12, 0, 12), BorderThickness = new Thickness(0, index == 0 ? 0 : 1, 0, 0) };
+                Border row = new() { Child = steps[index].Element, Margin = plan ? new Thickness(12, 0, 12, 0) : new Thickness(16, 0, 16, 0), Padding = plan ? new Thickness(0, 3, 0, 3) : new Thickness(0, 12, 0, 12), BorderThickness = new Thickness(0, index == 0 || plan ? 0 : 1, 0, 0) };
                 row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"));
                 panel.Children.Add(row);
             }
 
-            steps[index].Show(props.Items[index]);
+            steps[index].Show(props.Items[index], plan);
         }
     }
 
@@ -333,7 +343,8 @@ internal sealed class StepsView : WinView<StepsProps>
 
         public Grid Element { get; } = new() { ColumnSpacing = 12 };
 
-        public void Show(Step step)
+        /// <param name="plan">What is done is crossed out, as on a list of one's own.</param>
+        public void Show(Step step, bool plan)
         {
             (string glyph, TextTone tone, string state) = step.State switch
             {
@@ -349,7 +360,10 @@ internal sealed class StepsView : WinView<StepsProps>
             icon.Wear(null, ("Foreground", Look.ColorOf(tone)!));
             busy.Show(active);
             title.Text = step.Title;
-            title.Type(active ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle", step.State is StepState.Pending or StepState.Skipped ? TextTone.Secondary : null);
+            bool crossed = plan && step.State == StepState.Done;
+            title.Type(active && !plan ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle", crossed ? TextTone.Tertiary : step.State is StepState.Pending or StepState.Skipped ? TextTone.Secondary : null);
+            title.TextDecorations = crossed ? Windows.UI.Text.TextDecorations.Strikethrough : Windows.UI.Text.TextDecorations.None;
+            if (plan) title.FontSize = 13;
             detail.Show(step.Detail);
             Look.Show(bar, step.Progress is not null);
             bar.Value = Math.Clamp(step.Progress ?? 0, 0, 1);

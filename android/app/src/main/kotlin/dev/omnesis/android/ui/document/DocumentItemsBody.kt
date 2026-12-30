@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -268,7 +269,8 @@ private fun ItemRow(
     val tint by animateColorAsState(if (marked) c.accent.copy(alpha = 0.16f) else Color.Transparent, label = "item-mark")
     val outline by animateColorAsState(if (marked) c.accent else Color.Transparent, label = "item-mark-outline")
     val name = itemAuthorLabel(item)
-    val spoken = listOfNotNull(name.takeIf { item.hasByline }, time, item.words.ifEmpty { item.block }).joinToString(", ")
+    val voiceNote = stringResource(R.string.document_item_voice_note).takeIf { item.hasByline && item.isTranscribed }
+    val spoken = listOfNotNull(name.takeIf { item.hasByline }, time, voiceNote, item.words.ifEmpty { item.block }).joinToString(", ")
     val row = Modifier
         .fillMaxWidth()
         .drawBehind {
@@ -376,6 +378,9 @@ private fun ItemHeader(item: ItemSegment, name: String?, time: String?, onOpenPe
             )
         }
         if (time != null) ItemTime(time)
+        if (item.isTranscribed) {
+            Icon(Icons.Outlined.Mic, stringResource(R.string.document_item_voice_note), tint = c.textMuted, modifier = Modifier.size(13.dp))
+        }
         // A source that writes its own edit marker after the words has already said so.
         if (item.isEdited && item.trail.isEmpty()) {
             Icon(Icons.Outlined.Edit, stringResource(R.string.document_item_edited), tint = c.textMuted, modifier = Modifier.size(12.dp))

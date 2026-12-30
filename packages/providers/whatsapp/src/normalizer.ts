@@ -440,7 +440,7 @@ function writeMessage(
       const transcript = msg.transcript?.trim();
       if (transcript) {
         w.append(`${quoteLine}${head}[${label}, ${duration}]: `);
-        w.text(transcript);
+        w.transcript(transcript);
         return;
       }
       // Otherwise the placeholder says why there is no spoken text: audio gone

@@ -374,7 +374,7 @@ function writeMessageWords(writer: ItemWriter, msg: ParsedIMessage): void {
     writer.append(marker);
     if (transcript === undefined) continue;
     if (wordsWritten) writer.append(transcript);
-    else writer.text(transcript);
+    else writer.transcript(transcript);
     wordsWritten = true;
   }
 }

@@ -100,6 +100,11 @@ a.doc-item-author:hover {
   content: "·";
   margin-right: 8px;
 }
+.doc-item-voice {
+  display: inline-flex;
+  align-self: center;
+  color: var(--text-muted);
+}
 .doc-item-mention {
   color: var(--text-secondary);
 }

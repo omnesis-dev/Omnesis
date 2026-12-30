@@ -288,6 +288,13 @@ describe("the items of a Telegram day", () => {
     expect(shown(doc, silent!)).toBe("**09:00** David Lin: [Voice note, 1:15]");
     expect(words(doc, silent!)).toBeUndefined();
     expect(shown(doc, bare!)).toBe("**09:00** David Lin: [Voice note, 1:15]");
+    expect(itemsOf(doc).map((item) => item.transcribed)).toEqual([
+      true,
+      true,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("a service notice is a system item with no author and no words", () => {

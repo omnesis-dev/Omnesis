@@ -92,6 +92,7 @@ interface Message {
   time: string;
   name: string;
   words: string;
+  transcribed?: true;
   facts?: Partial<DocumentItemFacts>;
 }
 
@@ -141,7 +142,11 @@ function day(externalId: string, messages: readonly Message[], withItems = true)
         author: { name: entry.name },
         ...entry.facts,
       },
-      (w) => w.append(`**${entry.time}** ${entry.name}: `).text(entry.words),
+      (w) => {
+        w.append(`**${entry.time}** ${entry.name}: `);
+        if (entry.transcribed) w.transcript(entry.words);
+        else w.text(entry.words);
+      },
     );
   });
   const { content, items } = out.finish();
@@ -623,6 +628,22 @@ describe("declaring items on ingest", () => {
       expect(await res.json()).toEqual({ ingested: 1, stalePartsDeleted: 2 });
       expect(storedExternalIds()).toEqual([BASE]);
     });
+  });
+
+  test("an item whose words are a transcript is served as one, whatever its source", async () => {
+    await push([day("team/2026-03-02", THREE)]);
+    const typed = await read("team/2026-03-02");
+    for (const item of typed.items!) expect(item).not.toHaveProperty("transcribed");
+
+    // The same body declared again, as a source does once it marks transcripts.
+    await push([
+      day("team/2026-03-02", [THREE[0]!, { ...THREE[1]!, transcribed: true }, THREE[2]!]),
+    ]);
+    const marked = await read("team/2026-03-02");
+    expect(marked.content).toBe(typed.content);
+    expect(marked.items).toEqual(
+      typed.items!.map((item) => (item.id === "m2" ? { ...item, transcribed: true } : item)),
+    );
   });
 
   test("a push source's documents declare items too", async () => {

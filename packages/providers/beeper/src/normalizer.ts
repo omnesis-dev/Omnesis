@@ -399,7 +399,7 @@ function writeMessage(w: ItemWriter, r: RenderedMessage): void {
     const spoken = spokenText(attachment);
     if (!spoken) return;
     w.append(" ");
-    if (!text && index === 0) w.text(spoken);
+    if (!text && index === 0) w.transcript(spoken);
     else w.append(spoken);
   });
   if (message.edited) w.append(" _(edited)_");

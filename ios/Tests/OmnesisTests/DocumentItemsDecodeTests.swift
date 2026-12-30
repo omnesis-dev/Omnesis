@@ -36,7 +36,7 @@ final class DocumentItemsDecodeTests: XCTestCase {
 
     func testDecodesEveryServedField() throws {
         let decoded = try XCTUnwrap(try items("""
-        [{"id":"m1","at":"2026-03-14T08:16:00.000Z","start":0,"end":25,"textStart":16,"textEnd":25,
+        [{"id":"m1","at":"2026-03-14T08:16:00.000Z","start":0,"end":25,"textStart":16,"textEnd":25,"transcribed":true,
           "flags":["edited","mentionsSelf","repliesToSelf","fromSelf","automated","system"],
           "author":{"name":"Maya","personId":"p-1","personName":"Maya Reeves","isSelf":true,"kind":"agent"},
           "parent":{"id":"m0","documentId":"doc-0","title":"Yesterday","at":"2026-03-13T21:00:00Z","authorName":"David Lin"}}]
@@ -47,6 +47,7 @@ final class DocumentItemsDecodeTests: XCTestCase {
             start: 0,
             end: 25,
             textRange: 16 ..< 25,
+            isTranscribed: true,
             flags: Set(DocumentItemFlag.allCases),
             author: DocumentItemAuthor(name: "Maya", personId: "p-1", personName: "Maya Reeves", isSelf: true, isAgent: true),
             parent: DocumentItemParent(
@@ -64,6 +65,7 @@ final class DocumentItemsDecodeTests: XCTestCase {
         XCTAssertEqual(decoded, [DocumentItem(id: "m1", at: instant, start: 0, end: 5)])
         XCTAssertFalse(decoded[0].isFromSelf)
         XCTAssertFalse(decoded[0].isAutomated)
+        XCTAssertFalse(decoded[0].isTranscribed)
     }
 
     func testInstantsParseWithAndWithoutFractionalSeconds() {

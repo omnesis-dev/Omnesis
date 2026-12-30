@@ -42,6 +42,8 @@ public struct StorageSnapshot: Decodable, Equatable, Sendable {
     public struct Volume: Decodable, Equatable, Sendable {
         public var totalBytes: Int64
         public var availableBytes: Int64
+        /// What to free before growth resumes, while this disk keeps it paused. An older gateway does not say.
+        public var bytesToFree: Int64?
     }
 
     public struct Pressure: Decodable, Equatable, Sendable {

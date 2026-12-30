@@ -42,6 +42,10 @@ updates:
       # code cannot reach an API that release lacks. Move it with engines.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # typescript-eslint does not accept TypeScript 7 as the only installed
+      # compiler, so npm refuses the install. Remove with #2471.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
     groups:
       # All @types/* travel together — bumping one rarely makes sense in
       # isolation and they almost never conflict with each other.

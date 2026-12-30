@@ -505,11 +505,25 @@
     <string name="watch_audit_title">Auditoria do Watch</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Contém</string>
+    <string name="link_part_of_thread">Mesma conversa</string>
+    <string name="link_replies_to">Resposta</string>
+    <string name="link_succeeds">Próximo na sequência</string>
+    <string name="link_accompanies">Acompanha</string>
+    <string name="link_bookmarks">Favorito</string>
+    <string name="link_visited">Visitado</string>
+    <string name="link_calendar_event">Evento do calendário</string>
+    <string name="link_shares_phone">Mesmo número de telefone</string>
+    <string name="link_duplicate_content">Mesmo conteúdo</string>
+    <string name="link_same_picture">Mesma imagem</string>
+    <string name="link_same_resource">Mesmo item em outro lugar</string>
+    <string name="link_cited">Citado</string>
     <string name="document_content_title">Conteúdo</string>
     <string name="document_item_you">Você</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
     <string name="document_item_automated">Automático</string>
     <string name="document_item_edited">Editado</string>
+    <string name="document_item_voice_note">Nota de voz</string>
     <string name="document_item_mentions_you">Menciona você</string>
     <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
     <string name="document_item_open_person">Abrir %1$s</string>
@@ -1320,6 +1334,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Um disco do gateway está quase cheio.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">O espaço disponível está abaixo da reserva de segurança.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">A sincronização e outras tarefas que usam mais espaço estão pausadas. Libere espaço em disco ou aumente o limite do gateway para retomar.</string>
+    <string name="gateway_settings_storage_limit_advice">Para retomar, aumente o limite de armazenamento ou exclua modelos baixados ou backups antigos.</string>
+    <string name="gateway_settings_storage_disk_advice">Libere cerca de %1$s no disco do gateway para retomar. Aumentar o limite de armazenamento não ajuda.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Libere cerca de %1$s no disco %2$s do gateway para retomar. Aumentar o limite de armazenamento não ajuda.</string>
+    <string name="gateway_settings_storage_resumes_itself">A sincronização e outras tarefas que usam mais espaço estão pausadas. Elas são retomadas sozinhas quando isso for resolvido.</string>
+    <string name="gateway_settings_numbered_disk">Disco %1$s do gateway</string>
     <string name="gateway_settings_gateway_disk">Disco do gateway</string>
     <string name="gateway_settings_measuring_storage">Medindo armazenamento…</string>
     <string name="gateway_settings_measure_again">Medir de novo</string>
@@ -1881,7 +1900,7 @@
     <string name="add_source_refused_member">Já configurada em %1$s.</string>
     <string name="add_source_refused_paused">Pausada em %1$s. Retome-a em Fontes antes de adicioná-la a %2$s.</string>
     <string name="add_source_refused_exclusive">Lida por %1$s. Só um computador pode lê-la por vez.</string>
-    <string name="add_source_no_host">Nenhum computador conectado pode ler %1$s agora. Inicie o Omnesis no que a lê e tente novamente.</string>
+    <string name="add_source_no_host">Nenhum computador conectado pode ler %1$s agora. Inicie o Omnesis no que a lê e esta página continuará sozinha.</string>
     <string name="add_source_gateway_update">Atualize o Omnesis para fazer isso pelo app.</string>
     <string name="add_source_unreachable">Não foi possível acessar o Omnesis. Verifique a conexão e tente novamente.</string>
     <string name="add_source_creds_why">Por quê?</string>
@@ -1919,6 +1938,18 @@
     <string name="image_search_remote_recipient">Seu gateway envia as cópias pequenas para %1$s, que executa %2$s.</string>
     <string name="image_search_no_copies">Ainda não há cópias pequenas. As novas imagens recebem uma ao sincronizar; ressincronize uma fonte para incluir as antigas.</string>
     <string name="image_search_bytes">As cópias pequenas ocupam %1$s no seu gateway.</string>
+    <string name="image_search_needs">É preciso um servidor executando um modelo que entenda imagens e palavras, como o Qwen3-VL-Embedding.</string>
+    <string name="image_search_step_start">Inicie um com o vLLM ou obtenha uma chave da Jina ou da Voyage.</string>
+    <string name="image_search_step_add">Adicione aqui o endereço ou a chave.</string>
+    <string name="image_search_step_choose">Escolha o modelo.</string>
+    <string name="image_search_show_how">Mostrar como fazer</string>
+    <string name="picture_copies_title">Cópias pequenas</string>
+    <string name="picture_copies_about">Uma cópia pequena de cada imagem, guardada neste gateway. Os originais ficam onde estão.</string>
+    <string name="image_search_again">Ler todas as imagens de novo</string>
+    <string name="image_search_again_title">Ler todas as imagens de novo?</string>
+    <string name="image_search_again_body">O modelo lê de novo todas as cópias guardadas. Até terminar, as buscas podem deixar de encontrar imagens pelo que mostram. A busca de texto não é afetada.</string>
+    <string name="image_search_again_confirm">Ler de novo</string>
+    <string name="image_search_again_started">Iniciado. O modelo está lendo de novo todas as cópias guardadas.</string>
     <string name="image_search_confirm_title">Enviar cópias pequenas das suas imagens para %1$s?</string>
     <string name="image_search_confirm_body">%1$s receberá a cópia pequena de cada imagem que o Omnesis guarda, incluindo fotos do celular, imagens de mensagens, e-mails e arquivos e capturas de páginas da web, além das palavras que você busca. Os originais não são enviados.</string>
     <string name="image_search_confirm_action">Enviar cópias e usar</string>
@@ -2040,6 +2071,10 @@
     <plurals name="image_search_kept">
         <item quantity="one">%1$s cópia pequena guardada. Escolha um modelo para buscar nela.</item>
         <item quantity="other">%1$s cópias pequenas guardadas. Escolha um modelo para buscar nelas.</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="one">%1$s imagem</item>
+        <item quantity="other">%1$s imagens</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">O modelo não conseguiu ler %1$s imagem.</item>
@@ -2537,4 +2572,33 @@
     <string name="tasks_changes_completed">Marcada como concluída pelo Omnesis</string>
     <string name="tasks_changes_struck">Riscada pelo Omnesis</string>
     <string name="tasks_changes_updated">Atualizada pelo Omnesis</string>
+    <string name="search_score_match_strength">força da correspondência</string>
+    <string name="cloud_account_registering_title">Registrando este gateway…</string>
+    <string name="cloud_account_registering_detail">Obtendo o endereço e o certificado. Isso pode levar alguns minutos.</string>
+    <string name="agent_conversation_missing_title">Esta conversa não está mais na sua biblioteca</string>
+    <string name="agent_conversation_missing_detail">Ela pode ter sido excluída em outro dispositivo.</string>
+    <string name="agent_conversation_missing_start_new">Iniciar uma nova conversa</string>
+    <string name="privacy_watch_check_incomplete">A verificação automática de privacidade não pôde ser concluída, então deixou a decisão para você.</string>
+    <string name="privacy_watch_check_unsure">A verificação de privacidade não teve certeza suficiente para decidir, então deixou a decisão para você.</string>
+    <string name="models_search_confirm_title">Pesquisar com %1$s?</string>
+    <string name="models_search_confirm_body">O Omnesis prepara toda a sua biblioteca para este modelo, o que pode demorar um pouco. A pesquisa continua funcionando enquanto isso.</string>
+    <string name="models_search_confirm_action">Usar este modelo</string>
+    <string name="agent_failure_choose_model">Escolher um modelo</string>
+    <string name="agent_failure_open_settings">Abrir as configurações de IA</string>
+    <string name="agent_failure_show_details">Mostrar detalhes</string>
+    <string name="agent_failure_hide_details">Ocultar detalhes</string>
+    <string name="agent_failure_model_unusable">Seu modelo de IA não pode responder nesta conversa.</string>
+    <string name="agent_failure_usage_limit">Seu serviço de IA atingiu o limite de uso. Tente mais tarde ou escolha outro modelo.</string>
+    <string name="agent_failure_key_refused">Seu serviço de IA não aceitou a chave ou o login. Atualize em Configurações e pergunte de novo.</string>
+    <string name="agent_failure_out_of_credit">Seu serviço de IA informa que sua conta está sem crédito. Adicione crédito lá ou escolha outro modelo.</string>
+    <string name="agent_failure_model_gone">Seu serviço de IA não oferece mais este modelo. Escolha outro modelo e pergunte de novo.</string>
+    <string name="agent_failure_busy">Seu serviço de IA está recebendo solicitações demais. Aguarde um momento e pergunte de novo.</string>
+    <string name="agent_failure_too_long">Esta conversa é longa demais para o seu modelo de IA. Inicie uma nova conversa para continuar.</string>
+    <string name="agent_failure_session_busy">Esta conversa ainda está trabalhando em outra pergunta. Tente de novo em instantes.</string>
+    <string name="agent_failure_cut_off">A resposta foi cortada antes de terminar. Pergunte de novo.</string>
+    <string name="agent_failure_no_answer">O serviço do seu modelo de IA não respondeu. Tente de novo ou escolha outro modelo.</string>
+    <string name="agent_failure_unreachable">O Omnesis não conseguiu acessar seu modelo de IA. Verifique sua conexão com a internet ou o computador em que ele roda e pergunte de novo.</string>
+    <string name="agent_failure_timeout">Seu modelo de IA demorou demais para responder. Tente de novo ou escolha outro modelo.</string>
+    <string name="agent_failure_connection_cut">A conexão com seu modelo de IA foi interrompida. Pergunte de novo.</string>
+    <string name="agent_failure_other">O Omnesis não conseguiu terminar esta resposta. Pergunte de novo.</string>
 </resources>

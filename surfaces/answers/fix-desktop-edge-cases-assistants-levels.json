@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/levels"],
-  "owed": {
-    "android": "Limit an item's title to two lines in the list of items a filter could not check, as itemTitle does: a very long subject otherwise fills the page (DesktopSourceFilterEditorReview.swift, SourceFilterUncheckedView.swift, FilterUncheckedDocumentSheet.kt, source-filter-preview.js).",
-    "portal": "Limit an item's title to two lines in the list of items a filter could not check, as itemTitle does: a very long subject otherwise fills the page (DesktopSourceFilterEditorReview.swift, SourceFilterUncheckedView.swift, FilterUncheckedDocumentSheet.kt, source-filter-preview.js)."
-  }
-}

@@ -145,10 +145,22 @@ export class SourceActions extends Model {
     });
   }
 
-  async readAgain(source: SourceRow, deviceId?: string): Promise<void> {
+  async readAgain({ id }: SourceRow, deviceId?: string): Promise<void> {
+    if (this.#progress.get(id)?.busy) return;
     const app = this.#app;
+    const page = app.nav.top;
+    // Lab settings can change on another computer between two polls. Ask what this
+    // source can read now before offering the owner a choice.
+    this.#show(id, { label: "Checking…", busy: true });
+    await app.library.refresh();
+    this.#show(id, undefined);
+    if (this.disposed || app.nav.top !== page) return;
+    if (app.library.failure) throw new OwnerError(app.library.failure);
+    const source = app.library.sources?.find((row) => row.id === id);
+    if (!source) return;
+    const { canReadAgain, members, startsOver } = policyOf(app, source);
+    if (!canReadAgain || (deviceId !== undefined && !members.includes(deviceId))) return;
     const name = this.#name(source);
-    const startsOver = policyOf(app, source).startsOver;
     const where = deviceId === undefined ? "" : ` on ${deviceInSentence(app, deviceId)}`;
     const contents = contentsOf(source);
     if (contents.length > 0) {

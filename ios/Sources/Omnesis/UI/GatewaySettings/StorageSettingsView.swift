@@ -51,9 +51,12 @@ struct StorageSettingsView: View {
                     value: value.policy?.maxBytes.map { gatewayBytes($0) } ?? String(localized: "None")
                 )
             }
-            ForEach(Array((value.pressure.volumes ?? []).enumerated()), id: \.offset) { _, volume in
+            let disks = value.pressure.volumes ?? []
+            ForEach(Array(disks.enumerated()), id: \.offset) { index, volume in
                 GroupedRow(
-                    title: String(localized: "Gateway disk"),
+                    title: disks.count > 1
+                        ? String(localized: "Gateway disk \((index + 1).formatted())")
+                        : String(localized: "Gateway disk"),
                     caption: String(localized: "\(gatewayBytes(volume.availableBytes)) free of \(gatewayBytes(volume.totalBytes))")
                 )
             }
@@ -202,14 +205,7 @@ private struct StoragePressureSection: View {
                         ForEach(pressure.reasons ?? [], id: \.self) { reason in
                             if let text = sentence(reason) { Text(text).font(.footnote) }
                         }
-                        if pressure.state == "blocked" {
-                            Text(String(localized:
-                                """
-                                Sync and other work that uses more space are paused. Free disk space or raise \
-                                your gateway limit to resume.
-                                """))
-                                .font(.footnote)
-                        }
+                        ForEach(pressure.advice, id: \.self) { Text(sentence($0)).font(.footnote) }
                     }
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -234,6 +230,37 @@ private struct StoragePressureSection: View {
         case "disk-used": String(localized: "A gateway disk is nearly full.")
         case "disk-reserve": String(localized: "Available space is below the safety reserve.")
         default: nil
+        }
+    }
+
+    private func sentence(_ advice: StorageAdvice) -> String {
+        switch advice {
+        case .limit:
+            String(localized: "Raise the storage limit, or delete downloaded models or old backups, to resume.")
+        case .freeDisk(let bytes, let disk?):
+            String(localized:
+                """
+                Free about \(gatewayBytes(bytes)) on gateway disk \(disk.formatted()) to resume. \
+                Raising the storage limit does not help.
+                """)
+        case .freeDisk(let bytes, nil):
+            String(localized:
+                """
+                Free about \(gatewayBytes(bytes)) on the gateway's disk to resume. \
+                Raising the storage limit does not help.
+                """)
+        case .resumesItself:
+            String(localized:
+                """
+                Sync and other work that uses more space are paused. They resume on their own once this \
+                is resolved.
+                """)
+        case .freeSpaceOrRaiseLimit:
+            String(localized:
+                """
+                Sync and other work that uses more space are paused. Free disk space or raise \
+                your gateway limit to resume.
+                """)
         }
     }
 }
