@@ -78,7 +78,7 @@ import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
 import { createSourceFrontiersTable } from "./repositories/SourceFrontierRepository.js";
 import { createPictureDocumentIndex } from "./picture-documents.js";
-import { createDocumentItemTables } from "./document-items.js";
+import { addDocumentItemTranscribed, createDocumentItemTables } from "./document-items.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -774,6 +774,7 @@ function runSchemaSetupInTxn(db: Db): void {
   }
   createDocumentDeletionsTable(db);
   createDocumentItemTables(db);
+  addDocumentItemTranscribed(db);
   createDocumentCaptionsTable(db);
   createSourceFrontiersTable(db);
   createPictureDocumentIndex(db);

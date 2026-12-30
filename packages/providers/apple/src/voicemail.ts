@@ -84,16 +84,11 @@ function callerMention(caller: string | null, phoneRegion?: string): PersonMenti
 
 /** A writer for text that belongs to the body and to no item. */
 function outside(out: ItemizedText): ItemWriter {
-  const writer: ItemWriter = {
-    append: (text) => {
-      out.append(text);
-      return writer;
-    },
-    text: (text) => {
-      out.append(text);
-      return writer;
-    },
+  const add = (text: string): ItemWriter => {
+    out.append(text);
+    return writer;
   };
+  const writer: ItemWriter = { append: add, text: add, transcript: add };
   return writer;
 }
 

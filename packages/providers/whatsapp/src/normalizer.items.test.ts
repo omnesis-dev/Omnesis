@@ -372,6 +372,7 @@ describe("a day's body and its items", () => {
     expect(shown(doc, item)).toBe(line);
     expect(words(doc, item)).toBe(text);
     expect(item.flags).toBeUndefined();
+    expect(item.transcribed).toBe(msg.transcript?.trim() ? true : undefined);
     expect(item.author?.name).toBe("Maya");
   });
 

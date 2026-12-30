@@ -18,6 +18,7 @@ import androidx.test.uiautomator.Until
 import dev.omnesis.android.journeys.JourneyGateway
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.regex.Pattern
 
 /** The phone as a person sees it: the app and Chrome, found by what they show. */
 class Phone(private val gateway: JourneyGateway) {
@@ -35,7 +36,12 @@ class Phone(private val gateway: JourneyGateway) {
     /** When the screen was last read afresh. */
     private var readAfreshAt = 0L
 
-    private val decision = By.pkg(APP).text("Approve change")
+    /**
+     * A decision the app opened by itself, found by its heading at the top of the page. Its answers
+     * can be out of sight below it: on a small screen, or behind a keyboard Android left up from the
+     * screen the decision opened over.
+     */
+    private val decision = By.pkg(APP).text(Pattern.compile(".+ wants to change what happens when this watch fires"))
 
     // Looking and touching
 
@@ -52,6 +58,8 @@ class Phone(private val gateway: JourneyGateway) {
             device.findObject(selector)?.let { return it }
             device.findObject(By.res("android", "aerr_wait"))?.let { runCatching { it.click() } }
             if (!isInSetup && device.hasObject(decision)) {
+                // Back closes a keyboard before the page under it.
+                hideKeyboard()
                 device.pressBack()
                 device.wait(Until.gone(decision), 5_000)
             }

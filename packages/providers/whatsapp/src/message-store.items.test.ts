@@ -393,6 +393,35 @@ describe("MessageStore: the days a message and a split day touch", () => {
     expect(drainKeys(store)).toEqual([`${CHAT}:2026-01-02`]);
   });
 
+  it("publishes the days holding a transcript again, once, when their rendering changes", () => {
+    store.addMessages([
+      msg({ id: "typed", timestamp: ts("2026-01-02") }),
+      msg({ id: "spoken", timestamp: ts("2026-01-05"), type: "audio", text: "" }),
+      msg({ id: "unheard", timestamp: ts("2026-01-07"), type: "audio", text: "" }),
+    ]);
+    store.recordMediaOutcome(CHAT, "spoken", { kind: "transcribed", text: "Lanternshift" });
+    drainKeys(store);
+    const reopen = (): string[] => {
+      store.close();
+      store = new MessageStore(dir);
+      return drainKeys(store);
+    };
+    expect(reopen()).toEqual([]);
+
+    store.close();
+    const db = new Database(join(dir, "store.db"));
+    db.prepare("DELETE FROM meta WHERE key = 'transcript_render_version'").run();
+    db.close();
+    store = new MessageStore(dir);
+    const page = store.drain();
+    expect([...page.dirtyKeys]).toEqual([`${CHAT}:2026-01-05`]);
+    const [spoken] = page.messagesByKey.get(`${CHAT}:2026-01-05`)!;
+    expect(spoken).toMatchObject({ transcript: "Lanternshift", mediaState: "done" });
+    // Until the page is acknowledged the day stays pending, across a restart.
+    expect(reopen()).toEqual([`${CHAT}:2026-01-05`]);
+    expect(reopen()).toEqual([]);
+  });
+
   it("remembers the most parts a day went out as, across a reopen", () => {
     expect(store.dayParts(CHAT, "2026-01-02")).toBe(1);
     store.recordDayParts(CHAT, "2026-01-02", 1);

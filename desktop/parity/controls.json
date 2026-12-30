@@ -6,6 +6,7 @@
     "available-update-dismiss": "available-update",
     "document-listed-people": "document-people",
     "document-item-author": "document-item-author-*",
+    "document-item-voice-note": "document-item-voice-note-*",
     "document-item-reply": "document-item-reply-*",
     "document-item-other-reply": "document-item-other-reply-*",
     "merge-rule-card-*": "merge-rule-expand-*",

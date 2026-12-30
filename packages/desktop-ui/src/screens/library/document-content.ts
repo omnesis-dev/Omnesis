@@ -13,6 +13,7 @@ const documentItem = z.looseObject({
   end: z.number(),
   textStart: z.number().nullish(),
   textEnd: z.number().nullish(),
+  transcribed: z.boolean().nullish(),
   flags: z.array(z.string()).nullish(),
   author: z
     .looseObject({

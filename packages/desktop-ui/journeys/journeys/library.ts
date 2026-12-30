@@ -30,6 +30,20 @@ export const libraryJourneys: readonly Journey[] = [
     },
   },
   {
+    id: "document-voice-note",
+    title: "Open a chat and see which message was a voice note",
+    areas: ["library"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.fill("library-search-input", "middle pedal");
+      await stage.press("Return");
+      await stage.click(await stage.first("search-document-"));
+      await stage.first("document-item-voice-note-");
+      await stage.picture("voice-note");
+    },
+  },
+  {
     id: "document-access",
     title: "See which assistants can read a document",
     areas: ["library/access"],

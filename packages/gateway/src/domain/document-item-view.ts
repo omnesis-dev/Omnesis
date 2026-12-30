@@ -65,6 +65,8 @@ export interface DocumentItemView {
   end: number;
   textStart?: number;
   textEnd?: number;
+  /** The words are the transcript of a recording, such as a voice note. */
+  transcribed?: true;
   flags: DocumentItemFlag[];
   author?: DocumentItemAuthorView;
   parent?: DocumentItemParentView;
@@ -359,6 +361,7 @@ export function documentItemViews(
       view.textStart = item.textStart;
       view.textEnd = item.textEnd;
     }
+    if (item.transcribed) view.transcribed = true;
     const author = item.author ? authors.get(item.author) : undefined;
     if (author) view.author = author;
     if (item.parent) {

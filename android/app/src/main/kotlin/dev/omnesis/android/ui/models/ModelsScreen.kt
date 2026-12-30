@@ -122,6 +122,7 @@ fun ModelsScreen(
             describeExisting = picturesVm::describeExisting,
             includeOlder = picturesVm::includeOlder,
             stopOlder = picturesVm::stopOlder,
+            readAgain = picturesVm::readAgain,
         )
     }
     val decision by decisionVm.state.collectAsStateWithLifecycle()

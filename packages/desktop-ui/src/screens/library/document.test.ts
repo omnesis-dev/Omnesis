@@ -114,6 +114,20 @@ describe("a document", () => {
     expect(headings).toEqual([]);
   });
 
+  it("marks an item whose words were spoken", async () => {
+    library.on("GET", "/documents/doc-1", {
+      ...chat,
+      items: items.map((item, index) => (index === 1 ? { ...item, transcribed: true } : item)),
+    });
+    const { ui } = await open();
+    expect(ui.get("document-item-voice-note-1").props).toMatchObject({
+      icon: { symbol: "microphone" },
+      description: "Voice note",
+    });
+    expect(ui.get("document-item-author-1").props.spans).toMatchObject([{ text: "You" }, {}, {}]);
+    expect(ui.find("document-item-voice-note-0")).toBeUndefined();
+  });
+
   it("opens the author of an item", async () => {
     const { ui } = await open();
     await ui.act("document-item-author-0", "link", "p-maya");

@@ -14,6 +14,7 @@ import { Pictures, RowPictures, type PreviewRef } from "../../library/pictures.j
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { openDocument, openPerson, showNotes } from "../links.js";
+import { SECONDARY_ICON } from "../ask/turns-view.js";
 import { DocumentAccess } from "./document-access.js";
 import {
   deleteDocument,
@@ -781,12 +782,23 @@ export class DocumentScreen extends Screen {
           { text: "  " },
         ]
       : [];
-    return ui.text({
+    const line = ui.text({
       key: "byline",
       name: `document-item-author-${index}`,
       spans: [...author, { text: notes.join(" · "), tone: "secondary" }],
       onLink: person ? (id) => openPerson(this.#app, id, name) : undefined,
     });
+    if (!item.transcribed || content.kind !== "words") return line;
+    return ui.stack(
+      { key: "byline", direction: "horizontal", gap: "tight", align: "center" },
+      line,
+      ui.icon({
+        name: `document-item-voice-note-${index}`,
+        icon: { symbol: "microphone", color: SECONDARY_ICON },
+        size: 14,
+        description: "Voice note",
+      }),
+    );
   }
 
   /** Times alone are clear when everything was written on one day. */

@@ -254,6 +254,27 @@ final class DesktopDocumentPageTests: XCTestCase {
         XCTAssertEqual(content.document.content, "Team 🌲\nHi\nYes\nOK")
     }
 
+    func testAVoiceNoteIsMarkedBesideItsTime() async throws {
+        let first = "The marathon entry form is open until Friday."
+        let second = "We each need a photo, a start time and the club name, so could you pick a start time for both of us?"
+        let start = first.utf16.count + 1
+        let record = try decode(DesktopDocumentRecord.self, """
+        {"id":"doc-voice","provider_id":"example","source_id":"chat-1","external_id":"voice","title":"Maya Reeves",
+         "content":"\(first)\\n\(second)","content_hash":"h","source_created_at":"2026-03-14T17:40:00Z","itemNoun":"message","items":[
+         {"id":"typed","at":"2026-03-14T17:40:00.000Z","start":0,"end":\(first.utf16.count),"textStart":0,"textEnd":\(first.utf16.count),
+          "flags":[],"author":{"name":"Maya Reeves"}},
+         {"id":"spoken","at":"2026-03-14T17:46:00.000Z","start":\(start),"end":\(start + second.utf16.count),
+          "textStart":\(start),"textEnd":\(start + second.utf16.count),"transcribed":true,"flags":[],"author":{"name":"Maya Reeves"}}]}
+        """)
+        let view = DesktopDocumentView(selection: DesktopDocumentSelection(id: "doc-voice", title: "Maya Reeves", originalURL: nil),
+                                       preloaded: DesktopDocumentContent(document: record.document))
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(DesktopStore.preview()), name: "document-voice-note", size: CGSize(width: 900, height: 500)
+        ) { root in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("document-item-voice-note", in: root))
+        }
+    }
+
     func testTheInspectorShowsEverythingAboutARichDocument() async throws {
         let content = try richContent()
         XCTAssertEqual(content.document.sourceUrl, "https://mail.example.org/messages/msg-7",

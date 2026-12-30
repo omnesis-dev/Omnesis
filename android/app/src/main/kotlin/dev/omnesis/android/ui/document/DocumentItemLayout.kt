@@ -55,6 +55,8 @@ data class ItemSegment(
     val wordsStartInline: Boolean,
     /** What the source wrote after the words, without the space around it. Empty when nothing. */
     val trail: String,
+    /** The words were spoken, and are the transcript of a recording. */
+    val isTranscribed: Boolean = false,
 ) : DocumentBodySegment {
     val isEdited: Boolean get() = DocumentItemViewFlags.EDITED in flags
     val mentionsSelf: Boolean get() = DocumentItemViewFlags.MENTIONS_SELF in flags
@@ -202,6 +204,7 @@ private fun itemSegment(content: String, item: DocumentItemView): ItemSegment {
         literalWords = closing != null,
         wordsStartInline = textStart > 0 && content[textStart - 1] != '\n',
         trail = after.substring(closing ?: 0).trim(),
+        isTranscribed = item.transcribed,
     )
 }
 

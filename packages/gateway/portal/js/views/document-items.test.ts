@@ -54,6 +54,7 @@ interface Item {
   end: number;
   textStart?: number;
   textEnd?: number;
+  transcribed?: true;
   flags: string[];
   author?: Record<string, unknown>;
   parent?: Record<string, unknown>;
@@ -216,6 +217,23 @@ describe("a document with items", () => {
       "doc-item-chat%3A4",
       "doc-item-chat%3A5",
     ]);
+  });
+
+  test("marks an item whose words were spoken, for the eye and for a screen reader", async () => {
+    await show(
+      body()
+        .item({ id: "chat:1", author: maya }, "[08:16] Maya Reeves: ", "Typed words")
+        .outside("\n")
+        .item({ id: "chat:2", author: maya, transcribed: true }, "[08:17] Maya Reeves: [Voice note, 0:09]: ", "Spoken words")
+        .done(),
+    );
+    expect(host.querySelectorAll(".doc-item-voice")).toHaveLength(1);
+    const mark = block("chat:2").querySelector(".doc-item-voice")!;
+    expect(mark.getAttribute("role")).toBe("img");
+    expect(mark.getAttribute("aria-label")).toBe("Voice note");
+    expect(mark.getAttribute("title")).toBe("Voice note");
+    expect(block("chat:2").getAttribute("aria-label")).toMatch(/, Voice note, Spoken words$/);
+    expect(block("chat:1").getAttribute("aria-label")).not.toContain("Voice note");
   });
 
   test("names the author and the time itself, and leaves the source's label out", async () => {

@@ -376,6 +376,31 @@ describe("AppleIMessageSource incremental snapshot", () => {
       expect(next.documents).toEqual([]);
       expect(next.presentExternalIds).toBeUndefined();
     }, 60_000);
+
+    test("an upgraded cursor renders the days holding a voice clip again, and only those", async () => {
+      const maya = "+15550100101";
+      const chat = fx.chat(maya, [maya]);
+      const send = (day: string, text: string) =>
+        fx.message({
+          chats: [chat],
+          handle: fx.handle(maya),
+          date: imessageNs(new Date(`${day}T12:00:00Z`)),
+          text,
+        }).rowId;
+      send("2026-03-02", "The entry form is open");
+      fx.attach(send("2026-03-04", ""), fx.attachment("clip.caf", "audio/x-caf", "sound"));
+      fx.attach(send("2026-03-06", ""), fx.attachment("form.txt", "text/plain", "entry form"));
+      provider = await fx.provider();
+      const settled = await syncUntilQuiet(newSource(), null);
+      const reference = legacySnapshot(newSource(), provider.getIMessageDb()!);
+
+      const upgraded = newSource();
+      const first = await upgraded.sync(legacyCursor(settled.cursor, reference.daySignatures));
+      expect(first.documents.map((doc) => doc.externalId)).toEqual([`${maya}:2026-03-04`]);
+
+      const next = await upgraded.sync(first.cursor);
+      expect(next.documents).toEqual([]);
+    }, 60_000);
   });
 
   /**

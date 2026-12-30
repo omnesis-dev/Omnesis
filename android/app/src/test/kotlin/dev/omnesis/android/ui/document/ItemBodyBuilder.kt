@@ -28,6 +28,7 @@ internal class ItemBodyBuilder {
         author: DocumentItemAuthorView? = null,
         flags: List<String> = emptyList(),
         parent: DocumentItemParentView? = null,
+        transcribed: Boolean = false,
     ) = apply {
         val start = text.length
         text.append(leadIn)
@@ -38,7 +39,7 @@ internal class ItemBodyBuilder {
         items += DocumentItemView(
             id = id, at = at, start = start, end = text.length,
             textStart = textStart.takeIf { words.isNotEmpty() }, textEnd = textEnd.takeIf { words.isNotEmpty() },
-            flags = flags, author = author, parent = parent,
+            flags = flags, author = author, parent = parent, transcribed = transcribed,
         )
     }
 

@@ -81,6 +81,7 @@ interface Message {
   time: string;
   name: string;
   words: string;
+  transcribed?: true;
   facts?: Partial<DocumentItemFacts>;
 }
 
@@ -113,7 +114,11 @@ function day(
         author: { name: entry.name },
         ...entry.facts,
       },
-      (w) => w.append(`**${entry.time}** ${entry.name}: `).text(entry.words),
+      (w) => {
+        w.append(`**${entry.time}** ${entry.name}: `);
+        if (entry.transcribed) w.transcript(entry.words);
+        else w.text(entry.words);
+      },
     );
   });
   const { content, items } = out.finish();
@@ -296,6 +301,7 @@ describe("storing a document's items", () => {
         end: content.length,
         textStart: null,
         textEnd: null,
+        transcribed: false,
         fingerprint: items.items[0]!.fingerprint,
       },
     ]);
@@ -410,6 +416,27 @@ describe("storing a document's items", () => {
     expect(documentRow()!.content).toBe(content);
     expect(itemWrites()).toEqual(["update:m2"]);
     expect(layoutWrites()).toEqual(["update"]);
+  });
+
+  it("marks the one row whose words turn out to be a transcript, with the body untouched", () => {
+    upsertDocuments(db, [day(THREE)]);
+    const before = storedItems()!;
+    expect(before.map((item) => item.transcribed)).toEqual([false, false, false]);
+    itemWrites();
+    layoutWrites();
+    const marked = day([THREE[0]!, { ...THREE[1]!, transcribed: true }, THREE[2]!]);
+    upsertDocuments(db, [marked]);
+    expect(itemWrites()).toEqual(["update:m2"]);
+    expect(layoutWrites()).toEqual(["update"]);
+    const after = storedItems()!;
+    expect(after.map((item) => item.transcribed)).toEqual([false, true, false]);
+    expect(after[1]!.fingerprint).toBe(before[1]!.fingerprint);
+
+    upsertDocuments(db, [marked]);
+    expect(itemWrites()).toEqual([]);
+    upsertDocuments(db, [day(THREE)]);
+    expect(itemWrites()).toEqual(["update:m2"]);
+    expect(storedItems()![1]!.transcribed).toBe(false);
   });
 
   it("removes the row of an item that is gone", () => {
