@@ -92,7 +92,7 @@ struct DesktopModelCapabilityPage: View {
                 DesktopModelPendingCard(pending: pending)
             }
             if DesktopImageDescriptions.offersOlderPictures(role, descriptions: model.imageDescriptions) { DesktopOlderPicturesSection(model: model) }
-            if let notice { DesktopInlineNotice(tone: .success, text: notice) }
+            if let notice, !model.starting(role) { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             if !shortcuts.isEmpty {
                 DesktopSection(title: "Recently used") {

@@ -204,6 +204,7 @@ final class DesktopGalleryModelsTests: XCTestCase {
             library.answer(Models.overview, chosen)
             try await page.press(titled: "Use large-embed")
             try await page.shows("Starting large-embed")
+            try await page.hides("Now using large-embed")
         }
     }
 }

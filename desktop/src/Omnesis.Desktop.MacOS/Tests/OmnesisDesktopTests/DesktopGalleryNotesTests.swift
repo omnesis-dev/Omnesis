@@ -13,7 +13,7 @@ final class DesktopGalleryNotesTests: XCTestCase {
 
     private static let list = "GET /notes/history", saving = "POST /notes", shared = "GET /notes/share/n1"
     private static let refused = Reply.status(500, #"{"error":"unavailable"}"#)
-    private static let read = #"{"state":"done","receipt":{"text":"Added to your shopping list.","changes":[]}}"#
+    private static let read = #"{"state":"done","receipt":{"text":"Omnesis will remember this.","changes":[]}}"#
 
     private static func note(
         _ id: String, _ text: String, day: String = "2026-03-01", from surface: String = "macos-app", agent: String = read
