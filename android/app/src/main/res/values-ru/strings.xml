@@ -2698,4 +2698,13 @@
     <string name="agent_failure_timeout">Ваша модель ИИ слишком долго отвечала. Повторите попытку или выберите другую модель.</string>
     <string name="agent_failure_connection_cut">Соединение с вашей моделью ИИ прервалось. Задайте вопрос снова.</string>
     <string name="agent_failure_other">Omnesis не удалось завершить этот ответ. Задайте вопрос снова.</string>
+    <string name="outside_ai_title">Использовать сервисы ИИ за пределами компьютера вашей библиотеки</string>
+    <string name="outside_ai_on">Выбранные вами сервисы получают то, что нужно для их работы.</string>
+    <string name="outside_ai_off">В сервисы ИИ ничего не отправляется. Работа, для которой они нужны, пропускается.</string>
+    <string name="outside_ai_section">Внешние сервисы ИИ</string>
+    <string name="outside_ai_footer">Поиск работает без сервисов ИИ.</string>
+    <string name="outside_ai_confirm_title">Отправлять информацию в сервисы ИИ?</string>
+    <string name="outside_ai_confirm_message">Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы.</string>
+    <string name="outside_ai_allow">Разрешить</string>
+    <string name="outside_ai_save_failed">Не удалось сохранить этот выбор. Повторите попытку.</string>
 </resources>

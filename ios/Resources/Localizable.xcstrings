@@ -49185,6 +49185,64 @@
         }
       }
     },
+    "External AI services": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externe KI-Dienste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servicios de IA externos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services d’IA externes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi di IA esterni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部のAIサービス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 AI 서비스"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serviços de IA externos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Внешние сервисы ИИ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部 AI 服务"
+          }
+        }
+      }
+    },
     "Failed": {
       "localizations": {
         "de": {
@@ -78359,6 +78417,64 @@
         }
       }
     },
+    "Nothing is sent to an AI service. Work that needs one is skipped.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wird nichts an einen KI-Dienst gesendet. Arbeit, die einen braucht, wird übersprungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se envía nada a ningún servicio de IA. Se omite el trabajo que lo necesita."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’est envoyé à un service d’IA. Le travail qui en a besoin est ignoré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non viene inviato nulla a un servizio di IA. Il lavoro che ne richiede uno viene saltato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスには何も送信されません。必要とする作業は行われません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스로 아무것도 전송하지 않습니다. AI 서비스가 필요한 작업은 건너뜁니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada é enviado a um serviço de IA. O trabalho que precisa de um é ignorado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В сервисы ИИ ничего не отправляется. Работа, для которой они нужны, пропускается."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不会向 AI 服务发送任何内容。需要 AI 服务的工作会被跳过。"
+          }
+        }
+      }
+    },
     "Nothing is waiting for you": {
       "localizations": {
         "de": {
@@ -81255,6 +81371,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 无法连接到你的 AI 模型。请检查网络连接或运行该模型的电脑，然后重新提问。"
+          }
+        }
+      }
+    },
+    "Omnesis couldn’t save this choice. Try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no pudo guardar esta elección. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu enregistrer ce choix. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non è riuscito a salvare questa scelta. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この選択を保存できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 이 선택을 저장하지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu salvar esta escolha. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить этот выбор. Повторите попытку."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法保存此选择。请重试。"
           }
         }
       }
@@ -105793,6 +105967,64 @@
         }
       }
     },
+    "Search works without any AI service.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Suche funktioniert ohne KI-Dienst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La búsqueda funciona sin ningún servicio de IA."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche fonctionne sans aucun service d’IA."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La ricerca funziona senza alcun servizio di IA."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "検索はAIサービスなしで使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검색은 AI 서비스 없이도 작동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A busca funciona sem nenhum serviço de IA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск работает без сервисов ИИ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索无需任何 AI 服务即可使用。"
+          }
+        }
+      }
+    },
     "Searches still use the previous model until this finishes.": {
       "localizations": {
         "de": {
@@ -106659,6 +106891,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "要向 %@ 发送信息吗？"
+          }
+        }
+      }
+    },
+    "Send information to AI services?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informationen an KI-Dienste senden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Enviar información a servicios de IA?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer des informations à des services d’IA ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inviare informazioni a servizi di IA?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIサービスに情報を送信しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 서비스로 정보를 보낼까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informações a serviços de IA?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлять информацию в сервисы ИИ?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要向 AI 服务发送信息吗？"
           }
         }
       }
@@ -118437,6 +118727,64 @@
         }
       }
     },
+    "The AI services you chose will receive what their work needs from your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los servicios de IA que elegiste recibirán de tu biblioteca lo que necesitan para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 AI 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os serviços de IA que você escolheu receberão da sua biblioteca o que precisam para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你选择的 AI 服务会从你的资料库中收到其工作所需的信息。"
+          }
+        }
+      }
+    },
     "The Agent model is unavailable for this capability.": {
       "localizations": {
         "de": {
@@ -125393,6 +125741,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务的公钥"
+          }
+        }
+      }
+    },
+    "The services you chose receive what their work needs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die von Ihnen gewählten Dienste erhalten, was sie für ihre Arbeit brauchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los servicios que elegiste reciben lo que necesitan para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les services que vous avez choisis reçoivent ce dont ils ont besoin pour leur travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I servizi che hai scelto ricevono ciò che serve al loro lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選んだサービスは、作業に必要な情報を受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 서비스가 작업에 필요한 정보를 받습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os serviços que você escolheu recebem o que precisam para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбранные вами сервисы получают то, что нужно для их работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你选择的服务会收到其工作所需的信息。"
           }
         }
       }
@@ -141401,6 +141807,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "请使用不超过 63 个字符。"
+          }
+        }
+      }
+    },
+    "Use AI services outside your library’s computer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Dienste außerhalb des Computers Ihrer Bibliothek verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar servicios de IA fuera del ordenador de tu biblioteca"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser des services d’IA hors de l’ordinateur de votre bibliothèque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa servizi di IA esterni al computer della tua libreria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブラリのコンピュータ以外のAIサービスを使う"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이브러리 컴퓨터 외부의 AI 서비스 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar serviços de IA fora do computador da sua biblioteca"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать сервисы ИИ за пределами компьютера вашей библиотеки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用资料库所在电脑以外的 AI 服务"
           }
         }
       }

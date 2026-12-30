@@ -2622,4 +2622,13 @@
     <string name="agent_failure_timeout">Ihr KI-Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie ein anderes Modell.</string>
     <string name="agent_failure_connection_cut">Die Verbindung zu Ihrem KI-Modell wurde unterbrochen. Fragen Sie erneut.</string>
     <string name="agent_failure_other">Omnesis konnte diese Antwort nicht fertigstellen. Fragen Sie erneut.</string>
+    <string name="outside_ai_title">KI-Dienste außerhalb des Computers Ihrer Bibliothek verwenden</string>
+    <string name="outside_ai_on">Die von Ihnen gewählten Dienste erhalten, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_off">Es wird nichts an einen KI-Dienst gesendet. Arbeit, die einen braucht, wird übersprungen.</string>
+    <string name="outside_ai_section">Externe KI-Dienste</string>
+    <string name="outside_ai_footer">Die Suche funktioniert ohne KI-Dienst.</string>
+    <string name="outside_ai_confirm_title">Informationen an KI-Dienste senden?</string>
+    <string name="outside_ai_confirm_message">Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_allow">Erlauben</string>
+    <string name="outside_ai_save_failed">Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut.</string>
 </resources>

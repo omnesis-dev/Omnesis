@@ -91,7 +91,7 @@ class DecisionModelsDecodeTest {
         assertEquals("x-api-key", presets.getValue("fastino").decision!!.auth)
         assertEquals("expected_level", presets.getValue("fastino").decision!!.scoreField)
 
-        assertTrue(overview.inference.allowRemoteInference)
+        assertEquals(true, overview.inference.allowRemoteInference)
         assertFalse(overview.inference.typesafe!!.selfHosted)
         val chat = overview.inference.backends.getValue("fireworks")
         assertTrue(chat.hasOpenAiApi)
@@ -137,7 +137,7 @@ class DecisionModelsDecodeTest {
         assertNull(backend.decision)
         assertNull(backend.preset)
         assertTrue(backend.hasOpenAiApi)
-        assertFalse(overview.inference.allowRemoteInference)
+        assertNull("a gateway that does not say", overview.inference.allowRemoteInference)
         assertNull(overview.inference.typesafe)
         val assignment = overview.inference.assignments.getValue("decision")
         assertEquals("typesafe", assignment.kind)

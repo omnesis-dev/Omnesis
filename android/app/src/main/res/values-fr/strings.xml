@@ -2623,4 +2623,13 @@
     <string name="agent_failure_timeout">Votre modèle d’IA a mis trop de temps à répondre. Réessayez ou choisissez un autre modèle.</string>
     <string name="agent_failure_connection_cut">La connexion à votre modèle d’IA a été coupée. Reposez la question.</string>
     <string name="agent_failure_other">Omnesis n’a pas pu terminer cette réponse. Reposez la question.</string>
+    <string name="outside_ai_title">Utiliser des services d’IA hors de l’ordinateur de votre bibliothèque</string>
+    <string name="outside_ai_on">Les services que vous avez choisis reçoivent ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_off">Rien n’est envoyé à un service d’IA. Le travail qui en a besoin est ignoré.</string>
+    <string name="outside_ai_section">Services d’IA externes</string>
+    <string name="outside_ai_footer">La recherche fonctionne sans aucun service d’IA.</string>
+    <string name="outside_ai_confirm_title">Envoyer des informations à des services d’IA ?</string>
+    <string name="outside_ai_confirm_message">Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_allow">Autoriser</string>
+    <string name="outside_ai_save_failed">Omnesis n’a pas pu enregistrer ce choix. Réessayez.</string>
 </resources>

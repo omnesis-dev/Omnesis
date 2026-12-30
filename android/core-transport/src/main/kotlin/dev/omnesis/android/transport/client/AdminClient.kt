@@ -160,6 +160,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * Admin surface (sources, descriptors, sync status, devices) plus the mutating source
@@ -845,6 +846,17 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
         http.patchJson<DictationConfigPatch, OkResponse>(
             "admin/config",
             DictationConfigPatch.transcribeOnGateway(enabled),
+        )
+    }
+
+    /**
+     * `PATCH /admin/config` — let the chosen AI services outside the gateway's
+     * computer receive what their work needs, or stop them all at once.
+     */
+    suspend fun setOutsideAiServices(allowed: Boolean) {
+        http.patchJson<JsonObject, OkResponse>(
+            "admin/config",
+            buildJsonObject { putJsonObject("inference") { put("allowRemoteInference", allowed) } },
         )
     }
 

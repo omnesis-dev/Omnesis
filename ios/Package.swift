@@ -71,6 +71,7 @@ let package = Package(
                 "ImageSearchSnapshotTests.swift",
                 "PictureSnapshotTests.swift",
                 "ModelPendingSnapshotTests.swift",
+                "OutsideAIServicesSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "PeopleActionsSnapshotTests.swift",
                 "FindingThingsSnapshotTests.swift",
