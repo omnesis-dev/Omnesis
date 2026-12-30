@@ -327,7 +327,7 @@ struct DesktopDescribePicturesSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if existing > 0 {
                 Toggle(PictureCopy.describeExisting(existing), isOn: $describeExisting)
-                    .accessibilityIdentifier("image-descriptions-existing")
+                    .toggleStyle(.desktopCheckbox).accessibilityIdentifier("image-descriptions-existing")
                 Text(existingNote)
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)

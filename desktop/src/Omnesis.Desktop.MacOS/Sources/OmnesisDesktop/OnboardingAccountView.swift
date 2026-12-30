@@ -98,7 +98,7 @@ struct DesktopSignInStep: View {
                 Toggle(isOn: Binding(get: { termsAccepted }, set: { draft.accept(terms, $0) })) {
                     Text("I agree to the terms for my secure address")
                 }
-                .disabled(terms == nil)
+                .toggleStyle(.desktopCheckbox).disabled(terms == nil)
                 .accessibilityIdentifier("account-terms")
                 HStack(spacing: DesktopDesignTokens.Space.regular) {
                     if let terms { Link("Read the terms", destination: terms).desktopTextLink() }

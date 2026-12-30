@@ -110,7 +110,7 @@ struct DesktopRecoveryCopiesSection: View {
                     Toggle("Always keep this copy", isOn: Binding(get: { copy.pinned }, set: { value in
                         Task { await flow.setPinned(copy.id, value) }
                     }))
-                    .disabled(locked(flow) || catalog.pending != nil)
+                    .toggleStyle(.desktopCheckbox).disabled(locked(flow) || catalog.pending != nil)
                     .accessibilityIdentifier("keep-recovery-" + copy.id)
                     Spacer()
                     if copy.canReview, !copy.pinned, [.redundantSnapshot, .lastCopyOldEpoch].contains(copy.disposition) {
@@ -209,7 +209,7 @@ struct DesktopRecoveryCopyConfirmation: View {
             }
             .accessibilityIdentifier("recovery-copy-confirmation-details")
             Toggle("I understand that this copy is removed for good", isOn: $understood)
-                .accessibilityIdentifier("confirm-recovery-copy-understood")
+                .toggleStyle(.desktopCheckbox).accessibilityIdentifier("confirm-recovery-copy-understood")
             HStack {
                 Spacer()
                 Button("Keep Copy", role: .cancel) { flow.dismissReview() }

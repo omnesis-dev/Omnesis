@@ -598,6 +598,7 @@ struct DesktopAssistantConsentForm: View {
             DesktopSection(title: "Which sources") {
                 if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
                     Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
+                        .toggleStyle(.desktopCheckbox)
                     if authorization.separateSources {
                         Text("Turn this off to apply the same sources and filters to reading as to asking.")
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

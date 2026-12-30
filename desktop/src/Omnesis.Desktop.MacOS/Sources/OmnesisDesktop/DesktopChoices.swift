@@ -82,17 +82,21 @@ struct DesktopRadioGroup<Value: Hashable>: View {
 struct DesktopCheckboxStyle: ToggleStyle {
     @Environment(\.isEnabled) private var enabled
 
+    private var shade: Double {
+        enabled ? 1 : 0.5
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Toggle(configuration).toggleStyle(.checkbox).labelsHidden()
                 .overlay {
                     if !configuration.isOn {
                         RoundedRectangle(cornerRadius: 4).strokeBorder(DesktopTheme.decorative)
-                            .frame(width: 16, height: 16).opacity(enabled ? 1 : 0.5)
+                            .frame(width: 16, height: 16).opacity(shade)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-            configuration.label
+            configuration.label.opacity(shade)
                 .contentShape(Rectangle())
                 .onTapGesture { configuration.isOn.toggle() }
                 .accessibilityHidden(true)

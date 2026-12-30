@@ -247,8 +247,9 @@ struct SourceChallengeField: View {
             Text(field.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
             switch field.kind {
             case "secret": SecureField(field.placeholder ?? field.label, text: $value).desktopField().accessibilityLabel(field.label)
-            case "boolean": Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" }))
-                .labelsHidden()
+            case "boolean":
+                Toggle(isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" })) { EmptyView() }
+                    .toggleStyle(.desktopCheckbox).labelsHidden().accessibilityLabel(field.label)
             case "select":
                 Picker(field.label, selection: $value) {
                     Text("Choose…").tag("")
