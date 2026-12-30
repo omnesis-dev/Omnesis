@@ -3,6 +3,9 @@
 
 package dev.omnesis.android.ui.document
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DocumentDetail
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -31,10 +34,31 @@ fun DocumentDetail.metadataString(key: String): String? {
     return (obj[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
 
-/** How two documents are connected, in words: "Same picture". Null for a plain reference or address, which says nothing more. */
-fun relationship(linkType: String): String? =
-    if (linkType == "references" || linkType == "url") null
-    else linkTypeWords(linkType).replaceFirstChar(Char::uppercase).ifEmpty { null }
+private val LINK_WORDS = mapOf(
+    "contains" to R.string.link_contains,
+    "part-of-thread" to R.string.link_part_of_thread,
+    "replies-to" to R.string.link_replies_to,
+    "succeeds" to R.string.link_succeeds,
+    "accompanies" to R.string.link_accompanies,
+    "bookmarks" to R.string.link_bookmarks,
+    "visited" to R.string.link_visited,
+    "calendar-event" to R.string.link_calendar_event,
+    "shares-phone" to R.string.link_shares_phone,
+    "duplicate-content" to R.string.link_duplicate_content,
+    "same-picture" to R.string.link_same_picture,
+    "same-resource" to R.string.link_same_resource,
+    "cited" to R.string.link_cited,
+)
+
+/**
+ * How two documents are connected, in words: "Same picture". Null for a plain reference or address, which
+ * says nothing more. A type a newer gateway adds reads as its own name with spaces.
+ */
+@Composable
+fun relationship(linkType: String): String? = when (linkType) {
+    "", "references", "url" -> null
+    else -> LINK_WORDS[linkType]?.let { stringResource(it) } ?: linkTypeWords(linkType)
+}
 
 /** A link type as words: "same-picture" is "same picture". */
 fun linkTypeWords(linkType: String): String = linkType.replace('-', ' ').replace('_', ' ').trim()

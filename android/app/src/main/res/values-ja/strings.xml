@@ -493,6 +493,19 @@
     <string name="watch_audit_title">Watchの監査</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">含む</string>
+    <string name="link_part_of_thread">同じスレッド</string>
+    <string name="link_replies_to">返信</string>
+    <string name="link_succeeds">続き</string>
+    <string name="link_accompanies">付随</string>
+    <string name="link_bookmarks">ブックマーク</string>
+    <string name="link_visited">閲覧</string>
+    <string name="link_calendar_event">カレンダーの予定</string>
+    <string name="link_shares_phone">同じ電話番号</string>
+    <string name="link_duplicate_content">同じ内容</string>
+    <string name="link_same_picture">同じ画像</string>
+    <string name="link_same_resource">別の場所の同じ項目</string>
+    <string name="link_cited">引用</string>
     <string name="document_content_title">内容</string>
     <string name="document_item_you">あなた</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->

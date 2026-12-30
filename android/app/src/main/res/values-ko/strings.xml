@@ -493,6 +493,19 @@
     <string name="watch_audit_title">Watch 감사</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">포함</string>
+    <string name="link_part_of_thread">같은 스레드</string>
+    <string name="link_replies_to">답장</string>
+    <string name="link_succeeds">다음 순서</string>
+    <string name="link_accompanies">함께 있음</string>
+    <string name="link_bookmarks">북마크</string>
+    <string name="link_visited">방문함</string>
+    <string name="link_calendar_event">캘린더 일정</string>
+    <string name="link_shares_phone">같은 전화번호</string>
+    <string name="link_duplicate_content">같은 내용</string>
+    <string name="link_same_picture">같은 사진</string>
+    <string name="link_same_resource">다른 곳의 같은 항목</string>
+    <string name="link_cited">인용됨</string>
     <string name="document_content_title">콘텐츠</string>
     <string name="document_item_you">나</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->

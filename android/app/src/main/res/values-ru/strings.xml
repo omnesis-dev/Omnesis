@@ -529,6 +529,19 @@
     <string name="watch_audit_title">Аудит Watch</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Содержит</string>
+    <string name="link_part_of_thread">Та же цепочка</string>
+    <string name="link_replies_to">Ответ</string>
+    <string name="link_succeeds">Следующий по порядку</string>
+    <string name="link_accompanies">Сопровождает</string>
+    <string name="link_bookmarks">Закладка</string>
+    <string name="link_visited">Посещено</string>
+    <string name="link_calendar_event">Событие календаря</string>
+    <string name="link_shares_phone">Тот же номер телефона</string>
+    <string name="link_duplicate_content">То же содержимое</string>
+    <string name="link_same_picture">То же изображение</string>
+    <string name="link_same_resource">Тот же элемент в другом месте</string>
+    <string name="link_cited">Цитируется</string>
     <string name="document_content_title">Содержимое</string>
     <string name="document_item_you">Вы</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->

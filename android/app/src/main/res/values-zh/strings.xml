@@ -493,6 +493,19 @@
     <string name="watch_audit_title">Watch 审计</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">包含</string>
+    <string name="link_part_of_thread">同一会话</string>
+    <string name="link_replies_to">回复</string>
+    <string name="link_succeeds">后续</string>
+    <string name="link_accompanies">附带</string>
+    <string name="link_bookmarks">书签</string>
+    <string name="link_visited">访问过</string>
+    <string name="link_calendar_event">日历活动</string>
+    <string name="link_shares_phone">相同电话号码</string>
+    <string name="link_duplicate_content">相同内容</string>
+    <string name="link_same_picture">相同图片</string>
+    <string name="link_same_resource">其他位置的同一项目</string>
+    <string name="link_cited">已引用</string>
     <string name="document_content_title">内容</string>
     <string name="document_item_you">你</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->

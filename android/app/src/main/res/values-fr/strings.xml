@@ -505,6 +505,19 @@
     <string name="watch_audit_title">Audit de la watch</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Contient</string>
+    <string name="link_part_of_thread">Même fil</string>
+    <string name="link_replies_to">Réponse</string>
+    <string name="link_succeeds">Suivant dans la séquence</string>
+    <string name="link_accompanies">En accompagnement</string>
+    <string name="link_bookmarks">Favori</string>
+    <string name="link_visited">Visité</string>
+    <string name="link_calendar_event">Événement du calendrier</string>
+    <string name="link_shares_phone">Même numéro de téléphone</string>
+    <string name="link_duplicate_content">Même contenu</string>
+    <string name="link_same_picture">Même image</string>
+    <string name="link_same_resource">Même élément ailleurs</string>
+    <string name="link_cited">Cité</string>
     <string name="document_content_title">Contenu</string>
     <string name="document_item_you">Vous</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
