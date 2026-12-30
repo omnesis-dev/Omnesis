@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -56,6 +57,36 @@ $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.
   );
   return result.stdout.trim();
 }
+/** Upper bounds for the virtual disk steps, each several times what it took on hosted Windows. */
+const SETUP_LIMIT_MS = 30_000,
+  DETACH_LIMIT_MS = 15_000,
+  RELEASE_LIMIT_MS = 10_000;
+/**
+ * Runs one program without blocking the event loop, so the test's own timers keep running. Says
+ * what went wrong, naming the step, or returns undefined when it ended with status 0.
+ */
+async function runStep(
+  step: string,
+  command: string,
+  args: readonly string[],
+  limitMs: number,
+): Promise<string | undefined> {
+  const child = spawn(command, args, { windowsHide: true });
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill();
+  }, limitMs);
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  }).finally(() => clearTimeout(timer));
+  if (timedOut) return `"${step}" did not finish within ${limitMs} ms: ${output}`;
+  return status === 0 ? undefined : `"${step}" ended with ${status}: ${output}`;
+}
 describe.runIf(process.platform === "win32")("private Windows storage directories", () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "private-storage-"));
@@ -102,65 +133,84 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
   });
-  it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
-    // Apart from the other files: Windows can hold on to a disk for longer than a test may take.
-    const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
-      disk = join(folder, "disk.vhdx"),
-      mount = join(folder, "disk.txt");
-    /** What diskpart says went wrong, if anything did. */
-    const diskpart = (...lines: string[]): string | undefined => {
-      writeFileSync(mount, lines.join("\r\n"));
-      const { status, stdout } = spawnSync("diskpart", ["/s", mount], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 60_000,
-      });
-      return status === 0 ? undefined : `diskpart ended with ${status}: ${stdout}`;
-    };
-    const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
-    const attached = diskpart(
-      `create vdisk file="${disk}" maximum=64 type=expandable`,
-      `select vdisk file="${disk}"`,
-      "attach vdisk",
-      "create partition primary",
-      "format fs=ntfs quick",
-      `assign letter=${letter}`,
+  it("names a disk step that does not finish instead of waiting for the test to time out", async () => {
+    // The program would sleep for longer than the test may take: only the step's limit ends it.
+    const outcome = await runStep(
+      "wait forever",
+      windowsPowerShellExecutable(),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 120"],
+      1_000,
     );
-    try {
-      expect(attached).toBeUndefined();
-      const top = `${letter}:\\`,
-        library = join(top, "library"),
-        directory = join(library, "data");
-      // Windows 11 lets every account modify a new drive; Windows Server does not.
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "icacls.exe"),
-        [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
-        { windowsHide: true, timeout: 10_000 },
-      );
-      // Only a folder inside the library counts as private: anyone may add to the top of the drive.
-      prepareWindowsPrivateStorageDirectorySync(library);
-      prepareWindowsPrivateStorageDirectorySync(directory);
-      expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
-      mkdirSync(join(top, "shared"));
-      expect(() =>
-        prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
-      ).toThrow();
-    } finally {
-      // Windows looks at a new volume by itself and may hold it. An attempt it refuses can still take
-      // effect, so what counts is that the file is free. A disk it never lets go of stays in the
-      // temporary folder: that says nothing about the storage directory.
-      await vi
-        .waitFor(
-          () => {
-            diskpart(`select volume ${letter}`, `remove letter=${letter} dismount`);
-            diskpart(`select vdisk file="${disk}"`, "detach vdisk noerr");
-            rmSync(folder, { recursive: true });
-          },
-          { timeout: 20_000, interval: 1_000 },
-        )
-        .catch(() => {});
-    }
+    expect(outcome).toMatch(/^"wait forever" did not finish within 1000 ms/);
   });
+  // On hosted Windows, making and mounting the disk took 2.3–4.8 s and detaching it 1.3–1.7 s, and its
+  // file was free at once. The budget is the sum of the step limits, so a step that hangs fails naming
+  // itself before the test times out.
+  it(
+    "accepts the top folder of a drive that every account may modify, and no folder below it",
+    { timeout: SETUP_LIMIT_MS + DETACH_LIMIT_MS + RELEASE_LIMIT_MS + 10_000 },
+    async () => {
+      // Apart from the other files: the disk is a file of its own folder. Its long path, because
+      // Windows knows an attached disk by that path: selected through an 8.3 short name, such as the
+      // hosted runner's `RUNNER~1` temporary folder, the same file reads as already detached.
+      const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "storage-disk-"))),
+        disk = join(folder, "disk.vhdx"),
+        script = join(folder, "disk.txt");
+      const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
+      const diskpart = (step: string, limitMs: number, ...lines: string[]) => {
+        writeFileSync(script, lines.join("\r\n"));
+        return runStep(step, "diskpart", ["/s", script], limitMs);
+      };
+      const attached = await diskpart(
+        "make and mount the disk",
+        SETUP_LIMIT_MS,
+        `create vdisk file="${disk}" maximum=64 type=expandable`,
+        `select vdisk file="${disk}"`,
+        "attach vdisk",
+        "create partition primary",
+        "format fs=ntfs quick",
+        `assign letter=${letter}`,
+      );
+      let failure: unknown;
+      try {
+        expect(attached).toBeUndefined();
+        const top = `${letter}:\\`,
+          library = join(top, "library"),
+          directory = join(library, "data");
+        // Windows 11 lets every account modify a new drive; Windows Server does not.
+        execFileSync(
+          join(process.env.SystemRoot!, "System32", "icacls.exe"),
+          [top, "/grant", "*S-1-5-11:(OI)(CI)(M)"],
+          { windowsHide: true, timeout: 10_000 },
+        );
+        // Only a folder inside the library counts as private: anyone may add to the top of the drive.
+        prepareWindowsPrivateStorageDirectorySync(library);
+        prepareWindowsPrivateStorageDirectorySync(directory);
+        expect(inspectWindowsPrivatePathSync(directory, "directory").private).toBe(true);
+        mkdirSync(join(top, "shared"));
+        expect(() =>
+          prepareWindowsPrivateStorageDirectorySync(join(top, "shared", "library")),
+        ).toThrow();
+      } catch (error) {
+        failure = error;
+      }
+      // Detaching takes the volume and its letter with it. A disk left attached would hold its file
+      // and a drive letter until the machine restarts, so a refused detach fails the test.
+      const detached = await diskpart(
+        "detach the disk",
+        DETACH_LIMIT_MS,
+        `select vdisk file="${disk}"`,
+        "detach vdisk",
+      );
+      if (failure !== undefined) throw failure;
+      expect(detached).toBeUndefined();
+      // Windows may still be looking at the volume it just lost; the file is free once it lets go.
+      await vi.waitFor(() => rmSync(folder, { recursive: true }), {
+        timeout: RELEASE_LIMIT_MS,
+        interval: 250,
+      });
+    },
+  );
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),
       alias = join(root, "alias");
