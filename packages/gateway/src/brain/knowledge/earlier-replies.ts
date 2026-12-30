@@ -43,7 +43,7 @@ function incomingMessages(
 
 // An explicit parent, even an unresolved declaration, outranks a
 // matching title. Check only the original, without opening its thread.
-function standalone(db: Database.Database, excluded: readonly string[]) {
+export function standalone(db: Database.Database, excluded: readonly string[]) {
   const read = replyRead(db);
   let resolve: ReturnType<typeof prepareStandaloneMessage> | undefined;
   return (id: string) =>

@@ -28,7 +28,7 @@ const recent = `
 /** Share one recent window across a cue batch. Only open a possible
  * answer after checking both the reference and the subject. A second
  * plausible record blocks the shortcut. */
-export function earlierReferenceReader(
+export function screenedMessageReader(
   db: Database.Database,
   header: ReturnType<typeof originalHeader>,
 ) {
@@ -57,19 +57,15 @@ export function earlierReferenceReader(
       .flatMap(({ id, revision }) => (header(id)?.revision === revision ? (lookup(id) ?? []) : []));
   }
   let candidates: ReturnType<typeof readRecent> | undefined;
-  return (
-    asked: NonNullable<ReturnType<typeof referenceSubject>>,
-    parent: string,
-    statement?: string,
-  ) => {
+  return (parent: string, asked?: NonNullable<ReturnType<typeof referenceSubject>>) => {
     const request = lookup(parent);
-    if (request?.code !== asked.code) return;
-    const topics = request.topic.filter((t) => asked.topic.includes(t));
+    if (!request || (asked && request.code !== asked.code)) return;
+    const topics = asked ? request.topic.filter((t) => asked.topic.includes(t)) : request.topic;
     if (topics.length < 2) return;
     candidates ??= readRecent();
     const [first, second] = candidates.filter(
       (row) =>
-        row.code === asked.code &&
+        row.code === request.code &&
         row.at > request.at &&
         topics.filter((t) => row.topic.includes(t)).length >= 2,
     );
@@ -81,15 +77,32 @@ export function earlierReferenceReader(
       .pluck()
       .get(first.id)
       ?.trim();
+    if (!body || /[<>“”«»"„\r\n]/u.test(body)) return;
+    return { id: first.id, code: request.code, body };
+  };
+}
+
+export function earlierReferenceReader(
+  db: Database.Database,
+  header: ReturnType<typeof originalHeader>,
+) {
+  const find = screenedMessageReader(db, header);
+  return (
+    asked: NonNullable<ReturnType<typeof referenceSubject>>,
+    parent: string,
+    statement?: string,
+  ) => {
+    const first = find(parent, asked);
+    if (!first) return;
+    const { body } = first;
     if (statement !== undefined) {
       // A matching reference alone says nothing about a settled fact.
       // Use only a change the ordinary matcher can also recognize.
-      if (!body || /[<>“”«»"„\r\n]/u.test(body)) return;
       return routedFieldComparison(body, new Set([asked.code]), true)?.(statement) === "different"
         ? first.id
         : undefined;
     }
-    const word = body?.replace(/[.!。！]$/u, "");
+    const word = body.replace(/[.!。！]$/u, "");
     return word && routingTransition.exec(word)?.[0] === word ? first.id : undefined;
   };
 }

@@ -69,6 +69,7 @@ beforeEach(() => {
     knowledgeArcs: vi.fn(() => Promise.resolve([])),
     knowledgeDiscoveryBacklog: vi.fn(() => Promise.resolve([])),
     knowledgePrepareCues: vi.fn(async () => []),
+    knowledgeLaterEvidence: vi.fn(async () => null),
     knowledgeReplyProfileReview: vi.fn(),
     knowledgeSupersededRoutes: vi.fn(async () => ({ keys: [], after: null })),
     knowledgeRoutePage: vi.fn(async () => null),

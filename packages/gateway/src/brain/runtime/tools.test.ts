@@ -1853,6 +1853,50 @@ describe("Brain tools", () => {
         .all(annotationId),
     ).toEqual([projectionId]);
 
+    // The linked projection can disappear during a slow verifier call.
+    const quote = "The planning session starts at 09:00 UTC on 14 August 2026.";
+    upsertDocuments(db, [sourceDoc("revised-time", quote)]);
+    const evidence = { docId: docIdByExternal(db, "revised-time")!, quote };
+    for (const update of [true, false]) {
+      let present = true;
+      const afterReview = buildTools({
+        temporalPort: {
+          query(input, signal) {
+            if (present) return temporalPort.query(input, signal);
+            return temporalPort.query({ ...input, entityIds: ["missing"] }, signal);
+          },
+        },
+        getEntailmentVerifier: () =>
+          Promise.resolve({
+            verify() {
+              present = false;
+              return Promise.resolve({ label: "entailment" as const });
+            },
+            dispose() {},
+          }),
+      });
+      const action = update ? "temporal_annotation_update" : "temporal_annotation_add";
+      const result = await findTool(afterReview, action).invoke(
+        {
+          ...(update ? { annotationId } : { force: true }),
+          when: "2026-08-14T09:00:00.000Z",
+          sentence: "Planning session",
+          projectionIds: [projectionId],
+          evidence,
+        },
+        CTX,
+      );
+      expect(present).toBe(false);
+      expect(result).toMatchObject({
+        kind: "error",
+        code: "invalid_args",
+        message: expect.stringContaining("non-overlapping"),
+      });
+      expect(db.prepare("SELECT id,revision FROM temporal_annotations").all()).toEqual([
+        { id: annotationId, revision: 1 },
+      ]);
+    }
+
     const moved = await findTool(projectionAwareTools, "temporal_annotation_update").invoke(
       {
         annotationId,

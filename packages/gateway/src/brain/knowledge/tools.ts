@@ -23,6 +23,8 @@ import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { evidencePairs } from "./evidence-pairs.js";
+import { comparisonParents, laterEvidenceCurrent, withLaterEvidence } from "./later-evidence.js";
+import { knowledgeSelectionReads } from "./selection-reads.js";
 import {
   fitCandidateDecisions,
   fitKnowledgeFrontierItem,
@@ -1306,6 +1308,7 @@ export function buildKnowledgeTools(
   ];
   if (context.engine && context.batchId) {
     const engine = context.engine;
+    let lookedForUpdate = false;
     const batchId = context.batchId;
     const sourceReviews = service.deps.log.child("source-review");
     const temporalContext = async (documentId: string, present = true) => {
@@ -1434,13 +1437,6 @@ export function buildKnowledgeTools(
               throw new Error("Knowledge frontier descriptor exceeds context budget");
             items.push(compact);
           }
-          // Temporal decoration yields after the engine reads the sources.
-          // Do not disclose a superseded view or issue editing receipts for it.
-          if (requestedScope !== readScope())
-            throw new KnowledgeStorageError(
-              "revision_conflict",
-              "Maintenance scope changed. Fetch the current frontier.",
-            );
           // Temporal context may shorten the last excerpt or displace an
           // entire item. Only compare text in this response. Hints never
           // take space away from the original evidence.
@@ -1451,13 +1447,48 @@ export function buildKnowledgeTools(
           const data = { ...frontier, items };
           const records = items.flatMap((item) => (item.source ? [item.source] : []));
           const compareSources = records.length < 2 ? [] : evidencePairs(records);
-          const packet = guideFrontier(
+          let packet = guideFrontier(
             compareSources.length && responseSize(items, compareSources) <= limit
               ? { ...data, compareSources }
               : data,
             limit,
             builtWithTasks && service.tasksEnabled(),
           );
+          // A screened reply may already be waiting when we first pay to
+          // read its subject. Offer a pointer in unused space. The worker
+          // never schedules a review and the hint earns no read receipt.
+          if (!lookedForUpdate && records.length && !packet.done && !packet.interrupted) {
+            const originals = comparisonParents(records);
+            if (originals.length && requestedScope === readScope()) {
+              const excluded = [
+                ...(context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources),
+              ];
+              const tasks = builtWithTasks && service.tasksEnabled();
+              // Reserve before awaiting, including for overlapping tool
+              // calls. Only delivery of originals can earn read receipts.
+              lookedForUpdate = true;
+              try {
+                const pair = await knowledgeSelectionReads(engine.deps).knowledgeLaterEvidence({
+                  originals,
+                  excluded,
+                  tasks,
+                });
+                if (pair && laterEvidenceCurrent(service.deps.db, pair, excluded, tasks)) {
+                  packet = withLaterEvidence(packet, pair, limit);
+                }
+              } catch {
+                _signal?.throwIfAborted();
+                service.deps.log.warn("Optional comparison unavailable for knowledge frontier");
+              }
+            }
+          }
+          // Temporal decoration and advisory selection can yield. Do not
+          // return a superseded view or issue editing receipts for it.
+          if (requestedScope !== readScope())
+            throw new KnowledgeStorageError(
+              "revision_conflict",
+              "Maintenance scope changed. Fetch the current frontier.",
+            );
           frontierEditing.offered(
             items,
             delivery ? (commit) => delivery.stage(packet, commit) : undefined,

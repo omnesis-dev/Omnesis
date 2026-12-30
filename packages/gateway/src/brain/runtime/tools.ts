@@ -132,6 +132,7 @@ import {
   listTemporalAnnotationsForLoop,
   queryTemporalAnnotationReconcileCandidates,
   type TemporalAnnotation,
+  type UpdateTemporalAnnotationPatch,
 } from "../../enrichment/temporal-annotations/storage.js";
 import { isOwnedTask } from "../storage/types.js";
 import { readChangeFeedback } from "../tasks/change-feedback.js";
@@ -720,6 +721,7 @@ async function runEntailmentGate(
   now: number,
   callerSignal?: AbortSignal,
   recheck = false,
+  beforeVerify?: () => void,
 ): Promise<EntailmentGateOutcome> {
   callerSignal?.throwIfAborted();
   const background =
@@ -751,6 +753,9 @@ async function runEntailmentGate(
       ? { kind: "pass", state: "unverified", verifiedAt: null }
       : { kind: "pass", state: null, verifiedAt: null };
   }
+  // A source change while the verifier was resolving is a read conflict,
+  // not an unavailable verifier. Keep it outside the transport catch.
+  beforeVerify?.();
   try {
     // Gate-level deadline: the transports bound their own requests unevenly
     // (HTTP tightly, others less so), and one hung verifier call must not
@@ -888,7 +893,7 @@ function entailmentRefusal(
 /**
  * The temporal-annotation conditional teeth: when a write declares its grounding
  * (`evidence: {docId, quote}`), the quote must appear in that document and
- * the entailment gate must find it establishes the entry's sentence. Cheap
+ * the entailment gate must test both the entry and its effective interval. Cheap
  * checks first, gate last; a write without evidence is never gated (pure
  * scheduling / self-sourced entries stay legal). Returns null on pass — the
  * teeth are write-time only; no verification stamp is stored.
@@ -921,45 +926,99 @@ function vetTemporalSourceEvidence(
   return null;
 }
 
+type EntryInterval = Pick<
+  TemporalAnnotation,
+  "canonical" | "precision" | "intervalStartMs" | "intervalEndMs"
+>;
+function temporalClaim(sentence: string, kind: string | null, interval: EntryInterval) {
+  // Include both endpoints of a range. Keep the stored civil precision, so
+  // an entry about a month cannot be verified as an exact appointment.
+  const [start, end] = interval.canonical?.split(" .. ") ?? [];
+  function describe(part: string | undefined, key: "startMs" | "endMs", ms: number) {
+    const bounds = part && expandCanonical(part);
+    // Older rows may contain impossible or reversed input. Never verify
+    // a different day than the index actually returns.
+    if (bounds && bounds.precision !== "instant" && bounds[key] === ms) return part;
+    return new Date(ms).toISOString();
+  }
+  const first = describe(start, "startMs", interval.intervalStartMs);
+  const label =
+    interval.precision === "range"
+      ? first + " .. " + describe(end, "endMs", interval.intervalEndMs)
+      : first;
+  return `[${kind ?? "entry"}, ${interval.precision} ${label}${interval.precision === "range" ? " inclusive" : ""}] ${sentence}`;
+}
+
+function temporalWriteConflict(error: unknown) {
+  if (error instanceof KnowledgeStorageError && error.code === "revision_conflict")
+    return { kind: "error" as const, code: error.code, message: error.message };
+  throw error;
+}
+
+type AssessedTimeEvidence = { docId: string; quote: string; sourceRevision: string };
+
 async function vetTemporalAnnotationEvidence(
-  deps: Pick<CognitionToolDeps, "db" | "getEntailmentVerifier" | "log">,
+  deps: Pick<
+    CognitionToolDeps,
+    "db" | "getEntailmentVerifier" | "log" | "validateAnnotationEvidence"
+  >,
   evidence: { docId: string; quote: string },
-  sentence: string,
+  claim: string,
   now: number,
-  signal?: AbortSignal,
-): Promise<ToolResult | null> {
+  signal: AbortSignal | undefined,
+  visible: () => boolean,
+  assessValue?: () => Promise<ToolResult | null>,
+): Promise<ToolResult | AssessedTimeEvidence> {
   signal?.throwIfAborted();
+  if (!visible()) return notFound("evidence document", evidence.docId);
+  const revision = readKnowledgeSourceRevision(deps.db, evidence.docId);
   const refusal = vetTemporalSourceEvidence(deps.db, evidence);
   if (refusal) return refusal;
-  const revision = readKnowledgeSourceRevision(deps.db, evidence.docId);
+  const requireCurrent = () => {
+    signal?.throwIfAborted();
+    if (
+      !visible() ||
+      !isKnowledgeEvidenceReadable(deps.db, evidence.docId) ||
+      readKnowledgeSourceRevision(deps.db, evidence.docId) !== revision
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The source changed during assessment. Read it again.",
+      );
+  };
+  if (revision === null) return notFound("evidence document", evidence.docId);
+  // A literal quote can be present in a conversation without an eligible
+  // speaker. Ask the same source validator used for other annotations.
+  if (deps.validateAnnotationEvidence) {
+    const rejected = await deps.validateAnnotationEvidence(evidence.docId, evidence.quote);
+    if (rejected) return { kind: "error", ...rejected };
+  }
+  requireCurrent();
+  if (assessValue) {
+    const dropped = await assessValue();
+    if (dropped) return dropped;
+    requireCurrent();
+  }
   const gate = await runEntailmentGate(
     deps,
-    { claim: sentence, evidence: evidence.quote },
+    { claim, evidence: evidence.quote },
     now,
     signal,
+    false,
+    requireCurrent,
   );
-  signal?.throwIfAborted();
-  if (
-    !isKnowledgeEvidenceReadable(deps.db, evidence.docId) ||
-    readKnowledgeSourceRevision(deps.db, evidence.docId) !== revision
-  )
-    return {
-      kind: "error",
-      code: "revision_conflict",
-      message:
-        "Temporal source evidence changed during assessment; reread and reconcile before retrying.",
-    };
+  requireCurrent();
   if (gate.kind === "refused") {
     return {
       kind: "error",
       code: "evidence_does_not_entail_claim",
       message:
-        `the evidence quote does not establish this entry's sentence (verifier ` +
+        `the quote does not establish the entry and its time (verifier ` +
         `verdict: ${gate.verdict}) — reword the sentence to what the quote actually ` +
         `supports, or cite stronger evidence`,
     };
   }
-  return null;
+  return { ...evidence, sourceRevision: revision };
 }
 
 /**
@@ -2904,11 +2963,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     }
     const end = expandCanonical(until);
     if (!end) return { error: `'${until}' is not a YYYY[-MM[-DD]] date or ISO instant` };
-    const lo = Math.min(start.startMs, end.startMs);
-    const hi = Math.max(start.endMs, end.endMs);
+    if (end.startMs < start.startMs || end.endMs < start.endMs)
+      return { error: "until must not precede when or shorten the first period" };
     return {
-      intervalStartMs: lo,
-      intervalEndMs: hi,
+      intervalStartMs: start.startMs,
+      intervalEndMs: end.endMs,
       precision: "range",
       canonical: `${when} .. ${until}`,
     };
@@ -3037,7 +3096,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .optional()
         .describe(
           "Grounding for a DOCUMENT-DERIVED entry: the write verifies the quote " +
-            "appears in the document and establishes the sentence, links the " +
+            "appears in the document and checks the sentence and time, links the " +
             "document as a source, and persists the quote as the entry's " +
             "grounding — survival across source-document edits is checked " +
             "against it. REQUIRED whenever documentIds are supplied (the add " +
@@ -3065,7 +3124,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "projection or annotation already carries the same interval and fact. " +
       "Pass evidence {docId, quote} whenever the " +
       "entry derives from a document — the quote is verified against " +
-      "the document and the sentence at write time, then persisted as the " +
+      "the document and, when available, verified against the sentence and time, then saved as the " +
       "entry's grounding. The sentence states only what the source displays, " +
       "scoped to the section it appears in — never an exhaustive or negative " +
       "claim ('only', 'no X') inferred from what a source fails to show. " +
@@ -3206,15 +3265,6 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         }
       }
       ctx.abortSignal?.throwIfAborted();
-      // Cheap evidence validation precedes either paid gate. The current source
-      // generation is rechecked after value admission before verifier exposure.
-      if (a.evidence !== undefined) {
-        const refusal = vetTemporalSourceEvidence(db, a.evidence);
-        if (refusal !== null) return refusal;
-      }
-      const evidenceRevision = a.evidence
-        ? readKnowledgeSourceRevision(db, a.evidence.docId)
-        : undefined;
       const docIdInputs = [
         ...new Set([...(a.documentIds ?? []), ...(a.evidence ? [a.evidence.docId] : [])]),
       ];
@@ -3222,63 +3272,59 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const loops = partitionLoopIds(db, a.loopIds ?? []);
       const people = partitionPersonRefs(db, a.personIds ?? []);
       const id = `ta_${idGen()}`;
-      // Only document-grounded entries are checked; a self-sourced scheduling
-      // entry is the agent's own bookkeeping.
+      const visible = () => !deps.sourceFence?.excludedDocuments(docIdInputs).size;
+      let approvedEvidence: AssessedTimeEvidence | undefined;
       if (a.evidence !== undefined) {
-        const dropped = await recordCheckRefusal(
+        const evidence = a.evidence;
+        const checked = await vetTemporalAnnotationEvidence(
           deps,
-          {
-            recordId: id,
-            record: { type: "timeline", kind: a.kind ?? null, text: a.sentence },
-            documentId: a.evidence.docId,
-            ...(payloadCapture ? { payloadCapture } : {}),
-          },
-          ctx.abortSignal,
-        );
-        if (dropped !== null) return dropped;
-      }
-      ctx.abortSignal?.throwIfAborted();
-      if (a.evidence !== undefined) {
-        if (
-          !isKnowledgeEvidenceReadable(db, a.evidence.docId) ||
-          readKnowledgeSourceRevision(db, a.evidence.docId) !== evidenceRevision
-        )
-          return {
-            kind: "error",
-            code: "revision_conflict",
-            message:
-              "Temporal source evidence changed during value assessment; reread and reconcile before retrying.",
-          };
-        const refusal = await vetTemporalAnnotationEvidence(
-          deps,
-          a.evidence,
-          a.sentence,
+          evidence,
+          temporalClaim(a.sentence, a.kind ?? null, interval),
           clock(),
           ctx.abortSignal,
-        );
-        if (refusal !== null) return refusal;
+          visible,
+          () =>
+            recordCheckRefusal(
+              deps,
+              {
+                recordId: id,
+                record: { type: "timeline", kind: a.kind ?? null, text: a.sentence },
+                documentId: evidence.docId,
+                ...(payloadCapture ? { payloadCapture } : {}),
+              },
+              ctx.abortSignal,
+            ),
+        ).catch(temporalWriteConflict);
+        if ("kind" in checked) return checked;
+        approvedEvidence = checked;
+        if (a.projectionIds?.length) {
+          const invalid = await validateProjectionLinks(a.projectionIds, interval, ctx.abortSignal);
+          if (invalid) return invalid;
+        }
       }
       ctx.abortSignal?.throwIfAborted();
-      const annotation = await writeGate.createTemporalAnnotation(
-        {
-          id,
-          intervalStartMs: interval.intervalStartMs,
-          intervalEndMs: interval.intervalEndMs,
-          precision: interval.precision,
-          canonical: interval.canonical,
-          sentence: a.sentence,
-          kind: a.kind ?? null,
-          documentIds: known,
-          loopIds: loops.known,
-          personIds: people.known,
-          projectionIds: a.projectionIds ?? [],
-          ...(a.evidence !== undefined
-            ? { evidence: [{ docId: a.evidence.docId, quote: a.evidence.quote }] }
-            : {}),
-          createdByRun: runId,
-        },
-        clock(),
-      );
+      if (!visible()) return notFound("temporal source", id);
+      const annotation = await writeGate
+        .createTemporalAnnotation(
+          {
+            id,
+            intervalStartMs: interval.intervalStartMs,
+            intervalEndMs: interval.intervalEndMs,
+            precision: interval.precision,
+            canonical: interval.canonical,
+            sentence: a.sentence,
+            kind: a.kind ?? null,
+            documentIds: known,
+            loopIds: loops.known,
+            personIds: people.known,
+            projectionIds: a.projectionIds ?? [],
+            ...(approvedEvidence ? { evidence: [approvedEvidence] } : {}),
+            createdByRun: runId,
+          },
+          clock(),
+        )
+        .catch(temporalWriteConflict);
+      if ("code" in annotation) return annotation;
       log.info(`Brain run ${runId} added temporal annotation ${id} (${interval.canonical})`);
       recordSourceUse(ctx)?.(annotation.documentIds);
       return ok("temporal_annotation.added", {
@@ -3330,8 +3376,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       evidence: timeEvidenceSchema
         .optional()
         .describe(
-          "Grounding for a DOCUMENT-DERIVED edit: verified against the entry's " +
-            "(new or standing) sentence at write time, then persisted as the " +
+          "Required to change a document-derived entry's sentence, kind or time. " +
+            "The quote is checked against the resulting sentence and time, then persisted as the " +
             "entry's grounding, REPLACING its previous evidence; the document " +
             "is also linked as a source. Survival across source-document edits " +
             "is checked against it. Omit for self-sourced edits.",
@@ -3370,7 +3416,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "change; `documentIds` replaces the annotation's sources. The sentence " +
       "states only what the source displays, scoped to the section it appears " +
       "in — never an exhaustive or negative claim inferred from what a source " +
-      "fails to show; pass `evidence` whenever the edit derives from a document.",
+      "fails to show. Changing a document-derived fact or its time requires `evidence`.",
     schema: temporalAnnotationUpdateSchema,
     mutates: true,
     summarize: (args) =>
@@ -3385,60 +3431,50 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         return notFound("temporal annotation", a.annotationId);
       const standing = getTemporalAnnotationById(db, a.annotationId);
       if (standing === null) return notFound("temporal annotation", a.annotationId);
-      // The add tool's evidence requirement, carried through edits: setting
-      // document links on an entry with no unbroken grounding atom must
-      // supply evidence, or the edit would mint exactly the unverifiable
-      // doc-linked shape temporal_annotation_add refuses. Entries with a
-      // standing unbroken atom keep their grounding, so plain link edits
-      // stay legal.
+      const interval = a.when !== undefined ? resolveEntryInterval(a.when, a.until) : standing;
+      if ("error" in interval)
+        return { kind: "error", code: "invalid_args", message: interval.error };
+      const sentence = a.sentence ?? standing.sentence;
+      const kind = a.kind !== undefined ? a.kind : standing.kind;
+      const factual =
+        sentence !== standing.sentence ||
+        kind !== standing.kind ||
+        interval.intervalStartMs !== standing.intervalStartMs ||
+        interval.intervalEndMs !== standing.intervalEndMs ||
+        interval.precision !== standing.precision ||
+        // Query tools render a UTC spelling of an instant. Its original
+        // offset may differ even when the millisecond is unchanged.
+        (interval.precision !== "instant" && interval.canonical !== standing.canonical);
+      // Updating links does not change a claim. Moving it, changing its
+      // meaning or changing its precision cannot inherit a previous quote.
       if (
-        a.documentIds !== undefined &&
-        a.documentIds.length > 0 &&
-        a.evidence === undefined &&
-        !listTemporalAnnotationEvidence(db, a.annotationId).some((atom) => atom.brokenAt === null)
-      ) {
-        return {
-          kind: "error",
-          code: "invalid_args",
-          message:
-            "documentIds were supplied for an entry with no live grounding quote. " +
-            "Pass evidence {docId, quote} with the link change: quote the verbatim " +
-            "passage that establishes the sentence, so the entry can be checked " +
-            "against future edits.",
-        };
+        !factual &&
+        !a.evidence &&
+        a.documentIds === undefined &&
+        a.loopIds === undefined &&
+        a.personIds === undefined &&
+        a.projectionIds === undefined
+      )
+        return ok("temporal_annotation.updated", { annotationId: a.annotationId });
+      const patch: UpdateTemporalAnnotationPatch = { expectedRevision: standing.revision };
+      if (!a.evidence && (factual || a.documentIds !== undefined)) {
+        const atoms = listTemporalAnnotationEvidence(db, standing.id);
+        if (
+          (factual && (standing.documentIds.length || atoms.length)) ||
+          (a.documentIds !== undefined &&
+            (a.documentIds.length || standing.documentIds.length) &&
+            !atoms.some((atom) => atom.brokenAt === null))
+        )
+          return {
+            kind: "error",
+            code: "invalid_args",
+            message:
+              "Pass evidence {docId, quote} establishing the entry and its time when changing a document-derived fact or replacing links on an ungrounded entry.",
+          };
+        if (a.documentIds !== undefined && (a.documentIds.length || standing.documentIds.length))
+          patch.requireLiveEvidence = true;
       }
-      // The conditional teeth, against the sentence the entry will carry
-      // after this edit (the new one when supplied, else the standing one).
-      // The entry is ALWAYS resolved first — a dead or mistyped id refuses
-      // cheaply here, never after burning an entailment-gate call on the
-      // supplied evidence; the gate call comes last.
-      if (a.evidence !== undefined) {
-        const refusal = await vetTemporalAnnotationEvidence(
-          deps,
-          a.evidence,
-          a.sentence ?? standing.sentence,
-          clock(),
-          ctx.abortSignal,
-        );
-        if (refusal !== null) return refusal;
-      }
-      const patch: {
-        intervalStartMs?: number;
-        intervalEndMs?: number;
-        precision?: TemporalPrecision;
-        canonical?: string;
-        sentence?: string;
-        kind?: string | null;
-        documentIds?: string[];
-        loopIds?: string[];
-        personIds?: string[];
-        projectionIds?: string[];
-        evidence?: Array<{ docId: string; quote: string }>;
-      } = {};
-      if (a.when !== undefined) {
-        const interval = resolveEntryInterval(a.when, a.until);
-        if ("error" in interval)
-          return { kind: "error", code: "invalid_args", message: interval.error };
+      if (factual && a.when !== undefined) {
         patch.intervalStartMs = interval.intervalStartMs;
         patch.intervalEndMs = interval.intervalEndMs;
         patch.precision = interval.precision;
@@ -3449,17 +3485,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       // only the interval moves, revalidate the standing links.
       const projectionIdsToValidate =
         a.projectionIds ?? (a.when !== undefined ? standing.projectionIds : undefined);
-      const invalidProjectionLinks = await validateProjectionLinks(
-        projectionIdsToValidate,
-        {
-          intervalStartMs: patch.intervalStartMs ?? standing.intervalStartMs,
-          intervalEndMs: patch.intervalEndMs ?? standing.intervalEndMs,
-        },
-        ctx.abortSignal,
-      );
-      if (invalidProjectionLinks !== null) return invalidProjectionLinks;
-      if (a.sentence !== undefined) patch.sentence = a.sentence;
-      if (a.kind !== undefined) patch.kind = a.kind;
+      if (factual && a.sentence !== undefined) patch.sentence = a.sentence;
+      if (factual && a.kind !== undefined) patch.kind = a.kind;
       if (a.documentIds !== undefined) patch.documentIds = partitionDocIds(db, a.documentIds).known;
       if (a.loopIds !== undefined) patch.loopIds = partitionLoopIds(db, a.loopIds).known;
       if (a.personIds !== undefined) patch.personIds = partitionPersonRefs(db, a.personIds).known;
@@ -3467,14 +3494,34 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       // Vetted evidence re-grounds the entry: the store replaces the atom set
       // and unions the evidence doc into the entry's source links, so an edit
       // citing one new doc never silently drops the standing links.
+      const proposedDocs = [...(a.documentIds ?? []), ...(a.evidence ? [a.evidence.docId] : [])];
+      const visible = () =>
+        !deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size &&
+        !deps.sourceFence?.excludedDocuments(proposedDocs).size;
       if (a.evidence !== undefined) {
-        patch.evidence = [{ docId: a.evidence.docId, quote: a.evidence.quote }];
+        const checked = await vetTemporalAnnotationEvidence(
+          deps,
+          a.evidence,
+          temporalClaim(sentence, kind, interval),
+          clock(),
+          ctx.abortSignal,
+          visible,
+        ).catch(temporalWriteConflict);
+        if ("kind" in checked) return checked;
+        patch.evidence = [checked];
       }
+      const invalidProjectionLinks = await validateProjectionLinks(
+        projectionIdsToValidate,
+        interval,
+        ctx.abortSignal,
+      );
+      if (invalidProjectionLinks !== null) return invalidProjectionLinks;
       ctx.abortSignal?.throwIfAborted();
-      // Verification above may have yielded across an exclusion change.
-      if (deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size)
-        return notFound("temporal annotation", a.annotationId);
-      const existed = await writeGate.updateTemporalAnnotation(a.annotationId, patch, clock());
+      if (!visible()) return notFound("temporal annotation", a.annotationId);
+      const existed = await writeGate
+        .updateTemporalAnnotation(a.annotationId, patch, clock())
+        .catch(temporalWriteConflict);
+      if (typeof existed !== "boolean") return existed;
       if (!existed) return notFound("temporal annotation", a.annotationId);
       log.info(`Brain run ${runId} updated temporal annotation ${a.annotationId}`);
       const record = recordSourceUse(ctx);

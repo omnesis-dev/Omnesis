@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { play, replay, stories } from "../../../brain-life/late-edits/trial.mts";
 
-it("keeps the two sets of paired episodes independent", () => {
-  const sets = ["stories", "contrast"].map((name) =>
+it("keeps the sets of paired episodes independent", () => {
+  const sets = ["stories", "contrast", "changes", "prose"].map((name) =>
     stories(
       JSON.parse(
         readFileSync(
@@ -21,8 +21,10 @@ it("keeps the two sets of paired episodes independent", () => {
   ).toEqual([
     [36, 6],
     [40, 8],
+    [48, 6],
+    [64, 8],
   ]);
-  expect(stories(sets.flat())).toHaveLength(76);
+  expect(stories(sets.flat())).toHaveLength(188);
 });
 
 const visit = {

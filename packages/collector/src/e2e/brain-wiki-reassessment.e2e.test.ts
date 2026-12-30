@@ -72,39 +72,72 @@ const numberedKit = email({
   content: checklist.content,
 });
 
-const kitDeadline = "The equipment list EQ841 gives a clasp packing time of 16:15.";
-const changedDeadline = "The equipment list EQ841 now gives a clasp packing time of 18:40.";
-const datedKit = {
-  ...numberedKit,
-  content: "The paddles travel separately in the mesh bag. " + kitDeadline,
+const replacements = {
+  replacement: {
+    original: "The equipment list EQ841 gives a clasp packing time of 16:15.",
+    obsolete: "16:15",
+    update: "18:40.",
+    revised: "The equipment list EQ841 now gives a clasp packing time of 18:40.",
+  },
+  capacity: {
+    original: "The equipment list EQ841 specifies a bag capacity of 32 litres.",
+    obsolete: "32 litres",
+    update: "28 L.",
+    revised: "The equipment list EQ841 now specifies a bag capacity of 28 litres.",
+  },
 };
-type Arrival = "initial" | "late" | "reference" | "replacement";
+const packingRule = "The equipment list EQ841 puts all spare clasps in the pocket.";
+const packingLimit =
+  "Only brass clasps go in the pocket. Put the other clasps in a separate pouch.";
+type Arrival = "initial" | "late" | "reference" | "terms" | keyof typeof replacements;
+function replacementFor(profile: Arrival) {
+  return profile === "replacement" || profile === "capacity" ? replacements[profile] : undefined;
+}
 function kitFor(profile: Arrival) {
-  return profile === "replacement" ? datedKit : profile === "reference" ? numberedKit : checklist;
+  if (profile === "terms")
+    return {
+      ...numberedKit,
+      content: "The paddles travel separately in the mesh bag. " + packingRule,
+    };
+  const change = replacementFor(profile);
+  if (change)
+    return {
+      ...numberedKit,
+      content: "The paddles travel separately in the mesh bag. " + change.original,
+    };
+  return profile === "reference" ? numberedKit : checklist;
 }
 function reasonFor(profile: Arrival) {
-  return profile === "replacement"
+  return replacementFor(profile)
     ? "subject_update"
     : profile === "reference"
       ? "open_question"
       : "linked_evidence";
 }
 function startCanoeBench(profile: Arrival = "initial") {
-  const correction = profile === "replacement";
+  const correction = replacementFor(profile);
   const kitRequest = kitFor(profile);
-  const revised = correction ? changedDeadline : claspAnswer;
+  const revised = correction?.revised ?? claspAnswer;
   const packingClaim = correction
-    ? kitDeadline
+    ? correction.original
     : profile === "reference"
       ? "Should the spare clasps from equipment list EQ841 go in the zipped pocket?"
       : "Should the spare clasps go in the zipped pocket?";
   const originals = new Map<string, { id: string; version: string }>();
+  let compare: [string, string] | undefined;
   // No source plan names a target. Only the engine can bring the page back
   // with a claim-level reason and the new original needed to revise it.
   const maintain = knowledgePuppet({
     maxRevisionConflictRetries: 1,
     plan(item, ctx, steps) {
       if (item.source) {
+        if (profile === "terms" && item.source.title === kitRequest.title) {
+          const found = z
+            .object({ ref: z.tuple([z.string(), z.string()]) })
+            .safeParse(item.possibleUpdate);
+          if (found.success && found.data.ref[0] === "source:" + item.source.id)
+            compare = found.data.ref;
+        }
         originals.set(item.source.title, {
           id: item.source.id,
           version: item.source.sourceRevision ?? item.source.contentHash,
@@ -201,11 +234,16 @@ function startCanoeBench(profile: Arrival = "initial") {
       const booking = originals.get(request.title)!;
       const kit = originals.get(kitRequest.title)!;
       if (![booking, kit].every((doc) => cohort.sourceIds.includes(doc.id))) return { calls: [] };
+      // Only a comparison that actually reached the puppet can add
+      // the second source. The hint has no dependency receipts.
+      const update = compare?.[1];
+      const fact = !!correction || profile === "terms";
       return {
         calls: [
           call("fetch_many", { documents: cohort.sourceIds.map((documentId) => ({ documentId })) }),
           call("knowledge_list", { kind: "wiki" }),
           call("knowledge_candidates", {}),
+          ...(compare ? [call("knowledge_reference", { ref: compare })] : []),
           call("knowledge_propose_page", {
             title,
             identityKey: page,
@@ -226,14 +264,18 @@ function startCanoeBench(profile: Arrival = "initial") {
               markdown: [
                 `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
                 packing(kit.id),
-                `<claim id="clasps" refs="source:${kit.id}">${packingClaim}</claim>`,
+                update
+                  ? `<claim id="clasps" refs="source:${kit.id} ${update}">${packingLimit}</claim>`
+                  : `<claim id="clasps" refs="source:${kit.id}">${profile === "terms" ? packingRule : packingClaim}</claim>`,
               ].join("\n\n"),
               claims: [
                 {
                   id: "clasps",
-                  modality: correction ? "observation" : "question",
-                  epistemicStatus: correction ? "asserted" : "unsupported",
-                  relations: { ["source:" + kit.id]: correction ? "supports" : "context" },
+                  modality: fact ? "observation" : "question",
+                  epistemicStatus: fact ? "asserted" : "unsupported",
+                  relations: update
+                    ? { ["source:" + kit.id]: "context", [update]: "supports" }
+                    : { ["source:" + kit.id]: fact ? "supports" : "context" },
                 },
               ],
               inputVersions: {
@@ -585,12 +627,13 @@ describe("page first", () => {
   }, 360_000);
 });
 
-it.each(["initial", "late", "reference", "replacement"] as const)(
+it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
   "reopens a screened response after the request acquires a page (%s)",
   async (profile) => {
     // Dispatch can send a standalone confirmation on a different account.
     // The request arrived second but was written first.
-    const unlinked = profile === "reference" || profile === "replacement";
+    const correction = replacementFor(profile);
+    const unlinked = profile !== "late" && profile !== "initial";
     const kit = unlinked ? { ...kitFor(profile), at: Date.now() - 60_000 } : checklist;
     const bench = await startCanoeBench(profile);
     try {
@@ -601,7 +644,7 @@ it.each(["initial", "late", "reference", "replacement"] as const)(
           providerId: dispatch,
           sourceId: dispatch,
           title: "Notice equipment list EQ-841",
-          content: profile === "replacement" ? "18:40." : "Agreed.",
+          content: correction?.update ?? "Agreed.",
         });
         await bench.push(answer);
         ack = await bench.docId(answer.externalId);
@@ -635,17 +678,15 @@ it.each(["initial", "late", "reference", "replacement"] as const)(
       }
       await expect
         .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
-        .toContain(profile === "replacement" ? changedDeadline : claspAnswer);
-      if (profile === "replacement") expect(pageState(bench).markdown).not.toContain("16:15");
+        .toContain(correction?.revised ?? claspAnswer);
+      if (correction) expect(pageState(bench).markdown).not.toContain(correction.obsolete);
       await bench.drainUntilQuiet();
       const first = bench.sql
         .prepare<[string], { markdown: string }>(
           "SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=1",
         )
         .get(page);
-      expect(first?.markdown).toContain(
-        profile === "replacement" ? kitDeadline : "Should the spare clasps",
-      );
+      expect(first?.markdown).toContain(correction?.original ?? "Should the spare clasps");
       expect(first?.markdown).not.toContain(ack);
       // The two discovery phases already settled on the first arrival.
       // Organization admission schedules a review with no new phase to settle.
@@ -673,3 +714,65 @@ it.each(["initial", "late", "reference", "replacement"] as const)(
   },
   300_000,
 );
+
+it("compares a gated qualification at the first paid reading without creating another review", async () => {
+  const bench = await startCanoeBench("terms");
+  try {
+    const message = email({
+      externalId: "packing-exception",
+      sourceId: dispatch,
+      providerId: dispatch,
+      title: "Notice equipment list EQ-841",
+      content: packingLimit,
+    });
+    await bench.push(message);
+    const update = await bench.docId(message.externalId);
+    const coverage = () =>
+      bench.sql
+        .prepare(
+          "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='organization'",
+        )
+        .get(update);
+    await expect.poll(coverage, { timeout: 60000 }).toEqual({ status: "gated" });
+    await bench.drainUntilQuiet();
+    expect(await bench.obs.runsForSource(update)).toEqual([]);
+    const kit = { ...kitFor("terms"), at: Date.now() - 60000 };
+    await bench.pushAll([request, rehearsal, kit]);
+    await expect
+      .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90000 })
+      .toContain(packingLimit);
+    await bench.drainUntilQuiet();
+    const parent = await bench.docId(kit.externalId);
+    const refs = ["source:" + parent, "source:" + update];
+    const first = bench.sql
+      .prepare<[string], { markdown: string }>(
+        "SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=1",
+      )
+      .get(page);
+    expect(first?.markdown).toContain(packingLimit);
+    expect(first?.markdown).not.toContain(packingRule);
+    const cohort = bench.sql
+      .prepare<[], { runId: string }>(
+        `SELECT b.run_id AS runId FROM knowledge_organization_cohorts c JOIN knowledge_batches b ON b.id=c.batch_id WHERE c.status='completed'`,
+      )
+      .get()!;
+    const steps = await bench.obs.executedTools(cohort.runId);
+    expect(
+      steps.filter((s) => s.tool === "knowledge_reference").map((s) => s.args.ref),
+    ).toContainEqual(refs);
+    const links = bench.sql
+      .prepare(
+        "SELECT target_id AS id, relation FROM knowledge_dependencies WHERE node_id=? AND claim_id='clasps'",
+      )
+      .all(page);
+    expect(links).toHaveLength(2);
+    expect(links).toContainEqual({ id: parent, relation: "context" });
+    expect(links).toContainEqual({ id: update, relation: "supports" });
+    expect(coverage()).toEqual({ status: "gated" });
+    expect(
+      bench.sql.prepare("SELECT 1 FROM knowledge_discovery_targets WHERE source_id=?").get(update),
+    ).toBeUndefined();
+  } finally {
+    await bench.destroy();
+  }
+}, 300_000);

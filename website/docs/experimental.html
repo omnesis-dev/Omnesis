@@ -2136,8 +2136,11 @@
         <p>
           Sometimes a correction arrives before the page exists. When the page is published, the
           Brain can bring a recent short update back for review if the subject and reference number
-          agree and a detail such as a time or price differs. The agent checks both originals before
-          revising the page. Older messages and ambiguous updates can still be missed.
+          agree and a detail such as a time, price or measurement differs. For example, a change
+          from 32 litres to 28 L can prompt a review. The agent checks both originals before
+          revising the page. If the earlier record is still waiting to be read, the Brain can also
+          suggest comparing it with a later message during that reading. A match alone changes
+          nothing. Older messages and ambiguous updates can still be missed.
         </p>
         <p>
           The synthesis agent receives successive dependency frontiers through tools. The engine
@@ -3164,6 +3167,12 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           inform an answer through <a href="connect#answer">Answer</a>, which passes your privacy
           review as usual. A Direct grant exposes them only when it is unrestricted. Observations
           are exposed to neither.
+        </p>
+        <p>
+          Moving a date taken from a document requires a quote supporting the new date. The Brain
+          checks that the quote still appears in the document. When an entailment verifier is
+          available, it also asks whether the quote supports the event and its date. That second
+          check can be unavailable, so confirm important dates in the original.
         </p>
         <p>
           Loop lists normally help the agent choose records to read. For counts or recorded

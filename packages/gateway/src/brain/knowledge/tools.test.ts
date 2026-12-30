@@ -27,6 +27,7 @@ import { buildKnowledgeTools } from "./tools.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
 import { WIKI_AUTHORING_GUIDANCE } from "./wiki-authoring.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
 import { KnowledgeEngine } from "./engine.js";
 import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
 import { KnowledgeService } from "./service.js";
@@ -1367,5 +1368,64 @@ it.each([false, true])(
     expect(
       db.prepare("SELECT revision,title FROM knowledge_nodes WHERE id='orientation'").get(),
     ).toEqual({ revision: 1, title: "Current orientation" });
+  },
+);
+
+it.each([true, false])(
+  "keeps the frontier and spends one optional read across simultaneous calls (outage %s)",
+  async (outage) => {
+    createKnowledgeWorkTables(db);
+    createTemporalAnnotationTables(db);
+    db.exec(
+      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES ('batch','run','x','routine' ,'running',1,1)",
+    );
+    const settings = resolveBrainSettings();
+    service.deps.getSettings = () => settings;
+    const log = createLogger("knowledge-frontier-test");
+    const selectionReads = directKnowledgeSelectionReads(db);
+    const find = vi.spyOn(selectionReads, "knowledgeLaterEvidence").mockResolvedValue(null);
+    if (outage) find.mockRejectedValue(new Error("Reader not available"));
+    const engine = new KnowledgeEngine({
+      db,
+      service,
+      selectionReads,
+      log,
+      getSettings: () => settings,
+      writeGate: directKnowledgeGate(db),
+      clock: () => 10,
+      decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+    });
+    vi.spyOn(engine, "next").mockResolvedValue({
+      batchId: "batch",
+      done: false,
+      items: [
+        {
+          id: "source:evidence",
+          pendingClaimIds: [],
+          depth: 0,
+          inputFingerprint: "fingerprint",
+          inputVersions: { "source:evidence": "v1" },
+          source: {
+            id: "evidence",
+            title: "Candle making BK-0741",
+            content: "Workshop Friday",
+            contentHash: "v1",
+            sourceRevision: "v1",
+            sourceCreatedAt: null,
+            sourceUpdatedAt: null,
+          },
+        },
+      ],
+    });
+    const next = buildKnowledgeTools(service, {
+      runId: "run",
+      batchId: "batch",
+      engine,
+      markTemporalPresented: async () => {},
+    }).find((t) => t.name === "knowledge_next_frontier")!;
+    const replies = await Promise.all([next.invoke({}, context), next.invoke({}, context)]);
+    for (const result of [...replies, await next.invoke({}, context)])
+      expect(result.kind).toBe("structured");
+    expect(find).toHaveBeenCalledTimes(1);
   },
 );

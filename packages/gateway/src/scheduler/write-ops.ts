@@ -836,7 +836,9 @@ export function writeGateFromScheduler(scheduler: Scheduler): WriteGate {
     return (scheduler.enqueue(task, args as unknown[]) as Promise<never>).catch(
       (error: unknown) => {
         if (
-          op.startsWith("knowledge.") &&
+          (op.startsWith("knowledge.") ||
+            op === "temporalAnnotations.create" ||
+            op === "temporalAnnotations.update") &&
           error instanceof TaskExecutionError &&
           error.cause instanceof Error &&
           error.cause.name === "KnowledgeStorageError"

@@ -23,6 +23,10 @@ import { readQualifiedKnowledgeSupport } from "@omnesis/gateway/src/brain/knowle
 import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { knowledgeClaimFingerprint } from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import { recordKnowledgeDiscoveryTargets } from "@omnesis/gateway/src/brain/knowledge/work-lifecycle.js";
+import {
+  comparisonParents,
+  selectLaterEvidence,
+} from "@omnesis/gateway/src/brain/knowledge/later-evidence.js";
 import { matchWorldChanges } from "@omnesis/gateway/src/brain/knowledge/world-routing.js";
 import { publishPage, writeSource } from "../awareness/replay.mjs";
 import type { SaveKnowledgeNodeInput } from "@omnesis/gateway/src/brain/knowledge/types.js";
@@ -68,7 +72,13 @@ export function stories(input: unknown) {
 
 // Only the earlier claim receives a scripted verification. Both rival
 // bodies have the same heading, timestamps and insertion position.
-export function play(s: Story, body: string, arrives: "before" | "after", desk: Story[] = []) {
+export function play(
+  s: Story,
+  body: string,
+  arrives: "before" | "after",
+  desk: Story[] = [],
+  compare = false,
+) {
   const db = createFreshTestMemoryDatabase();
   try {
     function store(id: string, source: string, title: string, label: string, at: number) {
@@ -111,6 +121,31 @@ export function play(s: Story, body: string, arrives: "before" | "after", desk: 
         const at = now - hour + i + 1;
         screen(store("extra" + i, "notices:other", other.later, other.change, at), at);
       }
+    }
+    let suggested = false,
+      selectionMs = 0;
+    if (compare && earlier) {
+      const before = performance.now();
+      const originals = comparisonParents([
+        { id: parent.id, sourceRevision: parent.revision, title: s.title },
+      ]);
+      const pair = selectLaterEvidence(db, { originals, excluded: [], tasks: false });
+      selectionMs = performance.now() - before;
+      if (
+        pair &&
+        (pair.parent !== parent.id ||
+          pair.id !== earlier.id ||
+          pair.parentRevision !== parent.revision ||
+          pair.revision !== earlier.revision)
+      )
+        throw Error("Unrelated hint");
+      if (
+        listOrganizationAdmissions(db, { now, limit: 32, retryMs: hour }).some(
+          (r) => r.kind === "coverage",
+        )
+      )
+        throw Error("Advice changed admission");
+      suggested = !!pair;
     }
     const ref = "source:" + parent.id;
     const input: SaveKnowledgeNodeInput = {
@@ -169,13 +204,19 @@ export function play(s: Story, body: string, arrives: "before" | "after", desk: 
       );
     const withheld = !current();
     if (withheld !== !!routes.length) throw Error("Proof does not agree with review");
-    return { admitted, withheld, elapsed };
+    return { admitted, withheld, elapsed, suggested, selectionMs };
   } finally {
     db.close();
   }
 }
 
-export function replay(rows: Story[], arrives: "before" | "after", noise = 0, reverse = false) {
+export function replay(
+  rows: Story[],
+  arrives: "before" | "after",
+  noise = 0,
+  reverse = false,
+  examine?: (id: string, change: ReturnType<typeof play>, quiet: ReturnType<typeof play>) => void,
+) {
   if (
     noise < 0 ||
     !Number.isSafeInteger(noise) ||
@@ -184,6 +225,10 @@ export function replay(rows: Story[], arrives: "before" | "after", noise = 0, re
   )
     throw Error("Invalid comparison");
   const times: number[] = [];
+  const waits: number[] = [];
+  let proposed = 0,
+    checks = 0,
+    additional = 0;
   let admitted = 0,
     unnecessary = 0,
     withheld = 0,
@@ -192,8 +237,15 @@ export function replay(rows: Story[], arrives: "before" | "after", noise = 0, re
   for (const [i, row] of rows.entries()) {
     const desk = Array.from({ length: noise }, (_, j) => rows[(i + j + 1) % rows.length]!);
     if (reverse) desk.reverse();
-    const a = play(row, row.change, arrives, desk);
-    const b = play(row, row.quiet, arrives, desk);
+    const a = play(row, row.change, arrives, desk, true);
+    const b = play(row, row.quiet, arrives, desk, true);
+    if (arrives === "before") {
+      examine?.(row.id, a, b);
+      waits.push(a.selectionMs, b.selectionMs);
+      if (a.suggested) proposed++;
+      if (b.suggested) checks++;
+      if (a.suggested && !a.withheld) additional++;
+    }
     times.push(a.elapsed, b.elapsed);
     if (a.admitted) admitted++;
     if (b.admitted) unnecessary++;
@@ -202,6 +254,7 @@ export function replay(rows: Story[], arrives: "before" | "after", noise = 0, re
     if (a.withheld && !b.withheld) paired++;
   }
   times.sort((a, b) => a - b);
+  waits.sort((a, b) => a - b);
   return {
     arrives,
     noise,
@@ -212,15 +265,32 @@ export function replay(rows: Story[], arrives: "before" | "after", noise = 0, re
     withheld,
     lost,
     paired,
+    ...(waits.length
+      ? {
+          suggestions: {
+            proposed,
+            checks,
+            additional,
+            p50ms: Number(waits[rows.length - 1]!.toFixed(3)),
+            p95ms: Number(waits[Math.ceil(waits.length * 0.95) - 1]!.toFixed(3)),
+          },
+        }
+      : {}),
+    p50ReaderMs: Number(times[rows.length - 1]!.toFixed(3)),
     p95ReaderMs: Number(times[Math.ceil(times.length * 0.95) - 1]!.toFixed(3)),
   };
 }
 
 if (import.meta.main) {
   const [, , mode, ...extra] = process.argv;
-  if ((mode !== undefined && mode !== "--transfer") || extra.length)
-    throw Error("Use --transfer or no arguments");
-  const raw = readFileSync(new URL(mode ? "contrast.json" : "stories.json", import.meta.url));
+  const sets = new Map([
+    ["--transfer", "contrast.json"],
+    ["--changes", "changes.json"],
+    ["--prose", "prose.json"],
+  ]);
+  const file = mode === undefined ? "stories.json" : sets.get(mode);
+  if (!file || extra.length) throw Error("Use --transfer, --changes, --prose or no arguments");
+  const raw = readFileSync(new URL(file, import.meta.url));
   const rows = stories(JSON.parse(raw.toString()));
   const results = [
     replay(rows, "after"),

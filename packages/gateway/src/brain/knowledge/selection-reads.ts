@@ -3,6 +3,7 @@
 
 import { captureDecisionPayloadSubjects } from "../decision-payload.js";
 import { directReadPort, type ReadPort } from "../../scheduler/read-port.js";
+import { selectLaterEvidence } from "./later-evidence.js";
 import { prepareKnowledgeCues } from "./cue-index.js";
 import { selectSupersededRoutes } from "./route-retention.js";
 import { readRoutePage } from "./route-pages.js";
@@ -56,6 +57,7 @@ export const KNOWLEDGE_ENGINE_READS = {
   knowledgePlanningWork: listKnowledgePlanningWork,
   knowledgeLegacyOwnerPage: selectLegacyOwnerPage,
   knowledgePrepareCues: prepareKnowledgeCues,
+  knowledgeLaterEvidence: selectLaterEvidence,
   knowledgeReplyProfileReview: selectReplyProfileReview,
   knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeRoutePage: readRoutePage,

@@ -35,6 +35,10 @@
  * are never touched by the cascade.
  */
 
+import { toCanonicalInstant, toCanonicalWallClock } from "@omnesis/types/temporal-interval";
+import { readKnowledgeSourceRevision } from "../../brain/knowledge/source-revision.js";
+import { isKnowledgeEvidenceReadable } from "../../brain/knowledge/storage-source-fence.js";
+import { KnowledgeStorageError } from "../../brain/knowledge/types.js";
 import { containsNormalizedForContent } from "../../brain/quote-match.js";
 import { temporalAnnotationInclusionSql } from "../../brain/source-exclusion.js";
 import type Database from "better-sqlite3";
@@ -232,32 +236,25 @@ export function expandCanonical(
   v: string,
 ): { startMs: number; endMs: number; precision: TemporalPrecision } | null {
   if (/^\d{4}-\d{2}-\d{2}T/.test(v)) {
-    const t = Date.parse(v);
-    return Number.isNaN(t) ? null : { startMs: t, endMs: t, precision: "instant" };
+    // Preserve local wall-clock semantics for unzoned inputs. A malformed
+    // offset must never silently turn into a local time.
+    const instant = /[Z+-]/.test(v.slice(11)) ? toCanonicalInstant(v) : toCanonicalWallClock(v);
+    if (!instant) return null;
+    const t = Date.parse(instant);
+    return Number.isFinite(t) ? { startMs: t, endMs: t, precision: "instant" } : null;
   }
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (day) {
-    const y = +day[1];
-    const m = +day[2];
-    const d = +day[3];
-    return {
-      startMs: Date.UTC(y, m - 1, d),
-      endMs: Date.UTC(y, m - 1, d + 1) - 1,
-      precision: "day",
-    };
-  }
-  const month = /^(\d{4})-(\d{2})$/.exec(v);
-  if (month) {
-    const y = +month[1];
-    const m = +month[2];
-    return { startMs: Date.UTC(y, m - 1, 1), endMs: Date.UTC(y, m, 1) - 1, precision: "month" };
-  }
-  const year = /^(\d{4})$/.exec(v);
-  if (year) {
-    const y = +year[1];
-    return { startMs: Date.UTC(y, 0, 1), endMs: Date.UTC(y + 1, 0, 1) - 1, precision: "year" };
-  }
-  return null;
+  const parts = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(v);
+  if (!parts) return null;
+  const [, year, month, day] = parts;
+  // The shared parser rejects rollover and preserves years below 100.
+  const start = toCanonicalInstant(`${year}-${month ?? "01"}-${day ?? "01"}T00:00Z`);
+  if (!start) return null;
+  const next = new Date(start);
+  const startMs = next.getTime();
+  if (day) next.setUTCDate(next.getUTCDate() + 1);
+  else if (month) next.setUTCMonth(next.getUTCMonth() + 1);
+  else next.setUTCFullYear(next.getUTCFullYear() + 1);
+  return { startMs, endMs: next.getTime() - 1, precision: day ? "day" : month ? "month" : "year" };
 }
 
 /**
@@ -282,6 +279,8 @@ export function canonicalWithUtcInstants(canonical: string): string {
 
 /** One grounding atom as callers supply it (create / evidence replace). */
 export interface TemporalAnnotationEvidenceInput {
+  /** The exact revision read by the tool, checked on the writer. Never persisted. */
+  sourceRevision?: string;
   docId: string;
   quote: string;
 }
@@ -433,6 +432,15 @@ function insertTemporalAnnotationEvidenceRows(
   );
   let position = 0;
   for (const atom of evidence) {
+    if (
+      atom.sourceRevision !== undefined &&
+      (!isKnowledgeEvidenceReadable(db, atom.docId) ||
+        readKnowledgeSourceRevision(db, atom.docId) !== atom.sourceRevision)
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The quoted document changed before the entry was saved. Read it again.",
+      );
     if (!docExists.get(atom.docId)) continue;
     ins.run(annotationId, position, atom.docId, atom.quote);
     position += 1;
@@ -531,6 +539,10 @@ export function insertTemporalAnnotation(
 }
 
 export interface UpdateTemporalAnnotationPatch {
+  /** Refuse an edit assessed against a different entry, even on the same clock tick. */
+  expectedRevision?: number;
+  /** The caller authorized replacing links only while the prior fact still has support. */
+  requireLiveEvidence?: true;
   intervalStartMs?: number;
   intervalEndMs?: number;
   precision?: TemporalPrecision;
@@ -585,11 +597,43 @@ export function updateTemporalAnnotation(
   if (patch.canonical !== undefined) push("canonical", patch.canonical);
   if (patch.sentence !== undefined) push("sentence", patch.sentence);
   if (patch.kind !== undefined) push("kind", patch.kind);
-  push("updated_at", now);
+  // A later link edit must not make an older quotation look newer than a
+  // queued content change. Revision tracks every edit. The invalidator's
+  // time boundary tracks only the most recent fact or evidence write.
+  if (sets.length || patch.evidence !== undefined) push("updated_at", now);
   sets.push("revision = revision + 1");
 
   let existed = false;
   const run = db.transaction(() => {
+    if (
+      patch.expectedRevision !== undefined &&
+      !db
+        .prepare(
+          "SELECT 1 FROM temporal_annotations WHERE id=? AND revision=? AND invalidated_at IS NULL",
+        )
+        .get(id, patch.expectedRevision)
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The timeline entry changed. Read it again before editing.",
+      );
+    // Source deletion can break an atom without editing its annotation.
+    // Check the precondition again in the transaction that replaces links.
+    if (
+      patch.requireLiveEvidence &&
+      !db
+        .prepare(
+          `
+      SELECT 1 FROM temporal_annotation_evidence v
+      JOIN documents d ON d.id=v.document_id
+      WHERE v.annotation_id=? AND v.broken_at IS NULL LIMIT 1`,
+        )
+        .get(id)
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The timeline evidence changed. Read it again before editing.",
+      );
     const info = db
       .prepare(
         `UPDATE temporal_annotations SET ${sets.join(", ")} WHERE id = ? AND invalidated_at IS NULL`,
@@ -1196,7 +1240,7 @@ export interface TemporalAnnotationInvalidationResult {
  * with no content left to check against, keeping an entry grounded in
  * nothing would let a deletion path no cascade saw ground it forever.
  *
- * `now` is the content-change event time; only entries last written AT or
+ * `now` is the content-change event time; only facts last written AT or
  * before that moment (`updated_at <= now`) are candidates. Temporal
  * annotations are mutable, so the guard keys on `updated_at`: an annotation
  * the agent re-times against the NEW content — which may land on the writer

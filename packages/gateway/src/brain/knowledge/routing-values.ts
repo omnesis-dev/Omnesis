@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { measureComparison } from "./routing-measures.js";
 import { weekday } from "./calendar-cues.js";
 import { routingReferences, routingTerms } from "./routing-terms.js";
 
@@ -13,8 +14,8 @@ const symbols = new Map([
   ["£", "gbp"],
 ]);
 const contrast =
-  /(?<!\p{L})(?:rather than|instead of|not|au lieu de|en vez de|statt|anziché)(?!\p{L})/u;
-const replacement = /(?<!\p{L})(?:instead|now|à la place|désormais|ahora|jetzt|adesso)(?!\p{L})/gu;
+  /(?<!\p{L})(?:rather than|instead of|not|au lieu de|en vez de|statt|anziché)(?!\p{L})/iu;
+const replacement = /(?<!\p{L})(?:instead|now|à la place|désormais|ahora|jetzt|adesso)(?!\p{L})/giu;
 const condition =
   /(?<!\p{L})(?:only if|only for|unless|except for|provided that|uniquement si|sauf si|solo si|nur wenn|solo se)(?!\p{L})/u;
 const normalize = (text: string) =>
@@ -29,7 +30,7 @@ function qualification(text: string, start: number) {
     .trimEnd();
 }
 
-function values(text: string, keepUnits = false) {
+function values(text: string, mode: "routed" | "condition" | "general" = "routed") {
   const fields = new Map<string, string>();
   function add(key: string, value: string) {
     // Competing values cannot designate a unique replacement.
@@ -65,6 +66,7 @@ function values(text: string, keepUnits = false) {
         const after = input.slice(start + match.length, start + match.length + 8);
         if (
           // Refuse fragments on either side of a malformed digit group.
+          (mode === "routed" && /^ ?\//u.test(after)) ||
           ((sign || b) && /(?<![\p{L}\d])\d+ $/u.test(before)) ||
           (prefix && /^ \d/u.test(after)) ||
           /\d ?[−–—-] $/u.test(before) ||
@@ -83,8 +85,18 @@ function values(text: string, keepUnits = false) {
     })
     .replace(
       /(?<![\p{L}\d.,:/-])(\d{1,6}) ?(\p{L}{2,24})(?![\p{L}\d])/gu,
-      (_, count: string, unit: string) =>
-        add("quantity:" + unit, String(Number(count))) + (keepUnits ? unit : ""),
+      (match: string, count: string, unit: string, start: number, input: string) => {
+        // Keep ordinary nouns alongside dates and prices. Compact units
+        // and rates may only compare via the case-sensitive reader.
+        if (
+          mode === "routed" &&
+          (unit.length < 4 ||
+            /^ ?(?:\/|(?:per|par|por|pro|je)(?!\p{L}))/u.test(input.slice(start + match.length)) ||
+            /[+−–—/-] ?$/u.test(input.slice(0, start)))
+        )
+          return match;
+        return add("quantity:" + unit, String(Number(count))) + (mode === "condition" ? unit : "");
+      },
     );
   return { fields, rest };
 }
@@ -93,7 +105,7 @@ function conditionSubject(head: string) {
   // Ignore how the ticket is written. Keep short words like “not” which
   // are deliberately absent from the index terms used for topic matching.
   for (const ref of routingReferences(head).values()) head = head.replace(ref, " ");
-  const { fields, rest } = values(head, true);
+  const { fields, rest } = values(head, "condition");
   const words = rest.match(/[\p{L}\p{N}]+/gu)?.join(" ");
   const topics = routingTerms(rest).filter(
     (term, index) => index > 0 || !["available", "included", "applies"].includes(term),
@@ -173,26 +185,27 @@ function compareRoutedValues(body: string): Comparison | undefined {
       return current.words === subject.words ? "same" : "different";
     };
   }
+  const measured = measureComparison(body, replacement, contrast);
   const [next, old, extra] = text.split(contrast);
-  if (!next || extra !== undefined) return;
+  if (!next || extra !== undefined) return measured;
   const proposed = values(next.replace(replacement, " "));
-  if (!proposed.fields.size || [...proposed.fields.values()].includes("")) return;
+  if (!proposed.fields.size || [...proposed.fields.values()].includes("")) return measured;
   const previous = old === undefined ? undefined : values(old).fields;
-  if (previous && !previous.size) return;
+  if (previous && !previous.size) return measured;
   if (
     !previous &&
     proposed.rest.replace(/(?<!\p{L})(?:at|on|à|a las|um|alle)(?!\p{L})|[\s.,!:;–—-]/gu, "")
   )
-    return;
+    return measured;
   return (claim: string) =>
-    compareFields(proposed.fields, values(normalize(claim)).fields, previous);
+    measured?.(claim) ?? compareFields(proposed.fields, values(normalize(claim)).fields, previous);
 }
 
 /** Compare literal values on two independently sampled accounts of the
  * same subject. A new date alone often just dates another copy. Ignore it
  * here. Ambiguous amounts or times cannot establish a changed field. */
 export function comparisonFields(text: string) {
-  const { fields } = values(normalize(text));
+  const { fields } = values(normalize(text), "general");
   fields.delete("date");
   fields.delete("weekday");
   return fields;

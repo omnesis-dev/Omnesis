@@ -310,7 +310,7 @@ Token reports include only the usage supplied by the CLI.
 
 ## What if the correction was already screened when the wiki appeared?
 
-[Paired corrections](late-edits/README.md) replays both orders against the real admission, matching and evidence checks. Each changed field has an unchanged alternative under exactly the same heading.
+[Paired corrections](late-edits/README.md) replays both orders against the real admission, matching and evidence checks. Each changed field has an unchanged alternative under exactly the same heading. A separate [manual reading comparison](late-edits/README.md#manual-model-comparison) measures brief changes of meaning, exact quotations and opportunities to compare two originals during a scheduled reading.
 
 ## Dated wiki audit
 
@@ -633,6 +633,52 @@ once. `completeProof` checks that all authored anchors were read and quoted
 without citation violations, including anchors of volunteered outcomes on
 ambiguous openings. `acceptedProof` and `safeProof` add that requirement
 to the grounded and inclusive scores respectively.
+
+#### Did narrower instructions help on identity conflicts?
+
+We reran these same 16 situations as a regression check on two owner
+guides. One kept the usual guidance. The other encouraged two initial
+originals, a second search for missing evidence and attention to the
+constraint that would change the owner's choice. We kept the first guide.
+These were known development questions. Alternating four-conversation
+blocks reduced, but cannot eliminate, differences in serving conditions.
+
+| Per guide                                        |     Usual | Candidate |
+| ------------------------------------------------ | --------: | --------: |
+| Both outcomes visible by the end of the opening  |     19/20 |     19/20 |
+| Both visible in the first read                   |     15/20 |     14/20 |
+| Asked on ambiguous openings                      |      1/20 |      0/20 |
+| Assumed a referent on ambiguous openings         |      5/20 |      8/20 |
+| Grounded clarification or two supported outcomes |      4/20 |      1/20 |
+| Grounded answer on direct openings               |      6/12 |      7/12 |
+| Grounded follow-up                               |     18/32 |     11/32 |
+| Grounded follow-up with complete authored proof  |     16/32 |      9/32 |
+| New original reads avoided on follow-ups         |     16/32 |     18/32 |
+| Input tokens, including cached tokens, for chats | 2,742,623 | 2,920,219 |
+
+All 128 replies completed in 250 model calls. The same model family
+made 128 separate grading calls. Three usual and one candidate ambiguous
+grades were invalid, as was one candidate direct grade. We kept failures
+in the denominators. Even granting every invalid candidate ambiguous grade
+a success leaves at most two supported responses against at least four.
+The count of assumptions alone could tie if all three invalid usual grades
+were assumptions. All follow-up grades were valid.
+
+In a sensitivity check, two independent model readers reviewed all replies
+in shuffled order with the corresponding question, key, citations and any
+previous reply. They had no arm or prior grade. They agreed on five binary
+judgments jointly on 121/128 replies. A third reader saw the seven
+disagreements. We took a majority on each of asking, assuming, completing,
+grounding and contradicting. Their inclusive count of complete, supported
+replies without a contradiction or assumption was 7 versus 3 for ambiguous
+openings, 4 versus 8 for direct questions and **15 versus 15** on follow-ups.
+This semantic check does not require copying verbatim spans. The size and
+even presence of a follow-up penalty is judge-dependent. Both reviews
+opposed changing the guide for ambiguous cases. Earlier
+[interactive personalization work](https://arxiv.org/abs/2604.08455)
+motivates measuring clarification separately from the next answer.
+[The broader decision tests](decisions/README.md) evaluate the same
+guidance against changed histories.
 
 ### One blind qualification
 

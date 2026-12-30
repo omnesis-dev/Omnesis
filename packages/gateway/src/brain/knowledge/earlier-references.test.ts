@@ -10,6 +10,12 @@ import { listOrganizationAdmissions } from "./organization.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { saveKnowledgeNode } from "./storage.js";
 import { queryPlan, recordStatements } from "./test-utils.js";
+import {
+  selectLaterEvidence,
+  laterEvidenceCurrent,
+  comparisonParents,
+  withLaterEvidence,
+} from "./later-evidence.js";
 import { matchWorldChanges } from "./world-routing.js";
 
 const replyTitle = "Optics permit NX-0841";
@@ -445,5 +451,140 @@ it.each([
     ask();
     publishKnowledgeCues(db, prepareKnowledgeCues(db));
     expect(status()).toEqual({ status: "gated", due: change ? 0 : 9000 });
+  },
+);
+
+const changedTerms = {
+  fact: "The optics permit NX-0841 covers all lectures.",
+  body: "The terms now cover invited lectures only.",
+};
+function seek(db: ReturnType<typeof scene>["db"], excluded: string[] = []) {
+  return selectLaterEvidence(db, {
+    excluded,
+    tasks: false,
+    originals: [{ id: "request", revision: readKnowledgeSourceRevision(db, "request")! }],
+  });
+}
+it("can offer both originals to an existing reader without declaring the answer stale", () => {
+  const { db, ask, status, match } = scene(changedTerms);
+  const before = status();
+  expect(seek(db)).toEqual({
+    parent: "request",
+    id: "status",
+    revision: readKnowledgeSourceRevision(db, "status"),
+    parentRevision: readKnowledgeSourceRevision(db, "request"),
+  });
+  expect(status()).toEqual(before);
+  expect(seek(db, ["messages"])).toBeUndefined();
+  expect(seek(db, ["papers:test"])).toBeUndefined();
+  ask();
+  expect(match()).toEqual([]);
+  expect(prepareKnowledgeCues(db).some((u) => u.replies)).toBe(false);
+  expect(status()).toEqual(before);
+});
+it.each([
+  { title: "Optics permit NX-0842" },
+  { title: "Optics permit NX-0841 audit ZR-0892" },
+  { title: "Optics receipt NX-0841" },
+  { request: "Optics permit NX-0841 ZR-0892" },
+  { at: "2026-05-25" },
+  { at: "unknown" },
+  { body: "" },
+  { body: "Closed." },
+  { body: "18:20." },
+  { body: "18 kg." },
+  { body: "The terms apply to permit NX-1389 instead." },
+  { body: "“The terms now cover invited lectures only.”" },
+  { body: "The terms now cover\ninvited lectures." },
+  { body: "New terms apply " + "x".repeat(125) },
+])("avoids offering ambiguous, quoted, older or literal messages, case %#", (opts) => {
+  const { db } = scene({ ...changedTerms, ...opts });
+  expect(seek(db)).toBeUndefined();
+});
+it("defers an advisory on competing records, standalone replies or stale input", () => {
+  const { db, gate } = scene(changedTerms);
+  const pair = seek(db)!;
+  expect(pair).toBeDefined();
+  expect(
+    selectLaterEvidence(db, {
+      excluded: [],
+      tasks: false,
+      originals: [{ id: "request", revision: "wrong" }],
+    }),
+  ).toBeUndefined();
+  gate("contemporary", replyTitle, "The permit still applies to all lectures.");
+  expect(seek(db)).toBeUndefined();
+  db.prepare("UPDATE documents SET content_hash='next' WHERE id='status'").run();
+  expect(laterEvidenceCurrent(db, pair, [], false)).toBe(false);
+});
+it("checks only the same recent window and never reads an unbounded list", () => {
+  const { db, gate } = scene(changedTerms);
+  for (let i = 0; i < 32; i++) gate("z" + i, "Another letter", "Other terms.");
+  expect(seek(db)).toBeUndefined();
+});
+
+it("fits one reference request after other instructions and gives no read or write credit", () => {
+  const { db } = scene(changedTerms);
+  const pair = seek(db)!;
+  const source = {
+    id: "request",
+    title: "Optics permit NX0841",
+    content: changedTerms.fact,
+    contentHash: "one",
+    sourceRevision: pair.parentRevision,
+    sourceCreatedAt: null,
+    sourceUpdatedAt: null,
+  };
+  const item = {
+    source,
+    id: "source:request",
+    pendingClaimIds: [],
+    inputVersions: { "source:request": pair.parentRevision },
+    inputFingerprint: "test",
+    depth: 0,
+  };
+  const packet = { batchId: "a", done: false, items: [item], nextAction: "Read the original." };
+  const bytes = (data: unknown) =>
+    JSON.stringify({ kind: "structured", resultType: "knowledge_next_frontier", data }).length;
+  const shown = withLaterEvidence(packet, pair, 10000);
+  expect(shown).toMatchObject({
+    nextAction: packet.nextAction,
+    items: [
+      {
+        ...item,
+        possibleUpdate: { ref: ["source:request", "source:status"] },
+      },
+    ],
+  });
+  expect(bytes(shown) - bytes(packet)).toBeLessThan(320);
+  expect(withLaterEvidence(packet, pair, bytes(shown) - 1)).toBe(packet);
+  expect(withLaterEvidence(packet, pair, bytes(shown))).toEqual(shown);
+  expect(withLaterEvidence(packet, { ...pair, parentRevision: "older" }, 10000)).toBe(packet);
+  const together = { ...packet, items: [item, { ...item, source: { ...source, id: "status" } }] };
+  expect(withLaterEvidence(together, pair, 10000)).toBe(together);
+  expect(
+    comparisonParents([source, { ...source, id: "other", title: "Optics permit NX-0841" }]),
+  ).toEqual([]);
+  expect(comparisonParents([source, { ...source, id: "other", title: "Hello" }])).toEqual([
+    { id: "request", revision: pair.parentRevision },
+  ]);
+});
+
+it.each(["reply", "due", "regraded"] as const)(
+  "does not disclose a stale suggestion when the message changes state (%s)",
+  (mode) => {
+    const { db } = scene(changedTerms);
+    const pair = seek(db)!;
+    expect(pair).toBeDefined();
+    if (mode === "reply")
+      db.exec(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,created_at)
+  VALUES('status','replies-to','different','different','2026-05-28')`);
+    else if (mode === "due")
+      db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=0 WHERE subject_id='status'");
+    else
+      db.exec(
+        "UPDATE knowledge_discovery_coverage SET policy_version='old' WHERE subject_id='status'",
+      );
+    expect(laterEvidenceCurrent(db, pair, [], false)).toBe(false);
   },
 );

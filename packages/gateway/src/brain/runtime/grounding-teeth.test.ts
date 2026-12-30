@@ -21,12 +21,14 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import { trackSourceUse } from "../knowledge/source-use.js";
 import { withPersonProfileRead } from "../person-profile-test-tools.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import {
+  breakTemporalAnnotationEvidenceForDeletedDocs,
   getTemporalAnnotationById,
   listTemporalAnnotationEvidence,
 } from "../../enrichment/temporal-annotations/storage.js";
@@ -264,6 +266,197 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     };
   }
 
+  test.each(["initial", "value", "resolution", "verification"] as const)(
+    "a source excluded during %s cannot ground a timeline entry",
+    async (stage) => {
+      const docId = insertDoc(db, "moving-visibility", TIX_QUOTE);
+      let blocked = stage === "initial",
+        values = 0,
+        requested = 0,
+        assessed = 0;
+      const sourceFence = createBrainSourceFence(db, () => (blocked ? ["gmail-test"] : []));
+      const tools = buildTools({
+        sourceFence,
+        checkRecord: async () => {
+          values++;
+          blocked = stage === "value";
+          return { save: true };
+        },
+        getEntailmentVerifier: async () => {
+          requested++;
+          blocked = stage === "resolution";
+          return {
+            verify: async () => {
+              assessed++;
+              blocked = stage === "verification";
+              return { label: "entailment" as const };
+            },
+            dispose() {},
+          };
+        },
+      });
+      const result = await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error" });
+      expect(values).toBe(stage === "initial" ? 0 : 1);
+      expect(requested).toBe(stage === "resolution" || stage === "verification" ? 1 : 0);
+      expect(assessed).toBe(stage === "verification" ? 1 : 0);
+      expect(db.prepare("SELECT id FROM temporal_annotations").all()).toEqual([]);
+    },
+  );
+
+  test.each(["evidence", "link"] as const)(
+    "an edit cannot attach an excluded replacement %s",
+    async (tag) => {
+      const docId = insertDoc(db, "change-during-edit", TIX_QUOTE);
+      const linked = sourceDoc("other", "The folder was moved.");
+      upsertDocuments(db, [{ ...linked, sourceId: SourceId("other-calendar") }]);
+      const link = db
+        .prepare<[], { id: string }>("SELECT id FROM documents WHERE external_id='other'")
+        .get()!.id;
+      let hidden: string[] = [];
+      const tools = buildTools({
+        sourceFence: createBrainSourceFence(db, () => hidden),
+        getEntailmentVerifier: async () => ({
+          verify: async () => {
+            hidden = [tag === "link" ? "other-calendar" : "gmail-test"];
+            return { label: "entailment" as const };
+          },
+          dispose() {},
+        }),
+      });
+      const annotationId = structured(
+        await tool(tools, "temporal_annotation_add").invoke(tixArgs(), CTX),
+      ).data.id as string;
+      const result = await tool(tools, "temporal_annotation_update").invoke(
+        {
+          annotationId,
+          documentIds: [link],
+          evidence: { docId, quote: TIX_QUOTE },
+        },
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error" });
+      expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+        documentIds: [],
+        revision: 1,
+      });
+      expect(listTemporalAnnotationEvidence(db, annotationId)).toEqual([]);
+    },
+  );
+
+  test("a legacy entry cannot silently drop the last link to its original", async () => {
+    const docId = insertDoc(db, "legacy-time", TIX_QUOTE);
+    const edit = tool(buildTools(), "temporal_annotation_update");
+    const { id: annotationId } = await directWriteGate(db).createTemporalAnnotation(
+      {
+        id: "legacy-time",
+        sentence: "passport expires",
+        kind: "expiry",
+        documentIds: [docId],
+        precision: "day",
+        canonical: "2027-02-23",
+        intervalStartMs: Date.UTC(2027, 1, 23),
+        intervalEndMs: Date.UTC(2027, 1, 24) - 1,
+        createdByRun: "legacy",
+      },
+      NOW,
+    );
+    for (const change of [{ documentIds: [] }, { when: "2027-02-24" }]) {
+      expect(await edit.invoke({ annotationId, ...change }, CTX)).toMatchObject({
+        kind: "error",
+        code: "invalid_args",
+      });
+    }
+    expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+      documentIds: [docId],
+      revision: 1,
+    });
+    expect(
+      await edit.invoke(
+        { annotationId, documentIds: [], evidence: { docId, quote: TIX_QUOTE } },
+        CTX,
+      ),
+    ).toMatchObject({ kind: "structured" });
+    expect(getTemporalAnnotationById(db, annotationId)?.documentIds).toEqual([docId]);
+  });
+
+  test("reversed endpoints do not reach the verifier, and instants name the effective moment", async () => {
+    const quote = "Doors open at 00:10 on 29 February 2028 (UTC+03:00).";
+    const docId = insertDoc(db, "doors-time", quote);
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const value = {
+      sentence: "Doors open",
+      evidence: { docId, quote },
+      kind: "event",
+      when: "2028-02-29T00:10+03:00",
+    };
+    const add = tool(tools, "temporal_annotation_add");
+    expect(await add.invoke({ ...value, until: "2028-02-02" }, CTX)).toMatchObject({
+      kind: "error",
+      code: "invalid_args",
+    });
+    const annotationId = structured(await add.invoke(value, CTX)).data.id as string;
+    const existing = getTemporalAnnotationById(db, annotationId);
+    // Queries display absolute instants in UTC. Copying their value back
+    // must not change the stored spelling or require another quotation.
+    expect(
+      (
+        await tool(tools, "temporal_annotation_update").invoke(
+          {
+            annotationId,
+            when: "2028-02-28T21:10:00.000Z",
+          },
+          CTX,
+        )
+      ).kind,
+    ).toBe("structured");
+    expect(getTemporalAnnotationById(db, annotationId)).toEqual(existing);
+    expect(
+      await tool(tools, "temporal_annotation_update").invoke(
+        { ...value, annotationId, when: "2028-02-31" },
+        CTX,
+      ),
+    ).toMatchObject({ kind: "error", code: "invalid_args" });
+    expect(verifier.calls.map((c) => c.claim)).toEqual([
+      "[event, instant 2028-02-28T21:10:00.000Z] Doors open",
+    ]);
+  });
+
+  test("a quotation barred by the source cannot establish or move a time", async () => {
+    const docId = insertDoc(db, "unattributed", TIX_QUOTE);
+    const blocked = { code: "unsupported_evidence", message: "No owner attribution" };
+    const evidence = { docId, quote: TIX_QUOTE };
+    let seen = 0;
+    const tools = buildTools({
+      validateAnnotationEvidence: async (id, quote) => {
+        expect({ docId: id, quote }).toEqual(evidence);
+        seen++;
+        return blocked;
+      },
+      checkRecord: async () => {
+        throw new Error("unexpected value check");
+      },
+      getEntailmentVerifier: async () => {
+        throw new Error("unexpected verifier");
+      },
+    });
+    const add = tool(tools, "temporal_annotation_add");
+    expect(await add.invoke(tixArgs({ evidence }), CTX)).toMatchObject({
+      kind: "error",
+      ...blocked,
+    });
+    const annotationId = structured(await add.invoke(tixArgs(), CTX)).data.id as string;
+    expect(
+      await tool(tools, "temporal_annotation_update").invoke({ annotationId, evidence }, CTX),
+    ).toMatchObject({ kind: "error", ...blocked });
+    expect(seen).toBe(2);
+    expect(getTemporalAnnotationById(db, annotationId)?.revision).toBe(1);
+  });
+
   test("temporal value refusal precedes verifier resolution and leaves no entry", async () => {
     const ev = insertDoc(db, "temporal-value", TIX_QUOTE);
     let values = 0,
@@ -471,7 +664,11 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     ]);
     // The gate judged the quote against the entry's sentence.
     expect(verifier.calls).toEqual([
-      { claim: "passport expires", evidence: TIX_QUOTE, signal: expect.any(AbortSignal) },
+      {
+        claim: "[expiry, day 2027-02-23] passport expires",
+        evidence: TIX_QUOTE,
+        signal: expect.any(AbortSignal),
+      },
     ]);
   });
 
@@ -567,9 +764,192 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     expect(structured(res).resultType).toBe("temporal_annotation.updated");
     // No new sentence supplied → the standing one is what the gate judged.
     expect(verifier.calls).toEqual([
-      { claim: "passport expires", evidence: TIX_QUOTE, signal: expect.any(AbortSignal) },
+      {
+        claim: "[expiry, day 2027-02-23] passport expires",
+        evidence: TIX_QUOTE,
+        signal: expect.any(AbortSignal),
+      },
     ]);
   });
+
+  test.each([
+    { sentence: "passport expires earlier" },
+    { when: "2027-02-25" },
+    { when: "2027-02-23", until: "2027-02-25" },
+    { when: "2027-02" },
+    { kind: "appointment" },
+    { when: "2027-02-25", documentIds: [] },
+  ])("a factual edit cannot carry an old quote forward, case %#", async (patch) => {
+    const docId = insertDoc(db, "dated", TIX_QUOTE);
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const created = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      ),
+    );
+    const annotationId = created.data.id as string;
+    const before = getTemporalAnnotationById(db, annotationId);
+    const refusal = await tool(tools, "temporal_annotation_update").invoke(
+      { annotationId, ...patch },
+      CTX,
+    );
+    expect(refusal).toMatchObject({ kind: "error", code: "invalid_args" });
+    expect(verifier.calls).toHaveLength(1);
+    expect(getTemporalAnnotationById(db, annotationId)).toEqual(before);
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: docId, quote: TIX_QUOTE, brokenAt: null },
+    ]);
+  });
+
+  test("a move must support the new time and the unchanged sentence together", async () => {
+    const docId = insertDoc(db, "initial-expiry", TIX_QUOTE);
+    const quote = "the new passport expiry is 27 February 2027";
+    const moved = insertDoc(db, "moved-expiry", quote);
+    const initial = structured(
+      await tool(buildTools(), "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      ),
+    );
+    const annotationId = initial.data.id as string;
+    const reject = fakeVerifier("contradiction");
+    const accept = fakeVerifier("entailment");
+    const tools = buildTools({
+      getEntailmentVerifier: async () => (reject.calls.length ? accept : reject),
+    });
+    const edit = tool(tools, "temporal_annotation_update");
+    const when = "2027-02-27";
+    const invalid = await edit.invoke(
+      { annotationId, when, evidence: { docId, quote: TIX_QUOTE } },
+      CTX,
+    );
+    expect(invalid).toMatchObject({ kind: "error", code: "evidence_does_not_entail_claim" });
+    expect(reject.calls[0]?.claim).toBe("[expiry, day 2027-02-27] passport expires");
+    expect(getTemporalAnnotationById(db, annotationId)?.canonical).toBe("2027-02-23");
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: docId, quote: TIX_QUOTE },
+    ]);
+    expect(
+      (await edit.invoke({ annotationId, when, evidence: { docId: moved, quote } }, CTX)).kind,
+    ).toBe("structured");
+    expect(accept.calls[0]).toMatchObject({ claim: reject.calls[0]?.claim, evidence: quote });
+    expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+      canonical: when,
+      sentence: "passport expires",
+      revision: 2,
+    });
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: moved, quote, brokenAt: null },
+    ]);
+    // Re-formatting links or replaying exactly the same fields introduces no new fact.
+    expect(
+      (await edit.invoke({ annotationId, when, sentence: "passport expires" }, CTX)).kind,
+    ).toBe("structured");
+    expect(accept.calls).toHaveLength(1);
+    expect(getTemporalAnnotationById(db, annotationId)?.revision).toBe(2);
+  });
+
+  test("a verifier sees the inclusive range on add and on a sentence-only edit", async () => {
+    const quote = "The print studio closes from 3 to 6 June 2027 for window repairs.";
+    const docId = insertDoc(db, "studio-break", quote);
+    const evidence = { docId, quote };
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const created = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        {
+          sentence: "Print studio closed",
+          kind: "event",
+          when: "2027-06-03",
+          until: "2027-06-06",
+          evidence,
+        },
+        CTX,
+      ),
+    );
+    await tool(tools, "temporal_annotation_update").invoke(
+      { annotationId: created.data.id, sentence: "Closed for repairs", evidence },
+      CTX,
+    );
+    expect(verifier.calls.map((c) => c.claim)).toEqual([
+      "[event, range 2027-06-03 .. 2027-06-06 inclusive] Print studio closed",
+      "[event, range 2027-06-03 .. 2027-06-06 inclusive] Closed for repairs",
+    ]);
+  });
+
+  test.each(["add", "update", "other edit"] as const)(
+    "the writer rejects a late change during %s and keeps the prior state",
+    async (step) => {
+      const docId = insertDoc(db, "writer-expiry", TIX_QUOTE);
+      const evidence = { docId, quote: TIX_QUOTE };
+      const gate = directWriteGate(db);
+      const create = gate.createTemporalAnnotation;
+      const edit = gate.updateTemporalAnnotation;
+      const replaceSource = () =>
+        db.prepare("UPDATE documents SET content_hash='other' WHERE id=?").run(docId);
+      gate.createTemporalAnnotation = async (input, at) => {
+        if (step === "add") replaceSource();
+        return create(input, at);
+      };
+      gate.updateTemporalAnnotation = async (id, patch, at) => {
+        if (step === "update") replaceSource();
+        else if (step === "other edit") await edit(id, { sentence: "updated independently" }, at);
+        return edit(id, patch, at);
+      };
+      const tools = buildTools({ writeGate: gate });
+      const added = await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs(step === "add" ? { evidence } : {}),
+        CTX,
+      );
+      if (step === "add") {
+        expect(added).toMatchObject({ kind: "error", code: "revision_conflict" });
+        expect(db.prepare("SELECT 1 FROM temporal_annotations").get()).toBeUndefined();
+        return;
+      }
+      const annotationId = structured(added).data.id as string;
+      const updated = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId, evidence },
+        CTX,
+      );
+      expect(updated).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(listTemporalAnnotationEvidence(db, annotationId)).toEqual([]);
+      expect(getTemporalAnnotationById(db, annotationId)?.sentence).toBe(
+        step === "other edit" ? "updated independently" : "passport expires",
+      );
+    },
+  );
+
+  test.each([true, false])(
+    "a link replacement cannot outlive its only evidence (remove all %s)",
+    async (clear) => {
+      const docId = insertDoc(db, "initial-timeline", TIX_QUOTE);
+      const other = insertDoc(db, "second-timeline", "Check the binder.");
+      const gate = directWriteGate(db);
+      const edit = gate.updateTemporalAnnotation;
+      gate.updateTemporalAnnotation = async (id, patch, at) => {
+        expect(breakTemporalAnnotationEvidenceForDeletedDocs(db, [docId], at)).toEqual([id]);
+        return edit(id, patch, at);
+      };
+      const tools = buildTools({ writeGate: gate });
+      const annotationId = structured(
+        await tool(tools, "temporal_annotation_add").invoke(
+          tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+          CTX,
+        ),
+      ).data.id as string;
+      const result = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId, documentIds: clear ? [] : [other] },
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+        revision: 1,
+        documentIds: [docId],
+      });
+    },
+  );
 
   test("temporal_annotation_update refuses an unknown id before verification", async () => {
     const ev = insertDoc(db, "tix-ev", `Renewal notice: ${TIX_QUOTE}.`);

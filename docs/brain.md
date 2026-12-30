@@ -760,7 +760,7 @@ lookups per page. Open questions with a single original as context come
 first. They can match a one-word outcome such as “Agreed.” Any remaining
 lookup can check an asserted, undated top-level observation of at most
 768 bytes backed by one original. In that case the update must differ on
-a comparable field such as a time or price. It uses the ordinary comparison
+a comparable field such as a time, price or measurement. It uses the ordinary comparison
 rules and skips quotations and multiline replies.
 
 In both cases the claim and both titles must share a distinctive reference
@@ -771,6 +771,21 @@ must postdate the original. Competing candidates, an explicit parent (even
 unresolved), a different code or uncertain timing keep the ordinary schedule
 in place. The normal review still has to read the originals and decide
 what, if anything, changed.
+
+The first reading can prevent a stale publication. In a run already
+reading original records, the first frontier with a distinctive title
+reference and two subject words can request one comparison. The worker
+checks up to two different subjects against the same 32 recent screening
+decisions. A repeated reference among eligible titles is ambiguous.
+A newer, standalone sentence with the same subject can appear as
+`possibleUpdate` on the original. The hint fits in spare space and
+contains just an instruction and two references for `knowledge_reference`.
+A missing hint, a full response or a failed lookup leaves the scheduled
+work intact. The hint records no read, changes no review deadline and
+makes no claim about whether the statement still holds. The agent has
+to read the originals and follow ordinary publication and evidence rules.
+This opportunity requires a reading of the earlier original. It does
+not scan the entire archive or guarantee that a later edit is found.
 
 At most two previously gated replies per page can become due. The writer
 rechecks the ticket, page revision, both originals, any link, prior review
@@ -809,7 +824,12 @@ or an exact reference, the router also compares short, explicit replacement
 values such as a weekday, time or price in the same currency. It performs no
 time-zone, currency or unit conversion. Keep signs on amounts. A range is
 not a single replacement price. Qualifiers such as a pricing unit can
-prevent a comparison. A reply can change a value to one
+prevent a comparison. Short measurements can match the same case-sensitive
+symbol or, for common units, a localized name. A decimal comma and point
+are equivalent for one or two decimal places. A written ratio needs the same
+denominator. A total cannot stand in for it. In ordinary prose a phrase like
+“per shift” can be ambiguous. Check the original wording at review.
+A reply can change a value to one
 already quoted by an independent record. If it changes just one field on
 the addressed original, that field can still receive a review. An echo
 of another field on the same original or an ambiguous bare ticket does
@@ -3227,7 +3247,22 @@ stale or legacy role projections provide no authority until normal conversation
 reprojection. Role/policy changes advance semantic source revisions, including
 same-body changes; evidence privacy and source-currentness checks still apply.
 
-New document-annotation and evidence-backed temporal-entry proposals run their existing value admission after cheap evidence and privacy checks and before entailment verification. An enforced low-value refusal therefore avoids the verifier call. Caller cancellation stops subsequent checks and writes; it is not permission to save an unverified annotation. Temporal evidence is checked again after value admission and verification; a changed or hidden source requires a fresh read. Superseding and revision policies are unchanged.
+New document-annotation and evidence-backed temporal-entry proposals run their existing value admission after cheap evidence and privacy checks and before entailment verification. An enforced low-value refusal therefore avoids the verifier call. Caller cancellation stops subsequent checks and writes; it is not permission to save an unverified annotation. Temporal evidence is checked again after value admission and verification; a changed or hidden source requires a fresh read. The writer checks the quoted source revision again inside the transaction.
+
+A document-derived timeline entry needs a current quotation when an edit
+changes its sentence, classification, date, precision or inclusive end. The
+optional verifier receives the complete resulting statement and interval,
+even on a date-only edit. With no verifier or no verdict the exact quotation
+check still applies, but a quotation alone cannot establish semantic support.
+Changing links alone can preserve a live quotation. An entry with no source
+links and no evidence can still be moved as the agent's own scheduling note.
+The writer rejects a changed entry revision even when timestamps are equal.
+On conflict, reread the entry and source before proposing a replacement.
+Link-only edits advance the revision but leave the fact's edit time in
+place so a queued source change still checks the quote. Replaying only
+unchanged facts without new evidence does neither. Source-specific
+attribution checks run before either model. Calendar rollover and
+reversed ranges are rejected. Instants reach the verifier in UTC.
 
 A readable wiki or root can be stale as a whole while retaining individually
 current claims. Its qualified support contains only asserted claims whose
