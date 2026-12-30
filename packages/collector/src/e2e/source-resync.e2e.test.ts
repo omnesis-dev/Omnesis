@@ -294,8 +294,6 @@ describe("resync in place and from scratch on a single-device source", () => {
   afterAll(async () => {
     ws?.disconnect();
     await engine?.stopSyncLoopAndDrain();
-    for (const registered of engine?.getSourcesById(sourceId) ?? [])
-      await registered.instance.dispose?.();
     await harness?.destroy();
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }, 30_000);
