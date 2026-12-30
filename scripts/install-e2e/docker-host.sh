@@ -72,9 +72,11 @@ expect_mode() {
 serving() {
   local attempt
   for attempt in $(seq 1 24); do
-    "$OMNESIS" status --json >/dev/null 2>&1 && return 0
+    "$OMNESIS" status --json >"$E2E_WORK/status.json" 2>"$E2E_WORK/status.json.stderr" && return 0
     sleep 5
   done
+  redact <"$E2E_WORK/status.json.stderr" | tail -c 4096 >&2
+  docker_gateway_diagnostics >&2
   die "the gateway does not answer omnesis status"
 }
 
@@ -98,18 +100,18 @@ check_doctor() {
 }
 
 collector_id() {
-  "$OMNESIS" devices list --json >"$E2E_WORK/devices.json" 2>/dev/null || die "omnesis devices list failed"
+  run_cli "$E2E_WORK/devices.json" devices list --json || die "omnesis devices list failed"
   json_get "$E2E_WORK/devices.json" '(Array.isArray(j) ? j : j.items ?? j.devices).filter((d) => d.kind === "collector").map((d) => d.id).sort().join(",")'
 }
 
 NOTE_TEXT="ci docker lantern note"
 note_present() {
-  "$OMNESIS" note --list --day "$NOTE_DAY" --json >"$E2E_WORK/notes.json" 2>/dev/null || return 1
+  run_cli "$E2E_WORK/notes.json" note --list --day "$NOTE_DAY" --json || return 1
   [ "$(json_get "$E2E_WORK/notes.json" 'JSON.stringify(j).includes(a)' "$NOTE_TEXT")" = true ]
 }
 
 backup_count() {
-  "$OMNESIS" backup --list --json >"$E2E_WORK/backups.json" 2>/dev/null || die "omnesis backup --list failed"
+  run_cli "$E2E_WORK/backups.json" backup --list --json || die "omnesis backup --list failed"
   json_get "$E2E_WORK/backups.json" 'String(j.backups.length)'
 }
 
@@ -153,7 +155,7 @@ fi
 
 group "Capture a note and read the collector's device"
 NOTE_DAY="$(date -u +%F)"
-"$OMNESIS" note "$NOTE_TEXT" >/dev/null || die "omnesis note failed"
+run_cli "$E2E_WORK/note.out" note "$NOTE_TEXT" || die "omnesis note failed"
 note_present || die "the captured note is not listed"
 DEVICE_BEFORE="$(collector_id)"
 [ -n "$DEVICE_BEFORE" ] || die "no collector device is paired"
@@ -187,9 +189,9 @@ endgroup
 
 group "Back up, list the backups, refuse an unknown word"
 BACKUPS="$(backup_count)"
-"$OMNESIS" backup >/dev/null || die "omnesis backup failed"
+run_cli "$E2E_WORK/backup.out" backup || die "omnesis backup failed"
 [ "$(backup_count)" = $((BACKUPS + 1)) ] || die "omnesis backup did not add a backup"
-"$OMNESIS" backup list >/dev/null || die "omnesis backup list failed"
+run_cli "$E2E_WORK/backup-list.out" backup list || die "omnesis backup list failed"
 [ "$(backup_count)" = $((BACKUPS + 1)) ] || die "omnesis backup list took a backup"
 set +e
 "$OMNESIS" backup lsit >"$E2E_WORK/backup-lsit.log" 2>&1
