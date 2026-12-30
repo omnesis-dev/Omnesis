@@ -28,6 +28,35 @@ struct StorageSourceTotal: Equatable, Identifiable, Sendable {
     }
 }
 
+/// What the owner can do about paused growth.
+enum StorageAdvice: Hashable, Sendable {
+    /// The size limit is reached: raise it, or delete something.
+    case limit
+    /// A disk is too full. `disk` counts from one, and is nil when the gateway has one disk.
+    case freeDisk(bytes: Int64, disk: Int?)
+    /// Sync goes on by itself afterwards.
+    case resumesItself
+    /// A disk is too full, on a gateway that does not say by how much.
+    case freeSpaceOrRaiseLimit
+}
+
+extension StorageSnapshot.Pressure {
+    /// The advice for paused growth, in reading order; empty while the gateway takes new data.
+    var advice: [StorageAdvice] {
+        guard state == "blocked" else { return [] }
+        let reasons = reasons ?? []
+        let disks = volumes ?? []
+        let full = disks.enumerated().compactMap { index, disk -> StorageAdvice? in
+            guard let bytes = disk.bytesToFree, bytes > 0 else { return nil }
+            return .freeDisk(bytes: bytes, disk: disks.count > 1 ? index + 1 : nil)
+        }
+        if full.isEmpty, reasons.contains("disk-used") || reasons.contains("disk-reserve") {
+            return [.freeSpaceOrRaiseLimit]
+        }
+        return (reasons.contains("quota") ? [.limit] : []) + full + [.resumesItself]
+    }
+}
+
 extension StorageSnapshot {
     /// Each source's documents, vectors, indexed text and share of the keyword index, largest first.
     /// A source with a retention setting or a trim keeps its row after its documents are gone.

@@ -64,11 +64,14 @@ internal abstract class GtkView : INodeView
     protected void AtEnd(Action ending) => endings.Add(ending);
 
 #if AUTOMATION
+    /// <summary>The part an owner would aim at.</summary>
+    protected virtual Gtk.Widget Aim => Widget;
+
     protected virtual IEnumerable<AutomationPart> Parts() => [];
 
     public AutomationState Describe() => new(
-        Automation.Geometry.BoundsOf(Widget),
-        Automation.Geometry.IsOnScreen(Widget),
+        Automation.Geometry.BoundsOf(Aim),
+        Automation.Geometry.IsOnScreen(Aim),
         Widget.IsSensitive(),
         Automation.Geometry.HasFocusInside(Widget),
         [.. Parts()]);

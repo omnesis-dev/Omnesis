@@ -49,6 +49,28 @@ class GatewaySettingsLogicTest {
         assertTrue("a clean-up the gateway retries is still under way", value.pending)
     }
 
+    private fun advice(state: String, reasons: String, vararg toFree: Long?) = OmnesisJson.decodeFromString<StorageSnapshot>(
+        """{"pressure":{"state":"$state","reasons":[$reasons],"volumes":[${
+            toFree.joinToString { """{"totalBytes":100,"availableBytes":4${it?.let { bytes -> ""","bytesToFree":$bytes""" }.orEmpty()}}""" }
+        }]}}""",
+    ).pressure.advice()
+
+    @Test fun paused_growth_says_what_resumes_it() {
+        assertEquals(listOf(StorageAdvice.Limit, StorageAdvice.ResumesItself), advice("blocked", """"quota"""", null))
+        assertEquals(listOf(StorageAdvice.FreeDisk(30, null), StorageAdvice.ResumesItself), advice("blocked", """"disk-used"""", 30))
+        assertEquals(
+            listOf(StorageAdvice.Limit, StorageAdvice.FreeDisk(30, 2), StorageAdvice.ResumesItself),
+            advice("blocked", """"quota","disk-reserve"""", null, 30),
+        )
+        assertEquals(listOf(StorageAdvice.ResumesItself), advice("blocked", """"measurement"""", null))
+        assertEquals(emptyList<StorageAdvice>(), advice("warning", """"disk-used"""", null))
+    }
+
+    @Test fun an_older_gateway_that_does_not_say_how_much_to_free_gets_the_general_advice() {
+        assertEquals(listOf(StorageAdvice.FreeSpaceOrRaiseLimit), advice("blocked", """"disk-used"""", null))
+        assertEquals(listOf(StorageAdvice.FreeSpaceOrRaiseLimit), advice("blocked", """"quota","disk-used"""", null))
+    }
+
     @Test fun a_limit_is_read_in_the_owners_number_format() {
         assertEquals(1_500_000_000L, storageLimitBytes("1,5", Locale.FRANCE))
         assertEquals("1,5", storageLimitText(1_500_000_000L, Locale.FRANCE))

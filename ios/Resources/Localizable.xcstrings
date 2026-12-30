@@ -51273,6 +51273,122 @@
         }
       }
     },
+    "Free about %@ on gateway disk %@ to resume. Raising the storage limit does not help.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geben Sie etwa %1$@ auf Gateway-Festplatte %2$@ frei, um fortzufahren. Ein höheres Speicherlimit hilft nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera unos %1$@ en el disco %2$@ del gateway para reanudar. Subir el límite de almacenamiento no sirve."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libérez environ %1$@ sur le disque %2$@ du gateway pour reprendre. Relever la limite de stockage ne change rien."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera circa %1$@ sul disco %2$@ del gateway per riprendere. Aumentare il limite di archiviazione non serve."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開するには、gatewayのディスク%2$@で約%1$@の空きを増やしてください。ストレージの上限を引き上げても再開しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재개하려면 gateway 디스크 %2$@에서 약 %1$@를 확보하세요. 저장 공간 한도를 높여도 재개되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libere cerca de %1$@ no disco %2$@ do gateway para retomar. Aumentar o limite de armazenamento não ajuda."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы продолжить, освободите около %1$@ на диске %2$@ gateway. Увеличение лимита хранилища не поможет."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要恢复，请在 gateway 的磁盘 %2$@ 上释放约 %1$@。提高存储上限没有作用。"
+          }
+        }
+      }
+    },
+    "Free about %@ on the gateway's disk to resume. Raising the storage limit does not help.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geben Sie etwa %@ auf der Festplatte des Gateways frei, um fortzufahren. Ein höheres Speicherlimit hilft nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera unos %@ en el disco del gateway para reanudar. Subir el límite de almacenamiento no sirve."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libérez environ %@ sur le disque du gateway pour reprendre. Relever la limite de stockage ne change rien."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera circa %@ sul disco del gateway per riprendere. Aumentare il limite di archiviazione non serve."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開するには、gatewayのディスクで約%@の空きを増やしてください。ストレージの上限を引き上げても再開しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재개하려면 gateway 디스크에서 약 %@를 확보하세요. 저장 공간 한도를 높여도 재개되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libere cerca de %@ no disco do gateway para retomar. Aumentar o limite de armazenamento não ajuda."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы продолжить, освободите около %@ на диске gateway. Увеличение лимита хранилища не поможет."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要恢复，请在 gateway 的磁盘上释放约 %@。提高存储上限没有作用。"
+          }
+        }
+      }
+    },
     "From %@": {
       "localizations": {
         "de": {
@@ -51733,6 +51849,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "gateway 磁盘"
+          }
+        }
+      }
+    },
+    "Gateway disk %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway-Festplatte %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco %@ del gateway"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disque %@ du gateway"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco %@ del gateway"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gatewayのディスク%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway 디스크 %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco %@ do gateway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диск %@ gateway"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway 磁盘 %@"
           }
         }
       }
@@ -90597,6 +90771,64 @@
         }
       }
     },
+    "Raise the storage limit, or delete downloaded models or old backups, to resume.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erhöhen Sie das Speicherlimit oder löschen Sie heruntergeladene Modelle oder alte Backups, um fortzufahren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para reanudar, sube el límite de almacenamiento o elimina modelos descargados o copias de seguridad antiguas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour reprendre, relevez la limite de stockage ou supprimez des modèles téléchargés ou d’anciennes sauvegardes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per riprendere, aumenta il limite di archiviazione oppure elimina modelli scaricati o vecchi backup."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開するには、ストレージの上限を引き上げるか、ダウンロード済みのモデルや古いバックアップを削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재개하려면 저장 공간 한도를 높이거나 다운로드한 모델 또는 오래된 백업을 삭제하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para retomar, aumente o limite de armazenamento ou exclua modelos baixados ou backups antigos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы продолжить, увеличьте лимит хранилища или удалите загруженные модели или старые резервные копии."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要恢复，请提高存储上限，或删除已下载的模型或旧备份。"
+          }
+        }
+      }
+    },
     "Rarely: it would not have fired in recent history.": {
       "localizations": {
         "de": {
@@ -113967,6 +114199,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "同步及其他占用更多空间的工作已暂停。释放磁盘空间或提高 gateway 上限即可恢复。"
+          }
+        }
+      }
+    },
+    "Sync and other work that uses more space are paused. They resume on their own once this is resolved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisierung und andere speicherintensive Arbeiten sind pausiert. Sie laufen von selbst weiter, sobald das behoben ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sincronización y otros trabajos que consumen espacio están en pausa. Se reanudan solos cuando esto se resuelva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La synchronisation et les autres tâches consommant de l’espace sont suspendues. Elles reprendront d’elles-mêmes une fois le problème résolu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sincronizzazione e altre attività che consumano spazio sono in pausa. Riprendono da sole quando il problema è risolto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期など、容量を消費する処理は一時停止しています。解消されると自動的に再開します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화 등 공간을 더 쓰는 작업이 일시중지되었습니다. 문제가 해결되면 자동으로 재개됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização e outras tarefas que usam mais espaço estão pausadas. Elas são retomadas sozinhas quando isso for resolvido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизация и другие задачи, занимающие место, приостановлены. Они возобновятся сами, когда проблема будет устранена."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步及其他占用更多空间的工作已暂停。问题解决后会自动恢复。"
           }
         }
       }

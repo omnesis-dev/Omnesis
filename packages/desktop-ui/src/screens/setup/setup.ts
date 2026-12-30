@@ -56,8 +56,6 @@ interface StepView {
   readonly key?: string;
   readonly title: string;
   readonly subtitle?: string | undefined;
-  /** In the middle of the page, for a step that asks for nothing. */
-  readonly centred?: boolean;
   readonly body?: Children;
   readonly buttons?: Children;
   /** In place of the buttons, for a step that can go back. */
@@ -128,11 +126,11 @@ class SetupScreen extends Screen {
           name: `setup-${step}`,
           title: view.title,
           message: view.subtitle,
-          align: view.centred ? "center" : "start",
+          align: "start",
           quiet: true,
         },
         ui.stack(
-          { gap: "loose", align: view.centred ? "center" : undefined },
+          { gap: "loose" },
           view.body,
           (view.buttons || view.ends || view.otherWay) &&
             ui.stack(
@@ -340,6 +338,7 @@ class SetupScreen extends Screen {
       case "verifying":
         return this.#starting(
           "Checking that your library is protected…",
+          "Checking your library",
           this.#prolonged && this.#settings(),
         );
       case "error":
@@ -348,12 +347,19 @@ class SetupScreen extends Screen {
   }
 
   /** Every step of an ordinary launch looks the same, so nothing jumps while they pass. */
-  #starting(label: string, rest?: Children): StepView {
+  #starting(doing: string, title = "Omnesis is starting…", rest?: Children): StepView {
     return {
       key: "opening",
-      title: "Omnesis is starting…",
-      centred: true,
-      body: [ui.progress({ name: "starting-progress", label }), rest],
+      title,
+      body: [
+        ui.statusCard({
+          name: "starting-progress",
+          kind: "working",
+          title: doing,
+          message: "This usually takes a moment.",
+        }),
+        rest,
+      ],
     };
   }
 
@@ -362,7 +368,7 @@ class SetupScreen extends Screen {
     const { updates, nav, session } = this.#app;
     const { update, running } = updates;
     if (!update && running) {
-      return { ...this.#starting("Checking the update…"), title: "Finishing the update…" };
+      return this.#starting("Checking the update…", "Finishing the update…");
     }
     const { kind, title, message, details, actions } = this.#update.matter;
     const settled = kind === "ready";
@@ -963,18 +969,26 @@ class SetupScreen extends Screen {
           leave: this.#settings(),
         };
       }
-      return this.#starting(
-        `Starting your library on ${words.thisComputer}…`,
-        this.#prolonged && [
-          ui.statusCard({
-            name: "waiting-local-prolonged",
-            kind: "attention",
-            title: "Your library is taking longer to start",
-            message: `Omnesis keeps checking automatically. Your library is safe. If this lasts more than a few minutes, restart ${words.thisComputer} and open Omnesis again.`,
-          }),
-          this.#settings(),
-        ],
-      );
+      return {
+        key: "opening",
+        title: "Starting your library",
+        body: this.#prolonged
+          ? [
+              ui.statusCard({
+                name: "waiting-local-prolonged",
+                kind: "attention",
+                title: "Your library is taking longer to start",
+                message: `Omnesis keeps checking automatically. Your library is safe. If this lasts more than a few minutes, restart ${words.thisComputer} and open Omnesis again.`,
+              }),
+              this.#settings(),
+            ]
+          : ui.statusCard({
+              name: "starting-progress",
+              kind: "working",
+              title: `Starting your library on ${words.thisComputer}`,
+              message: "This usually takes a moment. Your library is safe.",
+            }),
+      };
     }
     return {
       title: "Looking for your library",

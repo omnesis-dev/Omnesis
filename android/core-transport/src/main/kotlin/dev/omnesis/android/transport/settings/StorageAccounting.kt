@@ -85,6 +85,34 @@ fun StorageSnapshot.visibleCleanups(): List<StorageSnapshot.CleanupJob> =
         jobs.filter { it.active } + listOfNotNull(jobs.filterNot { it.active }.maxByOrNull { it.updatedAt ?: 0.0 })
     }
 
+/** What the owner can do about paused growth. */
+sealed interface StorageAdvice {
+    /** The size limit is reached: raise it, or delete something. */
+    data object Limit : StorageAdvice
+
+    /** A disk is too full. [disk] counts from one, and is null when the gateway has one disk. */
+    data class FreeDisk(val bytes: Long, val disk: Int?) : StorageAdvice
+
+    /** Sync goes on by itself afterwards. */
+    data object ResumesItself : StorageAdvice
+
+    /** A disk is too full, on a gateway that does not say by how much. */
+    data object FreeSpaceOrRaiseLimit : StorageAdvice
+}
+
+/** The advice for paused growth, in reading order; empty while the gateway takes new data. */
+fun StorageSnapshot.Pressure.advice(): List<StorageAdvice> {
+    if (state != "blocked") return emptyList()
+    val disks = volumes.orEmpty()
+    val full = disks.mapIndexedNotNull { index, disk ->
+        disk.bytesToFree?.takeIf { it > 0 }?.let { StorageAdvice.FreeDisk(it, (index + 1).takeIf { disks.size > 1 }) }
+    }
+    if (full.isEmpty() && reasons.orEmpty().any { it == "disk-used" || it == "disk-reserve" }) {
+        return listOf(StorageAdvice.FreeSpaceOrRaiseLimit)
+    }
+    return listOfNotNull(StorageAdvice.Limit.takeIf { "quota" in reasons.orEmpty() }) + full + StorageAdvice.ResumesItself
+}
+
 /** What can be cleaned up: the kinds this gateway stores. */
 fun StorageSnapshot.cleanupTargets(): List<StorageCleanupTarget> {
     val stored = physical?.stores.orEmpty().map { it.id }

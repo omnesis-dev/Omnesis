@@ -15,19 +15,26 @@ final class DesktopQuitTests: XCTestCase {
         }
     }
 
+    /// A shutdown the test ends by hand. It is main-actor isolated like the delegate, so `run()`
+    /// never executes on a background thread, and `calls` counts only shutdowns already waiting:
+    /// once a test sees `calls == n`, `finish` is certain to reach the n-th one.
+    @MainActor
     private final class Shutdown {
-        var calls = 0
+        private(set) var calls = 0
         var replies: [Bool] = []
         private var waiters: [CheckedContinuation<Void, Error>] = []
 
         func run() async throws {
-            calls += 1
-            try await withCheckedThrowingContinuation { waiters.append($0) }
+            try await withCheckedThrowingContinuation {
+                waiters.append($0)
+                calls += 1
+            }
         }
 
-        func finish(_ result: Result<Void, Error>) {
+        func finish(_ result: Result<Void, Error>, file: StaticString = #filePath, line: UInt = #line) {
             let pending = waiters
             waiters.removeAll()
+            XCTAssertFalse(pending.isEmpty, "No shutdown was waiting to be finished", file: file, line: line)
             for waiter in pending {
                 waiter.resume(with: result)
             }
@@ -38,6 +45,10 @@ final class DesktopQuitTests: XCTestCase {
         let delegate = DesktopApplicationDelegate()
         let store = DesktopStore.preview()
         delegate.configure(store: store, actions: .init(openMain: {}, openSettings: {}, quit: {}))
+        // Only the test's own shutdown decides the answer: no real installer cleanup runs, and the
+        // time limit is out of reach unless a test sets its own.
+        delegate.cleanUpInstaller = { _ in }
+        delegate.terminationAllowance = .seconds(3600)
         delegate.prepareForTermination = { _ in try await shutdown.run() }
         delegate.replyToTermination = { _, terminate in shutdown.replies.append(terminate) }
         return (delegate, store)
@@ -120,6 +131,7 @@ final class DesktopQuitTests: XCTestCase {
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
         try await settle { !shutdown.replies.isEmpty }
         XCTAssertEqual(shutdown.replies, [true])
+        try await settle { shutdown.calls == 1 }
         shutdown.finish(.failure(Failure.shutdown))
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(shutdown.replies, [true])

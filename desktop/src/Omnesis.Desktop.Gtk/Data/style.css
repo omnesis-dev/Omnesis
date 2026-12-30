@@ -8,14 +8,34 @@
 
 /* Text */
 
+/* The toolkit sets every button and heading in bold, which shouts beside this much text. */
+button {
+  font-weight: normal;
+}
+
+button.suggested-action,
+button.destructive-action {
+  font-weight: 500;
+}
+
+.heading,
+.caption-heading,
+.title-1,
+.title-2,
+.title-3,
+.title-4,
+windowtitle > box > .title {
+  font-weight: 600;
+}
+
 .omn-display {
   font-size: 2.1em;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .omn-figure {
   font-size: 1.7em;
-  font-weight: 700;
+  font-weight: 600;
   font-feature-settings: "tnum";
 }
 
@@ -104,7 +124,7 @@ modelbutton.omn-destructive-item {
 
 row:selected > .omn-sidebar-row {
   color: @palette_ink;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 row:selected > .omn-sidebar-row > image {
@@ -116,7 +136,7 @@ row:selected > .omn-sidebar-row > image {
   border-radius: 99px;
   font-feature-settings: "tnum";
   font-size: 0.8em;
-  font-weight: 600;
+  font-weight: 500;
   min-width: 10px;
   padding: 1px 7px;
 }
@@ -152,12 +172,6 @@ row:selected > .omn-sidebar-row > image {
 .omn-section-search entry {
   border-radius: 8px;
   min-height: 30px;
-}
-
-.omn-small-button {
-  min-height: 24px;
-  min-width: 24px;
-  padding: 0;
 }
 
 .omn-conversation {
@@ -214,7 +228,7 @@ row:focus-within .omn-on-hover,
 
 .omn-landing-title {
   font-size: 1.45em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .omn-footer-line {
@@ -232,11 +246,16 @@ row:focus-within .omn-on-hover,
 
 .omn-page-title {
   font-size: 1.65em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .omn-page-footer {
   padding: 12px 28px 18px;
+}
+
+/* The pane belongs to the page it stands beside. */
+.omn-beside > .sidebar-pane {
+  background: @palette_canvas;
 }
 
 .omn-side-pane {
@@ -328,7 +347,7 @@ radio:not(:checked) {
 }
 
 /* The words of a row line up with what else the card says, and its surface under the pointer reaches past them. */
-.omn-card-padding list.boxed-list > row:not(.entry) {
+.omn-card-padding list.boxed-list > row:not(.omn-field-holder) {
   border-radius: 9px;
   /* A row is never asked for less room than its margins take. */
   min-width: 24px;
@@ -336,14 +355,13 @@ radio:not(:checked) {
   margin-right: -12px;
 }
 
-/* A field needs a frame of its own to be seen as one. */
-.omn-card-padding list.boxed-list > row.entry {
-  border-radius: 9px;
-  box-shadow: inset 0 0 0 1px @palette_strong_border;
+/* A field has an edge of its own, so fields in a card are told apart by the space between them. */
+.omn-card-padding list.boxed-list > row.omn-field-holder {
+  border: none;
 }
 
-.omn-card-padding .omn-paragraph-row {
-  padding: 0;
+.omn-card-padding .omn-field-row {
+  padding: 4px 0 7px;
 }
 
 /* An outline is drawn above the button that fills the card, whose ground changes under the pointer. */
@@ -411,7 +429,7 @@ row.omn-holder {
 .omn-tab:checked {
   background: @palette_selected;
   color: @palette_accent;
-  font-weight: bold;
+  font-weight: 500;
 }
 
 .linked > .omn-tab:checked {
@@ -479,7 +497,7 @@ row.omn-destructive .omn-icon-badge {
   background: @palette_selected;
   border-radius: 12px;
   font-size: 0.82em;
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px 8px;
 }
 
@@ -514,7 +532,7 @@ row.omn-destructive .omn-icon-badge {
 .omn-status-card {
   background: @palette_elevated;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px @palette_border;
+  box-shadow: inset 0 0 0 1px @palette_strong_border;
   color: @palette_ink;
   padding: 12px 14px;
 }
@@ -598,6 +616,36 @@ row.omn-destructive .omn-icon-badge {
   padding: 12px 0;
 }
 
+.omn-steps > .omn-plan-title {
+  font-weight: 600;
+  padding: 12px 14px 4px;
+}
+
+.omn-plan {
+  background: @palette_surface;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.omn-plan > .omn-plan-title {
+  color: @palette_secondary;
+  font-size: 0.85em;
+  font-weight: 600;
+  padding-bottom: 3px;
+}
+
+.omn-plan > .omn-step {
+  border: none;
+  font-size: 0.9em;
+  margin: 0;
+  padding: 3px 0;
+}
+
+.omn-plan .omn-done {
+  color: @palette_tertiary;
+  text-decoration: line-through;
+}
+
 .omn-step + .omn-step {
   border-top: 1px solid @palette_separator;
 }
@@ -622,7 +670,7 @@ row.omn-destructive .omn-icon-badge {
 
 .omn-empty-title {
   font-size: 1.2em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .omn-tint-accent {
@@ -663,44 +711,45 @@ row.expander:checked image.expander-row-arrow {
   -gtk-icon-transform: rotate(0.5turn);
 }
 
-/* A text row holds a second line below its own, so the rules for its direct child are repeated. */
-row.omn-text-row > box > box.header {
-  border-spacing: 6px;
-  margin-left: 12px;
-  margin-right: 12px;
-  min-height: 50px;
+.omn-field-row {
+  padding: 10px 12px 12px;
 }
 
-/* The row places its placeholder where its title rests, on top of the title that made way. */
-row.omn-text-row text > placeholder {
+.omn-field-title {
+  font-size: 0.92em;
+}
+
+entry.omn-field,
+passwordentry.omn-field,
+.omn-field-area {
+  background: @palette_elevated;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px @palette_border;
+  min-height: 32px;
+  padding: 0 9px;
+}
+
+entry.omn-field.error,
+passwordentry.omn-field.error,
+.omn-field-area.error {
+  box-shadow: inset 0 0 0 1px @palette_danger;
+}
+
+entry.omn-field text > placeholder,
+passwordentry.omn-field text > placeholder {
   color: @palette_tertiary;
-  transform: translateY(8px);
 }
 
-row.omn-text-row > box > box.header > .suffixes {
-  border-spacing: 6px;
+.omn-field-area {
+  padding: 7px 9px;
 }
 
-/* What is wrong is the text, not the button beside it. */
-row.omn-text-row.error .suffixes button {
-  color: @palette_ink;
+.omn-field-area:focus-within {
+  box-shadow: inset 0 0 0 2px @palette_accent;
 }
 
-.omn-field-example {
-  color: @palette_tertiary;
-}
-
-.omn-field-note {
-  padding: 0 12px 10px;
-}
-
-.omn-paragraph-row {
-  padding: 10px 12px;
-}
-
-/* The row around it already keeps the distance to the edge. */
-.omn-paragraph-row .omn-field-note {
-  padding: 0;
+.omn-field-hint {
+  padding: 7px 9px;
 }
 
 /* Text to read can be selected, but nothing can be typed at a cursor in it. */
@@ -838,17 +887,12 @@ textview.omn-composer-text > text {
 
 .omn-code-compare {
   font-size: 2.7em;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.12em;
 }
 
 .omn-code-named {
   padding: 12px 12px 12px 16px;
-}
-
-.omn-code-named label.monospace {
-  font-size: 1.4em;
-  font-weight: 600;
 }
 
 .omn-code-language {
@@ -880,24 +924,46 @@ textview.omn-composer-text > text {
   margin-top: -2px;
 }
 
-.omn-spoken {
-  background: @palette_selected;
-  border-left: 3px solid transparent;
-  border-radius: 12px;
-  padding: 7px 12px;
-}
-
-.omn-spoken.own {
-  background: mix(@palette_elevated, @palette_accent, 0.18);
-}
-
 .omn-block-heading {
   margin-top: 6px;
 }
 
 .omn-quote {
-  border-left: 3px solid @palette_decorative;
-  padding-left: 12px;
+  border-left: 3px solid alpha(@palette_decorative, 0.6);
+  color: @palette_secondary;
+  font-style: italic;
+  padding-left: 7px;
+}
+
+/* Beside the words is room for the tail of the bubble. */
+.omn-bubble {
+  padding: 6px 10px 6px 16px;
+}
+
+.omn-bubble.own {
+  padding: 6px 16px 6px 10px;
+}
+
+.omn-bubble-author {
+  font-weight: 600;
+}
+
+.omn-bubble,
+.omn-bubble > label:not(.omn-bubble-author) {
+  color: @palette_ink;
+}
+
+.omn-remark {
+  color: @palette_tertiary;
+}
+
+.omn-remark.italic {
+  font-style: italic;
+}
+
+.omn-remark-star {
+  margin-top: 3px;
+  opacity: 0.6;
 }
 
 .omn-rich-table {
@@ -909,7 +975,7 @@ textview.omn-composer-text > text {
 
 .omn-table-head {
   background: @palette_surface;
-  font-weight: bold;
+  font-weight: 600;
   padding: 7px 10px;
 }
 
@@ -1076,7 +1142,7 @@ textview.omn-composer-text > text {
 .omn-timeline-heading {
   color: @palette_secondary;
   font-size: 0.82em;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.06em;
   padding: 14px 2px 10px;
 }
@@ -1155,6 +1221,59 @@ textview.omn-composer-text > text {
   box-shadow: none;
 }
 
+/* A trail: everything on it is a little smaller than the page it stands beside. */
+
+.omn-trail-heading > label {
+  color: @palette_tertiary;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding-bottom: 22px;
+  text-transform: uppercase;
+}
+
+.omn-trail-heading.first > label {
+  padding-top: 22px;
+}
+
+.omn-trail-card {
+  background: @palette_surface;
+  border-radius: 6px;
+  margin-bottom: 22px;
+  padding: 6px 8px;
+}
+
+.omn-trail-title {
+  background: none;
+  border-radius: 4px;
+  font-size: 0.9em;
+  font-weight: 600;
+  min-height: 0;
+  padding: 0;
+}
+
+.omn-trail-title:hover {
+  color: @palette_accent;
+}
+
+.omn-trail-kind {
+  color: @palette_tertiary;
+  margin-top: 2px;
+}
+
+.omn-trail-actions button {
+  -gtk-icon-size: 11px;
+  color: @palette_tertiary;
+  min-height: 18px;
+  min-width: 18px;
+  padding: 0;
+}
+
+.omn-trail-small {
+  color: @palette_tertiary;
+  font-size: 0.78em;
+}
+
 /* Conversation */
 
 .omn-transcript {
@@ -1194,12 +1313,94 @@ textview.omn-composer-text > text {
 
 .omn-activity {
   font-weight: normal;
-  min-height: 24px;
-  padding: 2px 6px;
+  min-height: 20px;
+  padding: 1px 6px;
+}
+
+.omn-activity-detail {
+  color: @palette_tertiary;
 }
 
 .omn-activity-current {
-  padding: 0 6px 4px 32px;
+  color: @palette_secondary;
+  min-height: 18px;
+}
+
+.omn-overlapping {
+  background: @palette_canvas;
+  border-radius: 99px;
+  margin-right: -4px;
+}
+
+/* What passes by while an answer is prepared is small beside it. */
+.omn-activity-look,
+.omn-activity-thought,
+.omn-activity-citing,
+.omn-activity-step,
+.omn-activity-researcher {
+  font-size: 0.8em;
+}
+
+.omn-activity-look > .omn-activity,
+.omn-activity-thought > .omn-activity,
+.omn-activity-step > .omn-activity,
+.omn-activity-citing > .omn-activity,
+.omn-activity-researcher > .omn-activity {
+  min-height: 0;
+  padding: 0;
+}
+
+.omn-activity-look .omn-activity-icon,
+.omn-activity-step .omn-activity-icon,
+.omn-activity-researcher .omn-activity-icon {
+  color: @palette_accent;
+}
+
+.omn-activity-look {
+  border-left: 2px solid alpha(@palette_accent, 0.5);
+  padding: 4px 0 4px 10px;
+}
+
+.omn-activity-look .omn-activity-title,
+.omn-activity-thought .omn-activity-title {
+  color: @palette_secondary;
+  font-weight: 600;
+}
+
+.omn-activity-look .omn-activity-detail {
+  font-family: monospace;
+}
+
+.omn-activity-look .omn-activity spinner {
+  color: @palette_accent;
+}
+
+.omn-activity-citing > .omn-activity {
+  background: alpha(@palette_accent, 0.08);
+  border-radius: 99px;
+  color: @palette_secondary;
+  padding: 3px 10px 3px 8px;
+}
+
+.omn-activity-step > .omn-activity {
+  background: @palette_surface;
+  border-radius: 9px;
+  padding: 6px 10px;
+}
+
+.omn-activity-step .omn-activity-title,
+.omn-activity-researcher .omn-activity-title {
+  font-weight: 500;
+}
+
+.omn-activity-step.failed > .omn-activity,
+.omn-activity-step.failed .omn-activity-icon {
+  background: none;
+  color: @palette_warning;
+}
+
+.omn-activity-step.failed > .omn-activity {
+  padding: 0;
 }
 
 .omn-activity-children {
@@ -1266,7 +1467,7 @@ textview.omn-composer-text > text {
 list.boxed-list > row > box.header > box.title > .title,
 list.boxed-list > row.expander > box > list > row.header > box.header > box.title > .title,
 list.nested > row > box.header > box.title > .title {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 list.boxed-list > row.property > box.header > box.title > .title {

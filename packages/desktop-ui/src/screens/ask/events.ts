@@ -9,6 +9,7 @@ export interface DocRef {
   readonly documentId: string;
   readonly sourceId?: string;
   readonly documentType?: string;
+  readonly mimeType?: string;
   readonly title?: string;
   /** Milliseconds since 1970. */
   readonly ts?: number;

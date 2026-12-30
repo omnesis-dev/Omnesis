@@ -218,19 +218,24 @@ describe("describing pictures, interrupted", () => {
     const left = SCENES.slice(1);
     const failing = [sceneName(3), sceneName(7)];
     vision.script = (scene) => (failing.includes(scene) ? answer(400) : undefined);
-    for (let n = 2; n <= PICTURES; n++) await library.addCopy(n, `${sceneName(n)} redrawn`);
-    await library.reaches({ described: left.length - failing.length, waiting: failing.length });
-    // Any change to the settings ends the pause between two tries.
-    for (let tries = 1; tries < 3; tries++) {
+    const redraw = (n: number) => library.addCopy(n, `${sceneName(n)} redrawn`);
+    for (let n = 2; n <= PICTURES - 2; n++) await redraw(n);
+
+    // The gateway sets failures aside after checking the model at the end
+    // of the batch. A settings change before then cannot lift that pause.
+    // Once both pictures have been sent, a newly arrived picture can only
+    // be described by a later batch. Keep one for each pause.
+    let start = 0;
+    const bothSent = () => {
+      const sent = vision.asked.slice(start).map(({ scene }) => scene);
+      expect(sent).toEqual(expect.arrayContaining(failing));
+    };
+    for (const n of [PICTURES - 1, PICTURES]) {
+      await vi.waitFor(bothSent, WAIT);
+      await redraw(n);
+      await library.reaches({ described: n - 1 - failing.length, waiting: failing.length });
+      start = vision.asked.length;
       await library.owner("POST", "/admin/image-captions/redescribe?only=failed");
-      await vi.waitFor(
-        () => expect(vision.timesAsked(failing[0]!)).toBeGreaterThan(2 * tries),
-        WAIT,
-      );
-      await vi.waitFor(
-        () => expect(vision.timesAsked(failing[1]!)).toBeGreaterThan(2 * tries),
-        WAIT,
-      );
     }
     await library.reaches({
       state: "ready",
@@ -238,6 +243,7 @@ describe("describing pictures, interrupted", () => {
       failed: failing.length,
       waiting: 0,
     });
+    bothSent();
     const others = left.filter((scene) => !failing.includes(scene));
     expect(others.map((scene) => vision.timesAsked(scene))).toEqual(others.map(() => 1));
 

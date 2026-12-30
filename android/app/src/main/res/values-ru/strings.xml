@@ -529,6 +529,19 @@
     <string name="watch_audit_title">Аудит Watch</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">Содержит</string>
+    <string name="link_part_of_thread">Та же цепочка</string>
+    <string name="link_replies_to">Ответ</string>
+    <string name="link_succeeds">Следующий по порядку</string>
+    <string name="link_accompanies">Сопровождает</string>
+    <string name="link_bookmarks">Закладка</string>
+    <string name="link_visited">Посещено</string>
+    <string name="link_calendar_event">Событие календаря</string>
+    <string name="link_shares_phone">Тот же номер телефона</string>
+    <string name="link_duplicate_content">То же содержимое</string>
+    <string name="link_same_picture">То же изображение</string>
+    <string name="link_same_resource">Тот же элемент в другом месте</string>
+    <string name="link_cited">Цитируется</string>
     <string name="document_content_title">Содержимое</string>
     <string name="document_item_you">Вы</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
@@ -1344,6 +1357,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Диск gateway почти заполнен.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">Свободного места меньше защитного резерва.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">Синхронизация и другие задачи, занимающие место, приостановлены. Освободите место на диске или увеличьте лимит gateway, чтобы продолжить.</string>
+    <string name="gateway_settings_storage_limit_advice">Чтобы продолжить, увеличьте лимит хранилища или удалите загруженные модели или старые резервные копии.</string>
+    <string name="gateway_settings_storage_disk_advice">Чтобы продолжить, освободите около %1$s на диске gateway. Увеличение лимита хранилища не поможет.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Чтобы продолжить, освободите около %1$s на диске %2$s gateway. Увеличение лимита хранилища не поможет.</string>
+    <string name="gateway_settings_storage_resumes_itself">Синхронизация и другие задачи, занимающие место, приостановлены. Они возобновятся сами, когда проблема будет устранена.</string>
+    <string name="gateway_settings_numbered_disk">Диск %1$s gateway</string>
     <string name="gateway_settings_gateway_disk">Диск gateway</string>
     <string name="gateway_settings_measuring_storage">Измерение хранилища…</string>
     <string name="gateway_settings_measure_again">Измерить снова</string>
@@ -1953,6 +1971,18 @@
     <string name="image_search_remote_recipient">Ваш gateway отправляет маленькие копии на %1$s, где работает %2$s.</string>
     <string name="image_search_no_copies">Маленьких копий пока нет. Новые изображения получают копию при синхронизации; синхронизируйте источник заново, чтобы добавить старые.</string>
     <string name="image_search_bytes">Маленькие копии занимают %1$s на вашем gateway.</string>
+    <string name="image_search_needs">Нужен сервер с моделью, которая понимает и изображения, и слова, например Qwen3-VL-Embedding.</string>
+    <string name="image_search_step_start">Запустите его с помощью vLLM или получите ключ Jina либо Voyage.</string>
+    <string name="image_search_step_add">Добавьте здесь его адрес или ключ.</string>
+    <string name="image_search_step_choose">Выберите модель.</string>
+    <string name="image_search_show_how">Показать, как это сделать</string>
+    <string name="picture_copies_title">Маленькие копии</string>
+    <string name="picture_copies_about">Одна маленькая копия каждого изображения, которая хранится на этом gateway. Оригиналы остаются на своих местах.</string>
+    <string name="image_search_again">Прочитать все изображения заново</string>
+    <string name="image_search_again_title">Прочитать все изображения заново?</string>
+    <string name="image_search_again_body">Модель заново прочитает все сохранённые копии. Пока она не закончит, при поиске по тому, что изображено, некоторые изображения могут не находиться. Текстовый поиск не изменится.</string>
+    <string name="image_search_again_confirm">Прочитать заново</string>
+    <string name="image_search_again_started">Запущено. Модель заново читает все сохранённые копии.</string>
     <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
     <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
     <string name="image_search_confirm_action">Отправлять копии и использовать</string>
@@ -2104,6 +2134,12 @@
         <item quantity="few">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
         <item quantity="many">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
         <item quantity="other">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="one">%1$s изображение</item>
+        <item quantity="few">%1$s изображения</item>
+        <item quantity="many">%1$s изображений</item>
+        <item quantity="other">%1$s изображения</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>

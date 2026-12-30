@@ -13,8 +13,8 @@ import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.cancelContentPass
 import dev.omnesis.android.transport.client.describeImagesWith
 import dev.omnesis.android.transport.client.imageCaptions
+import dev.omnesis.android.transport.client.imageSearch
 import dev.omnesis.android.transport.client.modelPending
-import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.retryFailedDescriptions
@@ -53,7 +53,7 @@ class PicturesLiveE2ETest {
         admin.setLabFeature("imageUnderstanding", true)
     }
 
-    private suspend fun older(sourceId: String): OlderPictures? = admin.olderPictures()?.singleOrNull { it.sourceId == sourceId }
+    private suspend fun older(sourceId: String): OlderPictures? = admin.imageSearch().olderPictures?.singleOrNull { it.sourceId == sourceId }
 
     private suspend fun olderOnce(sourceId: String, ready: (OlderPictures) -> Boolean): OlderPictures =
         eventually("$sourceId's older pictures", { older(sourceId) }) { it != null && ready(it) }!!
