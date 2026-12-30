@@ -65,6 +65,8 @@
       "OmnesisDesktop/DesktopSearchDiagnostics.swift",
       "OmnesisDesktop/DesktopSearchSourcePicker.swift",
       "OmnesisDesktop/Document*.swift",
+      "OmnesisDesktop/SearchPaging.swift",
+      "OmnesisDesktop/SearchReadiness.swift",
       "OmnesisDesktop/SearchView.swift"
     ],
     "linux-windows": ["screens/library/", "library/pictures.ts", "library/signals.ts"]

@@ -106,8 +106,10 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
                 let requests = try await self.control(fixture, path: "fixture-context-status", session: session)
                 XCTAssertEqual(requests.count, sent + 1, "One press sends exactly one search")
                 XCTAssertEqual((requests.last?["body"] as? [String: Any])?["text"] as? String, query)
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented guidance line", in: hosting),
-                               "The library's own wording never reaches the page")
+                XCTAssertFalse(
+                    try DesktopAccessibilityDriver.contains("Invented guidance line", in: hosting),
+                    "The library's own wording never reaches the page"
+                )
 
                 let input = try DesktopAccessibilityDriver.element("library-search-input", in: hosting)
                 let submit = try DesktopAccessibilityDriver.element("library-search-submit", in: hosting)

@@ -232,8 +232,13 @@ struct DesktopSearchView: View {
                 .accessibilityIdentifier("search-count")
             pictureMatches
             DesktopRowList(items: results) { result in
-                DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context,
-                                       scores: verbose ? DesktopSearchDiagnostics.scores(result.scoreBreakdown) : "") {
+                DesktopSearchResultRow(
+                    result: result,
+                    terms: completedTerms,
+                    source: store.sourceIdentity(result.sourceId),
+                    context: context,
+                    scores: verbose ? DesktopSearchDiagnostics.scores(result.scoreBreakdown) : ""
+                ) {
                     navigator?.open(.document(DesktopDocumentSelection(
                         id: result.documentId,
                         title: result.title,
@@ -364,7 +369,8 @@ struct DesktopSearchView: View {
     }
 
     private func loadMore() async {
-        guard !Task.isCancelled, let context, context.isCurrent, !searching, let shown = paging, !shown.complete, shown.more != .loading else { return }
+        guard !Task.isCancelled, let context, context.isCurrent, !searching, let shown = paging, !shown.complete,
+              shown.more != .loading else { return }
         let attempt = searchAttempt
         let limit = results.count + DesktopSearchPaging.page
         paging?.more = .loading
@@ -596,8 +602,11 @@ private struct DesktopSearchSyntax: View {
             example("to:me", "Find messages sent to you and events you were invited to.")
             example(#"with:"Maya Reeves""#, "Match any role, including mentions. Quote names with spaces.")
             example("from:Maya to:Jamie", "Find messages Maya sent to Jamie.")
-            example("type:email", "Try event, note, conversation, file, attachment, task, contact, bookmark, webpage, " +
-                "browsing-history, activity, document, reminder or project.")
+            example(
+                "type:email",
+                "Try event, note, conversation, file, attachment, task, contact, bookmark, webpage, " +
+                    "browsing-history, activity, document, reminder or project."
+            )
             if let source {
                 example("source:" + source.id, "Search one source by its exact ID.")
                 example("source:" + source.type, "Search all accounts of this type. A provider name includes all its sources.")
