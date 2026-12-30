@@ -16,7 +16,7 @@ enum DesktopGalleryAccess {
     static let address = "https://library.example.com"
 
     /// Milliseconds since 1970, as a library writes times.
-    static func millis(_ secondsFromNow: TimeInterval = 0) -> Int64 {
+    nonisolated static func millis(_ secondsFromNow: TimeInterval = 0) -> Int64 {
         Int64((Date().timeIntervalSince1970 + secondsFromNow) * 1000)
     }
 
@@ -26,9 +26,9 @@ enum DesktopGalleryAccess {
 
     // MARK: Assistants and levels
 
-    static let all = #"{"mode":"all","sourceIds":[]}"#
+    nonisolated static let all = #"{"mode":"all","sourceIds":[]}"#
 
-    static func rules(
+    nonisolated static func rules(
         policy: String = "balanced", sources: String = all, approvals: String = #"{"cards":true,"terminal":false,"show":"answer"}"#,
         filters: String? = nil
     )
@@ -38,13 +38,13 @@ enum DesktopGalleryAccess {
             + #""watches":"off","agentAppApprovals":\#(approvals)\#(scopes)}]"#
     }
 
-    static func level(_ id: String, _ name: String, connections: Int = 0, rules: String = rules()) -> String {
+    nonisolated static func level(_ id: String, _ name: String, connections: Int = 0, rules: String = rules()) -> String {
         #"{"id":"\#(id)","name":"\#(name)","revision":1,"rules":\#(rules),"connectionCount":\#(connections),"createdAt":1,"updatedAt":1}"#
     }
 
     enum SignIn { case active, pending, revoked, unknown }
 
-    static func assistant(
+    nonisolated static func assistant(
         _ signIn: SignIn = .active,
         client: String = "claude-code",
         clientId: String = "client-0",
@@ -61,8 +61,8 @@ enum DesktopGalleryAccess {
         """#
     }
 
-    static let everyday = level("everyday", "Everyday", connections: 1)
-    static let family = level("family", "Family")
+    nonisolated static let everyday = level("everyday", "Everyday", connections: 1)
+    nonisolated static let family = level("family", "Family")
     static let sources = [
         ("mail:maya", "Mail"),
         ("notes:local", "Notes"),

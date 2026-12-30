@@ -120,9 +120,9 @@ final class DesktopGalleryAuditTests: XCTestCase {
     }
 
     private func photograph(
-        _ name: String, _ answers: Access.Answers = answers(), prepare: @escaping (DesktopGalleryPage) async throws -> Void
+        _ name: String, _ answers: Access.Answers? = nil, prepare: @escaping (DesktopGalleryPage) async throws -> Void
     ) async throws {
-        try await Access.photograph("audit-" + name, answers, at: .audit) { store in
+        try await Access.photograph("audit-" + name, answers ?? Self.answers(), at: .audit) { store in
             store.approvals.features.watches = true
         } prepare: { page, _ in try await prepare(page) }
     }
