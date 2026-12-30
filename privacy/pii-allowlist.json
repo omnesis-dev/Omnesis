@@ -2934,6 +2934,11 @@
   ],
   "names": [
     {
+      "value": "Continue Sign-In",
+      "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
+      "reason": "title of a button, not a person"
+    },
+    {
       "value": "Enter Them Again",
       "paths": ["packages/desktop-ui/src/screens/sources/setup.test.ts"],
       "reason": "title of a button, not a person"
