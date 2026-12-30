@@ -480,7 +480,7 @@ describe("ConnectAgentDialog", () => {
     });
 
     test("a notice may link outside the portal", async () => {
-      const link = { href: "https://omnesis.dev/docs/connect#novel", text: "the docs" };
+      const link = { href: "https://omnesis.dev/docs/connect#mcp-address", text: "the docs" };
       extra.agent = () =>
         novel({ addressNotice: { usable: true, notice: { warning: false, paragraphs: [["See ", link]] } } });
       await open(gateway());
