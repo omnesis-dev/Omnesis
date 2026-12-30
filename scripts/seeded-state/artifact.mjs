@@ -356,6 +356,7 @@ const SAFE_TABLES = new Set([
   "knowledge_projection_cleanup",
   "knowledge_reconciliation_revisions",
   "knowledge_retired_loop_sources",
+  "knowledge_root_changes",
   "knowledge_revision_dependencies",
   "knowledge_revisions",
   "knowledge_source_revisions",
@@ -500,6 +501,8 @@ const SAFE_ROW_FILTERS = new Map([
   // Keep an empty schema. Recreate pending challenges over locally
   // retained pairs only, without ever exporting a routing decision.
   ["knowledge_routing_hints", "0"],
+  // A seed keeps the overview but starts tracking its own recent publications.
+  ["knowledge_root_changes", "0"],
   // A clone must assess outcomes under its own active decision policy.
   ["knowledge_outcome_assessments", "0"],
   ["knowledge_outcome_assessment_sources", "0"],

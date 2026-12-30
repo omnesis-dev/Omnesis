@@ -890,7 +890,12 @@ test("each restored challenge follows its own statement and the visibility of it
   }
 });
 
-test.each(["current", "text-cues", "pre-cue"])(
+const removeRootChanges = `
+  DROP TRIGGER knowledge_root_track;
+  DROP TABLE knowledge_root_changes;
+`;
+
+test.each(["current", "pre-shortlist", "text-cues", "pre-cue"])(
   "rebuilds wiki lookup from %s restored claims without importing routing hints or pending tickets",
   (schema) => {
     const input = source as unknown as Db;
@@ -915,6 +920,13 @@ test.each(["current", "text-cues", "pre-cue"])(
     INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','archive',100);
     INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
   `);
+    expect(source.prepare("SELECT node_id FROM knowledge_root_changes").all()).toEqual([
+      { node_id: "archive" },
+    ]);
+    if (schema !== "current") {
+      source.exec(removeRootChanges);
+      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-root-changes'");
+    }
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
       removeCueMigrationStamps();
@@ -934,6 +946,12 @@ test.each(["current", "text-cues", "pre-cue"])(
     const db = result();
     try {
       expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+      expect(db.prepare("SELECT * FROM knowledge_root_changes").all()).toEqual([]);
+      db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,revision,200 FROM knowledge_nodes WHERE id='archive'`);
+      expect(db.prepare("SELECT node_id FROM knowledge_root_changes").all()).toEqual([
+        { node_id: "archive" },
+      ]);
       expect(db.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
       expect(db.prepare("SELECT * FROM knowledge_cue_owners").all()).toEqual([]);
       expect(db.prepare("SELECT node_id FROM knowledge_discovery_targets").all()).toEqual([
@@ -959,10 +977,13 @@ test.each([
   "partial",
   "missing owners",
   "unstamped missing owners",
+  "missing stamped shortlist",
   "marked complete",
   ...cueMigrations,
 ])("refuses a damaged cue schema (%s)", (condition) => {
-  if (condition === "partial") {
+  if (condition === "missing stamped shortlist") {
+    source.exec(removeRootChanges);
+  } else if (condition === "partial") {
     source.exec("DROP TABLE knowledge_routing_hints");
     removeCueMigrationStamps();
   } else if (condition.endsWith("missing owners")) {

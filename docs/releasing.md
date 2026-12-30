@@ -264,6 +264,8 @@ the declared schema version.
 Storage policy bindings, trim jobs and their cleanup links never cross this
 boundary. Source incarnation markers are also omitted; first boot creates
 fresh identities for the copied sources without inheriting deletion authority.
+A seed can include the Brain’s life overview. Its recent-change list starts
+empty and tracks subsequent local publications.
 
 The command prints the SHA-256 of `seeded-state-manifest.json`. Treat that digest
 as release metadata outside the artifact itself: a colocated manifest is not an

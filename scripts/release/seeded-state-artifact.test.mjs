@@ -747,6 +747,9 @@ describe("seeded-state artifacts", () => {
       expect(
         readQualifiedKnowledgeSupport(source, "garden").verifiedSupport.map((v) => v.ref),
       ).toEqual(["wiki:garden#claim:bolt"]);
+      expect(source.prepare("SELECT node_id FROM knowledge_root_changes").pluck().all()).toEqual([
+        "garden",
+      ]);
       const tables = currentSeedTables(source);
       for (const name of excluded) {
         expect(tables).not.toContain(name);
@@ -777,6 +780,7 @@ describe("seeded-state artifacts", () => {
       expect(
         raw.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),
       ).toBeUndefined();
+    expect(raw.prepare("SELECT * FROM knowledge_root_changes").all()).toEqual([]);
     const stamped = (db) =>
       migrations.map((key) =>
         db.prepare("SELECT 1 FROM applied_migrations WHERE key=?").pluck().get(key),
@@ -786,6 +790,12 @@ describe("seeded-state artifacts", () => {
     const installed = createDatabase(path);
     try {
       expect(stamped(installed)).toEqual(migrations.map(() => 1));
+      // Both the table and its tracking trigger work for new local changes.
+      installed.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,revision,200 FROM knowledge_nodes WHERE id='garden'`);
+      expect(installed.prepare("SELECT page,node_id FROM knowledge_root_changes").all()).toEqual([
+        { page: 1, node_id: "garden" },
+      ]);
       expect(
         installed
           .prepare(

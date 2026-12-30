@@ -121,6 +121,7 @@ test("no copied pending work can deliver private content or delete restored reco
     "knowledge_work",
     "knowledge_cascade_jobs",
     "knowledge_cue_pending",
+    "knowledge_root_changes",
     "knowledge_routing_hints",
     "note_agent_handoffs",
     "membership_inventory_stages",

@@ -115,6 +115,7 @@ const groups: Record<
     "knowledge_owner_withdraw_guard",
     "knowledge_owner_write_guard",
     "knowledge_projection_cleanup",
+    "knowledge_root_changes",
     "knowledge_routing_hints",
     "knowledge_work",
     "membership_inventory_items",

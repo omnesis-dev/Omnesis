@@ -322,10 +322,31 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
   const expected = desktopRestoreReviewedTables();
   const present = new Set(tables);
   const missing = expected.filter((name) => !present.has(name));
-  if (missing.length && (side !== "source" || !olderCueSchema(db, missing)))
+  if (missing.length && (side !== "source" || !olderBrainSchema(db, missing)))
     throw new Error("The backup database schema is incomplete");
   if (db.pragma("integrity_check", { simple: true }) !== "ok")
     throw new Error("The backup database is damaged");
+}
+
+/** The overview shortlist is local work. A backup can predate it independently
+ * of the cue index, but a stamped database must have the table. */
+function olderBrainSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean {
+  const table = "knowledge_root_changes";
+  if (!missing.includes(table)) return olderCueSchema(db, missing);
+  if (
+    missing.includes("applied_migrations") ||
+    db
+      .prepare("SELECT 1 FROM applied_migrations WHERE key='2026-12-29-knowledge-root-changes'")
+      .get()
+  )
+    return false;
+  return (
+    missing.length === 1 ||
+    olderCueSchema(
+      db,
+      missing.filter((name) => name !== table),
+    )
+  );
 }
 
 /** Only two older shapes are accepted. Neither contributes derived rows.

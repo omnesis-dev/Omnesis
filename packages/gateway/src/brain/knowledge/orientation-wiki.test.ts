@@ -223,8 +223,8 @@ it("checks the original's stream before serving a wiki update or its proof throu
     recording.stop();
   }
   const reads = [...recording.statements.keys()].join(" ");
-  expect(reads).toContain("octet_length(content)");
-  expect(reads).not.toMatch(/SELECT content,content_hash/);
+  expect(reads).toContain("octet_length(d.content)");
+  expect(reads).not.toMatch(/SELECT (?:d\.)?content,(?:d\.)?content_hash/u);
   expect(ledgerScans(db, recording.statements, ["removed_documents"])).toEqual([]);
 });
 
@@ -250,8 +250,8 @@ it("preflights large selected quotes before reading a body, including through a 
     recording.stop();
   }
   const queries = [...recording.statements.keys()].join(" ");
-  expect(queries).toContain("octet_length(content)");
-  expect(queries).not.toMatch(/SELECT content,content_hash/);
+  expect(queries).toContain("octet_length(d.content)");
+  expect(queries).not.toMatch(/SELECT (?:d\.)?content,(?:d\.)?content_hash/u);
   expect(ledgerScans(db, recording.statements, ["documents", "knowledge_dependencies"])).toEqual(
     [],
   );
