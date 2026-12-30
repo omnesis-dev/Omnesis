@@ -1,0 +1,11 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "ios": "The timeline already runs on a line in the colours of its sources (TrailTimelineView), and a document or timeline that did not load offers Try again.",
+    "linux-windows": "A document and a timeline that did not load already offer Try Again (document-retry, document-timeline-retry)."
+  },
+  "owed": {
+    "portal": "Offer Try again when a document's timeline could not be built (graph-card.js shows only the error).",
+    "android": "Say that a document's timeline could not be built, and offer Try again: TimelinePane in DocumentInspector.kt shows a failed read as an empty timeline."
+  }
+}

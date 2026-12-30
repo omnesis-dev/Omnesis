@@ -17,6 +17,7 @@ private struct DesktopDocumentRequest: Equatable {
     let id: String
     let itemId: String?
     let api: ObjectIdentifier?
+    let attempt: Int
 }
 
 /// Where the inspector goes: beside the text on a wide page, under it on a narrow one.
@@ -44,6 +45,7 @@ struct DesktopDocumentView: View {
     @State private var content: DesktopDocumentContent?
     @State private var error: String?
     @State private var loading = false
+    @State private var attempt = 0
     @State private var confirmDelete = false
     @State private var flagging = false
     @State private var width: CGFloat = 0
@@ -92,7 +94,11 @@ struct DesktopDocumentView: View {
                         .accessibilityIdentifier("chat-document-loading")
                 }
                 if let error {
-                    DesktopStatusCard(kind: .attention, title: error).accessibilityIdentifier("chat-document-error")
+                    DesktopStatusCard(kind: .attention, title: error) {
+                        Button("Try Again") { attempt += 1 }
+                            .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("document-retry")
+                    }
+                    .accessibilityIdentifier("chat-document-error")
                 }
                 if let content {
                     if DesktopDocumentLayout.isWide(width) {
@@ -138,7 +144,9 @@ struct DesktopDocumentView: View {
                 }
             }
         }
-        .task(id: DesktopDocumentRequest(id: selection.id, itemId: selection.itemId, api: context.map(ObjectIdentifier.init))) { await load() }
+        .task(id: DesktopDocumentRequest(
+            id: selection.id, itemId: selection.itemId, api: context.map(ObjectIdentifier.init), attempt: attempt
+        )) { await load() }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
