@@ -40,6 +40,7 @@
       ],
       "macos": [
         "OmnesisDesktop/DesktopActionButton.swift",
+        "OmnesisDesktop/DesktopChoices.swift",
         "OmnesisDesktop/DesktopControls.swift",
         "OmnesisDesktop/DesktopFactsCard.swift",
         "OmnesisDesktop/DesktopDesign*.swift",

@@ -24,12 +24,14 @@ final class DesktopGalleryWatchesTests: XCTestCase {
         """#
     }
 
-    private static func detail(status: String = "pending") -> PortalFixture.Reply {
-        .json(#"""
+    private static func detail(status: String = "pending", check: String? = nil) -> PortalFixture.Reply {
+        let review = check.map { "\"privacyReview\":\($0)," } ?? ""
+        return .json(#"""
         {"approval":{\#(request(status: status)),"interpretation":{"summary":"Ferry times change","pushDetail":"existence"},
           "workflowId":"ferry-news","workflow":{"id":"ferry-news","name":"Ferry news","purpose":"Keep the trip to the coast on time"},
           "condition":{"kind":"natural-language","description":"Ferry times change"},
           "reaction":{"kind":"agent-workflow","instruction":"Tell the owner which crossing changed."},"categories":[],"policyRevision":"r1",
+          \#(review)
           "connection":{"grantId":"c1","name":"Desk helper"},
           "deliverTo":{"kind":"claude_task","watchId":"watch-1","triggerId":"trig_0417","hookId":"hook-1","awaitingOwner":true,
             "askGrantId":"c1","askConnectionName":"Desk helper"},
@@ -67,6 +69,27 @@ final class DesktopGalleryWatchesTests: XCTestCase {
             library.answer("GET " + Self.path, Self.detail(status: "approved"))
             try await page.press("watch-request-approve")
             try await page.shows("its Claude task is not confirmed")
+        }
+    }
+
+    /// A review that left the decision to the owner, because of `cause`.
+    private static func check(_ cause: String, _ rationale: String) -> String {
+        #"""
+        {"recipeVersion":"1","provider":"example","model":"checker","policyRevision":"r1","policyFamilyId":"guarded",
+         "policyFamilyName":"Guarded","findings":[],"rationale":"\#(rationale)","fallbackCause":"\#(cause)"}
+        """#
+    }
+
+    func testThePrivacyCheckOfAWatchLeftTheDecisionToYou() async throws {
+        for (name, check) in [
+            ("request-check-unsure", Self.check("low_confidence", "The crossing may say where you are going.")),
+            ("request-check-failed", Self.check("request_failed", "")),
+        ] {
+            try await photograph(name, ["GET " + Self.path: Self.detail(check: check)]) { page, _ in
+                try await page.press("approval-watch-request-request-1")
+                try await page.shows(id: "watch-request-check")
+                try await page.reveal("watch-request-check")
+            }
         }
     }
 
