@@ -1320,6 +1320,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Eine Festplatte des Gateways ist fast voll.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">Der verfügbare Platz liegt unter der Sicherheitsreserve.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">Synchronisierung und andere speicherintensive Arbeiten sind pausiert. Geben Sie Speicherplatz frei oder erhöhen Sie Ihr Gateway-Limit, um fortzufahren.</string>
+    <string name="gateway_settings_storage_limit_advice">Erhöhen Sie das Speicherlimit oder löschen Sie heruntergeladene Modelle oder alte Backups, um fortzufahren.</string>
+    <string name="gateway_settings_storage_disk_advice">Geben Sie etwa %1$s auf der Festplatte des Gateways frei, um fortzufahren. Ein höheres Speicherlimit hilft nicht.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Geben Sie etwa %1$s auf Gateway-Festplatte %2$s frei, um fortzufahren. Ein höheres Speicherlimit hilft nicht.</string>
+    <string name="gateway_settings_storage_resumes_itself">Synchronisierung und andere speicherintensive Arbeiten sind pausiert. Sie laufen von selbst weiter, sobald das behoben ist.</string>
+    <string name="gateway_settings_numbered_disk">Gateway-Festplatte %1$s</string>
     <string name="gateway_settings_gateway_disk">Gateway-Festplatte</string>
     <string name="gateway_settings_measuring_storage">Speicher wird gemessen…</string>
     <string name="gateway_settings_measure_again">Neu messen</string>

@@ -1308,6 +1308,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">gateway 的某个磁盘即将写满。</string>
     <string name="gateway_settings_available_space_is_below_the_safety">可用空间低于安全预留值。</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">同步及其他占用更多空间的工作已暂停。释放磁盘空间或提高 gateway 上限即可恢复。</string>
+    <string name="gateway_settings_storage_limit_advice">要恢复，请提高存储上限，或删除已下载的模型或旧备份。</string>
+    <string name="gateway_settings_storage_disk_advice">要恢复，请在 gateway 的磁盘上释放约 %1$s。提高存储上限没有作用。</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">要恢复，请在 gateway 的磁盘 %2$s 上释放约 %1$s。提高存储上限没有作用。</string>
+    <string name="gateway_settings_storage_resumes_itself">同步及其他占用更多空间的工作已暂停。问题解决后会自动恢复。</string>
+    <string name="gateway_settings_numbered_disk">gateway 磁盘 %1$s</string>
     <string name="gateway_settings_gateway_disk">gateway 磁盘</string>
     <string name="gateway_settings_measuring_storage">正在测量存储…</string>
     <string name="gateway_settings_measure_again">重新测量</string>

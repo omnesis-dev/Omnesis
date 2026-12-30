@@ -1320,6 +1320,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Um disco do gateway está quase cheio.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">O espaço disponível está abaixo da reserva de segurança.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">A sincronização e outras tarefas que usam mais espaço estão pausadas. Libere espaço em disco ou aumente o limite do gateway para retomar.</string>
+    <string name="gateway_settings_storage_limit_advice">Para retomar, aumente o limite de armazenamento ou exclua modelos baixados ou backups antigos.</string>
+    <string name="gateway_settings_storage_disk_advice">Libere cerca de %1$s no disco do gateway para retomar. Aumentar o limite de armazenamento não ajuda.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Libere cerca de %1$s no disco %2$s do gateway para retomar. Aumentar o limite de armazenamento não ajuda.</string>
+    <string name="gateway_settings_storage_resumes_itself">A sincronização e outras tarefas que usam mais espaço estão pausadas. Elas são retomadas sozinhas quando isso for resolvido.</string>
+    <string name="gateway_settings_numbered_disk">Disco %1$s do gateway</string>
     <string name="gateway_settings_gateway_disk">Disco do gateway</string>
     <string name="gateway_settings_measuring_storage">Medindo armazenamento…</string>
     <string name="gateway_settings_measure_again">Medir de novo</string>

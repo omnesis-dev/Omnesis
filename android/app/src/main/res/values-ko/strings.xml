@@ -1308,6 +1308,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">gateway 디스크가 거의 가득 찼습니다.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">사용 가능한 공간이 안전 예비 용량보다 적습니다.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">동기화 등 공간을 더 쓰는 작업이 일시중지되었습니다. 재개하려면 디스크 공간을 확보하거나 gateway 한도를 높이세요.</string>
+    <string name="gateway_settings_storage_limit_advice">재개하려면 저장 공간 한도를 높이거나 다운로드한 모델 또는 오래된 백업을 삭제하세요.</string>
+    <string name="gateway_settings_storage_disk_advice">재개하려면 gateway 디스크에서 약 %1$s를 확보하세요. 저장 공간 한도를 높여도 재개되지 않습니다.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">재개하려면 gateway 디스크 %2$s에서 약 %1$s를 확보하세요. 저장 공간 한도를 높여도 재개되지 않습니다.</string>
+    <string name="gateway_settings_storage_resumes_itself">동기화 등 공간을 더 쓰는 작업이 일시중지되었습니다. 문제가 해결되면 자동으로 재개됩니다.</string>
+    <string name="gateway_settings_numbered_disk">gateway 디스크 %1$s</string>
     <string name="gateway_settings_gateway_disk">Gateway 디스크</string>
     <string name="gateway_settings_measuring_storage">저장 공간 측정 중…</string>
     <string name="gateway_settings_measure_again">다시 측정</string>

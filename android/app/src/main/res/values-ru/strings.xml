@@ -1344,6 +1344,11 @@
     <string name="gateway_settings_a_gateway_disk_is_nearly_full">Диск gateway почти заполнен.</string>
     <string name="gateway_settings_available_space_is_below_the_safety">Свободного места меньше защитного резерва.</string>
     <string name="gateway_settings_sync_and_other_work_that_uses_more">Синхронизация и другие задачи, занимающие место, приостановлены. Освободите место на диске или увеличьте лимит gateway, чтобы продолжить.</string>
+    <string name="gateway_settings_storage_limit_advice">Чтобы продолжить, увеличьте лимит хранилища или удалите загруженные модели или старые резервные копии.</string>
+    <string name="gateway_settings_storage_disk_advice">Чтобы продолжить, освободите около %1$s на диске gateway. Увеличение лимита хранилища не поможет.</string>
+    <string name="gateway_settings_storage_numbered_disk_advice">Чтобы продолжить, освободите около %1$s на диске %2$s gateway. Увеличение лимита хранилища не поможет.</string>
+    <string name="gateway_settings_storage_resumes_itself">Синхронизация и другие задачи, занимающие место, приостановлены. Они возобновятся сами, когда проблема будет устранена.</string>
+    <string name="gateway_settings_numbered_disk">Диск %1$s gateway</string>
     <string name="gateway_settings_gateway_disk">Диск gateway</string>
     <string name="gateway_settings_measuring_storage">Измерение хранилища…</string>
     <string name="gateway_settings_measure_again">Измерить снова</string>
