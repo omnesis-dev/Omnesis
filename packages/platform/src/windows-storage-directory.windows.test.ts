@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -87,7 +87,7 @@ async function diskpartTimed(
   return { status, stdout, ms };
 }
 
-async function driveLifecycle(run: string): Promise<void> {
+async function driveLifecycle(run: string, variant: "A" | "B" | "C" = "A"): Promise<void> {
   const folder = mkdtempSync(join(tmpdir(), "storage-disk-")),
     disk = join(folder, "disk.vhdx"),
     mount = join(folder, "disk.txt");
@@ -121,28 +121,66 @@ async function driveLifecycle(run: string): Promise<void> {
     ).toThrow();
   } finally {
     const tBody = performance.now();
-    await diskpartTimed(`${run} remove letter`, mount, [
-      `select volume ${letter}`,
-      `remove letter=${letter} dismount`,
-    ]);
-    await diskpartTimed(`${run} detach`, mount, [
-      `select vdisk file="${disk}"`,
-      "detach vdisk noerr",
-    ]);
+    if (variant === "A") {
+      await diskpartTimed(`${run} remove letter`, mount, [
+        `select volume ${letter}`,
+        `remove letter=${letter} dismount`,
+      ]);
+      await diskpartTimed(`${run} detach`, mount, [
+        `select vdisk file="${disk}"`,
+        "detach vdisk noerr",
+      ]);
+    } else if (variant === "B") {
+      await diskpartTimed(`${run} detach only`, mount, [
+        `select vdisk file="${disk}"`,
+        "detach vdisk",
+      ]);
+    } else {
+      const started = performance.now();
+      const ps = spawnSync(
+        windowsPowerShellExecutable(),
+        [
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `Dismount-DiskImage -ImagePath '${disk}' | Out-Null; 'ok'`,
+        ],
+        { encoding: "utf8", windowsHide: true, timeout: 60_000 },
+      );
+      console.error(
+        `[vhd-timing] ${run} Dismount-DiskImage: ${Math.round(performance.now() - started)}ms status=${ps.status} ${ps.stdout.trim()} ${ps.stderr.trim().slice(0, 300)}`,
+      );
+    }
     const tDetach = performance.now();
     let attempts = 0;
+    const errors = new Map<string, number>();
     const freed = await vi
       .waitFor(
         () => {
           attempts++;
-          rmSync(folder, { recursive: true });
+          try {
+            rmSync(disk);
+          } catch (error) {
+            const key = `vhdx ${(error as NodeJS.ErrnoException).code}`;
+            errors.set(key, (errors.get(key) ?? 0) + 1);
+            throw error;
+          }
         },
-        { timeout: 60_000, interval: 250 },
+        { timeout: 120_000, interval: 250 },
       )
       .then(
         () => true,
         () => false,
       );
+    try {
+      rmSync(folder, { recursive: true });
+    } catch (error) {
+      errors.set(`folder ${(error as NodeJS.ErrnoException).code}`, 1);
+    }
+    console.error(
+      `[vhd-timing] ${run} variant ${variant} errors: ${[...errors].map(([k, v]) => `${k}x${v}`).join(", ")}`,
+    );
     const tEnd = performance.now();
     console.error(
       `[vhd-timing] ${run} summary: setup=${Math.round(tSetup - t0)} body=${Math.round(tBody - tSetup)} ` +
@@ -197,11 +235,16 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     expect(await descriptor(directory)).toBe(before);
     expect(readdirSync(directory)).toEqual([]);
   });
-  it("accepts the top folder of a drive that every account may modify, and no folder below it", async () => {
-    await driveLifecycle("test");
-  });
-  it("MEASUREMENT ONLY: repeats the virtual disk lifecycle", { timeout: 900_000 }, async () => {
-    for (let round = 1; round <= 6; round++) await driveLifecycle(`round ${round}`);
+  it(
+    "accepts the top folder of a drive that every account may modify, and no folder below it",
+    { timeout: 300_000 },
+    async () => {
+      await driveLifecycle("test B", "B");
+    },
+  );
+  it("MEASUREMENT ONLY: repeats the virtual disk lifecycle", { timeout: 1_500_000 }, async () => {
+    for (const variant of ["A", "B", "C", "A", "B", "C"] as const)
+      await driveLifecycle(`round ${variant}`, variant);
   });
   it("never creates a missing suffix through an intermediate junction", () => {
     const external = join(root, "external"),
