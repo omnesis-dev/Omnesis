@@ -62,6 +62,7 @@ final class DesktopGalleryMergesTests: XCTestCase {
             try await page.press(titled: "Include M. R.")
             try await page.press("merge-candidate-merge-k1")
             try await page.shows("Merged 2 people.")
+            try await page.shows("0 to review")
         }
         try await review("dismissed") { page in
             try await page.press(titled: "Not the Same")
