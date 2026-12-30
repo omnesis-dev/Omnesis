@@ -182,6 +182,16 @@ describe("the journey stage", () => {
     await rm(folder, { recursive: true, force: true });
   });
 
+  /** Move the page while the runner reads the events that preceded its click. */
+  function beforePress(move: () => void): void {
+    const events = automation.events.bind(automation);
+    vi.spyOn(automation, "events").mockImplementationOnce(async (after) => {
+      const before = await events(after);
+      move();
+      return before;
+    });
+  }
+
   it("points at a control inside a window that starts below the system's bar", async () => {
     const save = application.add("save", 0);
     await stage.click("save");
@@ -291,6 +301,36 @@ describe("the journey stage", () => {
     const far = application.add("far", 0, { visible: false, bounds: undefined });
     await stage.click("far");
     expect(application.events.at(-1)?.node).toBe(far.id);
+  });
+
+  it("does not click the next row when scrolling continues before the press", async () => {
+    const row = application.add("far", 0, { visible: false, bounds: undefined });
+    const next = application.add("next", 540);
+    beforePress(() => {
+      next.bounds!.y = row.bounds!.y;
+      row.bounds!.y -= row.bounds!.height;
+    });
+    await stage.click("far");
+    expect(application.events).toEqual([{ node: row.id, name: "activate", value: undefined }]);
+  });
+
+  it("follows a menu entry that moves over its neighbour while the button is covered", async () => {
+    const menu = application.add("menu", 100, {
+      visible: false,
+      parts: ["first", "second"].map((id, index) => ({
+        id,
+        bounds: { x: 100, y: 100 + index * 20, width: 200, height: 20 },
+        enabled: true,
+        selected: false,
+      })),
+    });
+    beforePress(() => {
+      menu.parts.reverse().forEach((part, index) => {
+        part.bounds.y = 100 + index * 20;
+      });
+    });
+    await stage.click("menu", { part: "first" });
+    expect(application.events).toEqual([{ node: menu.id, name: "activate", value: "first" }]);
   });
 
   it("moves a control clear of the end of the window", async () => {
