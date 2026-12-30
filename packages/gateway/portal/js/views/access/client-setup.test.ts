@@ -15,6 +15,7 @@ import {
 import {
   agentSetups as untypedAgentSetups,
   harnessAddresses as untypedHarnessAddresses,
+  homeTrustStep,
   isPrivateAddress as untypedIsPrivateAddress,
   usesNonStandardPort as untypedUsesNonStandardPort,
   // @ts-expect-error — the portal is plain JS, no .d.ts ships alongside.
@@ -455,4 +456,20 @@ describe("connection app logos", () => {
       expect(agentIconForApp(name)).toBeNull();
     },
   );
+});
+
+describe("the trust step on another computer at home", () => {
+  test("names the file by what it is, and says when it is an authority", () => {
+    expect(homeTrustStep("NODE_EXTRA_CA_CERTS", { kind: "mkcert" })).toMatchObject({
+      value: 'export NODE_EXTRA_CA_CERTS="$HOME/omnesis-gateway-ca.pem"',
+      file: "~/omnesis-gateway-ca.pem",
+      download: "omnesis-gateway-ca.pem",
+      authority: true,
+    });
+    for (const certificate of [{ kind: "self-signed" }, null]) {
+      const step = homeTrustStep("SSL_CERT_FILE", certificate);
+      expect(step).toMatchObject({ variable: "SSL_CERT_FILE", file: "~/omnesis-gateway.pem" });
+      expect(step).not.toHaveProperty("authority");
+    }
+  });
 });

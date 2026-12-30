@@ -192,6 +192,7 @@ export function judgePairingAddress(
         };
       }
       return usable("anywhere");
+    /* v8 ignore next 2 -- @preserve unreachable: classifyPairingHost returns only the classes above */
     default:
       return assertNever(hostClass);
   }
@@ -223,6 +224,7 @@ function summaryFor(
       return `Works at home and away, as long as Tailscale is connected on ${device}.`;
     case "anywhere":
       return `Works wherever ${device} can reach ${host}.`;
+    /* v8 ignore next 2 -- @preserve unreachable: judgePairingAddress passes only the reaches above */
     default:
       return assertNever(reach);
   }

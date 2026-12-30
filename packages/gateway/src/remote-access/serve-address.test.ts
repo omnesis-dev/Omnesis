@@ -80,4 +80,9 @@ describe("ServeAddress", () => {
     status.mockRejectedValueOnce(new Error("tailscale failed"));
     expect(await address.current()).toBe(URL_);
   });
+
+  test("a lookup that fails without an Error is a failure like any other", async () => {
+    status.mockRejectedValueOnce("tailscale vanished");
+    expect(await address.current()).toBeNull();
+  });
 });
