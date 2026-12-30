@@ -131,6 +131,7 @@ final class DesktopGalleryModelsTests: XCTestCase {
         let missing = Models.models(speech(["available": false, "issue": "tools-missing"]))
         try await work("transcriber", "built-in-setup", missing) { page, _ in
             try await page.shows("xcode-select --install")
+            try await page.shows("Copy Command")
         }
         let old = speech(["available": false, "issue": "macos-too-old"]).merging([
             "assignments": ["transcriber": ["kind": "local", "available": false, "nativeRuntime": "apple-speech"] as Models.Json],

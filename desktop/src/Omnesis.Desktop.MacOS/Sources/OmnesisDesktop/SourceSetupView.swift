@@ -259,7 +259,7 @@ struct SourceSetupView: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(flow.selectedAccounts.isEmpty)
             if flow.canAuthenticateAnotherAccount {
-                Button("Use Another Account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(.link)
+                Button("Use Another Account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(DesktopButtonStyle())
             }
         }
     }
@@ -434,7 +434,7 @@ struct SourceSignInStep: View {
             legacy
         }
         if flow.error == nil {
-            Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(.link)
+            Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("source-cancel-sign-in")
         }
     }
@@ -480,7 +480,7 @@ struct SourceSignInStep: View {
             }
         }
         if helps {
-            Button("It did not come back?") { showingWays.toggle() }.buttonStyle(.link)
+            Button("It did not come back?") { showingWays.toggle() }.buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("source-auth-paste-instead")
         }
         if listed {
@@ -526,7 +526,7 @@ struct SourceSignInStep: View {
     }
 
     private func reopen(_ url: URL) -> some View {
-        Button("Open the Sign-In Page Again") { open(url) }.buttonStyle(.link)
+        Button("Open the Sign-In Page Again") { open(url) }.buttonStyle(DesktopButtonStyle())
             .accessibilityIdentifier("source-auth-reopen")
     }
 

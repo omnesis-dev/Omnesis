@@ -320,6 +320,23 @@ struct DesktopInlineFailure: View {
     }
 }
 
+/// A command to run elsewhere exactly as it is, with a button that copies it.
+struct DesktopCommandCard: View {
+    let command: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: DesktopDesignTokens.Space.regular) {
+            Text(verbatim: command).font(.system(size: 17, design: .monospaced)).textSelection(.enabled)
+                .accessibilityIdentifier(identifier)
+            Spacer()
+            DesktopCopyButton(title: "Copy Command", value: command)
+        }
+        .padding(DesktopDesignTokens.Space.regular)
+        .omnesisCard()
+    }
+}
+
 /// Copies `value` to the clipboard and shows a check for a moment.
 struct DesktopCopyButton: View {
     let title: String

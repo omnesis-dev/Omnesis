@@ -505,7 +505,7 @@ struct DesktopLibraryMoveGuide: View {
             DesktopSection(title: "On the new Mac") {
                 DesktopRowGroup {
                     step(
-                        title: "Set up an empty library on This Mac",
+                        title: "Set up an empty library on the new Mac",
                         detail: "In Settings → Backups, choose Restore from a backup. Unlock the backup and check the preview. Restoring replaces the destination library.",
                         symbol: "arrow.uturn.backward.circle"
                     )

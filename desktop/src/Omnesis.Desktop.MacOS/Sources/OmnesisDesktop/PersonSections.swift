@@ -48,11 +48,9 @@ struct DesktopPersonMergedFromList: View {
         DesktopSection(title: merged.count == 1 ? "1 person merged into this profile" : "\(count) people merged into this profile") {
             Text("Their aliases, documents and interactions are included here.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            VStack(spacing: 6) {
-                ForEach(merged) { entry in
-                    DesktopMergedProfileRow(entry: entry, sources: Self.sources(entry, catalog: store.sourceArtwork.catalog)) {
-                        open(entry.id, entry.canonicalName)
-                    }
+            DesktopRowList(items: merged) { entry in
+                DesktopMergedProfileRow(entry: entry, sources: Self.sources(entry, catalog: store.sourceArtwork.catalog)) {
+                    open(entry.id, entry.canonicalName)
                 }
             }
         }
@@ -89,9 +87,8 @@ private struct DesktopMergedProfileRow: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hovered ? DesktopTheme.accent : DesktopTheme.border))
+            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+            .background(hovered ? DesktopTheme.hover : Color.clear, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

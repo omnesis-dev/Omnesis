@@ -1120,6 +1120,8 @@ final class DesktopStore {
             ((command == "restoreImport" && envelope.error?.code == "RESTORE_SELECTION_REFUSED") ||
                 (command == "restorePreview" &&
                     ["RESTORE_PREVIEW_REFUSED", "RESTORE_BACKUP_DAMAGED"].contains(envelope.error?.code)))
+        // The reset says beside its button that it could not be prepared.
+        let unpreparedReset = delivered && command == "removePreview"
         let scheduled = command == "updateCheck" && envelope.id == scheduledCheck?.id ? scheduledCheck : nil
         if let scheduled {
             scheduledCheck = nil
@@ -1137,7 +1139,7 @@ final class DesktopStore {
             (stoppedSetup || cancelled && command == "connect")
         let automaticCancellation = installingAutomatically && command == "updateApply" &&
             envelope.error?.code == "CANCELLED" && updatePlatformFailure == nil
-        if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, scheduled == nil {
+        if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, !unpreparedReset, scheduled == nil {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
             if command == "updateStatus" {

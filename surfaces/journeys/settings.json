@@ -57,6 +57,7 @@
         "macos": [
           "DesktopCore/StoragePresentation.swift",
           "OmnesisDesktop/StorageView.swift",
+          "OmnesisDesktop/DesktopStorageUsage.swift",
           "OmnesisDesktop/DesktopRetentionPreview.swift"
         ],
         "linux-windows": ["screens/settings/storage*.ts"]

@@ -45,16 +45,25 @@ struct DesktopUpdateProgressRow: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        HStack(spacing: DesktopDesignTokens.Space.medium) {
-            DesktopActivityIndicator().controlSize(.small)
-            Text(store.updateProgress?.description ?? "Working…")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        if let download = store.updateProgress?.download {
+            DesktopDownloadCard(title: "Downloading the new version", bytes: download.bytes, total: download.total) { cancel }
                 .accessibilityIdentifier("update-progress")
-            Spacer()
-            if store.updateProgress.map({ [.download, .verify, .prepare].contains($0.stage) }) ?? true {
-                Button("Cancel") { store.command("cancel") }
-                    .accessibilityIdentifier("update-cancel")
+        } else {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopActivityIndicator().controlSize(.small)
+                Text(store.updateProgress?.description ?? "Working…")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("update-progress")
+                Spacer()
+                cancel
             }
+        }
+    }
+
+    @ViewBuilder private var cancel: some View {
+        if store.updateProgress.map({ [.download, .verify, .prepare].contains($0.stage) }) ?? true {
+            Button("Cancel") { store.command("cancel") }
+                .accessibilityIdentifier("update-cancel")
         }
     }
 }

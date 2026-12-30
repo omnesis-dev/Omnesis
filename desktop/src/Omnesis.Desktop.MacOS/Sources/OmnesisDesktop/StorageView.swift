@@ -87,6 +87,7 @@ struct DesktopStorageView: View {
                 }
                 .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
             }
+            if let usage = snapshot?.usage { DesktopStorageUsage(usage: usage, name: store.sourceDistinctName) }
             sourceRetention
             cleanupSection
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }

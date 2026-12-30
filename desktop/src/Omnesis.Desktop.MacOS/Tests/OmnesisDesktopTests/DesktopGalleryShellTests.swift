@@ -126,6 +126,24 @@ final class DesktopGalleryShellTests: XCTestCase {
         }
     }
 
+    func testAnAnswerThatGoesOnAfterItsConversationIsLeft() async throws {
+        typealias Ask = DesktopGalleryAskAnswers
+        try await photograph("conversation-answering", [
+            Self.list: Self.conversations(Self.recent),
+            Ask.open: Ask.conversation(
+                "conversation-0", "Garden plans", messages: [Ask.question("What should I plant in March?")], busy: true,
+                events: [Ask.event("message.start")]
+            ),
+            "GET /agent/sessions/conversation-0/controls": .json(#"{"busy":true,"queuedMessages":[]}"#),
+        ]) { page, _ in
+            try await page.open(conversation: "conversation-0")
+            try await page.shows("What should I plant in March?")
+            DesktopActionRouter.shared.enqueue(question: nil)
+            try await page.hides("What should I plant in March?")
+            try await page.shows("Answering")
+        }
+    }
+
     func testAConversationThatWasNotPinned() async throws {
         try await photograph("conversation-not-pinned", [
             Self.list: Self.conversations(Self.recent), "PATCH /agent/conversations/conversation-1": .status(500),

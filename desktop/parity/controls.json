@@ -95,6 +95,10 @@
   },
   "macosOnly": [
     {
+      "reason": "A failed read of the copies on this Mac asks the owner to try again; the shared page reads the list again by itself and says only that it isn't available.",
+      "controls": ["recovery-copies-retry"]
+    },
+    {
       "reason": "Why an answer failed, what to do about it and the technical text are three lines the Mac driver reads one by one; the shared pages show them as one failed turn.",
       "controls": ["chat-failure-message", "chat-failure-details"]
     },

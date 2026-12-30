@@ -195,7 +195,24 @@ final class DesktopGalleryBackupsTests: XCTestCase {
         }
         try await copies("-unavailable", ["recoveryCopies": .fails("The copies on this Mac could not be read. Try again.")]) { page, _ in
             try await page.shows(id: "recovery-copy-error")
+            try await page.shows(id: "recovery-copies-retry")
         }
+    }
+
+    func testReadingTheCopiesAgain() async {
+        var answer: String?
+        let flow = DesktopRecoveryCopiesFlow { _, _ in
+            guard let answer else { throw URLError(.cannotOpenFile) }
+            return try JSONDecoder().decode(BridgeValue.self, from: Data(answer.utf8))
+        }
+        await flow.refresh()
+        XCTAssertFalse(flow.catalogCurrent)
+        XCTAssertNotNil(flow.error)
+        answer = Self.copies()
+        await flow.refresh()
+        XCTAssertTrue(flow.catalogCurrent)
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.catalog)
     }
 
     func testRemovingARecoveryCopy() async throws {

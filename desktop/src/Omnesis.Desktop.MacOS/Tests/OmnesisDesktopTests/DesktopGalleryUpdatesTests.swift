@@ -89,7 +89,9 @@ final class DesktopGalleryUpdatesTests: XCTestCase {
             try await page.press("update-primary")
             try await page.waits(for: "the update to start") { try service.received("updateApply") }
             try service.asks(#"{"id":"p1","kind":"desktopUpdateProgress","stage":"download","bytes":5000000,"totalBytes":20000000}"#)
-            try await page.shows("Downloaded 5 MB of 20 MB")
+            try await page.shows("Downloading the new version")
+            try await page.shows("5 MB of 20 MB")
+            XCTAssertTrue(try page.enabled("update-cancel"))
         }
     }
 

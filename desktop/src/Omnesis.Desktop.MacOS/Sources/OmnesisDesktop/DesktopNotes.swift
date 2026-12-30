@@ -597,7 +597,7 @@ private struct DesktopNoteText: View {
             }
         if whole > folded + 1 {
             Button(open ? "Show Less" : "Show More") { open.toggle() }
-                .buttonStyle(.link).font(DesktopDesignTokens.Typography.secondary)
+                .buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("notes-note-" + id)
         }
     }

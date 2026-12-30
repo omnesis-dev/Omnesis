@@ -605,7 +605,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let missing = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: "tools-missing"))
         try await render(missing, store: store(), name: "ai-capability-native-setup") { view in
             XCTAssertTrue(try self.text("Apple Speech can’t run yet", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-native-command-apple-speech", in: view))
             XCTAssertTrue(try self.text("xcode-select --install", in: view))
+            XCTAssertTrue(try self.text("Copy Command", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
         }
     }

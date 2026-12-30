@@ -14893,6 +14893,11 @@
       "reason": "Words of a button or a page title of the desktop interface, not a person."
     },
     {
+      "value": "Copy Command",
+      "paths": ["packages/desktop-ui/src/screens/settings/ai.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
       "value": "Copy Code",
       "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
