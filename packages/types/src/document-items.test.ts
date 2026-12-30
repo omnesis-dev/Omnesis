@@ -18,6 +18,7 @@ import {
   splitTextAtBoundaries,
   type DocumentItem,
   type ItemizedBlock,
+  type ItemWriter,
 } from "./document-items.js";
 
 const BODY = "**08:16** Maya: On my way\n**08:17** Jamie: See you there";
@@ -776,16 +777,11 @@ function messageBlock(id: string, heading: string, words: string, marker = ""): 
 /** What a block renders on its own. */
 function renderingOf(block: ItemizedBlock): string {
   let out = "";
-  const writer = {
-    append(text: string) {
-      out += text;
-      return writer;
-    },
-    text(text: string) {
-      out += text;
-      return writer;
-    },
+  const add = (text: string): ItemWriter => {
+    out += text;
+    return writer;
   };
+  const writer: ItemWriter = { append: add, text: add, transcript: add };
   block.write(writer);
   return out;
 }
