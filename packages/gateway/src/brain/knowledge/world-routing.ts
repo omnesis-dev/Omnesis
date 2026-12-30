@@ -261,6 +261,8 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       // Give its structural matches first refusal inside the bounded scan.
       const start = matches.length;
       let echo = false;
+      let replyEcho = false;
+      const replyChanges: RankedMatch[] = [];
       const replyCodes = new Set<string>();
       for (const c of claims.all(id, JSON.stringify([...(linked.get(id)?.keys() ?? [])]))) {
         const direct = !!linked.get(id)?.has(c.id);
@@ -345,7 +347,12 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
           );
           witnesses.set(reference, evidence);
         }
-        if (!open && comparison === "same") echo = true;
+        if (!open && comparison === "same") {
+          echo = true;
+          // The direct link index samples only the first 24 claims. The
+          // matching value may occur later on the very same document.
+          if (reply || sources.some((s) => parents.has(s.target_id))) replyEcho = true;
+        }
         if (field && reply && !supplied.size) for (const code of identifiers) replyCodes.add(code);
         if (!open && !changed && !field) continue;
         // A field comparison alone cannot disambiguate a reused reference.
@@ -373,11 +380,19 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
                   : "subject_update",
           },
         };
+        if (reply && field) replyChanges.push(candidate);
         matches.push(candidate);
       }
       // A repeated fee is not news for the unrelated open questions on
       // its page. Nor can a bare reply choose between two named records.
-      if (!changed && (echo || replyCodes.size > 1)) matches.length = start;
+      if (!changed && (echo || replyCodes.size > 1)) {
+        matches.length = start;
+        // A direct reply can correct one price to the amount independently
+        // quoted for another item. Only keep the unambiguous target. A repeat
+        // of a field on the original itself still cancels the whole match.
+        if (echo && !replyEcho && replyCodes.size <= 1 && replyChanges.length === 1)
+          matches.push(replyChanges[0]!);
+      }
     }
     matches.sort(byRelevance);
     // Preserve the original breadth cap, then admit a few other affected

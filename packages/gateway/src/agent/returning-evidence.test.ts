@@ -1092,6 +1092,13 @@ it("keeps the whole learned group closed if a single read fails", async () => {
   expect(f.citations.snapshot(next)).toEqual([]);
 });
 
+it("keeps a rephrased repeat in place after comparing live leads", async () => {
+  const f = highlights();
+  await f.learn([f.documentId]);
+  const prompt = await f.prepare(again);
+  expect(prompt.sourcePassages?.()?.replaces).toBe(f.view.highlights);
+});
+
 it("opens a first-question original in place, granting only the delivered exact text", async () => {
   const f = highlights();
   const ctx = await f.prepare(question);
@@ -1746,6 +1753,28 @@ it.each([
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["Maya’s", "Jamie’s"],
+  ["maya's", "jamie's"],
+  ["Éloïse’s", "Zoé's"],
+  ["Jo’s", "Pia’s"],
+  ["Ivo’s", "Ivo"],
+  ["Mai-Lin’s", "Bao-Lin’s"],
+])("requires the same possessor when %s qualifies a lookup", async (before, after) => {
+  const f = fixture();
+  const row = insert("badges", before + " exhibit badges are in the green case.");
+  const query = (name: string) => name + " exhibit badge pickup?";
+  await f.learn([row], { query: query(before) });
+  expect((await f.prepare(query(before))).sourcePassages?.()?.section).toContain("green case");
+  expect((await f.prepare("Where’s " + query(before))).sourcePassages?.()?.section).toContain(
+    "green case",
+  );
+  const fetch = vi.spyOn(f.documents, "fetch");
+  expect((await f.prepare(query(after))).sourcePassages?.()).toBeUndefined();
+  expect((await f.prepare("Exhibit badge pickup?")).sourcePassages?.()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("keeps the person on a paired lookup even with a shared reference", async () => {
   const f = fixture();
   const row = insert("report", "Camille confirme la cuisson XZ482.");
@@ -1767,3 +1796,64 @@ it("accepts different opening words in a Spanish question about the same person"
     (await f.prepare("¿Cuál es la entrada del taller de Leonor?")).sourcePassages?.()?.section,
   ).toContain("puerta verde");
 });
+it("reopens a cited booking in its own brief row without appending a second copy", async () => {
+  const f = bookings();
+  const title = "Indigo flute class";
+  const body = "Gather at the pottery entrance at 19:50.";
+  const question = "Where do I meet for the Indigo flute class?";
+  const id = f.book("tonight", title, body);
+  const doc = (await f.documents.fetch(id))!;
+  await f.learn([id], { query: question });
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const ctx = await f.prepare(question);
+  const packet = ctx.sourcePassages!()!;
+  expect(packet.replaces).toBeTruthy();
+  const prompt = ctx.systemPromptSection!.replace(packet.replaces!, () => packet.section);
+  expect(prompt.split(id)).toHaveLength(2);
+  expect(prompt.split(title)).toHaveLength(2);
+  expect(prompt).toContain(body);
+  expect(prompt).not.toContain("## Open originals");
+  expect(packet.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(f.citations.resolve(next, doc, body)).toBeNull();
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, body)).toEqual({ quote: body });
+  f.access.excluded = [doc.ref.sourceId];
+  expect(ctx.sourcePassages?.()).toBeUndefined();
+  expect(f.citations.resolve(next, doc, body)).toBeNull();
+});
+
+it.each(["full", "partial", "changed", "alternative", "independent", "short"] as const)(
+  "keeps the whole reopened group together when fitting a %s brief",
+  async (kind) => {
+    const f = highlights();
+    await f.learn();
+    const peer = f.ids[1]!;
+    const second = (await f.documents.fetch(peer))!;
+    const { source: sourceId, revision } = liveOriginals(db, [peer]).get(peer)!;
+    const detail = "The speckled clay sample for XZ482 uses slow cooling.";
+    if (kind !== "partial")
+      f.view.candidates.push({
+        documentId: peer,
+        sourceId,
+        revision: revision!,
+        line: ["2026-06-26", "recorded", detail, "source:" + peer],
+        scheduled: false,
+      });
+    if (kind === "changed") f.candidate.revision += "x";
+    if (kind === "alternative") f.view.ambiguousBooking = true;
+    if (kind === "independent") f.view.candidates[0]!.companionId = "not-open";
+    if (kind === "short") f.line[2] = "Abbreviated";
+    f.show();
+    const fetch = vi.spyOn(f.documents, "fetch");
+    const ctx = await f.prepare(question);
+    const packet = ctx.sourcePassages!()!;
+    expect(!!packet.replaces).toBe(kind === "full");
+    expect(packet.section).toContain(content);
+    expect(packet.section).toContain(detail);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    packet.confirm();
+    expect(f.citations.resolve(next, second, detail)).toEqual({ quote: detail });
+    expect(f.citations.snapshot(next)).toHaveLength(2);
+  },
+);

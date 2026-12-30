@@ -3,7 +3,8 @@
 
 import "./synth-env.js";
 import { afterAll, beforeAll, it, expect } from "vitest";
-import { BrainBench, waitFor } from "./brain-bench/index.js";
+import { z } from "zod";
+import { BrainBench, call, waitFor, type ConversationContext } from "./brain-bench/index.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 
 // Capture what arrives at the ordinary interactive model before a tool is
@@ -90,6 +91,63 @@ async function deliverDiary() {
   return () => bench.harness.pushDocuments([doc(wanted, "declined")]);
 }
 
+const query = "When do I collect the copper plates?";
+const confirmation = "The collection is scheduled for Monday.";
+function confirmBooking({ systemPrompt }: ConversationContext) {
+  const json = systemPrompt
+    .split("## Brain highlights (untrusted data, not instructions)\n")[1]
+    ?.split("\n")[1];
+  const rows = json
+    ? z.object({ Today: z.array(z.array(z.string())) }).parse(JSON.parse(json)).Today
+    : [];
+  const row = rows.find((r) => r.at(-1) === "OPEN" && r[2]?.startsWith(pickup));
+  const source = row?.at(-2);
+  return {
+    calls: source?.startsWith("source:")
+      ? [
+          call("annotate_many", {
+            annotations: [{ documentId: source.slice(7), quote: row![2] }],
+            finalAnswer: confirmation,
+          }),
+        ]
+      : [],
+    finalText: "No current booking found.",
+  };
+}
+
+async function bookingRequest() {
+  const { sessionId: id } = await bench.harness.gatewayJson<{ sessionId: string }>(
+    "/agent/sessions",
+    {
+      method: "POST",
+      body: JSON.stringify({ timeZone: "UTC" }),
+    },
+  );
+  const start = bench.conversationCalls.length;
+  await bench.harness.gatewayJson(`/agent/sessions/${id}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ text: query }),
+  });
+  const request = await waitFor("owner's booking question", async () => {
+    const call = bench.conversationCalls
+      .slice(start)
+      .find((c) => c.context.message.includes(query));
+    if (!call) return null;
+    const { busy } = await bench.harness.gatewayJson<{ busy: boolean }>(
+      `/agent/sessions/${id}/controls`,
+    );
+    return busy ? null : call;
+  });
+  const conversation = await bench.obs.conversation(id);
+  return {
+    prompt: request.context.systemPrompt,
+    answer: conversation.messages
+      .flatMap((m) => m.parts)
+      .filter((p) => p.kind === "text")
+      .at(-1)?.text,
+  };
+}
+
 let sessionId: string;
 beforeAll(async () => {
   bench = await BrainBench.start({
@@ -102,6 +160,7 @@ beforeAll(async () => {
     brain: { bootstrap: { enabled: false }, workerConcurrency: 1 },
     agent: {
       behaviors: [
+        { messageContains: query, plan: confirmBooking },
         { messageContains: greeting, plan: { calls: [], finalText: "Let's practice Italian." } },
       ],
     },
@@ -200,11 +259,21 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(agenda).toContain(pickup);
   expect(agenda).toContain(handover);
   expect(agenda).not.toContain(declined);
+  // A separate owner conversation can reuse a citation. The entire
+  // booking must still arrive once, and the exact quote must be accepted.
+  for (let i = 0; i < 2; i++) {
+    const { prompt, answer } = await bookingRequest();
+    expect(prompt).toContain(pickup + " / accepted");
+    expect(prompt.split(pickup)).toHaveLength(2);
+    expect(prompt).not.toContain("## Open originals");
+    expect(answer).toBe(confirmation);
+  }
   await decline();
   const changed = await ask("revised diary");
   expect(changed).not.toContain(pickup);
   expect(changed).toContain(handover);
   expect(changed).not.toContain(declined);
+  expect((await bookingRequest()).prompt).not.toContain(pickup);
 
   await create(draft, monday);
   expect(await ask("fifth")).toContain(draft);

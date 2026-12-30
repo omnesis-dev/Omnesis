@@ -210,7 +210,20 @@ export class ReturningEvidence {
     // Shared words or a reference can survive a change of person.
     // Preserve capitalized names and abbreviations inside a sentence
     // in the qualifier hash, even when they also count as ranking terms.
-    const original = text.normalize("NFKC");
+    // A possessive may come first or be written in lower case. Retain its
+    // owner once, including short names. Mask the entire span so a name in
+    // mid-sentence cannot gain a second qualifier from its capitalization.
+    const original = text
+      .normalize("NFKC")
+      .replace(
+        /(?<![\p{L}\p{M}\p{N}])\p{L}[\p{L}\p{M}]*(?:['’‐‑-]\p{L}[\p{L}\p{M}]*)*['’][Ss](?![\p{L}\p{M}\p{N}])/gu,
+        (form: string) => {
+          const owner = form.slice(0, -2).toLowerCase().replaceAll("’", "'");
+          if (!/^(?:what|where|when|which|who|why|how|that|there|it|here)$/u.test(owner))
+            labels.push("owner:" + owner);
+          return "_";
+        },
+      );
     for (const token of original.matchAll(
       /(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}]+(?![\p{L}\p{M}\p{N}]|[-_/‐‑–]\p{N})/gu,
     )) {

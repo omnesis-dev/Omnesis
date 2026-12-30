@@ -568,6 +568,54 @@ it("uses the live reply graph for a terse response, but never to force a conflic
   expect(check("response")).toEqual([]);
 });
 
+it.each([
+  ["independent source", "sibling", 1, 0],
+  ["same source", "origin", 0, 0],
+  ["same source beyond the reply sample", "origin", 0, 26],
+] as const)("checks which source a repeated value echoes (%s)", (_, witness, count, additional) => {
+  const { store, check } = workshopGraph();
+  store.exec(
+    "UPDATE documents SET title='Workshop CAX376', content='Delivery €47.' WHERE id='sibling'",
+  );
+  store.exec("UPDATE documents SET content='Course fee €50.' WHERE id='origin'");
+  const refs = [...new Set(["origin", witness])];
+  saveKnowledgeNode(
+    store,
+    {
+      id: "fees",
+      kind: "wiki",
+      title: "Workshop CAX376",
+      expectedRevision: 0,
+      inputVersions: Object.fromEntries(
+        refs.map((id) => ["source:" + id, readKnowledgeSourceRevision(store, id)!]),
+      ),
+      markdown: [
+        '<claim id="fee" refs="source:origin">CAX376 course fee €50.</claim>',
+        ...Array.from(
+          { length: additional },
+          (_, i) =>
+            `<claim id="detail-${i}" refs="source:origin">CAX376 lesson material ${i}.</claim>`,
+        ),
+        '<claim id="delivery" refs="source:' + witness + '">CAX376 delivery €47.</claim>',
+        '<claim id="ask" refs="source:origin">CAX376 materials pending.</claim>',
+      ].join("\n"),
+    },
+    1,
+  );
+  publishKnowledgeCues(store, prepareKnowledgeCues(store));
+  const update = store.prepare("UPDATE documents SET title=?,content=? WHERE id='response'");
+  update.run("Re: Workshop CAX376", "€47 instead.");
+  const target = { nodeId: "fees", claimId: "fee", reason: "linked_evidence" };
+  expect(check("response")).toMatchObject(count ? [target] : []);
+  update.run("Re: Workshop CAX376", "€50.00");
+  expect(check("response")).toEqual([]);
+  update.run("Re: Workshop CAX379", "€47 instead.");
+  expect(check("response")).toEqual([]);
+  store.exec("DELETE FROM document_links WHERE source_doc_id = 'response'");
+  update.run("Re: Workshop CAX376", "€47 instead.");
+  expect(check("response")).toEqual([]);
+});
+
 it("does not spend on a shared subject and a single common status word", () => {
   seed("open", "Cobalt glasshouse", "");
   index();

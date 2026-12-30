@@ -797,7 +797,11 @@ identities give no tie-break. The match remains advisory and the router
 does not save another copy of the contact information. For a direct reply
 or an exact reference, the router also compares short, explicit replacement
 values such as a weekday, time or price in the same currency. It performs no
-time-zone, currency or unit conversion.
+time-zone, currency or unit conversion. A reply can change a value to one
+already quoted by an independent record. If it changes just one field on
+the addressed original, that field can still receive a review. An echo
+of another field on the same original or an ambiguous bare ticket does
+not select a correction by itself.
 
 Up to four owners per source can become durable discovery targets. Each
 can bring up to four claims at its strongest match level into one review.
@@ -1563,8 +1567,10 @@ about Friday cannot reuse a Monday lookup. The shortcut and highlights use
 the same list of supported weekday languages and relative days. Switching from
 Italian _oggi_ to _domani_ drops the old route, even when both appointments
 have the same title. Capitalized words inside a sentence, such as names
-and abbreviations, must also match. This conservative check can miss
-lowercase names and scripts without case. It can also decline a paraphrase.
+and abbreviations, must also match. An explicit possessive such as _Maya’s_
+is a qualifier even at the beginning of a sentence or in lower case. Other
+lowercase names, sentence-initial names and scripts without case can still
+be missed. The check can also decline a paraphrase.
 Long questions and ambiguous matches use ordinary retrieval. If another
 conversation supplies a competing answer before delivery, the gateway checks
 the choice again. Each group of one to three records also needs stable links.
@@ -1575,6 +1581,10 @@ Even an unrelated new document can suppress the shortcut. A changed record
 elsewhere may correct an old one whose own text is unchanged. The complete
 JSON group must fit 1,500 UTF-16 units. Material requiring separate speaker
 attribution is skipped. The host omits the whole group on an uncertain read.
+When all these originals also match eligible highlights at the same revisions,
+the host can mark the complete bodies in place. If even one will not fit,
+the independently rechecked group keeps its separate section. Neither path
+can deliver a partial group.
 
 The HTTP chat, Responses and Anthropic transports can include these bodies
 with the current prompt. They have to confirm delivery before a body earns

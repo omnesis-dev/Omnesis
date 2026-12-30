@@ -40,7 +40,7 @@ function fillRow(
   highlights: string,
   candidate: HighlightCandidate,
   { title, content }: Passage,
-  { timing, earlier }: HighlightContext,
+  { timing, earlier }: Pick<HighlightContext, "timing" | "earlier">,
 ) {
   const { line, documentId, scheduled } = candidate;
   if (
@@ -75,6 +75,32 @@ function fillRow(
 }
 
 type Opened = { row: OriginalRead; result: DocumentPortResult; passage: Passage };
+
+// A repeated lookup is already authorized independently. Use the shorter
+// presentation only when every original fits the same displayed brief.
+// Preserve optional context and never split a previously cited group.
+function placeGroup(reads: Opened[], view: HighlightContext) {
+  if (view.ambiguousBooking || !view.highlights.startsWith(BRIEF_HEADER)) return;
+  let text = opened + view.highlights.slice(BRIEF_HEADER.length);
+  for (const { row, passage } of reads) {
+    const match = view.candidates.find(
+      (c) =>
+        c.documentId === row.documentId &&
+        c.sourceId === row.sourceId &&
+        c.revision === row.revision,
+    );
+    if (
+      !match ||
+      match.alternativeId ||
+      (match.companionId && !reads.some((x) => x.row.documentId === match.companionId))
+    )
+      return;
+    const added = fillRow(text, match, passage, {});
+    if (!added) return;
+    text = added;
+  }
+  return { section: text, replaces: view.highlights };
+}
 
 async function readOriginal(
   documents: DocumentPort,
@@ -192,7 +218,7 @@ export async function openOriginals(
   return {
     valid,
     canContinue: () => !signal.aborted && current(selected, "inherited"),
-    packet() {
+    packet(displayed?: HighlightContext) {
       if (!valid()) return;
       const commits: Array<() => void> = [];
       const ctx = {
@@ -221,9 +247,9 @@ export async function openOriginals(
           return;
       }
       if (commits.length !== reads.length) return;
+      const compact = !view && displayed && placeGroup(reads, displayed);
       return {
-        section,
-        ...(view ? { replaces: view.highlights } : {}),
+        ...(compact || (view ? { section, replaces: view.highlights } : { section })),
         confirm: () => {
           if (valid()) for (const commit of commits) commit();
         },

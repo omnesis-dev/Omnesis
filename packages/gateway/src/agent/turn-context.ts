@@ -360,7 +360,7 @@ export function prepareTurnContext(
                 {
                   query,
                   tasks,
-                  ...(brain && turn && returning?.excerpts ? { proposeExcerpts: true } : {}),
+                  ...(brain && turn && returning ? { proposeExcerpts: true } : {}),
                   now: (clock ?? Date.now)(),
                   timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
                   rootMaxChars,
@@ -450,7 +450,14 @@ export function prepareTurnContext(
       };
       return {
         sourcePassages: originals
-          ? () => (current() && enabled("brain") ? originals.packet() : undefined)
+          ? () => {
+              if (!current() || !enabled("brain")) return;
+              return originals.packet(
+                overview?.excerpts && overview.read((clock ?? Date.now)())
+                  ? overview.excerpts
+                  : undefined,
+              );
+            }
           : undefined,
         refresh:
           overview || facts || modelNote

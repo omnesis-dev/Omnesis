@@ -578,7 +578,7 @@ index 28410192c..76d5916f5 100644
 @@ -304,12 +312,54 @@ export class ReturningEvidence {
      const anchors = new Set<string>();
      const cited = new Map<string, OriginalRead>();
-     let invalid = false;
+     let invalid = single;
 +    const trace = new RecallTrace(key, this.ingestClock);
      const ownerQuestion = key(JSON.stringify([callerId, text]));
 +    const competing = () => this.routes.filter((r) => r.questionFingerprint === ownerQuestion);
