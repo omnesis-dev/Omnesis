@@ -53,17 +53,17 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
 
     func testTheStepsShowEverythingToCopy() async throws {
         try await photograph("steps-claude-code") { page, _ in
-            try await openSteps(.claudeCode, on: page)
+            try await self.openSteps(.claudeCode, on: page)
             try await page.shows("omnesis_mcp_url=\(Access.address)/mcp")
             try await page.shows(id: "assistant-comparison-code")
         }
         try await photograph("steps-chatgpt") { page, _ in
-            try await openSteps(.chatgpt, on: page)
+            try await self.openSteps(.chatgpt, on: page)
             try await page.shows(Access.address + "/mcp")
             try await page.shows(id: "copy-mcp-address")
         }
         try await photograph("steps-claude") { page, _ in
-            try await openSteps(.claude, on: page)
+            try await self.openSteps(.claude, on: page)
             try await page.shows(Access.address + "/mcp")
             try await page.shows("open Customize, then Connectors")
         }
@@ -72,7 +72,7 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
     func testTheStepsOfAnAgentWithAPlugin() async throws {
         for kind in [DesktopAssistantKind.openclaw, .hermes] {
             try await photograph("steps-" + kind.rawValue, Access.pairing()) { page, _ in
-                try await openSteps(kind, on: page)
+                try await self.openSteps(kind, on: page)
                 try await page.shows("omnesis connect \(kind.rawValue) --gateway-url \(Access.address) --code 0417-9253")
                 try await page.shows("Keep this page open")
             }
@@ -83,11 +83,11 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
 
     func testAnAddressThatIsNotThere() async throws {
         try await photograph("address-missing", ["GET /admin/cloud-relay": Access.notConnected]) { page, _ in
-            try await openSteps(.claude, on: page)
+            try await self.openSteps(.claude, on: page)
             try await page.shows("Try again")
         }
         try await photograph("address-unreachable", ["GET /admin/cloud-relay": Access.unreachable]) { page, _ in
-            try await openSteps(.claude, on: page)
+            try await self.openSteps(.claude, on: page)
             try await page.shows("The secure address isn’t responding")
         }
     }
@@ -96,7 +96,7 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
         try await photograph(
             "code-unknown", ["POST /admin/access/authorizations/lookup": .status(404, #"{"error":"not_found"}"#)]
         ) { page, _ in
-            try await openSteps(.claudeCode, on: page)
+            try await self.openSteps(.claudeCode, on: page)
             try await page.type("KQ7M-0O1I", into: "assistant-comparison-code")
             try await page.press("assistant-find-request")
             try await page.shows("No connection request matches this code")
