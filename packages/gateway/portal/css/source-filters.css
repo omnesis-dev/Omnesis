@@ -587,7 +587,20 @@ p > .source-filter-spinner,
   padding-block: 4px;
   overflow-wrap: anywhere;
 }
-.source-filter-unchecked-records li span {
+.source-filter-unchecked-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+/* A long subject stops at two lines; its full text is on the link's title. */
+.source-filter-unchecked-item > a {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+}
+.source-filter-unchecked-records li > span {
   display: block;
   color: var(--text-secondary);
 }
