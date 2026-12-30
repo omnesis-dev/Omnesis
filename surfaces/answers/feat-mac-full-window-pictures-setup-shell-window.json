@@ -1,7 +1,0 @@
-{
-  "journeys": ["setup", "shell/window"],
-  "notNeeded": {
-    "linux-windows": "The preparing step there already says how much of search is downloaded, and its waits already align with the page; the rest only lets tests bring the Mac window to a state.",
-    "phones": "A phone joins a library and never prepares one, so it has no download of search to show."
-  }
-}

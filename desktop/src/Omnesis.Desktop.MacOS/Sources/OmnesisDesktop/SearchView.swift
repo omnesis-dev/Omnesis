@@ -266,7 +266,7 @@ struct DesktopSearchView: View {
         DesktopEmptyState(
             symbol: "text.magnifyingglass",
             title: "No results for “\(query)”",
-            message: Self.nothingAdvice(query, noticed: !notices.isEmpty, filtered: !selectedTypes.isEmpty)
+            message: Self.nothingAdvice(notices, filtered: !selectedTypes.isEmpty)
         ) {
             if !selectedTypes.isEmpty {
                 Button("Search every source") {
@@ -276,8 +276,8 @@ struct DesktopSearchView: View {
         }
     }
 
-    static func nothingAdvice(_ query: String, noticed: Bool, filtered: Bool) -> String {
-        if noticed, query.range(of: #"(?:^|\s)(?:from|to|with|by):me\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+    static func nothingAdvice(_ notices: [DesktopSearchAnswer.Notice], filtered: Bool) -> String {
+        if notices.contains(where: \.ownerUnknown) {
             return "Omnesis doesn’t know which person is you yet. Tell it in People."
         }
         return filtered ? "Try fewer words, or search every source." : "Try fewer or different words, or a person’s name."
@@ -363,9 +363,20 @@ struct DesktopSearchView: View {
         _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, context: DesktopAPIContext
     ) async throws
         -> DesktopSearchAnswer {
+        let body = Self.requestBody(text, limit: limit, imagesOnly: imagesOnly, detailed: detailed)
+        return try await context.request("POST", "search", body: body)
+    }
+
+    /// The Mac's time zone goes along, so "last week" means the days its owner
+    /// sees even when the library is on another computer.
+    static func requestBody(
+        _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, timeZone: TimeZone = .current
+    )
+        -> [String: Any] {
         var body: [String: Any] = ["text": text, "limit": limit, "verbose": detailed]
         if imagesOnly { body["imagesOnly"] = true }
-        return try await context.request("POST", "search", body: body)
+        if let zone = SearchClient.searchTimeZone(timeZone) { body["timeZone"] = zone }
+        return body
     }
 
     private func loadMore() async {
@@ -391,9 +402,16 @@ struct DesktopSearchAnswer: Decodable {
     struct Notice: Decodable, Equatable {
         let level: String?
         let message: String?
+        var filter: String?
+        var token: String?
 
         var isError: Bool {
             level == "error"
+        }
+
+        /// `from:me` and its kin found nobody, because the library does not know who its owner is.
+        var ownerUnknown: Bool {
+            isError && filter == "person" && token?.lowercased().hasSuffix(":me") == true
         }
     }
 
