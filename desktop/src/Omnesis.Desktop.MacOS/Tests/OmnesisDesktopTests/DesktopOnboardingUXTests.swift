@@ -286,7 +286,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("for news on when they’ll reopen.", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("If you already have an account, you can still connect this Mac to it.", in: view))
             let connect = try DesktopAccessibilityDriver.element("connect-account", in: view)
-            XCTAssertTrue((connect.accessibilityLabel() ?? "").contains("Connect my account"))
+            XCTAssertTrue((connect.accessibilityLabel() ?? "").contains("Connect My Account"))
             let ids = try DesktopAccessibilityDriver.elements(in: view).compactMap { $0.accessibilityIdentifier() }
             XCTAssertFalse(ids.contains("invitation-code"))
             XCTAssertFalse(ids.contains("account-intent-switch"), "Nothing offers to create an account while accounts are closed")

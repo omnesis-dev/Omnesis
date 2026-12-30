@@ -291,7 +291,7 @@ struct SourceSetupView: View {
                 if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
                 Spacer()
                 if flow.auth != nil, !flow.wasCancelled {
-                    Button("Cancel Sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
+                    Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("source-cancel-sign-in")
                 }
             }
@@ -434,7 +434,7 @@ struct SourceSignInStep: View {
             legacy
         }
         if flow.error == nil {
-            Button("Cancel Sign-in") { Task { await flow.cancel() } }.buttonStyle(.link)
+            Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(.link)
                 .accessibilityIdentifier("source-cancel-sign-in")
         }
     }
@@ -518,7 +518,7 @@ struct SourceSignInStep: View {
         )
         if !options.isEmpty {
             SourceReturnList(options: options, pasting: $pasting, startOver: { ways in Task { await flow.signIn(without: ways) } }) {
-                Button { open(url) } label: { Label("Open the Sign-in Page", systemImage: "arrow.up.forward.app") }
+                Button { open(url) } label: { Label("Open the Sign-In Page", systemImage: "arrow.up.forward.app") }
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-auth-open")
                 addressField
             }.disabled(flow.busy)
@@ -526,7 +526,7 @@ struct SourceSignInStep: View {
     }
 
     private func reopen(_ url: URL) -> some View {
-        Button("Open the Sign-in Page Again") { open(url) }.buttonStyle(.link)
+        Button("Open the Sign-In Page Again") { open(url) }.buttonStyle(.link)
             .accessibilityIdentifier("source-auth-reopen")
     }
 

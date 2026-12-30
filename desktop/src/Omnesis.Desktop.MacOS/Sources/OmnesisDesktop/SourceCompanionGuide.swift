@@ -135,7 +135,7 @@ struct SourceCompanionGuideView: View {
                     ForEach(Array(guide.links.enumerated()), id: \.offset) { index, link in
                         Button {
                             if let url = SourceCompanionGuide.safeURL(link.url) { openLink(url) }
-                        } label: { Text(verbatim: link.label) }
+                        } label: { Text(verbatim: link.label.asButtonTitle) }
                             .buttonStyle(DesktopButtonStyle(primary: index == 0))
                             .accessibilityIdentifier("source-guide-link-\(index)")
                     }

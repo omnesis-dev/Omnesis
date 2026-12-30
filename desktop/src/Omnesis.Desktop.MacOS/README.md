@@ -418,7 +418,7 @@ both or neither, and whether it shows the answer or a link to Omnesis. A held
 answer lists the sources that would be shared with it. When Watches are
 available, granting access to them still requires unrestricted answer sources.
 A filtered account shows how many records are shared and how many are hidden.
-Use **Who can read this?** in the document inspector to check answers and
+Use **Who Can Read This?** in the document inspector to check answers and
 direct access separately.
 
 Sources shows collection progress by device. In a conversation, follow a reply

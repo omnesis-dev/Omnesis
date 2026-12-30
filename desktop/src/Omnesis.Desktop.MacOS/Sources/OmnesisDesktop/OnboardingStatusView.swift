@@ -163,7 +163,7 @@ struct DesktopWaitingStep: View {
                     : "Sign in to finish connecting this Mac to your library.")
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    Button("Continue Sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                    Button("Continue Sign-In") { store.command("connect", params: ["intent": .string("existing")]) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .accessibilityIdentifier("resume-library-sign-in")
                     if role == "collector" {

@@ -273,7 +273,7 @@ struct DesktopCodePairingView: View {
             if kind == .cli {
                 Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopButtonLink()
             } else if kind == .browser, let install = extensionInstall {
-                Button(install.label) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
+                Button(install.label.asButtonTitle) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("pairing-install-extension")
             }
             if offersMacSignIn {

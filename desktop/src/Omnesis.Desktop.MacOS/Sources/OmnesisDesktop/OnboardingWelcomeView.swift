@@ -133,7 +133,7 @@ struct DesktopHomeChoiceStep: View {
                     .accessibilityIdentifier("onboarding-back")
                 Spacer()
                 if choice == .elsewhere {
-                    Button("I’ve set it up. Sign in", action: signIn)
+                    Button("I’ve Set It Up. Sign In", action: signIn)
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("home-elsewhere-sign-in")

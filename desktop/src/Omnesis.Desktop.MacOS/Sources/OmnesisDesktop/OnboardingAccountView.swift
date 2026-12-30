@@ -51,7 +51,7 @@ struct DesktopSignInStep: View {
     }
 
     private var primaryTitle: String {
-        if closed { return "Connect my account" }
+        if closed { return "Connect My Account" }
         return intent == .create ? "Create Account" : "Sign In"
     }
 
@@ -180,7 +180,7 @@ struct DesktopAccountProgressView: View {
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
                         Text("Waiting for you in the sign-in window…").foregroundStyle(DesktopTheme.secondary)
                         Spacer()
-                        Button("Show the Sign-in Window") { store.showAccountPage(progress) }
+                        Button("Show the Sign-In Window") { store.showAccountPage(progress) }
                             .buttonStyle(DesktopButtonStyle())
                             .accessibilityIdentifier("account-step-reopen")
                     }
