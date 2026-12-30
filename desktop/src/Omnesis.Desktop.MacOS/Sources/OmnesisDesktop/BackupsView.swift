@@ -119,7 +119,8 @@ struct DesktopBackupsView: View {
             if let savedURL {
                 HStack {
                     DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }
+                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                 }
             }
         }
@@ -264,7 +265,8 @@ struct DesktopBackupsView: View {
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopActivityIndicator().controlSize(.small)
-            Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
+            Text(downloadedBytes > 0
+                ? "Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))" : "Saving a copy…")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             Spacer()
             Button("Cancel") { download?.cancel() }

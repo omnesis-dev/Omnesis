@@ -83,19 +83,15 @@ struct DesktopRootView: View {
         @Bindable var store = store
         Group {
             if store.awaitingUpdateRelaunch {
-                VStack {
-                    Text("Restart Omnesis to finish the update").font(.title2)
+                DesktopUpdateStanding(title: "Restart Omnesis to finish the update") {
                     Button("Restart Omnesis") { store.reopenAsNewVersion() }
-                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .disabled(store.reopeningUpdate)
                         .accessibilityIdentifier("update-relaunch")
                     if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
-                }.padding().navigationTitle("Omnesis")
+                }
             } else if store.installingAutomatically {
-                VStack {
-                    Text("Updating Omnesis").font(.title2)
-                    DesktopUpdateProgressRow()
-                }.frame(maxWidth: DesktopDesignTokens.Layout.readingWidth).padding().navigationTitle("Omnesis")
+                DesktopUpdateStanding(title: "Updating Omnesis") { DesktopUpdateProgressRow() }
             } else if let restore = store.activeRestore {
                 NavigationStack {
                     DesktopRestoreBackupView(flow: restore, atRoot: true)

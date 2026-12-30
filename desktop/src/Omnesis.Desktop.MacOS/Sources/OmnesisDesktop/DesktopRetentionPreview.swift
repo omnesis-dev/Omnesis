@@ -43,10 +43,18 @@ struct DesktopRetentionPreview: View {
         .accessibilityIdentifier("storage-retention-preview")
     }
 
+    /// Nothing to remove is an amount like the others: "0 KB", not the "Zero KB" of a sentence.
+    private static let sizes: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter
+    }()
+
     private func metric(_ title: String, _ bytes: Int64, _ outcome: Point.Outcome) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            Text(Self.sizes.string(fromByteCount: bytes))
                 .font(DesktopDesignTokens.Typography.body.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(color(outcome))
         }

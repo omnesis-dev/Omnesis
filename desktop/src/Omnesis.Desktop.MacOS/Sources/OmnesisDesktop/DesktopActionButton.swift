@@ -106,7 +106,9 @@ struct DesktopActionButton: View {
                 DesktopActivityIndicator().controlSize(.small)
                 Text(workingTitle ?? title)
             case .done:
-                Image(systemName: "checkmark").foregroundStyle(primary ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(DesktopTheme.success))
+                // On a filled button the tick takes the colour of its words.
+                if primary { Image(systemName: "checkmark") }
+                else { Image(systemName: "checkmark").foregroundStyle(DesktopTheme.success) }
                 Text(doneTitle ?? title)
             case .idle, .failed:
                 if let systemImage { Image(systemName: systemImage) }

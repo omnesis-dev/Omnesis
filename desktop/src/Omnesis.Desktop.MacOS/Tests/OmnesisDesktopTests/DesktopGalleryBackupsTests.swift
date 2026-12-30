@@ -128,6 +128,8 @@ final class DesktopGalleryBackupsTests: XCTestCase {
             try await page.press(titled: "Export your information")
             try await page.press("export-create")
             try await page.shows("Your export is ready")
+            // The button says for a moment that the export started, which here is also when it is done.
+            try await page.hides("Started")
         }
     }
 

@@ -134,6 +134,8 @@ private struct DesktopThemeModifier: ViewModifier {
                 .font(DesktopDesignTokens.Typography.body)
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
+                // A button that names no style looks like the app's others, on every page and sheet.
+                .buttonStyle(DesktopButtonStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
                 // A scene refresh can clear NSWindow.appearance independently of the
                 // toolbar preference. Keep content and the owning window in sync.

@@ -42,6 +42,8 @@ enum DesktopGallery {
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        let scrollers = OverlayScrollers()
+        defer { scrollers.end() }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let scene = try await open()
             let suite = "dev.omnesis.gallery." + UUID().uuidString
@@ -64,6 +66,25 @@ enum DesktopGallery {
         _ name: String, says text: String, helpDelay: Duration = .seconds(30), store: @MainActor () throws -> DesktopStore
     ) async throws {
         try await photograph(name, helpDelay: helpDelay) { try Scene(store: store()) } prepare: { try await $0.shows(text) }
+    }
+}
+
+/// Scroll bars over the page, shown only while scrolling, as on a Mac with a trackpad. A Mac without one, such as a
+/// build machine, keeps them beside the page, which moves the page's right edge.
+@MainActor
+private struct OverlayScrollers {
+    private let method = class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle))
+    private let original: IMP?
+
+    init() {
+        let overlay: @convention(block) (AnyObject) -> Int = { _ in NSScroller.Style.overlay.rawValue }
+        original = method.map { method_setImplementation($0, imp_implementationWithBlock(overlay)) }
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    func end() {
+        if let method, let original { method_setImplementation(method, original) }
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
 }
 

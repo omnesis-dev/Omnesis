@@ -59,6 +59,25 @@ struct DesktopUpdateProgressRow: View {
     }
 }
 
+/// The whole window while an update leaves nothing else to do: the mark, a title, and what is next.
+struct DesktopUpdateStanding<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: DesktopDesignTokens.Space.large) {
+            DesktopBrandMark(size: 64)
+            Text(title).font(DesktopDesignTokens.Typography.pageTitle).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            content().frame(maxWidth: 360)
+        }
+        .padding(DesktopDesignTokens.Layout.wideMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DesktopTheme.canvas)
+        .navigationTitle("Omnesis")
+    }
+}
+
 /// The step on the screens that find the library held by an update: finish it here when the app can,
 /// otherwise review it in Settings.
 struct DesktopUpdateRecoveryStep: View {
