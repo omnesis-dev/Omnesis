@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, resolveSubprocessEntry, setLogFile } from "@omnesis/core";
 import {
   desktopBackgroundLog,
+  desktopKeeperCancelsStart,
   desktopKeeperRecall,
   startDesktopKeeper,
 } from "./background-service.js";
@@ -77,7 +78,7 @@ export async function keepDesktopDaemon(
     activation = undefined;
     if (code === 0 || stop.aborted) return;
     if (code === DESKTOP_CODE_CHANGED_EXIT) {
-      await deps.relaunch(profile);
+      if ((await deps.recall(profile)) === recall) await deps.relaunch(profile);
       return;
     }
     if (deps.now() - started >= STABLE_MS) attempt = 0;
@@ -99,7 +100,8 @@ async function watchRecall(
   for (let waited = 0; waited < STABLE_MS; waited += deps.recallCheckMs) {
     await delay(deps.recallCheckMs, undefined, { signal: ended }).catch(() => undefined);
     if (ended.aborted) return;
-    if ((await deps.recall(profile)) !== known) return onRecall();
+    const current = await deps.recall(profile);
+    if (current !== known && desktopKeeperCancelsStart(current)) return onRecall();
   }
 }
 
