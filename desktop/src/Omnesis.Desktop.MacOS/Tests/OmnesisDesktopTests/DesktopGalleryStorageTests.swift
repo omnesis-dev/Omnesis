@@ -12,7 +12,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
     private static let source = "mail:maya"
 
     /// A month, as the library names it, so many months ago.
-    private static func month(_ ago: Int) -> String {
+    private nonisolated static func month(_ ago: Int) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let now = Date()
@@ -28,7 +28,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
       "policy":{"maxDiskUsedPercent":95,"minFreeBytes":500000000}}
     """#
 
-    static func measured(
+    nonisolated static func measured(
         pressure: String = roomy, limit: Int64? = nil, months keeps: Int? = nil, jobs: String = ""
     )
         -> PortalFixture.Reply {

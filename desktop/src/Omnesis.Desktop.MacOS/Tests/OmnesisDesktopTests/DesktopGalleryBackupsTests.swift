@@ -12,7 +12,7 @@ final class DesktopGalleryBackupsTests: XCTestCase {
     private static let id = String(repeating: "a", count: 64)
     private static let idle = #"{"running":false}"#
 
-    private static func file(
+    private nonisolated static func file(
         kind: String = "backup", hoursAgo: Double = 3, protection: String = "encrypted-payloads", id: String = id
     )
         -> String {
@@ -23,7 +23,7 @@ final class DesktopGalleryBackupsTests: XCTestCase {
         """#
     }
 
-    private static func answers(
+    private nonisolated static func answers(
         _ files: String = file(), backup: String = idle, export: String = idle
     )
         -> DesktopGalleryLibrary.Answers {
@@ -105,6 +105,7 @@ final class DesktopGalleryBackupsTests: XCTestCase {
             try await page.shows("Parts of this file aren’t encrypted")
         }
         let export = Self.answers(Self.file(kind: "export"))
+        try await photograph("export-file", export) { try await $0.shows(id: "backup-actions-" + Self.id) }
         try await photograph("export-readable-question", export) { page in
             try await page.choose("Save a readable copy…", from: "backup-actions-" + Self.id)
             try await page.shows("Anyone with the saved file can read your information")
