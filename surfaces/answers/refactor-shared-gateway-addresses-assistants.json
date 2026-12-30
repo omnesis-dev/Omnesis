@@ -1,9 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "ios": "The portal builds the trust step for another computer at home in a function of its own, so each certificate kind can be tested; what the page shows is unchanged, so there is nothing to match.",
-    "android": "The portal builds the trust step for another computer at home in a function of its own, so each certificate kind can be tested; what the page shows is unchanged, so there is nothing to match.",
-    "macos": "The portal builds the trust step for another computer at home in a function of its own, so each certificate kind can be tested; what the page shows is unchanged, so there is nothing to match.",
-    "linux-windows": "The portal builds the trust step for another computer at home in a function of its own, so each certificate kind can be tested; what the page shows is unchanged, so there is nothing to match."
-  }
-}

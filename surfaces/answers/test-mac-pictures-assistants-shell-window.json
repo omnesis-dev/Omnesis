@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "Approvals waiting and its count fit on one line of the sidebar on both."
-  }
-}

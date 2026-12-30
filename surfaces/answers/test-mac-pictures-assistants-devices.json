@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "portal": "The command and the address to copy are shown whole: they wrap, or scroll in the portal.",
-    "phones": "The command and the address to copy are shown whole: they wrap, or scroll in the portal.",
-    "linux-windows": "The command and the address to copy are shown whole: they wrap, or scroll in the portal."
-  }
-}

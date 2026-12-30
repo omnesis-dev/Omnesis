@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  carryConversationDraft,
   clearConversationDraft,
   migrateClarificationDraft,
   migrateLandingDraft,
@@ -183,5 +184,31 @@ describe("first-message draft ownership", () => {
     clearConversationDraft("first", sent.text, sent.command);
     clearConversationDraft("new", sent.text, sent.command);
     expect(readConversationDraft("new").text).toBe("Another question");
+  });
+
+  it("moves everything unsent after the words waiting in the other conversation", () => {
+    storage();
+    writeConversationDraft("new", "Waiting words");
+    writeConversationDraft("gone", "Typed words", "deep-research");
+    writeConversationDraft("gone:edit", "Edited words");
+    const pending = submissionForRetry("gone", "Unconfirmed words", { mode: "queue" });
+    carryConversationDraft("gone", "new");
+    expect(readConversationDraft("new")).toEqual({
+      text: "Waiting words\n\nUnconfirmed words\n\nTyped words\n\nEdited words",
+      command: "deep-research",
+    });
+    expect(readConversationDraft("gone").text).toBe("");
+    expect(readConversationDraft("gone:edit").text).toBe("");
+    expect(readPendingSubmission("gone")).toBeNull();
+    clearPendingSubmission("gone", pending.clientMessageId);
+  });
+
+  it("moves a message that is both typed and unconfirmed once, and nothing when all was sent", () => {
+    storage();
+    writeConversationDraft("gone-again", "Choose a topic");
+    submissionForRetry("gone-again", "Choose a topic", { mode: "queue" });
+    carryConversationDraft("gone-again", "new");
+    carryConversationDraft("gone-again", "new");
+    expect(readConversationDraft("new").text).toBe("Choose a topic");
   });
 });

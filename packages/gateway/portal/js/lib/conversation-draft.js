@@ -54,6 +54,21 @@ export function migrateLandingDraft(sessionId) {
   return draft;
 }
 
+/** Move the words of a conversation that never reached the gateway after those waiting in another. */
+export function carryConversationDraft(fromKey, toKey) {
+  const pending = readPendingSubmission(fromKey);
+  const drafts = [fromKey, `${fromKey}:edit`].map(readConversationDraft);
+  const unsent = drafts.map((draft) => draft.text.trim());
+  if (pending && !unsent.includes(pending.text)) unsent.unshift(pending.text);
+  const waiting = readConversationDraft(toKey);
+  const command = [waiting, ...drafts].find((draft) => draft.command)?.command ?? null;
+  const words = [waiting.text, ...unsent].filter((text) => text.trim());
+  if (!unsent.some(Boolean) || !writeConversationDraft(toKey, words.join("\n\n"), command)) return;
+  writeConversationDraft(fromKey, "");
+  writeConversationDraft(`${fromKey}:edit`, "");
+  if (pending) clearPendingSubmission(fromKey, pending.clientMessageId);
+}
+
 export function readPendingSubmission(sessionId) {
   if (pendingSubmissions.has(sessionId)) return pendingSubmissions.get(sessionId);
   try {
