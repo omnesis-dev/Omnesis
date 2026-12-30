@@ -94,21 +94,21 @@ final class DesktopGalleryRestoreTests: XCTestCase {
     }
 
     private func choose(_ open: Open) async throws {
-        try await open.page.press(titled: "Choose backup archive…")
+        try await open.page.press("restore-choose")
     }
 
     /// Up to the question before the library is replaced.
     private func ask(_ open: Open) async throws {
         try await choose(open)
-        try await open.page.press(titled: "Replace this Mac’s library with this backup")
-        try await open.page.press(titled: "Apply backup…")
-        try await open.page.shows("Replace this Mac’s library?")
+        try await open.page.press("restore-replace")
+        try await open.page.press("restore-apply")
+        try await open.page.shows("Replace the library on this Mac?")
     }
 
     private func apply(_ open: Open, then status: Service.Answer) async throws {
         try await ask(open)
         open.service.answers["restoreStatus"] = status
-        try await open.page.press(titled: "Apply the reviewed backup")
+        try await open.page.press(titled: "Replace Library")
     }
 
     /// Starts the library that is in place now.
@@ -133,17 +133,17 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await DesktopGalleryBackground.scene(Service(Self.answers()), #"{"phase":"welcome"}"#)
         } prepare: { page in
             try await page.press("welcome-restore")
-            try await page.shows("Restore your saved library on this Mac")
+            try await page.shows("Your restored library will live on this Mac.")
         }
         try await DesktopGallery.photograph("gallery-lifecycle-restore-joined") {
             try await DesktopGalleryBackground.scene(
                 Service(Self.answers()), #"{"phase":"waiting","mode":"joined","homeName":"Studio"}"#, setUp: true
             ) { $0.presentRestore = true }
-        } prepare: { try await $0.shows("Your library is kept on Studio. Restore its backup there.") }
+        } prepare: { try await $0.shows("Your library is kept on Studio") }
     }
 
     func testChoosingABackup() async throws {
-        try await restore("choose") { try await $0.page.shows("Choose a saved Omnesis backup") }
+        try await restore("choose") { try await $0.page.shows("Choose a saved backup") }
         try await restore("reading") { open in
             open.service.answers["restoreImport"] = nil
             try await self.choose(open)
@@ -155,7 +155,7 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         }
         try await restore("holds") { open in
             try await self.choose(open)
-            try await open.page.shows("Review this backup")
+            try await open.page.shows("In this backup")
             try await open.page.shows("8,120")
         }
         try await restore("question") { try await self.ask($0) }
@@ -165,17 +165,17 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         try await restore("not-applied", ["restoreApply": .fails("The backup could not be put in place.")]) { open in
             try await self.apply(open, then: Self.status("idle"))
             try await open.page.shows("The backup could not be put in place.")
-            try await open.page.shows("Choose a saved Omnesis backup")
+            try await open.page.shows("Choose a saved backup")
         }
         try await restore("stopped-halfway", [
             "restoreApply": .state(Self.closed, result: "{}"),
         ]) { open in
             try await self.apply(open, then: Self.status("recovery-required", back: true))
-            try await open.page.shows("A previous restoration needs attention")
+            try await open.page.shows("An earlier restore isn’t finished")
         }
         try await restore("unknown", ["restoreApply": .state(Self.closed, result: "{}")]) { open in
             try await self.apply(open, then: .fails("The restore could not be checked."))
-            try await open.page.shows("Omnesis couldn’t verify the restore.")
+            try await open.page.shows("Omnesis doesn’t know yet whether the backup was applied")
         }
     }
 
@@ -184,8 +184,8 @@ final class DesktopGalleryRestoreTests: XCTestCase {
     func testABackupInPlace() async throws {
         try await restore("in-place") { open in
             try await self.apply(open, then: Self.status("pending", Self.choices))
-            try await open.page.shows("Backup applied")
-            try await open.page.shows("Choices saved before restoring")
+            try await open.page.shows("Your backup is in place")
+            try await open.page.shows("Your choices before the restore")
             XCTAssertEqual(open.library.store.restoredSourceName("mail:maya"), "Mail", "A closed library has not lost its sources")
         }
         try await restore("in-place-no-choices") { open in
@@ -195,17 +195,17 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         for asks in [false, true] {
             try await restore(asks ? "back-question" : "way-back") { open in
                 try await self.apply(open, then: Self.status("pending", back: true))
-                try await open.page.shows("Backup applied")
+                try await open.page.shows("Your backup is in place")
                 guard asks else { return }
-                try await open.page.press(titled: "Return to previous library…")
-                try await open.page.shows("Return to the previous library?")
+                try await open.page.press("restore-go-back")
+                try await open.page.shows("Go back to your previous library?")
             }
         }
     }
 
     func testARestoredLibraryThatNeedsAnAccount() async throws {
         for (name, policy, text) in [
-            ("account", "invite", "Connect your account before starting"), ("account-closed", "closed", "New accounts are closed for now."),
+            ("account", "invite", "Connect your account to finish the restore"), ("account-closed", "closed", "New accounts are closed for now."),
         ] {
             let needed = #"""
             {"phase":"accountRequired","mode":"home","encrypted":true,
@@ -244,13 +244,13 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         for runs in [false, true] {
             try await restore(runs ? "previous-running" : "previous", ["restoreRecover": back]) { open in
                 try await self.apply(open, then: Self.status("pending", back: true))
-                try await open.page.press(titled: "Return to previous library…")
+                try await open.page.press("restore-go-back")
                 open.service.answers["restoreStatus"] = Self.status("rolled-back")
-                try await open.page.press(titled: "Recover previous library")
-                try await open.page.shows("Previous library recovered")
+                try await open.page.press(titled: "Go Back")
+                try await open.page.shows("Your previous library is back in place")
                 guard runs else { return }
                 try await self.start(open, then: Self.status("rolled-back"))
-                try await open.page.shows("Previous library is running")
+                try await open.page.shows("Your previous library is running")
             }
         }
     }
@@ -260,11 +260,11 @@ final class DesktopGalleryRestoreTests: XCTestCase {
     func testAnEarlierRestore() async throws {
         for starts in [false, true] {
             try await restore(starts ? "not-checked" : "earlier", ["restoreStatus": Self.status("pending", back: true)]) { open in
-                try await open.page.shows("A previous restoration needs attention")
+                try await open.page.shows("An earlier restore isn’t finished")
                 guard starts else { return }
                 let refusal = Service.Answer.fails("The library connected, but restoration has not been verified. Try again.")
                 open.service.answers["connect"] = refusal
-                try await open.page.press(titled: "Start Omnesis to check the restoration")
+                try await open.page.press("restore-start")
                 try await open.page.shows("restoration has not been verified")
             }
         }

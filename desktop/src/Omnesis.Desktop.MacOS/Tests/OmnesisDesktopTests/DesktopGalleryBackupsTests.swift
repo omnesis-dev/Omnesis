@@ -202,7 +202,7 @@ final class DesktopGalleryBackupsTests: XCTestCase {
         for removes in [false, true] {
             try await copies(removes ? "-removed" : "-question", ["recoveryCopyPreview": .result(Self.preview)]) { page, service in
                 try await page.press("review-recovery-" + Self.first)
-                try await page.shows("Remove this automatic recovery copy?")
+                try await page.shows("Remove this recovery copy?")
                 try await page.press("confirm-recovery-copy-understood")
                 guard removes else { return }
                 service.answers["recoveryCopies"] = .result(Self.copies([Self.second]))
@@ -224,10 +224,10 @@ final class DesktopGalleryBackupsTests: XCTestCase {
             "recoveryCopyRetry": .fails("The copy is still in use."),
         ]) { page, service in
             try await page.press("retry-recovery-cleanup")
-            try await page.press(titled: "Finish removal")
+            try await page.press(titled: "Finish Removal")
             try await page.waits(for: "the removal to be tried again") { try service.received("recoveryCopyRetry") }
             try await page.shows(id: "recovery-copy-error")
-            try await page.shows("A recovery-copy removal needs to finish")
+            try await page.shows("A removal needs to finish")
         }
     }
 }

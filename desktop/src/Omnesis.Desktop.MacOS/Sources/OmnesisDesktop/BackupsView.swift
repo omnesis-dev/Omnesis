@@ -293,7 +293,9 @@ struct DesktopBackupsView: View {
         case .recoveryCopies:
             DesktopSettingsSubpage(
                 title: "Recovery copies",
-                subtitle: "This Mac keeps protected copies from earlier updates and from before restores. They are separate from your backups."
+                subtitle: store.state.mode == "joined"
+                    ? "These protect the setup of this Mac. Your library and its backups are on \(store.state.homeName ?? "your library computer")."
+                    : "Omnesis keeps these on this Mac before updates and restores. They are separate from your backups."
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }

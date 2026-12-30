@@ -19,8 +19,8 @@ struct DesktopRestoreReviewView: View {
     let review: DesktopRestoreReview
     var body: some View {
         DesktopSection(
-            title: "Choices saved before restoring",
-            footnote: "Restoring doesn’t turn these back on. Choose models and how long information is kept in Settings."
+            title: "Your choices before the restore",
+            footnote: "Restoring doesn’t turn these back on."
         ) {
             DesktopRowGroup {
                 let chosen = review.chosenModels
@@ -40,7 +40,7 @@ struct DesktopRestoreReviewView: View {
                     if index > 0 { DesktopRowSeparator() }
                     DesktopSettingsRow(
                         title: store.restoredSourceName(rule.sourceId),
-                        detail: "Removed history after \(rule.maxAgeDays.formatted()) days",
+                        detail: "Kept \(rule.maxAgeDays.formatted()) days",
                         symbol: "clock.arrow.circlepath"
                     )
                 }
@@ -56,7 +56,7 @@ struct DesktopRestoreReviewView: View {
                 DesktopRowSeparator()
                 DesktopSettingsRow(
                     title: "Activity history",
-                    detail: review.activityRetention.maxAge ?? "Kept without an age limit",
+                    detail: review.activityRetention.maxAge ?? "Kept without a limit",
                     symbol: "list.bullet"
                 )
             }
