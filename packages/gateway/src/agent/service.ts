@@ -72,7 +72,6 @@ import {
   buildEvidencePacket,
   type DeepResearchResult,
 } from "./deep-research.js";
-import type { RecallExperience } from "./recall-lesson.js";
 import type { RelatedOriginals } from "../brain/knowledge/related-originals.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
@@ -204,7 +203,6 @@ export const MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS = 200_000;
 const MAX_ACTIVE_TURN_REPLAY_EVENTS = 256;
 
 interface ActiveTurnReplay {
-  experience?: { messageId: string; recall: RecallExperience };
   generation: number;
   events: WsEvent[];
   acceptErrors: boolean;
@@ -1975,12 +1973,6 @@ export class AgentService {
               this.relatedOriginals,
               Date.now,
               this.citationReads,
-              (turn) => {
-                const active = this.activeTurnReplays.get(sessionId)?.experience;
-                return turn.sessionId === sessionId && active?.messageId === turn.messageId
-                  ? active.recall
-                  : undefined;
-              },
             ),
           ],
           this.labEnabled,
@@ -3724,9 +3716,6 @@ export class AgentService {
       unsubscribeSpend?.();
       throw err;
     }
-    const replay = this.activeTurnReplays.get(sessionId);
-    if (returning && replay?.generation === replayGeneration)
-      replay.experience = { messageId: started.messageId, recall: returning.recall };
     // Tool events follow the asynchronous context preparation. An older
     // turn may still be persisting when the next turn starts.
     const unsubscribeEvidence = returning

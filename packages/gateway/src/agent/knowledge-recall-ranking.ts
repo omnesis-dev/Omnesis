@@ -427,21 +427,3 @@ export function completeBridge(
   selected.splice(0, selected.length, ...keep, ...missing);
   return true;
 }
-
-/** Exchange at most one tail hit for a missing member of an earlier
- * citation pair. An ordinary fresh search has to find the other member.
- * Keep the two strongest picks even when only one subject was searched. */
-export function completeEarlierSearch(
-  selected: string[],
-  pair: string[],
-  groups: DocRef[][],
-  seen: Map<string, Candidate>,
-  protectedIds: ReadonlySet<string>,
-  joint: string[][],
-) {
-  const anchor = pair.find((id) => selected.includes(id));
-  const extra = pair.find((id) => !selected.includes(id));
-  if (!anchor || !extra) return false;
-  const held = new Set([...protectedIds, ...selected.slice(0, 2)]);
-  return completeBridge(selected, [anchor, extra], selected.length, groups, seen, held, joint);
-}

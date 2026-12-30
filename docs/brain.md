@@ -1560,30 +1560,6 @@ elsewhere may correct an old one whose own text is unchanged. The complete
 JSON group must fit 1,500 UTF-16 units. Material requiring separate speaker
 attribution is skipped. The host omits the whole group on an uncertain read.
 
-If a second search supplies a missing original, the gateway can also
-remember how it was found. The first search must have delivered a record
-matching the owner's question. The second must use a phrase present in
-both titles or verified quotes and absent from the question. Both complete
-reads must reach the provider, and the final answer must cite the two
-originals. The hint adds keyed digests of the question, the search and
-its ordered results, a link check and an ingestion time to the same group.
-
-A repeat of the exact question must still run a fresh search for this
-ranking adjustment. It must produce the same initial selection, including
-one of the pair. The gateway can then exchange at most one lower-ranked
-result for the missing original. It keeps the two strongest choices and
-the same read limit. If two different answers compete, neither gets
-this preference. Confirming the pair again never extends the original
-six-hour deadline.
-
-This adjustment can survive a small independent delivery of new documents
-even when automatic reopening cannot. It checks at most eight intervening
-records, with at most one insertion batch per other source. It declines
-the exchange on overlapping terms, signs of a correction, changed links,
-a change to either source, an excluded source setting or an inconclusive
-read. A correction in unfamiliar language can still escape those tests.
-The search must establish what is current. The hint alone cannot do that.
-
 The HTTP chat, Responses and Anthropic transports can include these bodies
 with the current prompt. They have to confirm delivery before a body earns
 a citation receipt. Even then only exact quotes from its body qualify.

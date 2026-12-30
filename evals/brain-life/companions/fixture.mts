@@ -107,7 +107,7 @@ export function fixture(episode: Episode, engine: Engine, others: Episode[]) {
     const [a, b] = episode.witnesses;
     const anchor = rows[a]!,
       peer = rows[b]!;
-    const cache = new ReturningEvidence(() => clock);
+    const cache = new ReturningEvidence();
     const documents = createGatewayDocumentPort(db);
     const raw = createGatewaySearchPort(pipeline, undefined, db);
     let searches = 0;
@@ -156,15 +156,7 @@ export function fixture(episode: Episode, engine: Engine, others: Episode[]) {
           },
         },
       });
-      const tool = recallTool(
-        port,
-        fetch,
-        () => true,
-        related,
-        ownerClock,
-        citations,
-        () => memory?.recall,
-      );
+      const tool = recallTool(port, fetch, () => true, related, ownerClock, citations);
       async function read(query: string, limit: number, alreadyRead?: string[], lost = false) {
         const pending = new PendingDocumentReads();
         const before = searches;

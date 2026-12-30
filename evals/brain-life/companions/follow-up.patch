@@ -1,0 +1,800 @@
+diff --git b/evals/brain-life/companions/fixture.mts a/evals/brain-life/companions/fixture.mts
+index 22d5019ab..2289796dc 100644
+--- b/evals/brain-life/companions/fixture.mts
++++ a/evals/brain-life/companions/fixture.mts
+@@ -107,7 +107,7 @@ export function fixture(episode: Episode, engine: Engine, others: Episode[]) {
+     const [a, b] = episode.witnesses;
+     const anchor = rows[a]!,
+       peer = rows[b]!;
+-    const cache = new ReturningEvidence();
++    const cache = new ReturningEvidence(() => clock);
+     const documents = createGatewayDocumentPort(db);
+     const raw = createGatewaySearchPort(pipeline, undefined, db);
+     let searches = 0;
+@@ -156,7 +156,15 @@ export function fixture(episode: Episode, engine: Engine, others: Episode[]) {
+           },
+         },
+       });
+-      const tool = recallTool(port, fetch, () => true, related, ownerClock, citations);
++      const tool = recallTool(
++        port,
++        fetch,
++        () => true,
++        related,
++        ownerClock,
++        citations,
++        () => memory?.recall,
++      );
+       async function read(query: string, limit: number, alreadyRead?: string[], lost = false) {
+         const pending = new PendingDocumentReads();
+         const before = searches;
+diff --git b/evals/brain-life/dialogue-run.mts a/evals/brain-life/dialogue-run.mts
+index 31e954b42..ffb08c0a0 100644
+--- b/evals/brain-life/dialogue-run.mts
++++ a/evals/brain-life/dialogue-run.mts
+@@ -193,6 +193,8 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string)
+     "packages/gateway/src/agent/open-originals.ts",
+     "packages/gateway/src/agent/returning-evidence.ts",
+     "packages/gateway/src/agent/returning-store.ts",
++    "packages/gateway/src/agent/recall-lesson.ts",
++    "packages/gateway/src/agent/recall-changes.ts",
+     "packages/gateway/src/brain/knowledge/owner-orientation.ts",
+     "packages/gateway/src/brain/knowledge/orientation-briefs.ts",
+     "packages/gateway/src/brain/knowledge/orientation-openings.ts",
+diff --git b/packages/gateway/src/agent/knowledge-recall-ranking.ts a/packages/gateway/src/agent/knowledge-recall-ranking.ts
+index afdc9054b..403567218 100644
+--- b/packages/gateway/src/agent/knowledge-recall-ranking.ts
++++ a/packages/gateway/src/agent/knowledge-recall-ranking.ts
+@@ -427,3 +427,21 @@ export function completeBridge(
+   selected.splice(0, selected.length, ...keep, ...missing);
+   return true;
+ }
++
++/** Exchange at most one tail hit for a missing member of an earlier
++ * citation pair. An ordinary fresh search has to find the other member.
++ * Keep the two strongest picks even when only one subject was searched. */
++export function completeEarlierSearch(
++  selected: string[],
++  pair: string[],
++  groups: DocRef[][],
++  seen: Map<string, Candidate>,
++  protectedIds: ReadonlySet<string>,
++  joint: string[][],
++) {
++  const anchor = pair.find((id) => selected.includes(id));
++  const extra = pair.find((id) => !selected.includes(id));
++  if (!anchor || !extra) return false;
++  const held = new Set([...protectedIds, ...selected.slice(0, 2)]);
++  return completeBridge(selected, [anchor, extra], selected.length, groups, seen, held, joint);
++}
+diff --git b/packages/gateway/src/agent/knowledge-recall.ts a/packages/gateway/src/agent/knowledge-recall.ts
+index fd45a37e8..05fa56633 100644
+--- b/packages/gateway/src/agent/knowledge-recall.ts
++++ a/packages/gateway/src/agent/knowledge-recall.ts
+@@ -32,10 +32,12 @@ import {
+   isRoutingReference,
+ } from "../brain/knowledge/cue-index.js";
+ import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
++import { recallDelivery, type RecallExperience } from "./recall-lesson.js";
+
+ import {
+   chooseOriginals,
+   completeBridge,
++  completeEarlierSearch,
+   words,
+   overlap,
+   type Candidate,
+@@ -368,7 +370,14 @@ export async function recallDocuments(
+     const text = seen.get(id)?.ref.snippet;
+     if (text) snippets.set(id, text.slice(0, 2048));
+   }
+-  return { ids: selected, coverage, snippets, previews, captured };
++  // Observe guided follow-ups, but only exchange a hit on the first search.
++  const exchange =
++    !showHits && !bridge && !leads.length && queries.length === 1
++      ? (pair: string[]) =>
++          !request.alreadyRead?.length &&
++          completeEarlierSearch(selected, pair, groups, seen, protectedIds, joint)
++      : undefined;
++  return { ids: selected, coverage, snippets, previews, captured, exchange };
+ }
+
+ // A missing or backlogged graph cannot hold up the original result.
+@@ -404,6 +413,7 @@ export function recallTool(
+   related?: RelatedOriginals,
+   clock: () => number = Date.now,
+   reads?: Pick<CitationReads, "deliveredSourceRevision" | "requireSurveyReads">,
++  experience?: (ctx: ToolContext) => RecallExperience | undefined,
+ ): ToolHandle {
+   return {
+     name: "knowledge_recall",
+@@ -428,7 +438,7 @@ export function recallTool(
+       if (ctx.caller?.kind !== "operator" || !enabled()) return disabled;
+       try {
+         const start = performance.now();
+-        const { ids, coverage, snippets, previews, captured } = await recallDocuments(
++        const { ids, coverage, snippets, previews, captured, exchange } = await recallDocuments(
+           port,
+           parsed.data,
+           ctx,
+@@ -482,10 +492,22 @@ export function recallTool(
+           };
+         }
+         if (!ids.length) return { kind: "document.batch", items: [], ...scan };
+-        // A child can finish while another is blocked on a read. Do not
+-        // publish its body or a receipt until the complete batch is allowed.
++        // Keep every child receipt pending until the complete batch is allowed.
+         const exposed = hitIds.length ? [...ids, ...hitIds] : ids;
+-        const snapshot = port.originalSnapshot?.(exposed);
++        let snapshot = port.originalSnapshot?.(exposed);
++        const trial =
++          exchange && snapshot
++            ? experience?.(ctx)?.(
++                parsed.data.question,
++                ids,
++                snapshot,
++                (id) => !!reads?.deliveredSourceRevision(ctx, id, "whole"),
++                parsed.data.alreadyRead,
++              )
++            : undefined;
++        const adjusted = trial?.pair && exchange?.(trial.pair.ids) ? trial.pair : undefined;
++        if (adjusted) snapshot = port.originalSnapshot?.(exposed);
++        const delivery = recallDelivery(ctx.deliverDocumentRead, ids, trial?.delivered);
+         if (snapshot === null || (hitIds.length && snapshot === undefined)) return disabled;
+         const commits: Array<() => void> = [];
+         const result = await fetchMany.invoke(
+@@ -493,6 +515,7 @@ export function recallTool(
+           {
+             ...ctx,
+             recallSnippets: snippets,
++            deliverDocumentRead: delivery.stage,
+             deliverRecallRead: (commit) => commits.push(commit),
+             onChildStart: undefined,
+             onChildResult: undefined,
+@@ -501,13 +524,11 @@ export function recallTool(
+         ctx.abortSignal?.throwIfAborted();
+         if (!enabled()) return disabled;
+         if (result.kind !== "document.batch") return result;
+-        if (!current()) return disabled;
+-        // One final synchronous snapshot covers both the opened documents
+-        // and all alternatives, even when the searches completed separately.
++        if (!current() || (adjusted && !adjusted.valid())) return disabled;
++        // Recheck the opened documents and alternatives together after the last await.
+         if (snapshot !== undefined && port.originalSnapshot?.(exposed) !== snapshot)
+           return disabled;
+-        // Keep a failed automatic lookup actionable without embedding
+-        // untracked document ids or exception detail in free-form text.
++        // Report a bounded retry target on an automatic lookup failure.
+         const items = result.items.map((item, i) => {
+           if (item.kind !== "error") return item;
+           const retry = ids[i];
+@@ -546,10 +567,17 @@ export function recallTool(
+         );
+         for (const hit of delivered.unopened ?? []) required.push(hit.documentId);
+         if ((reads || hitIds.length) && !reads?.requireSurveyReads(ctx, required)) return disabled;
++        if (
++          delivery.accepted &&
++          delivered.items.length === ids.length &&
++          delivered.items.every((v, i) => v.kind === "document" && v.ref.documentId === ids[i])
++        )
++          commits.push(delivery.accepted);
+         if (publication) {
+           publication.check = () =>
+             beforePublish(
+               () =>
++                (!adjusted || adjusted.valid()) &&
+                 (!hitIds.length || current()) &&
+                 (snapshot === undefined || port.originalSnapshot?.(exposed) === snapshot),
+               commits,
+diff --git b/packages/gateway/src/agent/recall-changes.ts a/packages/gateway/src/agent/recall-changes.ts
+new file mode 100644
+index 000000000..3754e2654
+--- /dev/null
++++ a/packages/gateway/src/agent/recall-changes.ts
+@@ -0,0 +1,138 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++// Copyright (c) 2026 Adrien Conrath
++
++import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
++import { liveOriginals } from "../brain/knowledge/related-originals.js";
++import { routingTerms } from "../brain/knowledge/routing-terms.js";
++import { routingTransition } from "../brain/knowledge/routing-values.js";
++import { sharedClue } from "./recall-lesson.js";
++import type { OriginalRead } from "./returning-store.js";
++import type Database from "better-sqlite3";
++
++export interface EarlierSearch {
++  since: number;
++  question: string;
++}
++
++// Generic reversals can omit the subject entirely. These protection
++// cues are deliberately one-sided. A match leaves the live ranking alone.
++const change =
++  /(?<!\p{L})(?:correction|replacement|instead|change[ds]?|retract(?:ion|ed)?|withdrawn|obsolete|invalid|no longer|superseded|annulation|modification|changement|remplacement|cambio|corrección|sustitución|rettifica|modifica|änderung|ersatz|korrektur|mudança|correção)(?!\p{L})|訂正|変更|中止|修正/iu;
++interface Source {
++  id: string;
++  version: number;
++  count: number;
++}
++
++/**
++ * Reconstruct the earlier source counters only for a small independent
++ * append. The caller compares the result to the previously saved digest.
++ * This is a veto on exchanging two search picks, never authorization to open
++ * or cite an original. A correction may mention only the other half of a
++ * pair, so an unchanged first ranking alone is insufficient.
++ */
++export function beforeIndependentAppend(
++  db: Database.Database,
++  reads: readonly OriginalRead[],
++  sources: readonly Source[],
++  { since, question }: EarlierSearch,
++) {
++  const changes = db
++    .prepare<[string], { id: string; updated: string }>(
++      `SELECT id,updated_at updated
++       FROM documents INDEXED BY idx_documents_updated_at_id
++       WHERE updated_at>=? ORDER BY updated_at DESC,id DESC LIMIT 9`,
++    )
++    .all(new Date(since).toISOString());
++  if (changes.length > 8 || reads.length !== 2) return;
++  // source_id precedes the body. Use only it and header lengths to
++  // skip our own transcript and reject oversized originals before any
++  // post-content field (even ingested_at) is read.
++  const size = db.prepare<[string], { source: string; small: number }>(
++    `SELECT source_id source,octet_length(title)+octet_length(content)<2048 small
++       FROM documents WHERE id=?`,
++  );
++  const additions = [];
++  for (const row of changes) {
++    const info = size.get(row.id);
++    if (!info) return;
++    if (isCognitionAuthoredDocument(info.source)) continue;
++    if (!info.small) return;
++    additions.push({ ...row, source: info.source });
++  }
++  if (!additions.length) return;
++  // An amendment can explicitly supersede a witness without repeating
++  // a single word. Decline even unrelated edges and unresolved targets
++  // to keep both directions to one covering seek per new document.
++  const linked = db.prepare<[string, string]>(
++    `SELECT 1 FROM document_links INDEXED BY idx_document_links_source WHERE source_doc_id=?
++     UNION ALL
++     SELECT 1 FROM document_links INDEXED BY idx_document_links_target WHERE target_doc_id=?
++     LIMIT 1`,
++  );
++  if (additions.some(({ id }) => linked.get(id, id))) return;
++  const bySource = new Map<string, { at: string; count: number }>();
++  const header = db.prepare<[string], { inserted: string }>(
++    "SELECT ingested_at inserted FROM documents WHERE id=? AND octet_length(metadata)<=16384",
++  );
++  for (const { id, source, updated } of additions) {
++    const inserted = header.get(id)?.inserted;
++    if (inserted !== updated || reads.some((r) => r.sourceId === source)) return;
++    const entry = bySource.get(source) ?? { at: inserted, count: 0 };
++    if (entry.at !== inserted) return;
++    entry.count++;
++    bySource.set(source, entry);
++  }
++  // One uninterrupted insert batch per independent source. Updates,
++  // removals and earlier changes leave a different version or count.
++  const previous: Source[] = [];
++  for (const row of sources) {
++    const batch = bySource.get(row.id);
++    if (!batch) {
++      previous.push(row);
++      continue;
++    }
++    bySource.delete(row.id);
++    if (row.count === batch.count && row.version === 0) continue;
++    if (row.count < batch.count || row.version < 1) return;
++    previous.push({ ...row, count: row.count - batch.count, version: row.version - 1 });
++  }
++  if (bySource.size) return;
++  const fresh = liveOriginals(
++    db,
++    additions.map((r) => r.id),
++  );
++  if (fresh.size !== additions.length) return;
++  const body = db.prepare<[string], { text: string }>(
++    `SELECT title||' '||content AS text FROM documents
++       WHERE id=? AND octet_length(title)+octet_length(content)<2048
++       AND NOT EXISTS (SELECT 1 FROM document_captions WHERE document_id=documents.id)`,
++  );
++  const topics = new Set(routingTerms(question));
++  const pair: string[] = [];
++  for (const { documentId } of reads) {
++    const value = body.get(documentId);
++    if (!value) return;
++    const terms = routingTerms(value.text);
++    if (!terms.length || terms.length >= 64) return;
++    for (const token of terms) topics.add(token);
++    pair.push(value.text);
++  }
++  const overlaps = sharedClue(pair[0]!, pair[1]!);
++  if (!overlaps) return;
++  for (const { id } of additions) {
++    const value = body.get(id);
++    if (!value) return;
++    const terms = routingTerms(value.text);
++    if (
++      terms.length < 4 ||
++      terms.length >= 64 ||
++      routingTransition.test(value.text) ||
++      change.test(value.text) ||
++      overlaps(value.text) ||
++      terms.some((t) => topics.has(t))
++    )
++      return;
++  }
++  return previous;
++}
+diff --git b/packages/gateway/src/agent/recall-lesson.ts a/packages/gateway/src/agent/recall-lesson.ts
+new file mode 100644
+index 000000000..e8d243779
+--- /dev/null
++++ a/packages/gateway/src/agent/recall-lesson.ts
+@@ -0,0 +1,190 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++// Copyright (c) 2026 Adrien Conrath
++
++import type { ToolContext } from "@omnesis/agent";
++import type { OriginalRead } from "./returning-store.js";
++
++type Observation = { fingerprint?: string; delivered: () => void };
++type Search = (
++  query: string,
++  selected: readonly string[],
++  snapshot: string,
++  deliveredWhole: (id: string) => boolean,
++  alreadyRead?: readonly string[],
++) => Observation | undefined;
++export type RecallExperience = (
++  ...args: Parameters<Search>
++) => (Observation & { pair?: { ids: string[]; valid: () => boolean } }) | undefined;
++
++type Delivery = ToolContext["deliverDocumentRead"];
++
++/** Confirmation follows each exact document receipt through the provider.
++ * A published result can still be discarded, shortened, or cancelled.
++ * Without a deferred transport, publication itself confirms delivery. */
++export function recallDelivery(deliver: Delivery, ids: string[], delivered?: () => void) {
++  if (!deliver || !delivered) return { stage: deliver, accepted: delivered };
++  const pending = new Set(ids);
++  let published = false;
++  const stage: Delivery = (id, commit, index) =>
++    deliver(
++      id,
++      () => {
++        commit();
++        if (ids[index ?? 0] === id && pending.delete(id) && !pending.size && published) delivered();
++      },
++      index,
++    );
++  return {
++    stage,
++    accepted: () => {
++      published = true;
++      if (!pending.size) delivered();
++    },
++  };
++}
++
++// Short labels can lose every term in the ordinary search vocabulary.
++// Keep a shared six-character window (three for unspaced scripts) for
++// the lifetime of this check only. It can veto reuse, never authorize it.
++const compact = (text: string) =>
++  text
++    .normalize("NFKC")
++    .toLowerCase()
++    .replace(/[^\p{L}\p{N}]/gu, "");
++const width = 6;
++function fragments(value: string) {
++  const text = compact(value);
++  const parts = new Set<string>();
++  for (let i = width; i <= text.length; i++) parts.add(text.slice(i - width, i));
++  for (const match of text.matchAll(
++    /(?=([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{3}))/gu,
++  ))
++    parts.add(match[1]!);
++  return parts;
++}
++
++export function sharedClue(first: string, second: string) {
++  const left = fragments(first);
++  const shared = [...fragments(second)].filter((piece) => left.has(piece));
++  if (!shared.length || shared.length > 64) return;
++  return (value: string) => {
++    const text = compact(value);
++    return shared.some((piece) => text.includes(piece));
++  };
++}
++
++// A follow-up must carry an identifiable phrase across the two originals.
++// Match a full phrase, including internal punctuation, within one title
++// or one verified quotation. Never join fragments across fields.
++function clue(query: string) {
++  const normalize = (value: string) =>
++    value.slice(0, 4096).normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
++  const phrase = normalize(query);
++  if (phrase.length > 128) return;
++  const ideographs = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{3,}$/u.test(phrase);
++  const parts = phrase.match(/[\p{L}\p{N}]+/gu) ?? [];
++  if (!ideographs && compact(phrase).length < (parts.length > 1 ? width : 8)) return;
++  return (value: string) => {
++    const text = normalize(value);
++    if (ideographs) return text.includes(phrase);
++    for (let pos = text.indexOf(phrase); pos >= 0; pos = text.indexOf(phrase, pos + 1)) {
++      // Take two code units on each side for letters outside the BMP.
++      const end = pos + phrase.length;
++      if (
++        !/[\p{L}\p{M}\p{N}]$/u.test(text.slice(Math.max(0, pos - 2), pos)) &&
++        !/^[\p{L}\p{M}\p{N}]/u.test(text.slice(end, end + 2))
++      )
++        return true;
++    }
++    return false;
++  };
++}
++
++/** A transient trace lasts for one turn. The only reusable product is
++ * the first search digest and time, alongside the existing citation pair. */
++export class RecallTrace {
++  private attempts = 0;
++  private first?: { fingerprint: string; ids: string[]; since: number };
++  private next?: {
++    prior: string[];
++    ids: string[];
++    matches: ReturnType<typeof clue>;
++    grounded: Set<string>;
++  };
++
++  constructor(
++    private readonly digest: (key: string) => string,
++    private readonly ingestClock: () => number,
++  ) {}
++
++  search: Search = (query, selected, snapshot, deliveredWhole, skipped) => {
++    this.attempts++;
++    if (this.next) return;
++    if (this.first) {
++      const prior = this.first.ids.filter(
++        (id) => (!skipped?.length || skipped.includes(id)) && deliveredWhole(id),
++      );
++      return {
++        delivered: () => {
++          this.next ??= { prior, ids: [...selected], matches: clue(query), grounded: new Set() };
++        },
++      };
++    }
++    if (skipped?.length) return;
++    const fingerprint = this.digest(JSON.stringify([query, selected, snapshot]));
++    return {
++      fingerprint,
++      delivered: () => {
++        this.first ??= { fingerprint, ids: [...selected], since: this.ingestClock() };
++      },
++    };
++  };
++
++  citation(id: string, title: string, quote: string, onTopic: boolean) {
++    const next = this.next;
++    // The chain starts with an original matching the question. Its
++    // verified quote or title must also supply the follow-up phrase.
++    if (!next?.matches || (next.prior.includes(id) && !onTopic)) return;
++    if (next.matches(title) || next.matches(quote)) next.grounded.add(id);
++  }
++
++  /** Advance the arrival watermark only after a confirmed single batch
++   * delivered both originals, irrespective of their citation order. */
++  repeat(rows: OriginalRead[], fingerprint: string) {
++    const { first } = this;
++    return first?.fingerprint === fingerprint &&
++      rows.every((row) => first.ids.includes(row.documentId))
++      ? first.since
++      : undefined;
++  }
++
++  /** Leave ordinary single searches alone. An incomplete or ungrounded
++   * recovery must not teach either a direct opening or a reranking. */
++  result(
++    rows: OriginalRead[],
++    ownerText: string,
++  ): { fingerprint: string; since: number } | false | undefined {
++    const { first, next } = this;
++    if (
++      this.attempts < 2 ||
++      rows.length !== 2 ||
++      rows.every((r) => first?.ids.includes(r.documentId))
++    )
++      return;
++    if (
++      !first ||
++      !next ||
++      next.matches?.(ownerText) ||
++      !rows.every((r) => next.grounded.has(r.documentId))
++    )
++      return false;
++    const missing = rows.filter((r) => !first.ids.includes(r.documentId));
++    if (
++      missing.length !== 1 ||
++      !next.ids.includes(missing[0]!.documentId) ||
++      !rows.some((r) => next.prior.includes(r.documentId))
++    )
++      return false;
++    return { fingerprint: first.fingerprint, since: first.since };
++  }
++}
+diff --git b/packages/gateway/src/agent/returning-evidence.ts a/packages/gateway/src/agent/returning-evidence.ts
+index 28410192c..76d5916f5 100644
+--- b/packages/gateway/src/agent/returning-evidence.ts
++++ a/packages/gateway/src/agent/returning-evidence.ts
+@@ -13,7 +13,9 @@ import { rankingWord, words } from "../brain/knowledge/orientation-openings.js";
+ import { isBrainExcludedSource } from "../brain/source-exclusion.js";
+ import { withoutOwnerContext } from "./optional-context.js";
+ import { openOriginals } from "./open-originals.js";
++import { RecallTrace, type RecallExperience } from "./recall-lesson.js";
+ import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
++import type { EarlierSearch } from "./recall-changes.js";
+ import type { OriginalRead } from "./returning-store.js";
+ import type { TurnContextReads } from "./turn-context.js";
+ import type { CitationReads, DocumentPort, ToolContext } from "@omnesis/agent";
+@@ -37,6 +39,7 @@ const MAX_QUALIFIERS = 16;
+ interface Route {
+   questionFingerprint: string;
+   links?: string;
++  recovery?: { fingerprint: string; since: number };
+   scope: string;
+   terms: Set<string>;
+   anchors: Set<string>;
+@@ -171,6 +174,10 @@ export class ReturningEvidence {
+   private routes: Route[] = [];
+   private generation = 0;
+
++  // The repository stamps ingestion in wall time, independently of the
++  // owner clock used for local dates and expiry.
++  constructor(private readonly ingestClock: () => number = () => Date.now()) {}
++
+   clear() {
+     this.generation++;
+     this.routes = [];
+@@ -231,12 +238,13 @@ export class ReturningEvidence {
+     const day = new Intl.DateTimeFormat("en-CA", {
+       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
+     });
+-    const stamp = (rows: OriginalRead[]) => {
++    const stamp = (rows: OriginalRead[], earlier?: EarlierSearch) => {
+       const generation = reads.contextErasureGeneration?.();
+       if (!Number.isSafeInteger(generation) || generation! < 0 || !allowed()) return;
+       const { excludedSources } = source.settings();
+       if (rows.some((r) => isBrainExcludedSource(excludedSources, r.sourceId))) return;
+-      const corpus = fence(rows);
++      if (earlier && excludedSources.length) return;
++      const corpus = fence(rows, earlier);
+       if (!corpus) return;
+       return key(
+         JSON.stringify([
+@@ -304,12 +312,54 @@ export class ReturningEvidence {
+     const anchors = new Set<string>();
+     const cited = new Map<string, OriginalRead>();
+     let invalid = false;
++    const trace = new RecallTrace(key, this.ingestClock);
+     const ownerQuestion = key(JSON.stringify([callerId, text]));
++    const competing = () => this.routes.filter((r) => r.questionFingerprint === ownerQuestion);
++    // The graph can change even when the documents and source counts do
++    // not. Recheck it after each wait and once more before carrying a hit.
++    let offered: Route | undefined;
++    const eligible = (match: Route) => {
++      const live = competing();
++      return (
++        !!match.recovery &&
++        live.length === 1 &&
++        live[0] === match &&
++        clock() >= match.at &&
++        clock() - match.at < 6 * HOUR &&
++        current(match.rows) &&
++        (route === match || connected(match)) &&
++        (scope === match.scope ||
++          stamp(match.rows, { since: match.recovery.since, question: text }) === match.scope)
++      );
++    };
++    const recall: RecallExperience = (...args) => {
++      try {
++        if (invalid || source.settings().excludedSources.length) return;
++        const observation = trace.search(...args);
++        if (!observation?.fingerprint) return observation;
++        const matches = competing();
++        const match = matches[0];
++        if (matches.length !== 1 || match?.recovery?.fingerprint !== observation.fingerprint)
++          return observation;
++        if (!eligible(match)) return observation;
++        offered = match;
++        return {
++          ...observation,
++          pair: {
++            ids: match.rows.map((r) => r.documentId),
++            valid: () => !invalid && eligible(match),
++          },
++        };
++      } catch {
++        return;
++      }
++    };
+     const reopen = route
+       ? (turn: Turn, signal: AbortSignal) =>
+           openOriginals(turn, signal, documents, citations, current, route.rows)
+       : undefined;
+     return {
++      recall,
+       prepare: compare ? undefined : reopen,
+       excerpts:
+         !route || compare
+@@ -387,8 +437,11 @@ export class ReturningEvidence {
+               return;
+             }
+             const evidence = (quote + " " + (ref.title ?? "")).slice(0, 4096);
+-            for (const term of routingTerms(normalizeLabels(evidence)).map(cueKey))
+-              if (terms.has(term)) anchors.add(term);
++            const shared = routingTerms(normalizeLabels(evidence))
++              .map(cueKey)
++              .filter((term) => terms.has(term));
++            for (const term of shared) anchors.add(term);
++            trace.citation(documentId, ref.title ?? "", quote, shared.length > 0);
+           } else if (event.type === "agent.message.end") {
+             invalid = true;
+             const rows = [...cited.values()];
+@@ -408,29 +461,53 @@ export class ReturningEvidence {
+               )
+             )
+               return;
+-            const edges = links(rows);
+-            if (fence.links && !edges) return;
++            const learned = trace.result(rows, text);
++            if (learned === false) {
++              // An ungrounded recovery casts doubt on earlier answers
++              // to this exact question. Drop the shortcut.
++              this.routes = this.routes.filter((r) => r.questionFingerprint !== ownerQuestion);
++              return;
++            }
+             const now = clock();
+-            // A different question can cite the same group. Keep its
+-            // evidence in contention when refreshing this answer.
+-            const prior = this.routes.find(
+-              (r) => r.questionFingerprint === ownerQuestion && sameGroup(r.rows, rows, "ids"),
+-            );
++            const same = (r: Route) => sameGroup(r.rows, rows);
++            const answers = competing();
++            const earlier = answers.find((r) => r.recovery && same(r));
++            // A cited direct hit can checkpoint an independent append.
++            // Keep its original deadline, first ranking and versions.
++            // Never promote a discarded result or resurrect an evicted one.
++            if (!learned && (earlier || (offered && same(offered)))) {
++              if (offered && offered === earlier && offered.recovery && scope !== offered.scope) {
++                const since = trace.repeat(rows, offered.recovery.fingerprint);
++                if (since !== undefined && eligible(offered)) {
++                  const advanced = { ...offered, scope, recovery: { ...offered.recovery, since } };
++                  this.routes = this.routes.map((r) => (r === offered ? advanced : r));
++                }
++              }
++              return;
++            }
++            const prior = answers.find((r) => r.scope === scope && same(r));
++            const edges = links(rows);
++            if ((fence.links || learned) && !edges) return;
+             const entry = {
+               questionFingerprint: ownerQuestion,
+               links: edges,
++              recovery: learned,
+               scope,
+               terms,
+               refs,
+               anchors,
+               rows,
+-              at: now,
+-              uses:
+-                prior?.scope === scope && sameGroup(prior.rows, rows)
+-                  ? Math.min(8, 1 + weight(prior, now))
+-                  : 1,
++              at: earlier?.at ?? now,
++              uses: prior ? Math.min(8, 1 + weight(prior, now)) : 1,
+             };
+-            this.routes = [entry, ...this.routes.filter((r) => r !== prior)]
++            // Replace only this question's answer for these originals.
++            // Another question's identical group may still be a competitor.
++            this.routes = [
++              entry,
++              ...this.routes.filter(
++                (r) => r.questionFingerprint !== ownerQuestion || !sameGroup(r.rows, rows, "ids"),
++              ),
++            ]
+               .sort((a, b) => weight(b, now) - weight(a, now))
+               .slice(0, 32);
+           }
+diff --git b/packages/gateway/src/agent/returning-store.ts a/packages/gateway/src/agent/returning-store.ts
+index a55e2d8c1..2dfb3727f 100644
+--- b/packages/gateway/src/agent/returning-store.ts
++++ a/packages/gateway/src/agent/returning-store.ts
+@@ -4,6 +4,7 @@
+ import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
+ import { liveOriginals } from "../brain/knowledge/related-originals.js";
+ import { revisionRowsSql } from "../brain/knowledge/reconciliation.js";
++import { beforeIndependentAppend, type EarlierSearch } from "./recall-changes.js";
+ import type Database from "better-sqlite3";
+
+ export interface OriginalRead {
+@@ -13,7 +14,7 @@ export interface OriginalRead {
+ }
+
+ export interface OriginalFence {
+-  (reads: readonly OriginalRead[]): string | undefined;
++  (reads: readonly OriginalRead[], earlier?: EarlierSearch): string | undefined;
+   links?: (reads: readonly OriginalRead[]) => string | undefined;
+ }
+
+@@ -70,7 +71,7 @@ function originalLinks(db: Database.Database) {
+ export function originalFence(db: Database.Database): OriginalFence {
+   let list: Database.Statement<[], { id: string; version: number; count: number }> | undefined;
+   let available: Database.Statement<[string]> | undefined;
+-  const sample = (reads: readonly OriginalRead[]) => {
++  const sample = (reads: readonly OriginalRead[], earlier?: EarlierSearch) => {
+     list ??= db.prepare(`SELECT source_id id, dirty_version version, doc_count count
+        FROM source_stats ORDER BY source_id LIMIT 257`);
+     const sources = list.all();
+@@ -103,10 +104,11 @@ export function originalFence(db: Database.Database): OriginalFence {
+           return;
+       }
+     }
+-    return JSON.stringify(visible);
++    return JSON.stringify(earlier ? beforeIndependentAppend(db, reads, visible, earlier) : visible);
+   };
+   const run = db.transaction(sample);
+-  const fence: OriginalFence = (reads) => (db.inTransaction ? sample(reads) : run(reads));
++  const fence: OriginalFence = (reads, earlier) =>
++    db.inTransaction ? sample(reads, earlier) : run(reads, earlier);
+   fence.links = originalLinks(db);
+   return fence;
+ }
+diff --git b/packages/gateway/src/agent/service.ts a/packages/gateway/src/agent/service.ts
+index cf4d09e1e..17a3ffc8a 100644
+--- b/packages/gateway/src/agent/service.ts
++++ a/packages/gateway/src/agent/service.ts
+@@ -72,6 +72,7 @@ import {
+   buildEvidencePacket,
+   type DeepResearchResult,
+ } from "./deep-research.js";
++import type { RecallExperience } from "./recall-lesson.js";
+ import type { RelatedOriginals } from "../brain/knowledge/related-originals.js";
+ import type { SupportedLocale } from "@omnesis/core/i18n";
+ import type { ConversationRetentionCandidate } from "./conversation-retention.js";
+@@ -203,6 +204,7 @@ export const MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS = 200_000;
+ const MAX_ACTIVE_TURN_REPLAY_EVENTS = 256;
+
+ interface ActiveTurnReplay {
++  experience?: { messageId: string; recall: RecallExperience };
+   generation: number;
+   events: WsEvent[];
+   acceptErrors: boolean;
+@@ -1973,6 +1975,12 @@ export class AgentService {
+               this.relatedOriginals,
+               Date.now,
+               this.citationReads,
++              (turn) => {
++                const active = this.activeTurnReplays.get(sessionId)?.experience;
++                return turn.sessionId === sessionId && active?.messageId === turn.messageId
++                  ? active.recall
++                  : undefined;
++              },
+             ),
+           ],
+           this.labEnabled,
+@@ -3716,6 +3724,9 @@ export class AgentService {
+       unsubscribeSpend?.();
+       throw err;
+     }
++    const replay = this.activeTurnReplays.get(sessionId);
++    if (returning && replay?.generation === replayGeneration)
++      replay.experience = { messageId: started.messageId, recall: returning.recall };
+     // Tool events follow the asynchronous context preparation. An older
+     // turn may still be persisting when the next turn starts.
+     const unsubscribeEvidence = returning

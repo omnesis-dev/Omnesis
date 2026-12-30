@@ -8,6 +8,7 @@ ahead of the collection instructions. The consignment note gives a label.
 A second search for that label finds the instructions. If a new unrelated
 record arrives and the owner asks again, does the first search now open both?
 
+To test the experimental ranking, apply the patch described below first.
 Run the optional benchmark from the repository root with the usual workspace
 dependencies. It uses isolated in-memory databases, with no model, gateway
 process or network connection.
@@ -16,6 +17,49 @@ process or network connection.
 NODE_ENV=test node --import tsx evals/brain-life/companions/trial.mts
 NODE_ENV=test node --import tsx evals/brain-life/companions/trial.mts --sweep
 ```
+
+## Result when the agent chose the searches
+
+The saved follow-up is **benchmark-only**. To reproduce its scripted
+measurements in an isolated checkout, first run
+`git apply evals/brain-life/companions/follow-up.patch`. Without the
+patch the explicit search comparison is a negative control. Earlier
+citations can still bring original records into the opening context if
+their source inventory is unchanged.
+
+The patch tests a specific idea. When a first lookup misses a document
+that an agent later finds by a shared clue, remember a digest of that
+lookup together with the two verified citations. If an identical fresh
+lookup finds the same records, try exchanging one lower-ranked result for
+the missing original. Skip this on a possible correction or competing
+answer. The measurements in this section used that experimental code.
+
+The four groups below each contain the same 25 fictional histories. All
+100 chats finished. We specified at least five saved lookups, four more
+complete first reads after the separate note, and no loss on grounding or
+corrections. The agent **never** used the required first search shape,
+even though 76 first questions matched the owner's exact wording. Its
+ordinary instructions encourage extra phrases and leads. Only four of
+50 paired first retrievals had identical tool arguments.
+
+| Arrival       | Prior chat | First batch has both | Lookups | Quoted answer span | Quoted both records | Strictly grounded |
+| ------------- | ---------- | -------------------: | ------: | -----------------: | ------------------: | ----------------: |
+| Separate note | No         |                   16 |      26 |                 19 |                  10 |                 9 |
+| Separate note | Yes        |                   15 |      26 |                 17 |                   9 |                 8 |
+| Correction    | No         |                   20 |      27 |                 19 |                   3 |                 1 |
+| Correction    | Yes        |                   18 |      26 |                 18 |                   2 |                 1 |
+
+We found no demonstrated chat benefit from the exchange. These totals
+do not measure activation on later searches. Nineteen replies made no
+tool calls. For the 39 correction chats that did search, 38 received both
+passages immediately. Fourteen answers contained both old and new values,
+none only the old one under the literal rubric. A useful explanation of a
+change can fail strict grounding, as can a self-contained correction
+quoted on its own. Separate answer review is needed to tell the difference.
+
+The measured chats used 206 model responses, 5,026,765 input tokens
+(including 2,633,856 cached) and 23,533 output tokens. These development
+examples informed the design. They are unsuitable as a held-out estimate.
 
 ## What each run measures
 

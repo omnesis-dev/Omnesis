@@ -13,9 +13,7 @@ import { rankingWord, words } from "../brain/knowledge/orientation-openings.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
 import { withoutOwnerContext } from "./optional-context.js";
 import { openOriginals } from "./open-originals.js";
-import { RecallTrace, type RecallExperience } from "./recall-lesson.js";
 import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
-import type { EarlierSearch } from "./recall-changes.js";
 import type { OriginalRead } from "./returning-store.js";
 import type { TurnContextReads } from "./turn-context.js";
 import type { CitationReads, DocumentPort, ToolContext } from "@omnesis/agent";
@@ -39,7 +37,6 @@ const MAX_QUALIFIERS = 16;
 interface Route {
   questionFingerprint: string;
   links?: string;
-  recovery?: { fingerprint: string; since: number };
   scope: string;
   terms: Set<string>;
   anchors: Set<string>;
@@ -174,10 +171,6 @@ export class ReturningEvidence {
   private routes: Route[] = [];
   private generation = 0;
 
-  // The repository stamps ingestion in wall time, independently of the
-  // owner clock used for local dates and expiry.
-  constructor(private readonly ingestClock: () => number = () => Date.now()) {}
-
   clear() {
     this.generation++;
     this.routes = [];
@@ -238,13 +231,12 @@ export class ReturningEvidence {
     const day = new Intl.DateTimeFormat("en-CA", {
       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
     });
-    const stamp = (rows: OriginalRead[], earlier?: EarlierSearch) => {
+    const stamp = (rows: OriginalRead[]) => {
       const generation = reads.contextErasureGeneration?.();
       if (!Number.isSafeInteger(generation) || generation! < 0 || !allowed()) return;
       const { excludedSources } = source.settings();
       if (rows.some((r) => isBrainExcludedSource(excludedSources, r.sourceId))) return;
-      if (earlier && excludedSources.length) return;
-      const corpus = fence(rows, earlier);
+      const corpus = fence(rows);
       if (!corpus) return;
       return key(
         JSON.stringify([
@@ -312,54 +304,12 @@ export class ReturningEvidence {
     const anchors = new Set<string>();
     const cited = new Map<string, OriginalRead>();
     let invalid = false;
-    const trace = new RecallTrace(key, this.ingestClock);
     const ownerQuestion = key(JSON.stringify([callerId, text]));
-    const competing = () => this.routes.filter((r) => r.questionFingerprint === ownerQuestion);
-    // The graph can change even when the documents and source counts do
-    // not. Recheck it after each wait and once more before carrying a hit.
-    let offered: Route | undefined;
-    const eligible = (match: Route) => {
-      const live = competing();
-      return (
-        !!match.recovery &&
-        live.length === 1 &&
-        live[0] === match &&
-        clock() >= match.at &&
-        clock() - match.at < 6 * HOUR &&
-        current(match.rows) &&
-        (route === match || connected(match)) &&
-        (scope === match.scope ||
-          stamp(match.rows, { since: match.recovery.since, question: text }) === match.scope)
-      );
-    };
-    const recall: RecallExperience = (...args) => {
-      try {
-        if (invalid || source.settings().excludedSources.length) return;
-        const observation = trace.search(...args);
-        if (!observation?.fingerprint) return observation;
-        const matches = competing();
-        const match = matches[0];
-        if (matches.length !== 1 || match?.recovery?.fingerprint !== observation.fingerprint)
-          return observation;
-        if (!eligible(match)) return observation;
-        offered = match;
-        return {
-          ...observation,
-          pair: {
-            ids: match.rows.map((r) => r.documentId),
-            valid: () => !invalid && eligible(match),
-          },
-        };
-      } catch {
-        return;
-      }
-    };
     const reopen = route
       ? (turn: Turn, signal: AbortSignal) =>
           openOriginals(turn, signal, documents, citations, current, route.rows)
       : undefined;
     return {
-      recall,
       prepare: compare ? undefined : reopen,
       excerpts:
         !route || compare
@@ -437,11 +387,8 @@ export class ReturningEvidence {
               return;
             }
             const evidence = (quote + " " + (ref.title ?? "")).slice(0, 4096);
-            const shared = routingTerms(normalizeLabels(evidence))
-              .map(cueKey)
-              .filter((term) => terms.has(term));
-            for (const term of shared) anchors.add(term);
-            trace.citation(documentId, ref.title ?? "", quote, shared.length > 0);
+            for (const term of routingTerms(normalizeLabels(evidence)).map(cueKey))
+              if (terms.has(term)) anchors.add(term);
           } else if (event.type === "agent.message.end") {
             invalid = true;
             const rows = [...cited.values()];
@@ -461,53 +408,29 @@ export class ReturningEvidence {
               )
             )
               return;
-            const learned = trace.result(rows, text);
-            if (learned === false) {
-              // An ungrounded recovery casts doubt on earlier answers
-              // to this exact question. Drop the shortcut.
-              this.routes = this.routes.filter((r) => r.questionFingerprint !== ownerQuestion);
-              return;
-            }
-            const now = clock();
-            const same = (r: Route) => sameGroup(r.rows, rows);
-            const answers = competing();
-            const earlier = answers.find((r) => r.recovery && same(r));
-            // A cited direct hit can checkpoint an independent append.
-            // Keep its original deadline, first ranking and versions.
-            // Never promote a discarded result or resurrect an evicted one.
-            if (!learned && (earlier || (offered && same(offered)))) {
-              if (offered && offered === earlier && offered.recovery && scope !== offered.scope) {
-                const since = trace.repeat(rows, offered.recovery.fingerprint);
-                if (since !== undefined && eligible(offered)) {
-                  const advanced = { ...offered, scope, recovery: { ...offered.recovery, since } };
-                  this.routes = this.routes.map((r) => (r === offered ? advanced : r));
-                }
-              }
-              return;
-            }
-            const prior = answers.find((r) => r.scope === scope && same(r));
             const edges = links(rows);
-            if ((fence.links || learned) && !edges) return;
+            if (fence.links && !edges) return;
+            const now = clock();
+            // A different question can cite the same group. Keep its
+            // evidence in contention when refreshing this answer.
+            const prior = this.routes.find(
+              (r) => r.questionFingerprint === ownerQuestion && sameGroup(r.rows, rows, "ids"),
+            );
             const entry = {
               questionFingerprint: ownerQuestion,
               links: edges,
-              recovery: learned,
               scope,
               terms,
               refs,
               anchors,
               rows,
-              at: earlier?.at ?? now,
-              uses: prior ? Math.min(8, 1 + weight(prior, now)) : 1,
+              at: now,
+              uses:
+                prior?.scope === scope && sameGroup(prior.rows, rows)
+                  ? Math.min(8, 1 + weight(prior, now))
+                  : 1,
             };
-            // Replace only this question's answer for these originals.
-            // Another question's identical group may still be a competitor.
-            this.routes = [
-              entry,
-              ...this.routes.filter(
-                (r) => r.questionFingerprint !== ownerQuestion || !sameGroup(r.rows, rows, "ids"),
-              ),
-            ]
+            this.routes = [entry, ...this.routes.filter((r) => r !== prior)]
               .sort((a, b) => weight(b, now) - weight(a, now))
               .slice(0, 32);
           }

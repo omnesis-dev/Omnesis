@@ -6,6 +6,7 @@ import { ProviderId, SourceId } from "@omnesis/types";
 import { CitationReads } from "@omnesis/agent";
 import { prepareDecisionPayloadErasureReader } from "../brain/decision-payload.js";
 import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
+import { recordStatements, queryPlan } from "../brain/knowledge/test-utils.js";
 import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
 import { withdrawKnowledgeOwner } from "../brain/knowledge/owner-withdrawal.js";
 import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
@@ -255,6 +256,120 @@ it.each([1, 2, 3])(
     expect((await f.prepare(question)).sourcePassages).toBeUndefined();
   },
 );
+
+it("keeps a competing answer when another question cites the same originals", async () => {
+  const f = fixture();
+  const other = insert("other", "Separate the XZ482 samples before firing.");
+  await f.learn();
+  const alternate = [f.ids[0]!, other];
+  await f.learn(alternate);
+  expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+  await f.learn(alternate, { query: "How do I separate the XZ482 samples?" });
+  expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+});
+
+function linkOriginal(from: string, to: string, kind: string) {
+  return db
+    .prepare(
+      `INSERT INTO document_links
+    (source_doc_id,link_type,raw_target,normalized_target,target_doc_id,created_at)
+    VALUES(?,?,?,?,?,?)`,
+    )
+    .run(from, kind, to, to, to, then);
+}
+
+it.each([0, 1])("checks links in both directions on original %i", async (index) => {
+  const f = fixture();
+  const other = insert("other", "An earlier firing.");
+  const id = f.ids[index]!;
+  await f.learn();
+  for (const [from, to, kind] of [
+    [other, id, "cited"],
+    [id, other, "references"],
+    [other, id, "part-of-thread"],
+  ] as const) {
+    const edge = linkOriginal(from, to, kind);
+    expect((await f.prepare()).sourcePassages).toBeUndefined();
+    db.prepare("DELETE FROM document_links WHERE id=?").run(edge.lastInsertRowid);
+    expect((await f.prepare()).sourcePassages).toBeDefined();
+  }
+});
+
+it("withdraws a retargeted link but ignores the agent's own citations", async () => {
+  const f = fixture();
+  const other = insert("other", "An earlier firing.");
+  const target = insert("target", "A later firing.");
+  const edge = linkOriginal(f.ids[1]!, other, "references");
+  await f.learn();
+  linkOriginal(other, target, "references");
+  const chat = insert("chat", "Firing discussion ".repeat(4096), OMNESIS_CHAT_SOURCE_ID);
+  linkOriginal(chat, f.ids[0]!, "cited");
+  const prepared = await f.prepare();
+  const packet = prepared.sourcePassages!()!;
+  db.prepare("UPDATE document_links SET target_doc_id=? WHERE id=?").run(
+    target,
+    edge.lastInsertRowid,
+  );
+  expect(prepared.sourcePassages?.()).toBeUndefined();
+  packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+});
+
+it("declines an incomplete view of a dense neighborhood", async () => {
+  const f = fixture();
+  await f.learn();
+  for (let i = 0; i < 17; i++) {
+    const chat = insert("chat" + i, "A cited passage.", OMNESIS_CHAT_SOURCE_ID);
+    linkOriginal(chat, f.ids[1]!, "cited");
+  }
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+});
+
+it("bounds the two-way graph sample and uses indexed seeks", async () => {
+  const f = fixture();
+  const trace = recordStatements(db);
+  await f.learn();
+  trace.stop();
+  const plan = [...trace.statements].flatMap(([sql, params]) =>
+    sql.includes("document_links") && sql.includes("LIMIT 17") ? queryPlan(db, sql, params) : [],
+  );
+  expect(plan).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining("USING COVERING INDEX idx_document_links_source "),
+      expect.stringContaining("USING COVERING INDEX idx_document_links_target "),
+    ]),
+  );
+  expect(plan.some((detail) => detail.startsWith("SCAN "))).toBe(false);
+});
+
+it("bounds link addresses before materializing a related document id", async () => {
+  const f = fixture();
+  const other = insert("other", "An earlier firing.");
+  const edge = linkOriginal(f.ids[1]!, other, "references");
+  await f.learn();
+  expect((await f.prepare()).sourcePassages).toBeDefined();
+  db.prepare("UPDATE document_links SET raw_target=? WHERE id=?").run(
+    "label ".repeat(2048),
+    edge.lastInsertRowid,
+  );
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+});
+
+it("reopens a revised group only after the new revision was read and cited", async () => {
+  const f = fixture();
+  f.access.clock -= 6 * 3_600_000;
+  await f.learn();
+  f.access.clock += 3_600_000;
+  const updated = "Fire the speckled clay XZ482 at cone four.";
+  insert("glaze", updated);
+  expect((await f.prepare()).sourcePassages).toBeUndefined();
+  await f.learn();
+  f.access.clock += 5 * 3_600_000;
+  const packet = (await f.prepare()).sourcePassages!()!;
+  expect(packet.section).toContain(updated);
+  expect(packet.section).not.toContain(content);
+});
 
 it("accepts paraphrases with shared substance and rejects incidental single terms", async () => {
   const f = fixture();

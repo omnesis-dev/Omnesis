@@ -4,7 +4,7 @@ This is an offline extension of the [fictional household](../universes/sacha-bel
 
 The [first-turn awareness experiments](awareness/README.md) measure what the owner agent sees before any lookup, what short highlights omit and whether the agent can reach the proof with one read. They use separate development questions.
 
-The [repeat search benchmark](companions/README.md) checks whether a successful follow-up can save a future search after new records arrive. It measures both originals in the first batch, total reads and changes to unrelated results on two search engines.
+The [repeat search benchmark](companions/README.md) compares first reads, later lookups and the final citations. A saved follow-up helped scripted searches on two indexes. It missed the first search in 100 owner chats, so only the benchmark keeps that experiment.
 
 ## Reproduce
 

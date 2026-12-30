@@ -193,8 +193,6 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
     "packages/gateway/src/agent/open-originals.ts",
     "packages/gateway/src/agent/returning-evidence.ts",
     "packages/gateway/src/agent/returning-store.ts",
-    "packages/gateway/src/agent/recall-lesson.ts",
-    "packages/gateway/src/agent/recall-changes.ts",
     "packages/gateway/src/brain/knowledge/owner-orientation.ts",
     "packages/gateway/src/brain/knowledge/orientation-briefs.ts",
     "packages/gateway/src/brain/knowledge/orientation-openings.ts",

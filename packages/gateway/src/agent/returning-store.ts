@@ -4,7 +4,6 @@
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import { liveOriginals } from "../brain/knowledge/related-originals.js";
 import { revisionRowsSql } from "../brain/knowledge/reconciliation.js";
-import { beforeIndependentAppend, type EarlierSearch } from "./recall-changes.js";
 import type Database from "better-sqlite3";
 
 export interface OriginalRead {
@@ -14,7 +13,7 @@ export interface OriginalRead {
 }
 
 export interface OriginalFence {
-  (reads: readonly OriginalRead[], earlier?: EarlierSearch): string | undefined;
+  (reads: readonly OriginalRead[]): string | undefined;
   links?: (reads: readonly OriginalRead[]) => string | undefined;
 }
 
@@ -71,7 +70,7 @@ function originalLinks(db: Database.Database) {
 export function originalFence(db: Database.Database): OriginalFence {
   let list: Database.Statement<[], { id: string; version: number; count: number }> | undefined;
   let available: Database.Statement<[string]> | undefined;
-  const sample = (reads: readonly OriginalRead[], earlier?: EarlierSearch) => {
+  const sample = (reads: readonly OriginalRead[]) => {
     list ??= db.prepare(`SELECT source_id id, dirty_version version, doc_count count
        FROM source_stats ORDER BY source_id LIMIT 257`);
     const sources = list.all();
@@ -104,11 +103,10 @@ export function originalFence(db: Database.Database): OriginalFence {
           return;
       }
     }
-    return JSON.stringify(earlier ? beforeIndependentAppend(db, reads, visible, earlier) : visible);
+    return JSON.stringify(visible);
   };
   const run = db.transaction(sample);
-  const fence: OriginalFence = (reads, earlier) =>
-    db.inTransaction ? sample(reads, earlier) : run(reads, earlier);
+  const fence: OriginalFence = (reads) => (db.inTransaction ? sample(reads) : run(reads));
   fence.links = originalLinks(db);
   return fence;
 }
