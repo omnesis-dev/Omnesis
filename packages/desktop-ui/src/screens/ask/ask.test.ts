@@ -418,10 +418,19 @@ describe("an answer being written", () => {
       expect.objectContaining({ asset: expect.stringContaining("/documents/a/preview") }),
     );
     library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
+    await say(
+      "## Compare the venues\n\nThe barn is the cheaper of the two, and it holds more people.\n\n" +
+        "| Venue | Price | Guests |\n| --- | --- | --- |\n" +
+        "| The barn | €1,200 | 90 |\n| The orangery | €1,650 | 60 |\n\n" +
+        "- **The barn** includes the tables.\n- **The orangery** has its own kitchen.",
+    );
     await finish();
     expect(ui.find("chat-research")).toBeUndefined();
     expect(ui.find("chat-plan")).toBeUndefined();
     expect(kinds("toolActivity")).toEqual([]);
+    expect(JSON.stringify(kinds("richText").map(({ props }) => props.blocks))).toContain(
+      "The orangery",
+    );
   });
 
   it("keeps the card of a watch it made", async () => {
