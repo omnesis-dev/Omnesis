@@ -1,6 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "android": "It already says, before a new search model is used, that the library is prepared again (ModelPicker.kt)."
-  }
-}

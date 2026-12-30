@@ -1,0 +1,7 @@
+{
+  "journeys": ["all"],
+  "notNeeded": {
+    "portal": "The portal and phones write buttons in sentence case, as their platforms do; the missing outline came from the Mac's own dark controls, and no step or meaning changed.",
+    "phones": "The portal and phones write buttons in sentence case, as their platforms do; the missing outline came from the Mac's own dark controls, and no step or meaning changed."
+  }
+}

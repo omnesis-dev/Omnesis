@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants/levels"],
-  "notNeeded": {
-    "portal": "The empty page says that no assistant is connected, and a level that could not be saved says so on a line of its own.",
-    "phones": "The empty page says that no assistant is connected, and a level that could not be saved says so on a line of its own.",
-    "linux-windows": "The empty page says that no assistant is connected, and a level that could not be saved says so on a line of its own."
-  }
-}

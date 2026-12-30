@@ -1,0 +1,6 @@
+{
+  "journeys": ["all"],
+  "notNeeded": {
+    "linux-windows": "Its buttons are in title case already (Save Policy, Add a Source, Try Again), and the missing outline came from the Mac's own dark controls; no step or meaning changed."
+  }
+}
