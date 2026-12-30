@@ -32,8 +32,7 @@ export class FakeHostTailscale {
   private readonly preload = join(this.dir, "tailscale-preload.mjs");
 
   constructor() {
-    this.answer("status", { BackendState: "Stopped" });
-    this.answer("serve", {});
+    this.stopServing();
     const command = join(this.dir, process.platform === "win32" ? "tailscale.exe" : "tailscale");
     copyFileSync(process.execPath, command);
     chmodSync(command, 0o755);
@@ -82,6 +81,12 @@ if (realpathSync.native(process.execPath) === ${JSON.stringify(realpathSync.nati
     });
     this.answer("status", { BackendState: "Running", Self: { DNSName: `${dnsName}.` } });
     return `https://${dnsName}:${port}`;
+  }
+
+  /** From now on the computer publishes nothing, as before {@link serve}. */
+  stopServing(): void {
+    this.answer("serve", {});
+    this.answer("status", { BackendState: "Stopped" });
   }
 
   remove(): void {
