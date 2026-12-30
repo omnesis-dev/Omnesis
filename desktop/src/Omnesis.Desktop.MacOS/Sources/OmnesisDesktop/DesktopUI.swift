@@ -196,9 +196,13 @@ struct DesktopStatusCard<Actions: View>: View {
                 }
             }
             .frame(maxWidth: progress == nil ? nil : .infinity, alignment: .leading)
-            // With a bar the words take the room that is left, so the bar ends where the card's content does.
-            if progress == nil { Spacer(minLength: DesktopDesignTokens.Space.regular) }
-            HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
+            if progress == nil {
+                Spacer(minLength: DesktopDesignTokens.Space.regular)
+                HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
+            } else {
+                // In no stack of their own: an empty one would still take a gap, and the bar would stop short of the card's margin.
+                actions()
+            }
         }
         .padding(DesktopDesignTokens.Space.regular)
         .background(
