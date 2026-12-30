@@ -149,7 +149,7 @@ struct DesktopMemoryView: View {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 if !automatic.wrappedValue {
                     TextField(label, text: value)
-                        .textFieldStyle(.roundedBorder).frame(width: 80).multilineTextAlignment(.trailing)
+                        .desktopField().frame(width: 80).multilineTextAlignment(.trailing)
                         // Outside a form the title is only a placeholder; name the field for VoiceOver.
                         .accessibilityLabel(label)
                     Text("MiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

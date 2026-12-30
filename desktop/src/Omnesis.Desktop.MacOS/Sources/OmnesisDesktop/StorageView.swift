@@ -66,7 +66,7 @@ struct DesktopStorageView: View {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
                             if !noQuota {
                                 TextField("Library limit (GiB)", text: $quota)
-                                    .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
+                                    .desktopField().frame(width: 70).multilineTextAlignment(.trailing)
                                     .accessibilityLabel("Library limit (GiB)")
                                 Text("GiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             }

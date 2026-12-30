@@ -36,6 +36,7 @@
     "source-auth-paste-instead": "source-auth-help",
     "source-choose-*": "source-param-*",
     "source-list-*": "source-param-*",
+    "source-setting-input-*": "source-setting-*",
     "source-settings-save-shared": "source-settings-omnesis-save",
     "source-settings-save-local": "source-settings-omnesis-save",
     "source-settings-message": "source-settings-status",

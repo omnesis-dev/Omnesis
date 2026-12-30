@@ -141,7 +141,10 @@ final class DesktopSourceSettingsEditor {
         }
     }
 
+    /// A field that loses the focus writes the text it already holds once more. That is no edit, and leaves
+    /// what the last save said in place.
     func edit(_ scope: SettingScope, _ name: String, _ draft: SettingDraft?) {
+        guard drafts[scope]?[name] != draft else { return }
         banner = nil
         refused[scope]?[name] = nil
         var entries = drafts[scope] ?? [:]

@@ -84,7 +84,7 @@ struct DesktopSignInStep: View {
                     Text("Invitation").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("invitation-code-label")
                     TextField("Paste your invitation link or code", text: $draft.invitation)
-                        .textFieldStyle(.roundedBorder).controlSize(.large)
+                        .desktopField()
                         // A copied link often carries a line break, which would scroll the
                         // one-line field past the link and leave it looking empty.
                         .onChange(of: draft.invitation) {
