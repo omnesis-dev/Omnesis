@@ -1939,17 +1939,11 @@
     <string name="image_search_show_how">Anleitung anzeigen</string>
     <string name="picture_copies_title">Kleine Kopien</string>
     <string name="picture_copies_about">Eine kleine Kopie jedes Bildes, auf diesem Gateway gespeichert. Die Originale bleiben, wo sie sind.</string>
-    <string name="picture_copies_delete">Kopien löschen</string>
-    <string name="picture_copies_delete_of">Kleine Kopien von %1$s löschen</string>
-    <string name="picture_copies_delete_title">Kleine Kopien von %1$s löschen?</string>
-    <string name="picture_copies_delete_body">Diese Bilder erscheinen nicht mehr in Ergebnissen und lassen sich nicht mehr nach ihrem Inhalt finden. Ihr Text bleibt durchsuchbar. Neue Bilder erhalten weiterhin Kopien, solange „Keep small image copies“ eingeschaltet ist. Um gelöschte Kopien zurückzuholen, ist eine Neusynchronisierung nötig, die möglicherweise nicht alle wiederherstellt.</string>
-    <string name="picture_copies_delete_body_device">Diese Bilder erscheinen nicht mehr in Ergebnissen und lassen sich nicht mehr nach ihrem Inhalt finden. Ihr Text bleibt durchsuchbar. Neue Kopien steuert das Gerät, das sie sendet: Für Fotos vom Telefon schalten Sie dort „Fotos nach ihrem Inhalt finden“ aus.</string>
     <string name="image_search_again">Alle Bilder erneut lesen</string>
     <string name="image_search_again_title">Alle Bilder erneut lesen?</string>
     <string name="image_search_again_body">Das Modell liest alle gespeicherten Kopien von vorn. Bis es fertig ist, werden bei der Suche nach dem Bildinhalt möglicherweise nicht alle Bilder gefunden. Die Textsuche ist nicht betroffen.</string>
     <string name="image_search_again_confirm">Erneut lesen</string>
     <string name="image_search_again_started">Gestartet. Das Modell liest alle gespeicherten Kopien erneut.</string>
-    <string name="picture_copies_keeps_descriptions">Bereits geschriebene Bildbeschreibungen bleiben erhalten.</string>
     <string name="image_search_confirm_title">Kleine Kopien Ihrer Bilder an %1$s senden?</string>
     <string name="image_search_confirm_body">%1$s erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Fotos vom Telefon, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet.</string>
     <string name="image_search_confirm_action">Kopien senden und verwenden</string>
@@ -2075,10 +2069,6 @@
     <plurals name="picture_copies_count">
         <item quantity="one">%1$s Bild</item>
         <item quantity="other">%1$s Bilder</item>
-    </plurals>
-    <plurals name="picture_copies_deleted">
-        <item quantity="one">%1$s kleine Kopie gelöscht.</item>
-        <item quantity="other">%1$s kleine Kopien gelöscht.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Das Modell konnte %1$s Bild nicht lesen.</item>

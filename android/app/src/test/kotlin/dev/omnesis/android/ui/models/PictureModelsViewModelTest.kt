@@ -154,7 +154,7 @@ class PictureModelsViewModelTest {
     }
 
     @Test fun a_gateway_with_no_source_to_read_again_is_not_one_that_cannot() = runBlocking {
-        answers["GET /admin/image-search"] = """{"state":"ready","olderPictures":[],"deletesCopies":true}"""
+        answers["GET /admin/image-search"] = """{"state":"ready","olderPictures":[]}"""
         val vm = viewModel()
         val following = launch { vm.follow() }
         assertEquals(emptyList<Any>(), vm.until { it.older != null }.older)
@@ -182,16 +182,14 @@ class PictureModelsViewModelTest {
     }
 
     private fun search(state: String, images: Int) =
-        """{"state":"$state","sources":[{"sourceId":"photos:phone","images":$images,"bytes":9000}],"olderPictures":[],"deletesCopies":true}"""
+        """{"state":"$state","sources":[{"sourceId":"photos:phone","images":$images,"bytes":9000}],"olderPictures":[]}"""
 
-    @Test fun copies_say_which_sources_a_device_sends() = runBlocking {
+    @Test fun copies_come_by_source() = runBlocking {
         answers["GET /admin/image-search"] = search("ready", 4)
-        answers["GET /admin/sources"] = """{"items":[{"id":"gmail:a","type":"gmail"},{"id":"photos:phone","type":"photos","pushBased":true}]}"""
         val vm = viewModel()
         val following = launch { vm.follow() }
         val read = vm.until { it.copies != null }
         assertEquals(4, read.copies?.single()?.images)
-        assertEquals(setOf("photos:phone"), read.sentByDevice)
         assertFalse(read.underWay)
         following.cancel()
     }
@@ -210,23 +208,11 @@ class PictureModelsViewModelTest {
         following.cancel()
     }
 
-    @Test fun deleting_copies_says_how_many_went_and_reads_what_is_left() = runBlocking {
-        answers["GET /admin/image-search"] = """{"state":"ready","sources":[]}"""
-        answers["DELETE /admin/image-search/copies?sourceId=photos%3Aphone"] = """{"deleted":4}"""
-        val vm = viewModel()
-        vm.deleteCopies("photos:phone")
-        val after = vm.until { it.copies != null && !it.changingCopies }
-        assertEquals(PictureModelsUi.CopiesOutcome.Deleted(4), after.copiesOutcome)
-        assertTrue(after.copies!!.isEmpty())
-        assertEquals(1, asked.count { it.startsWith("DELETE") })
-    }
-
     @Test fun a_refused_change_to_the_copies_says_so_and_frees_the_buttons() = runBlocking {
         refusals["POST /admin/image-search/reembed"] = """{"error":"Choose an image search model first."}"""
         val vm = viewModel()
         vm.readAgain()
         val refused = vm.until { it.copiesOutcome != null && !it.changingCopies }.copiesOutcome as PictureModelsUi.CopiesOutcome.Failed
         assertTrue(refused.text, "Choose an image search model first." in refused.text)
-        assertFalse(refused.deleting)
     }
 }

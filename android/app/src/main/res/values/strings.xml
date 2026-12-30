@@ -1939,17 +1939,11 @@
     <string name="image_search_show_how">Show me how</string>
     <string name="picture_copies_title">Small copies</string>
     <string name="picture_copies_about">One small copy of each picture, kept on this gateway. Originals stay where they are.</string>
-    <string name="picture_copies_delete">Delete copies</string>
-    <string name="picture_copies_delete_of">Delete the small copies of %1$s</string>
-    <string name="picture_copies_delete_title">Delete the small copies of %1$s?</string>
-    <string name="picture_copies_delete_body">These pictures will no longer show in results or be found by what they show. Their text stays searchable. New pictures still get copies while “Keep small image copies” is on. Getting deleted copies back needs a resync, which may not recover all of them.</string>
-    <string name="picture_copies_delete_body_device">These pictures will no longer show in results or be found by what they show. Their text stays searchable. New copies are controlled on the device that sends them: for phone photos, turn off “Find photos by what they show” on the phone.</string>
     <string name="image_search_again">Read all pictures again</string>
     <string name="image_search_again_title">Read all pictures again?</string>
     <string name="image_search_again_body">The model reads every kept copy from the beginning. Until it finishes, searches may miss pictures by what they show. Text search is unaffected.</string>
     <string name="image_search_again_confirm">Read again</string>
     <string name="image_search_again_started">Started. The model is reading every kept copy again.</string>
-    <string name="picture_copies_keeps_descriptions">Image descriptions already written stay.</string>
     <string name="image_search_confirm_title">Send small copies of your pictures to %1$s?</string>
     <string name="image_search_confirm_body">%1$s will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
     <string name="image_search_confirm_action">Send copies and use</string>
@@ -2075,10 +2069,6 @@
     <plurals name="picture_copies_count">
         <item quantity="one">%1$s picture</item>
         <item quantity="other">%1$s pictures</item>
-    </plurals>
-    <plurals name="picture_copies_deleted">
-        <item quantity="one">%1$s small copy deleted.</item>
-        <item quantity="other">%1$s small copies deleted.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">The model could not read %1$s picture.</item>

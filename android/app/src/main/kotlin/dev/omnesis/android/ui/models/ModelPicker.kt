@@ -156,7 +156,7 @@ fun ModelPickerContent(
                 }
                 if (cap.role == IMAGE_EMBEDDER_ROLE) {
                     if (!currentlyConfigured) ImageModelSteps()
-                    PictureCopiesSection(pictures, pictureActions.catalog, pictureActions.deleteCopies)
+                    PictureCopiesSection(pictures.copies.orEmpty(), pictureActions.catalog)
                 }
                 captions?.let {
                     ImageCaptionsProgress(
@@ -250,7 +250,6 @@ class PictureModelActions(
     val stopOlder: (sourceId: String) -> Unit = {},
     /** Have the image search model read every small copy again. */
     val readAgain: () -> Unit = {},
-    val deleteCopies: (sourceId: String) -> Unit = {},
 )
 
 /** The model that does this now, whether it answers, and what can be set about it. */

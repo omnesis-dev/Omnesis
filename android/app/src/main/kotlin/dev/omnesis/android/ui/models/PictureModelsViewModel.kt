@@ -11,7 +11,6 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.cancelContentPass
-import dev.omnesis.android.transport.client.deletePictureCopies
 import dev.omnesis.android.transport.client.imageCaptions
 import dev.omnesis.android.transport.client.imageSearch
 import dev.omnesis.android.transport.client.readPicturesAgain
@@ -52,22 +51,17 @@ data class PictureModelsUi(
     val olderError: OlderError? = null,
     /** The small copies kept, by source; null on a gateway that does not say. */
     val copies: List<PictureCopies>? = null,
-    /** The gateway can delete them when asked from here. */
-    val deletesCopies: Boolean = false,
-    /** Sources a phone or browser sends, which decides there whether new copies are made. */
-    val sentByDevice: Set<String> = emptySet(),
-    /** A change to the small copies is awaiting its answer. */
+    /** Having the small copies read again is awaiting its answer. */
     val changingCopies: Boolean = false,
-    /** What came of the last thing asked about the small copies. */
+    /** What came of asking to have them read again. */
     val copiesOutcome: CopiesOutcome? = null,
 ) {
     sealed interface CopiesOutcome {
         /** The model is reading every copy again. */
         data object ReadingAgain : CopiesOutcome
-        data class Deleted(val count: Int) : CopiesOutcome
 
-        /** Why they were not deleted ([deleting]), or not read again. */
-        data class Failed(val text: String, val deleting: Boolean) : CopiesOutcome
+        /** Why they were not read again. */
+        data class Failed(val text: String) : CopiesOutcome
     }
 
     data class OlderError(val sourceId: String, val text: String)
@@ -115,16 +109,12 @@ class PictureModelsViewModel internal constructor(
         val admin = gateway() ?: return
         val captions = readOr(_state.value.captions, null) { admin.imageCaptions() }
         val known = _state.value
-        val search = readOr(known.copies?.let { ImageSearchAdmin(sources = it, olderPictures = known.older, deletesCopies = known.deletesCopies) }, null) {
+        val search = readOr(known.copies?.let { ImageSearchAdmin(sources = it, olderPictures = known.older) }, null) {
             admin.imageSearch()
-        }
-        // Said of the sources only where there are copies to delete.
-        val sent = if (search?.deletesCopies != true || search.sources.isEmpty()) emptySet() else {
-            readOr(known.sentByDevice, emptySet()) { admin.sources().filter { it.pushBased }.mapTo(mutableSetOf()) { it.id } }
         }
         if (gateway() === admin) {
             _state.update {
-                it.copy(captions = captions, older = search?.olderPictures, copies = search?.sources, deletesCopies = search?.deletesCopies == true, sentByDevice = sent)
+                it.copy(captions = captions, older = search?.olderPictures, copies = search?.sources)
                     .let { now -> if (search?.state in SETTLED) now.withoutReadingAgain() else now }
             }
         }
@@ -151,19 +141,15 @@ class PictureModelsViewModel internal constructor(
     }
 
     /** Has the image search model read every small copy again. */
-    fun readAgain() = changeCopies(deleting = false) {
-        it.readPicturesAgain()
-        PictureModelsUi.CopiesOutcome.ReadingAgain
-    }
-
-    fun deleteCopies(sourceId: String) = changeCopies(deleting = true) { PictureModelsUi.CopiesOutcome.Deleted(it.deletePictureCopies(sourceId)) }
-
-    private fun changeCopies(deleting: Boolean, request: suspend (AdminClient) -> PictureModelsUi.CopiesOutcome) {
+    fun readAgain() {
         if (_state.value.changingCopies) return
         _state.update { it.copy(changingCopies = true, copiesOutcome = null) }
         change(
-            { admin -> request(admin).let { outcome -> _state.update { it.copy(copiesOutcome = outcome) } } },
-            { state, text -> state.copy(copiesOutcome = PictureModelsUi.CopiesOutcome.Failed(text, deleting)) },
+            { admin ->
+                admin.readPicturesAgain()
+                _state.update { it.copy(copiesOutcome = PictureModelsUi.CopiesOutcome.ReadingAgain) }
+            },
+            { state, text -> state.copy(copiesOutcome = PictureModelsUi.CopiesOutcome.Failed(text)) },
         ) { it.copy(changingCopies = false) }
     }
 

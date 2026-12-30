@@ -4,7 +4,6 @@
 package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.ResyncNotOffered
-import dev.omnesis.android.transport.dto.DeletedCopies
 import dev.omnesis.android.transport.dto.ImageCaptionsConfigBody
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchAdmin
@@ -15,7 +14,6 @@ import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResyncBody
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
-import dev.omnesis.android.transport.http.deleteJson
 import dev.omnesis.android.transport.http.getPrivateJson
 import dev.omnesis.android.transport.http.patchJson
 import dev.omnesis.android.transport.http.postEmpty
@@ -69,13 +67,6 @@ suspend fun AdminClient.imageSearch(): ImageSearchAdmin =
 /** `POST /admin/image-search/reembed` — have the model read every small copy again. */
 suspend fun AdminClient.readPicturesAgain() =
     http.postJsonSegmentsDiscarding(listOf("admin", "image-search", "reembed"), emptyMap<String, String>())
-
-/**
- * `DELETE /admin/image-search/copies` — forget the small copies of one source's pictures. Answers how many
- * there were. Only a gateway that says [ImageSearchAdmin.deletesCopies] has it.
- */
-suspend fun AdminClient.deletePictureCopies(sourceId: String): Int =
-    http.deleteJson<DeletedCopies>("admin/image-search/copies", mapOf("sourceId" to sourceId)).deleted
 
 /**
  * `POST /admin/sources/:id/resync` for one kind of content, always in place. An older gateway
