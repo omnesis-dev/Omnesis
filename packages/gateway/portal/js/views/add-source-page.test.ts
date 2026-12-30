@@ -378,7 +378,7 @@ describe("each address gets its own flow", () => {
 
   test("an address for a type no collector offers says so, and the catalogue still opens", async () => {
     await flow("does-not-exist");
-    expect(host.textContent).toContain("No connected collector offers a source called “does-not-exist”.");
+    expect(host.textContent).toContain("No connected collector offers does-not-exist");
     await click("Back");
     expect(nav.onBackToCatalogue).toHaveBeenCalled();
     await flow(null);
@@ -394,9 +394,73 @@ describe("each address gets its own flow", () => {
   test("a type no collector hosts reports it, and leaves the catalogue usable afterwards", async () => {
     api.getSourceDescriptorsUnion.mockResolvedValue({ items: [{ ...notes, devices: [] }, mail] });
     await flow("notes-synth");
-    expect(host.textContent).toContain('No online collector hosts "notes-synth".');
+    expect(host.textContent).toContain("No connected collector offers Synthetic notes");
     await flow(null);
     expect(host.querySelectorAll(".add-source-tile")).toHaveLength(2);
+  });
+
+  describe("while no collector can collect", () => {
+    let look: (() => void) | undefined;
+    const stopped = vi.fn();
+    beforeEach(() => {
+      look = undefined;
+      stopped.mockClear();
+      vi.stubGlobal("setInterval", (run: () => void, ms: number) => {
+        expect(ms).toBe(5_000);
+        look = run;
+        return 7;
+      });
+      vi.stubGlobal("clearInterval", (timer: number) => {
+        if (timer === 7) stopped();
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const lookAgain = async () => {
+      await act(async () => look!());
+      await settle();
+    };
+
+    test("a type's page moves on by itself once one offers it", async () => {
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [] });
+      await flow("notes-synth");
+      expect(host.textContent).toContain("No connected collector offers notes-synth");
+      await lookAgain();
+      expect(host.textContent).toContain("No connected collector offers notes-synth");
+      expect(stopped).not.toHaveBeenCalled();
+
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes] });
+      await lookAgain();
+      expect(host.textContent).toContain("Found 1 account.");
+      expect(stopped).toHaveBeenCalledOnce();
+    });
+
+    test("the empty catalogue fills in once one connects", async () => {
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [] });
+      await flow(null);
+      expect(host.textContent).toContain("No collector connected");
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes, mail] });
+      await lookAgain();
+      expect(host.querySelectorAll(".add-source-tile")).toHaveLength(2);
+      expect(stopped).toHaveBeenCalledOnce();
+    });
+
+    test("a look that fails changes nothing, and leaving the page ends them", async () => {
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [] });
+      await flow("notes-synth");
+      api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes] });
+      api.getAdminSources.mockRejectedValueOnce(new Error("offline"));
+      await lookAgain();
+      expect(host.textContent).toContain("No connected collector offers notes-synth");
+      await act(() => render(null, host));
+      expect(stopped).toHaveBeenCalledOnce();
+    });
+
+    test("a page that has what it needs reads the lists once", async () => {
+      await flow("notes-synth");
+      expect(look).toBeUndefined();
+      expect(api.getSourceDescriptorsUnion).toHaveBeenCalledOnce();
+    });
   });
 
   test("returning to the catalogue mid sign-in cancels the flow on the gateway", async () => {

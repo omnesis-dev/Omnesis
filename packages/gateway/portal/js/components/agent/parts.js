@@ -26,6 +26,7 @@ import { useState, useRef, useEffect } from "preact/hooks";
 import { sourceIcon, sourceLabel } from "../../lib/format.js";
 import { KnowledgeIcon } from "../../lib/knowledge-link-icons.js";
 import { navigate } from "../../lib/router.js";
+import { agentFailureCause } from "../../lib/agent-failure.js";
 import { MessageActions } from "./message-actions.js";
 import { AssistantMarkdown } from "./assistant-markdown.js";
 import { DocChip } from "../doc-chip.js";
@@ -85,10 +86,41 @@ function AgentFailureCodes({ failure, className = "agent-msg-error-codes" }) {
   </span>`;
 }
 
+/**
+ * A failed answer: its cause in the owner's words, a way to the settings page
+ * that puts it right when there is one, and what was reported underneath. A
+ * failure with no known cause keeps the gateway's own sentence.
+ */
+function AgentAnswerFailure({ error, failure }) {
+  const known = agentFailureCause(failure);
+  return html`<div class="agent-msg-error">
+    <span>${known ? t(`agent.failure.${known.cause}`) : error}</span>
+    ${known?.settingsPath
+      ? html`<button type="button" class="btn-secondary agent-msg-error-action" onClick=${() => navigate(known.settingsPath)}>
+          ${t("agent.failure.openSettings")}
+        </button>`
+      : null}
+    ${known
+      ? html`<details class="agent-msg-error-details">
+          <summary>${t("content.pageState.technicalDetails")}</summary>
+          <p>${error}</p>
+          <${AgentFailureCodes} failure=${failure} />
+        </details>`
+      : html`<${AgentFailureCodes} failure=${failure} />`}
+  </div>`;
+}
+
+/** What a stopped answer says: the conversation's own words, or, with nothing written, that it stopped. */
+function stoppedNote(turn) {
+  if (turn.stopped) return turn.stopped;
+  return turn.stopReason === "canceled" && turn.parts.length === 0 ? t("agent.parts.stoppedReply") : null;
+}
+
 // `header` and `footer` are optional slots around the message — the Morning
 // brief thread puts its brief header above a brief and its sources below it.
 export function MessageBubble({ turn, citations, dispatch, header = null, footer = null, onEdit, canEdit = true }) {
   const count = turn.role === "assistant" ? (turn.citationCount ?? 0) : 0;
+  const stopped = stoppedNote(turn);
   // Pre-compute citation-pill coalescing: every consecutive run of
   // pending annotate tool parts collapses into ONE pill rendered at the
   // run's lead slot, with a count of "N document(s) being cited" that
@@ -131,13 +163,10 @@ export function MessageBubble({ turn, citations, dispatch, header = null, footer
           ))}
       </div>
       ${turn.error
-        ? html`<div class="agent-msg-error">
-            <span>${turn.error}</span>
-            <${AgentFailureCodes} failure=${turn.failure} />
-          </div>`
+        ? html`<${AgentAnswerFailure} error=${turn.error} failure=${turn.failure} />`
         : null}
-      ${turn.stopped
-        ? html`<div class="agent-msg-stopped">${turn.stopped}</div>`
+      ${stopped
+        ? html`<div class="agent-msg-stopped">${stopped}</div>`
         : null}
       ${count > 0
         ? html`<div class="agent-msg-footer"><${CitationCountChip} count=${count} /></div>`

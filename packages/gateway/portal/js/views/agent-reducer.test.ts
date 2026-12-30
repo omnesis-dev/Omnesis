@@ -447,6 +447,110 @@ describe("agent reducer — dedupe + session gating (Task 18)", () => {
   });
 });
 
+describe("agent reducer — an answer that ends before it begins", () => {
+  const ask = (s: State, id: string) => r(s, { kind: "user-send", text: "Continue", optimisticId: id });
+  const end = (s: State, payload: Record<string, unknown>) =>
+    r(s, { kind: "agent.message.end", payload: { sessionId: "sess-1", ...payload } });
+
+  function withCompleteAnswer(): State {
+    let s = withAssistantTurn("sess-1", "answer-1");
+    s = r(s, { kind: "agent.text.delta", payload: { sessionId: "sess-1", delta: "The first answer." } });
+    return end(s, { messageId: "answer-1", stopReason: "end_turn" });
+  }
+
+  it("ends a stopped question on its own answer, not on the one before", () => {
+    const before = withCompleteAnswer();
+    const s = end(ask(before, "user-2"), { messageId: "answer-2", stopReason: "canceled" });
+
+    expect(s.busy).toBe(false);
+    expect(s.turns[0]).toEqual(before.turns[0]);
+    expect(s.turns.slice(1)).toMatchObject([
+      { id: "user-2", role: "user" },
+      { id: "answer-2", role: "assistant", parts: [], done: true, stopReason: "canceled" },
+    ]);
+  });
+
+  it("ends the first question of a conversation on an answer of its own", () => {
+    const s = end(ask({ ...initialState(), sessionId: "sess-1" } as State, "user-1"), {
+      messageId: "answer-1",
+      stopReason: "canceled",
+    });
+    expect(s.turns).toMatchObject([
+      { id: "user-1" },
+      { id: "answer-1", role: "assistant", done: true, stopReason: "canceled" },
+    ]);
+  });
+
+  it("keeps one answer when the error and the end both arrive", () => {
+    let s = ask(withCompleteAnswer(), "user-2");
+    s = r(s, {
+      kind: "agent.error",
+      payload: { sessionId: "sess-1", messageId: "answer-2", code: "http_api_error", message: "Refused." },
+    });
+    s = end(s, { messageId: "answer-2", stopReason: "error" });
+    expect(s.turns).toHaveLength(3);
+    expect(s.turns[0]).not.toHaveProperty("error");
+    expect(s.turns[0]).not.toHaveProperty("stopReason");
+    expect(s.turns[2]).toMatchObject({ id: "answer-2", error: "Refused.", stopReason: "error" });
+  });
+
+  it("ends an answer still running, even with another question below it", () => {
+    const s = end(ask(withAssistantTurn("sess-1", "answer-1"), "user-2"), {
+      messageId: "answer-1",
+      stopReason: "canceled",
+    });
+    expect(s.turns).toHaveLength(2);
+    expect(s.turns[0]).toMatchObject({ id: "answer-1", done: true, stopReason: "canceled" });
+  });
+
+  it("adds no answer when the end of the one before arrives again", () => {
+    const s = ask(withCompleteAnswer(), "user-2");
+    expect(end(s, { messageId: "answer-1", stopReason: "canceled" }).turns).toHaveLength(2);
+    expect(end(s, { messageId: "unknown", stopReason: "end_turn" }).turns).toHaveLength(2);
+  });
+
+  const history = [
+    { role: "user", parts: [{ kind: "text", text: "First question" }] },
+    { role: "assistant", parts: [{ kind: "text", text: "First answer" }] },
+    { role: "user", parts: [{ kind: "text", text: "Second question" }] },
+  ];
+  const load = (extra: Record<string, unknown>) =>
+    r({ ...initialState() } as State, {
+      kind: "load-conversation",
+      sessionId: "sess-1",
+      model: "demo-model",
+      backend: "http",
+      messages: history,
+      ...extra,
+    });
+
+  it("writes a reopened conversation's failure on the question that failed", () => {
+    const s = load({ lastTurnFailure: { code: "http_api_error", message: "Refused." } });
+    expect(s.turns).toHaveLength(4);
+    expect(s.turns[1]).not.toHaveProperty("error");
+    expect(s.turns[3]).toMatchObject({ role: "assistant", parts: [], done: true, error: "Refused." });
+  });
+
+  it("opens a conversation whose failure came with no messages", () => {
+    const s = load({
+      messages: [],
+      lastTurnFailure: { code: "http_api_error", message: "Refused." },
+    });
+    expect(s.turns).toEqual([]);
+  });
+
+  it("streams into a new answer when reopened before the answer began", () => {
+    let s = load({ busy: true });
+    expect(s.turns[1]!.done).toBe(true);
+    s = r(s, { kind: "agent.message.start", payload: { sessionId: "sess-1", messageId: "live" } });
+    s = r(s, { kind: "agent.text.delta", payload: { sessionId: "sess-1", delta: "Second answer" } });
+    s = end(s, { messageId: "live", stopReason: "end_turn" });
+    expect(s.turns).toHaveLength(4);
+    expect(s.turns[1]!.parts).toEqual([{ kind: "text", text: "First answer" }]);
+    expect(s.turns[3]).toMatchObject({ parts: [{ kind: "text", text: "Second answer" }], done: true });
+  });
+});
+
 describe("agent reducer — plan panel", () => {
   it("clears the completed turn's plan only when a local follow-up starts", () => {
     const state = {
@@ -998,7 +1102,7 @@ describe("agent reducer — plan panel", () => {
     expect(next.planItems).toEqual([]);
   });
 
-  it("busy load-conversation seeds an empty view without marking the turn done", () => {
+  it("busy load-conversation opens the answer the question still waits for", () => {
     const next = r({ ...initialState() } as State, {
       kind: "load-conversation",
       sessionId: "sess-live",
@@ -1017,6 +1121,7 @@ describe("agent reducer — plan panel", () => {
         parts: [{ kind: "text", text: "summarize launch notes" }],
         done: true,
       },
+      { id: "answer-1", role: "assistant", parts: [], done: false },
     ]);
   });
 

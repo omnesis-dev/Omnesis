@@ -6,6 +6,7 @@ import {
   aggregateDrivingMobilePermissionCapability,
   type MobilePermissionState,
 } from "@omnesis/types/mobile-permission-health";
+import { plainSourceError } from "./source-error-text.js";
 import type { SourceNotice, SyncIssueStatus, SyncRemediation } from "@omnesis/types";
 import type { DisplaySyncStatus } from "./sync-status.js";
 
@@ -138,10 +139,12 @@ function failureNotice(status: DisplaySyncStatus): SourceNotice | null {
         ...(since ? { since } : {}),
       };
     }
+    // A client compares the detail with the status's own `errorMessage`, so the
+    // report stays there word for word under the plain sentence.
     return {
       kind: "error",
       severity: "error",
-      title: "The last sync failed",
+      title: (message && plainSourceError(message)) || "The last sync failed",
       ...(message ? { detail: message } : {}),
       steps: ["It is retried on the next sync."],
       ...(since ? { since } : {}),
