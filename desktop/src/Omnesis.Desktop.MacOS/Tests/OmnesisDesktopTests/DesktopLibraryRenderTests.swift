@@ -13,7 +13,9 @@ import XCTest
 @MainActor
 final class DesktopLibraryRenderTests: XCTestCase {
     private let size = CGSize(width: 1080, height: 740)
-    private let now = Int64(Date().timeIntervalSince1970 * 1000)
+    /// Read when a test first asks for it: XCTest creates every test before running the first one, and a
+    /// long run would reach these with their requests already expired.
+    private lazy var now = Int64(Date().timeIntervalSince1970 * 1000)
 
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(json.utf8))
