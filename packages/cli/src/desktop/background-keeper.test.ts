@@ -8,6 +8,12 @@ import { join } from "node:path";
 import { setLogFile } from "@omnesis/core";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { keepDesktopDaemon, runDesktopKeeperEntry } from "./background-keeper.js";
+import {
+  cancelDesktopKeepers,
+  desktopKeeperRecall,
+  DetachedDesktopService,
+  WindowsDesktopService,
+} from "./background-service.js";
 import { desktopLogDirectory } from "./environment.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import type { ChildProcess } from "node:child_process";
@@ -50,6 +56,12 @@ function keeper(exits: (number | null)[]) {
   };
 }
 
+function libraryProfile(): DesktopProfile {
+  const home = mkdtempSync(join(tmpdir(), "omnesis-keeper-"));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  return { ...profile, configDir: home };
+}
+
 it("restarts a failing daemon with a growing wait, and a restore's start only once", async () => {
   const deps = keeper([1, null, 1, 0]);
   await keepDesktopDaemon(profile, { signal: new AbortController().signal, activation }, deps);
@@ -65,6 +77,13 @@ it("hands over to a keeper from newly installed code", async () => {
   expect(deps.spawn).toHaveBeenCalledOnce();
 });
 
+it("a recalled keeper leaves a newly installed daemon stopped", async () => {
+  const deps = keeper([DESKTOP_CODE_CHANGED_EXIT]);
+  deps.recall.mockResolvedValueOnce(null).mockResolvedValue("now");
+  await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
+  expect(deps.relaunch).not.toHaveBeenCalled();
+});
+
 it("gives up its next attempt when it was recalled meanwhile", async () => {
   const deps = keeper([1, 1, 0]);
   deps.recall.mockResolvedValueOnce("earlier").mockResolvedValueOnce("earlier");
@@ -73,11 +92,50 @@ it("gives up its next attempt when it was recalled meanwhile", async () => {
   expect(deps.spawn).toHaveBeenCalledTimes(2);
 });
 
+it("leaves the running daemon to acknowledge its stop while its keeper gives up retries", async () => {
+  const library = libraryProfile();
+  const daemon = new Daemon();
+  const deps = keeper([]);
+  deps.spawn.mockReturnValue(daemon as unknown as ChildProcess);
+  deps.recall.mockResolvedValueOnce("earlier").mockImplementationOnce(async () => {
+    // The keeper polls after recall but before the app's stop frame reaches the daemon.
+    await new WindowsDesktopService().recall(library);
+    const recall = await desktopKeeperRecall(library);
+    setImmediate(() => daemon.emit("exit", 0));
+    return recall;
+  });
+  await keepDesktopDaemon(library, { signal: new AbortController().signal }, deps);
+  expect(daemon.kill).not.toHaveBeenCalled();
+  expect(daemon.send).not.toHaveBeenCalled();
+  expect(deps.spawn).toHaveBeenCalledOnce();
+});
+
 it("stops an attempt that is still starting when it was recalled", async () => {
   const deps = keeper([]);
   deps.recall.mockResolvedValueOnce("earlier").mockResolvedValueOnce("earlier");
   deps.recall.mockResolvedValue("now");
   await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
+  expect(deps.spawn).toHaveBeenCalledOnce();
+  expect(deps.sleep).not.toHaveBeenCalled();
+});
+
+it("still cancels a pending start when no daemon could be asked to stop", async () => {
+  const library = libraryProfile();
+  const signal = new AbortController().signal;
+  const deps = keeper([]);
+  const cancel = vi.fn(async () => {
+    await cancelDesktopKeepers(library, signal, async () => false, 0);
+    return desktopKeeperRecall(library);
+  });
+  deps.recall
+    .mockResolvedValueOnce(null)
+    .mockImplementationOnce(async () => {
+      await new DetachedDesktopService().recall(library);
+      return desktopKeeperRecall(library);
+    })
+    .mockImplementationOnce(cancel);
+  await keepDesktopDaemon(library, { signal }, deps);
+  expect(cancel).toHaveBeenCalledOnce();
   expect(deps.spawn).toHaveBeenCalledOnce();
   expect(deps.sleep).not.toHaveBeenCalled();
 });
