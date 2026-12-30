@@ -57,10 +57,22 @@ extension DesktopStore {
     }
 }
 
+private struct DesktopHelpDelayKey: EnvironmentKey {
+    static let defaultValue = Duration.seconds(30)
+}
+
+extension EnvironmentValues {
+    /// How long a wait stays quiet before its screen explains the delay and offers help.
+    var desktopHelpDelay: Duration {
+        get { self[DesktopHelpDelayKey.self] }
+        set { self[DesktopHelpDelayKey.self] = newValue }
+    }
+}
+
 /// What a launch after setup shows: the mark and one line saying what Omnesis is doing.
 struct DesktopStartingView: View {
     @State private var delayed = false
-    var helpDelay: Duration = .seconds(30)
+    @Environment(\.desktopHelpDelay) private var helpDelay
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
@@ -97,7 +109,7 @@ struct DesktopStartingView: View {
         if store.launchingRuntime || !store.stateReported {
             StartupProgress(step: store.startupStep)
         } else if store.state.waitingForLocalLibrary {
-            DesktopLocalLibraryWait(delay: helpDelay) { spinner("Starting your library…") }
+            DesktopLocalLibraryWait { spinner("Starting your library…") }
         } else {
             spinner("Checking that your library is protected…")
         }

@@ -474,7 +474,8 @@ final class DesktopStartupTests: XCTestCase {
         try await DesktopSnapshotRenderer.render(DesktopStartingView().environment(store), name: "returning-quick", size: size) {
             XCTAssertNil(try? DesktopAccessibilityDriver.element("starting-cancel", in: $0))
         }
-        try await DesktopSnapshotRenderer.render(DesktopStartingView(helpDelay: .zero).environment(store), name: "returning-slow", size: size) {
+        let slow = DesktopStartingView().environment(\.desktopHelpDelay, .zero).environment(store)
+        try await DesktopSnapshotRenderer.render(slow, name: "returning-slow", size: size) {
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("starting-cancel", in: $0))
         }
         await store.cancelStartup()

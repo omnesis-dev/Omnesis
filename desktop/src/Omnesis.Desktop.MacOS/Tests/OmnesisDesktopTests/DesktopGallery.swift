@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+@testable import OmnesisDesktop
+import ScreenCaptureKit
+import SwiftUI
+import XCTest
+
+/// Photographs the whole window of the app in a given state: the real root view, so the sidebar, the toolbar, the
+/// setup page with its logo and title, and every strip above a page are the app's own. Each picture is taken in light
+/// and dark, at the size a new window opens with, and saved as
+/// `/tmp/omnesis-macos-snapshots/<name>-NSAppearanceName{Aqua,DarkAqua}.png`.
+///
+///     try await DesktopGallery.photograph("gallery-library-search-start") {
+///         let library = try await DesktopGalleryLibrary()
+///         library.store.destination = .search
+///         return library.scene
+///     } prepare: { page in
+///         try await page.shows(id: "library-search-input")
+///     }
+@MainActor
+enum DesktopGallery {
+    static let size = CGSize(width: 1080, height: 740)
+
+    /// What one photograph starts from. A new one is made for each appearance, so what a test types or presses in the
+    /// first cannot show in the second.
+    struct Scene {
+        let store: DesktopStore
+        /// Runs once the window is closed.
+        var end: @MainActor () async -> Void = {}
+    }
+
+    /// Opens the window on a state, lets `prepare` bring it to what the picture shows, and photographs it.
+    ///
+    /// `helpDelay` is how long a wait stays quiet before it explains itself: `.zero` photographs the explanation.
+    static func photograph(
+        _ name: String,
+        helpDelay: Duration = .seconds(30),
+        open: @MainActor () async throws -> Scene,
+        prepare: @MainActor (DesktopGalleryPage) async throws -> Void
+    ) async throws {
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let scene = try await open()
+            let suite = "dev.omnesis.gallery." + UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let page = DesktopGalleryPage(name: name, store: scene.store, appearance: appearance, helpDelay: helpDelay, defaults: defaults)
+            var problem: Error?
+            do {
+                try await page.settle()
+                try await prepare(page)
+            } catch { problem = error }
+            // The picture of a state that did not come is the best explanation of why.
+            do { try await page.photograph() } catch { problem = problem ?? error }
+            page.close()
+            await scene.end()
+            defaults.removePersistentDomain(forName: suite)
+            if let problem { throw problem }
+        }
+    }
+
+    /// The same for a state the store alone describes, once the window says `text`.
+    static func photograph(
+        _ name: String, says text: String, helpDelay: Duration = .seconds(30), store: @MainActor () throws -> DesktopStore
+    ) async throws {
+        try await photograph(name, helpDelay: helpDelay) { try Scene(store: store()) } prepare: { try await $0.shows(text) }
+    }
+}
+
+/// The window being photographed, and what a person can do in it.
+@MainActor
+final class DesktopGalleryPage {
+    let store: DesktopStore
+    let window: NSWindow
+    private let name: String
+    private let appearance: NSAppearance.Name
+
+    fileprivate init(name: String, store: DesktopStore, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults) {
+        self.name = name
+        self.store = store
+        self.appearance = appearance
+        let root = GalleryRoot(store: store)
+            .frame(minWidth: 860, minHeight: 600)
+            .omnesisTheme()
+            .defaultAppStorage(defaults)
+            .environment(\.desktopHelpDelay, helpDelay)
+            .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark)
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
+        hosting.autoresizingMask = [.width, .height]
+        hosting.frame = NSRect(origin: .zero, size: DesktopGallery.size)
+        window = GalleryWindow(
+            contentRect: hosting.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = "Omnesis"
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    // MARK: What the window shows
+
+    /// Waits until the window, or a question or popover over it, says a text.
+    func shows(_ text: String) async throws {
+        try await wait("“\(text)”") {
+            $0.contains { ($0.accessibilityLabel() ?? "").contains(text) || ($0.accessibilityTextValue() ?? "").contains(text) }
+        }
+    }
+
+    func shows(id: String) async throws {
+        try await wait(id) { $0.contains { $0.accessibilityIdentifier() == id } }
+    }
+
+    func hides(_ text: String) async throws {
+        try await wait("no “\(text)”") {
+            !$0.contains { ($0.accessibilityLabel() ?? "").contains(text) || ($0.accessibilityTextValue() ?? "").contains(text) }
+        }
+    }
+
+    /// Waits for anything else the picture needs, such as a request the page sends.
+    func waits(for what: String, _ ready: @MainActor () throws -> Bool) async throws {
+        try await wait(what) { _ in try ready() }
+    }
+
+    func enabled(_ id: String) throws -> Bool {
+        try elements().contains { $0.accessibilityIdentifier() == id && $0.isAccessibilityEnabled() }
+    }
+
+    // MARK: What a person does
+
+    func press(_ id: String) async throws {
+        try await wait(id + " to press") { $0.contains { $0.accessibilityIdentifier() == id && $0.isAccessibilityEnabled() } }
+        let control = try XCTUnwrap(elements().first { $0.accessibilityIdentifier() == id && $0.isAccessibilityEnabled() })
+        XCTAssertTrue(control.accessibilityPerformPress(), "\(id) could not be pressed")
+        try await settle()
+    }
+
+    /// Presses a control by its words, such as a segment or an answer of a question.
+    func press(titled title: String) async throws {
+        let matches: (DesktopAccessibilityDriver.Element) -> Bool = {
+            [.button, .radioButton, .checkBox, .disclosureTriangle].contains($0.accessibilityRole()) && $0.isAccessibilityEnabled()
+                && $0.hasAccessibleName(title)
+        }
+        try await wait("“\(title)” to press") { $0.contains(where: matches) }
+        let control = try XCTUnwrap(elements().first(where: matches))
+        XCTAssertTrue(control.accessibilityPerformPress(), "“\(title)” could not be pressed")
+        try await settle()
+    }
+
+    /// Chooses an entry of a button's menu, without opening it: an open menu holds the main thread.
+    func choose(_ title: String, from id: String) async throws {
+        func popUps(_ view: NSView) -> [NSPopUpButton] {
+            ((view as? NSPopUpButton).map { [$0] } ?? []) + view.subviews.flatMap(popUps)
+        }
+        try await shows(id: id)
+        for button in try popUps(XCTUnwrap(window.contentView)) {
+            guard let menu = button.menu else { continue }
+            menu.update()
+            guard let index = menu.items.firstIndex(where: { $0.title == title }) else { continue }
+            menu.performActionForItem(at: index)
+            return try await settle()
+        }
+        throw DesktopAccessibilityDriver.Failure("No menu of \(name) offers “\(title)”")
+    }
+
+    func type(_ text: String, into id: String) async throws {
+        try await shows(id: id)
+        for root in roots where (try? DesktopAccessibilityDriver.element(id, in: root)) != nil {
+            try DesktopAccessibilityDriver.type(text, into: id, in: root)
+            return try await settle()
+        }
+    }
+
+    /// Lets a change reach the screen.
+    func settle() async throws {
+        for _ in 0 ..< 2 {
+            try await Task.sleep(for: .milliseconds(150))
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+    }
+
+    // MARK: Reading
+
+    /// The page, and whatever is open over it.
+    private var roots: [NSView] {
+        var windows = [window]
+        var index = 0
+        while index < windows.count {
+            windows += (windows[index].sheets + (windows[index].childWindows ?? [])).filter { !windows.contains($0) }
+            index += 1
+        }
+        return windows.reversed().compactMap(\.contentView)
+    }
+
+    private func elements() throws -> [DesktopAccessibilityDriver.Element] {
+        try roots.flatMap { try DesktopAccessibilityDriver.elements(in: $0) }
+    }
+
+    private func wait(_ what: String, _ ready: ([DesktopAccessibilityDriver.Element]) throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while try !ready(elements()) {
+            guard ContinuousClock.now < deadline else {
+                throw DesktopAccessibilityDriver.Failure("\(name) (\(appearance.rawValue)) did not show \(what)")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    // MARK: The picture
+
+    /// Takes the page off its window, which ends the requests it repeats.
+    fileprivate func close() {
+        for sheet in window.sheets {
+            window.endSheet(sheet)
+        }
+        window.contentView = nil
+        window.close()
+    }
+
+    fileprivate func photograph() async throws {
+        // Pictures are decoded, and transitions end, after the page has what it needs.
+        try await Task.sleep(for: .milliseconds(400))
+        try await settle()
+        let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let bitmap: NSBitmapImageRep
+        do {
+            bitmap = try await capture()
+        } catch where DesktopSnapshotRenderer.isCaptureUnavailable(error) {
+            // A locked screen gives no pixels. The content alone still shows the page, without the title bar.
+            bitmap = try raster()
+            try Data("The screen gave no pixels; the picture has no title bar.".utf8)
+                .write(to: output.appendingPathComponent("\(name)-capture-unavailable-\(appearance.rawValue).txt"))
+        }
+        XCTAssertEqual(window.contentView?.bounds.width, DesktopGallery.size.width, "\(name) changed the width of the window")
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: output.appendingPathComponent("\(name)-\(appearance.rawValue).png"))
+    }
+
+    private func capture() async throws -> NSBitmapImageRep {
+        guard #available(macOS 14.4, *) else { return try raster() }
+        // This lists only this process's windows, which needs no permission to record the screen.
+        let content = try await SCShareableContent.currentProcess
+        let owned = try XCTUnwrap(content.windows.first { $0.windowID == CGWindowID(window.windowNumber) }, "The window is not on screen")
+        let filter = SCContentFilter(desktopIndependentWindow: owned)
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(filter.contentRect.width * CGFloat(filter.pointPixelScale))
+        configuration.height = Int(filter.contentRect.height * CGFloat(filter.pointPixelScale))
+        configuration.colorSpaceName = CGColorSpace.sRGB
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        configuration.includeChildWindows = true
+        return try await NSBitmapImageRep(cgImage: SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
+    }
+
+    private func raster() throws -> NSBitmapImageRep {
+        let view = try XCTUnwrap(window.contentView)
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        DesktopSnapshotRenderer.drawListRows(of: view, into: bitmap)
+        return bitmap
+    }
+}
+
+/// The root of the app's window, which starts afresh with every connection to a library as it does in the app.
+private struct GalleryRoot: View {
+    let store: DesktopStore
+    var body: some View {
+        DesktopRootView().environment(store).id(store.apiContextEpoch)
+    }
+}
+
+/// Keeps its size on a display smaller than the window, as a hosted runner's is.
+private final class GalleryWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to _: NSScreen?) -> NSRect {
+        frameRect
+    }
+}

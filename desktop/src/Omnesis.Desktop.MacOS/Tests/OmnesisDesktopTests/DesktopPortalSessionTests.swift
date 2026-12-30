@@ -165,6 +165,10 @@ final class PortalFixture: @unchecked Sendable {
         case json(String)
         case picture(Data)
         case status(Int, String = "{}")
+        /// Server-sent events: what has been sent so far, on an answer that stays open.
+        case events(String)
+        /// An answer that does not come.
+        case held
     }
 
     let api: DesktopAPI
@@ -174,7 +178,7 @@ final class PortalFixture: @unchecked Sendable {
     private var seen: [URLRequest] = []
     fileprivate let reply: (URLRequest) -> Reply
 
-    init(joined: Bool = false, reply: @escaping (URLRequest) -> Reply) throws {
+    init(joined: Bool = false, collectorDeviceId: String? = nil, reply: @escaping (URLRequest) -> Reply) throws {
         self.reply = reply
         host = "portal-\(UUID().uuidString.lowercased()).example.com"
         let config = URLSessionConfiguration.ephemeral
@@ -185,9 +189,10 @@ final class PortalFixture: @unchecked Sendable {
         {"url":"http://127.0.0.1:17922","token":"invented-token","capture":{
           "url":"https://\#(host)","fingerprint":"\#(pin)","spkiFingerprint":"\#(pin)"}}
         """#
+        let collector = collectorDeviceId.map { #","collectorDeviceId":"\#($0)""# } ?? ""
         let connection = try JSONDecoder().decode(
             DesktopConnection.self,
-            from: Data((joined ? remote : #"{"url":"https://\#(host)","token":"invented-token"}"#).utf8)
+            from: Data((joined ? remote : #"{"url":"https://\#(host)","token":"invented-token"\#(collector)}"#).utf8)
         )
         api = try DesktopAPI(connection: connection, sessionOverride: session)
         PortalFixtureProtocol.fixtures.withLock { $0[host] = self }
@@ -242,16 +247,23 @@ private final class PortalFixtureProtocol: URLProtocol {
         var recorded = request
         recorded.httpBody = PortalFixture.body(request)
         fixture.record(recorded)
-        let (status, body, headers): (Int, Data, [String: String]) = switch fixture.reply(recorded) {
+        let reply = fixture.reply(recorded)
+        var open = false
+        let (status, body, headers): (Int, Data, [String: String])
+        switch reply {
+        case .held: return
+        case .events(let text):
+            (status, body, headers) = (200, Data(text.utf8), ["Content-Type": "text/event-stream"])
+            open = true
         case .login(let cookie, let csrf):
-            (
+            (status, body, headers) = (
                 200,
                 Data(#"{"ok":true,"scopes":["admin"],"csrfToken":"\#(csrf)"}"#.utf8),
                 ["Set-Cookie": "__omnesis_session=\(cookie); Path=/; HttpOnly; Secure; SameSite=Lax"]
             )
-        case .json(let body): (200, Data(body.utf8), [:])
-        case .picture(let png): (200, png, ["Content-Type": "image/png"])
-        case .status(let status, let body): (status, Data(body.utf8), [:])
+        case .json(let text): (status, body, headers) = (200, Data(text.utf8), [:])
+        case .picture(let png): (status, body, headers) = (200, png, ["Content-Type": "image/png"])
+        case .status(let code, let text): (status, body, headers) = (code, Data(text.utf8), [:])
         }
         let response = HTTPURLResponse(
             url: url, statusCode: status, httpVersion: "HTTP/1.1",
@@ -259,7 +271,7 @@ private final class PortalFixtureProtocol: URLProtocol {
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
-        client?.urlProtocolDidFinishLoading(self)
+        if !open { client?.urlProtocolDidFinishLoading(self) }
     }
 
     override func stopLoading() {}
