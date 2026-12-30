@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+@testable import OmnesisDesktop
+import XCTest
+
+/// Pictures of one connected assistant, and of the access levels that say what assistants may use.
+@MainActor
+final class DesktopGalleryAccessTests: XCTestCase {
+    private typealias Access = DesktopGalleryAccess
+
+    private func photograph(
+        _ name: String, _ answers: Access.Answers = [:],
+        prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void
+    ) async throws {
+        try await Access.photograph("access-" + name, answers, at: .assistants, prepare: prepare)
+    }
+
+    private func withLevel(_ rules: String) -> Access.Answers {
+        ["GET /admin/access": Access.overview(
+            levels: [Access.level("everyday", "Everyday", connections: 1, rules: rules), Access.family]
+        )]
+    }
+
+    // MARK: One assistant
+
+    private func openAssistant(_ page: DesktopGalleryPage) async throws {
+        try await page.press(titled: "Desk helper")
+        try await page.shows(id: "assistant-access-move")
+    }
+
+    func testOneAssistant() async throws {
+        try await photograph("assistant") { page, _ in
+            try await self.openAssistant(page)
+            try await page.shows(id: "assistant-disconnect")
+        }
+        try await photograph("disconnect-question") { page, _ in
+            try await self.openAssistant(page)
+            try await page.press("assistant-disconnect")
+            try await page.shows("Disconnect Desk helper?")
+        }
+        try await photograph("disconnect-failed", ["POST /portal/api/access/revoke": .status(500)]) { page, _ in
+            try await self.openAssistant(page)
+            try await page.press("assistant-disconnect")
+            try await page.press(titled: "Disconnect, Keep the Access Level")
+            try await page.shows("This assistant could not be disconnected. Try again.")
+        }
+        try await photograph("move") { page, _ in
+            try await self.openAssistant(page)
+            try await page.press("assistant-access-move")
+            try await page.press(titled: "Family (0 assistants)")
+            try await page.waits(for: "Move") { try page.enabled("assistant-move-confirm") }
+        }
+    }
+
+    // MARK: Levels
+
+    private func editLevel(_ page: DesktopGalleryPage, _ id: String = "everyday") async throws {
+        try await page.press("access-level-" + id)
+        try await page.shows(id: "access-level-save")
+    }
+
+    func testCreatingAndNamingALevel() async throws {
+        try await photograph("level-new") { page, _ in
+            try await page.press("access-level-create")
+            try await page.shows("New access level")
+            try await page.shows(id: "access-level-save")
+        }
+        try await photograph("level-name-taken") { page, _ in
+            try await page.press("access-level-create")
+            try await page.type("everyday", into: "access-level-name")
+            try await page.shows("already")
+        }
+    }
+
+    func testEditingALevel() async throws {
+        try await photograph("level-edit") { page, _ in
+            try await self.editLevel(page)
+            try await page.press("assistant-access-notes")
+            try await page.waits(for: "Save Access Level") { try page.enabled("access-level-save") }
+        }
+        try await photograph(
+            "level-changed", ["PATCH /admin/access/levels/everyday": .status(
+                409,
+                #"{"error":"The level changed.","code":"stale-level-revision"}"#
+            )]
+        ) { page, _ in
+            try await self.editLevel(page)
+            try await page.press("assistant-access-notes")
+            try await page.press("access-level-save")
+            try await page.shows("These permissions changed elsewhere")
+        }
+        try await photograph("level-delete") { page, _ in
+            try await page.choose("Delete Level…", fromMenu: "Actions for access level Family")
+            try await page.shows("Delete the access level “Family”?")
+        }
+    }
+
+    func testApprovingInTheAssistantsApp() async throws {
+        for (name, approvals) in [
+            ("approve-cards", #"{"cards":true,"terminal":false,"show":"answer"}"#),
+            ("approve-off", #"{"cards":false,"terminal":false,"show":"answer"}"#),
+            ("approve-link", #"{"cards":true,"terminal":true,"show":"link"}"#),
+        ] {
+            try await photograph(name, withLevel(Access.rules(approvals: approvals))) { page, _ in
+                try await self.editLevel(page)
+                try await page.reveal("assistant-access-approval-terminal")
+            }
+        }
+    }
+
+    // MARK: Sources and filters
+
+    private static let entry = #"{"capability":"membership","field":"labels","id":"travel"}"#
+    private static let saved = #"""
+    {"sourceId":"mail:maya","audience":{"accessLevel":"everyday","capability":"answer"},
+     "rules":[{"match":[\#(entry)],"action":"share"}],"otherwise":"hide"}
+    """#
+    /// Two rules, which only the portal's own policy text can hold.
+    private static let advanced = saved.replacingOccurrences(of: #""rules":["#, with: #""rules":[{"match":[],"action":"hide"},"#)
+
+    private func filterAnswers(state: String = #"{"status":"ready"}"#) -> Access.Answers {
+        let path = "/admin/access/source-filters/mail:maya"
+        let options = [("travel", "Travel", 12), ("receipts", "Receipts", 31), ("marathon", "Marathon", 8), ("house", "House", 17)]
+            .map { id, label, count in
+                #"{"ref":{"capability":"membership","field":"labels","id":"\#(id)"},"label":"\#(label)","shortLabel":"\#(label)","count":\#(count)}"#
+            }.joined(separator: ",")
+        return [
+            "GET " + path: .json(#"""
+            {"sourceId":"mail:maya","sourceType":"mail","devices":[],"connected":true,"fields":[{"field":"labels","capability":"membership",
+              "noun":{"one":"label","many":"labels"},"picker":"list","scope":"global","state":\#(state),
+              "counts":{"status":"ready","tooOld":0,"unmatched":0}}]}
+            """#),
+            "GET " + path + "/options": .json(#"{"sourceId":"mail:maya","field":"labels","items":[\#(options)]}"#),
+            "POST " + path + "/preview": .json(#"""
+            {"status":"ready","sourceId":"mail:maya","total":42,"visible":12,"hidden":30,"tooOld":2,"unmatched":0,
+             "items":[{"ref":\#(Self.entry),"label":"Travel","count":12}]}
+            """#),
+        ]
+    }
+
+    private func openFilter(_ page: DesktopGalleryPage) async throws {
+        try await editLevel(page)
+        try await page.reveal("assistant-access-sources-filter-mail:maya")
+        try await page.press("assistant-access-sources-filter-mail:maya")
+    }
+
+    func testWhichSourcesALevelMayUse() async throws {
+        let some = #"{"mode":"allowlist","sourceIds":["mail:maya","notes:local"]}"#
+        try await photograph("sources", withLevel(Access.rules(sources: some))) { page, _ in
+            try await self.editLevel(page)
+            try await page.shows("2 of 4 allowed")
+            try await page.reveal("assistant-access-sources-notes:local")
+        }
+    }
+
+    func testFilteringOneSource() async throws {
+        try await photograph("filter-mode", filterAnswers()) { page, _ in
+            try await self.openFilter(page)
+            try await page.press(titled: "Only matching content")
+        }
+        try await photograph("filter-matches", filterAnswers()) { page, _ in
+            try await self.openFilter(page)
+            try await page.press(titled: "Only matching content")
+            try await page.press(titled: "Continue")
+            try await page.tick("Travel")
+            try await page.shows("Selected (1)")
+        }
+        try await photograph("filter-review", filterAnswers()) { page, _ in
+            try await self.openFilter(page)
+            try await page.press(titled: "Only matching content")
+            try await page.press(titled: "Continue")
+            try await page.tick("Travel")
+            try await page.press(titled: "Review Filter")
+            try await page.shows("12 shared · 30 hidden")
+        }
+        let stale = #"{"status":"needs-resync","text":"Resync this account to choose labels."}"#
+        try await photograph("filter-resync", filterAnswers(state: stale)) { page, _ in
+            try await self.openFilter(page)
+            try await page.press(titled: "Resync Account")
+            try await page.shows("Resync this account?")
+        }
+    }
+
+    func testAFilterThatCannotBeChangedHere() async throws {
+        let answers = filterAnswers().merging(withLevel(Access.rules(filters: Self.advanced))) { $1 }
+        try await photograph("filter-locked", answers) { page, _ in
+            try await self.openFilter(page)
+            try await page.shows("This filter uses settings this editor cannot change")
+        }
+    }
+}

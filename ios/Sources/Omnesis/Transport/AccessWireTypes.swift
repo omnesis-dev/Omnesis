@@ -448,6 +448,8 @@ public struct AccessAuthorizationRequest: Codable, Equatable, Identifiable, Send
     public let scope: String
     public let expiresAt: Int64
     public let requiresAnswer: Bool
+    /// What the assistant's sign-in page shows, for the owner to compare before allowing it.
+    public var userCode: String?
 }
 
 /// The access level a new connection uses: one created from the rules the

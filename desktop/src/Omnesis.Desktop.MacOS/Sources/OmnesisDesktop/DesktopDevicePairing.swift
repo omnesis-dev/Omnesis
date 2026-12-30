@@ -366,7 +366,7 @@ struct DesktopCollectorInstallCommand: View {
         ) {
             HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
                 Text(Self.command(address: address)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(2).truncationMode(.middle).foregroundStyle(DesktopTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(DesktopTheme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DesktopCopyButton(title: "Copy", value: Self.command(address: address))
             }
@@ -402,7 +402,7 @@ struct DesktopPairingCodeCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Code").font(DesktopDesignTokens.Typography.metadata.weight(.medium)).foregroundStyle(DesktopTheme.secondary)
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Text(code.pairingCode).font(.system(size: 30, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                        Text(code.pairingCode).font(.system(size: 24, design: .monospaced)).textSelection(.enabled)
                             .accessibilityIdentifier("pairing-code")
                         DesktopCopyButton(title: "Copy", value: code.pairingCode)
                     }
@@ -413,7 +413,8 @@ struct DesktopPairingCodeCard: View {
                         Text("Your library’s address").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
                             .foregroundStyle(DesktopTheme.secondary)
                         HStack(spacing: DesktopDesignTokens.Space.medium) {
-                            Text(address).font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            Text(address).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                             DesktopCopyButton(title: "Copy", value: address)
                         }
                     }

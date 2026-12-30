@@ -179,7 +179,7 @@ struct DesktopAssistantsView: View {
     @ViewBuilder
     private var connected: some View {
         if connections.overview == nil, let failure = connections.failure {
-            DesktopInlineFailure(message: failure)
+            DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: reload)
         } else if connections.overview == nil {
             DesktopLoadingRows(count: 2)
         } else if let overview = connections.overview {
@@ -327,7 +327,8 @@ struct DesktopConnectAssistantView: View {
                     requestID: requestID,
                     overview: overview,
                     authorization: authorization,
-                    context: context
+                    context: context,
+                    comparedCode: waiting == nil ? nil : request.request.userCode
                 )
             } else if waiting != nil {
                 if authorization.failure == nil, connections.failure == nil { DesktopLoadingRows(count: 3) }
@@ -475,7 +476,7 @@ struct DesktopAssistantSteps: View {
             if commands.isEmpty {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(address.absoluteString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                        .lineLimit(1).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     DesktopCopyButton(title: "Copy address", value: address.absoluteString)
                 }
             }
@@ -484,7 +485,7 @@ struct DesktopAssistantSteps: View {
                     Text(command.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                         Text(command.value).font(.system(.callout, design: command.kind == .command ? .monospaced : .default))
-                            .textSelection(.enabled).lineLimit(3).truncationMode(.middle)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         DesktopCopyButton(title: command.kind == .command ? "Copy command" : "Copy message", value: command.value)
                             .accessibilityIdentifier("assistant-copy-" + command.id)
@@ -510,6 +511,8 @@ struct DesktopAssistantConsentForm: View {
     let overview: AccessOverview
     @Bindable var authorization: DesktopAgentAuthorization
     var context: DesktopAPIContext?
+    /// The code to compare with the assistant's sign-in page, for a request that was not found by typing it.
+    var comparedCode: String?
     @Environment(DesktopStore.self) private var store
     @State private var models = DesktopAnswerModelProbe()
 
@@ -540,6 +543,12 @@ struct DesktopAssistantConsentForm: View {
                 message: "It returns to \(envelope.request.redirectOrigin). Allow it only if you just started connecting it.",
                 icon: AnyView(DesktopIdentityIcon(art: DesktopAssistantBrand.art(for: envelope.request.clientName), size: 28))
             )
+            if let comparedCode {
+                DesktopSection(title: "Does the assistant’s sign-in page show this code?") {
+                    Text(comparedCode).font(.system(size: 24, design: .monospaced)).textSelection(.enabled)
+                        .accessibilityIdentifier("assistant-compared-code")
+                }
+            }
             DesktopSection(title: "What it can do") {
                 if models.hasAnswerModel == false { DesktopNoAnswerModelNotice() }
                 DesktopRowGroup {

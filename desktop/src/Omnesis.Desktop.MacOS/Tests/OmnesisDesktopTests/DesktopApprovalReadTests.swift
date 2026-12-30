@@ -80,6 +80,22 @@ final class DesktopApprovalReadTests: XCTestCase {
         ]
     }
 
+    func testAListThatCouldNotBeReadIsSaidUntilItsNextRead() async throws {
+        var answers = library(watches: false, tailscale: false)
+        answers["/admin/privacy/approvals"] = nil
+        ApprovalLibraryProtocol.serve(answers)
+        let center = DesktopApprovalCenter()
+        center.notifier = RecordingApprovalNotifier()
+        let scope = try context()
+        await center.refresh(context: scope)
+        XCTAssertTrue(center.unchecked, "An answer may wait that no list shows")
+        ApprovalLibraryProtocol.serve(library(watches: false, tailscale: false))
+        await center.refresh(context: scope, topics: [.access], readsFeatures: false)
+        XCTAssertTrue(center.unchecked, "Reading the assistants says nothing about the answers")
+        await center.refresh(context: scope, topics: [.answers], readsFeatures: false)
+        XCTAssertFalse(center.unchecked)
+    }
+
     func testWatchesAreNeitherReadNorShownWhileTheLabKeepsThemOff() async throws {
         ApprovalLibraryProtocol.serve(library(watches: false, tailscale: false))
         let center = DesktopApprovalCenter()

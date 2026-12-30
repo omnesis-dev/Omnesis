@@ -102,6 +102,11 @@ struct DesktopAccessLevels<Row: View>: View {
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("access-level-create")
             }
+            if entries.isEmpty {
+                Text("No assistants connected yet. Connect one, such as ChatGPT or Claude, and choose what it may use from your library.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(grouped.groups) { group in card(group) }
             if !grouped.others.isEmpty {
                 Text("Other connections").font(DesktopDesignTokens.Typography.section)

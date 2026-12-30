@@ -18,7 +18,10 @@ struct DesktopApprovalsPage: View {
                 title: nil, openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch
             )
             DesktopWaitingDevices(showsFailure: false)
-            if store.approvals.count == 0, store.approvals.failure == nil {
+            if store.approvals.unchecked {
+                DesktopStatusCard(kind: .attention, title: "Some requests could not be checked. Omnesis keeps trying.")
+                    .accessibilityIdentifier("approvals-unchecked")
+            } else if store.approvals.count == 0, store.approvals.failure == nil {
                 DesktopEmptyState(
                     symbol: "checkmark", title: "Nothing is waiting for you",
                     message: "When an app or a device needs your approval, it shows here."
@@ -54,7 +57,9 @@ private struct DesktopApprovalDecisions: ViewModifier {
         content
             .desktopPage(item: $answer) { DesktopHeldAnswerView(approval: $0).environment(store) }
             .desktopPage(item: $connection) { request in
-                DesktopConnectAssistantView(kind: .other, context: context, waiting: request).environment(store)
+                DesktopConnectAssistantView(
+                    kind: DesktopAssistantKind.reported(request.clientName) ?? .other, context: context, waiting: request
+                ).environment(store)
             }
             .desktopPage(item: $watch) { decision in
                 switch decision {
