@@ -619,6 +619,17 @@ final class DesktopStore {
         } else { command("status") }
     }
 
+    /// Asks which folder holds a new library, starting at the current choice; nil when cancelled.
+    @ObservationIgnored var chooseLibraryParent: @MainActor (URL?) -> URL? = { current in
+        let panel = NSOpenPanel()
+        panel.message = "Choose a folder on a local APFS disk. Keep the disk connected while Omnesis is running."
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = current
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     // MARK: A library whose disk is gone
 
     @ObservationIgnored var missingLibrary: () -> URL? = { DesktopLibraryLocation.missing() }
