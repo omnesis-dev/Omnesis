@@ -4,6 +4,7 @@
 package dev.omnesis.android.notes
 
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.testing.UNREACHABLE_GATEWAY_URL
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.ui.capture.CaptureSurface
 import dev.omnesis.android.transport.client.NotesClient
@@ -68,14 +69,10 @@ class NotesRepositoryTest {
     private fun unpairedRepo() = NotesRepository(store = store, gateway = { null })
 
     /** A gateway whose port refuses connections — every call is a connectivity failure. */
-    private fun unreachableRepo(): NotesRepository {
-        val deadUrl = server.url("/").toString()
-        server.shutdown()
-        return NotesRepository(
-            store = store,
-            gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), deadUrl, "tok")), "dev-1", ownerKey = "test-owner") },
-        )
-    }
+    private fun unreachableRepo() = NotesRepository(
+        store = store,
+        gateway = { NotesGateway(NotesClient(GatewayHttp(OkHttpClient(), UNREACHABLE_GATEWAY_URL, "tok")), "dev-1", ownerKey = "test-owner") },
+    )
 
     private fun entryResponse(id: String = "n1") = MockResponse().setResponseCode(201).setBody(
         """{"id":"$id","day":"2026-07-13","capturedAt":"2026-07-13T09:00:00.000Z",
@@ -532,10 +529,7 @@ class NotesRepositoryTest {
     @Test
     fun a_note_queued_because_the_gateway_is_unreachable_asks_for_a_background_drain() = runTest {
         val requests = AtomicInteger()
-        val deadUrl = server.url("/").toString()
-        server.shutdown()
-
-        val outcome = countingRepo(requests, url = deadUrl).capture("Renew the passport", CaptureSurface.ASSISTANT)
+        val outcome = countingRepo(requests, url = UNREACHABLE_GATEWAY_URL).capture("Renew the passport", CaptureSurface.ASSISTANT)
 
         assertEquals(CaptureOutcome.Queued(QueueReason.UNREACHABLE), outcome)
         assertEquals(1, requests.get())
@@ -565,9 +559,7 @@ class NotesRepositoryTest {
         assertEquals(DrainOutcome.RETRY_LATER, countingRepo(requests).drain())
         assertEquals(1, requests.get())
 
-        val deadUrl = server.url("/").toString()
-        server.shutdown()
-        assertEquals(DrainOutcome.RETRY_LATER, countingRepo(requests, url = deadUrl).drain())
+        assertEquals(DrainOutcome.RETRY_LATER, countingRepo(requests, url = UNREACHABLE_GATEWAY_URL).drain())
         assertEquals(2, requests.get())
     }
 

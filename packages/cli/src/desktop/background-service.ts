@@ -240,11 +240,18 @@ export async function desktopKeeperRecall(profile: DesktopProfile): Promise<stri
   return readFile(keeperRecallPath(profile), "utf8").catch(() => null);
 }
 
-/**
- * Recalls every keeper: one waiting for its next attempt gives it up, and one whose attempt is
- * still starting stops it. Resolves to false without a library, which nothing can keep running.
- */
-export async function recallDesktopKeepers(profile: DesktopProfile): Promise<boolean> {
+const RETRIES_ONLY = "retries:";
+
+// See #2525. Leave the control channel open while the app asks the running daemon to drain.
+export function desktopKeeperCancelsStart(recall: string | null): boolean {
+  return !recall?.startsWith(RETRIES_ONLY);
+}
+
+/** Every change prevents a retry. Only cancel asks a keeper to stop a child still starting. */
+async function recallDesktopKeepers(
+  profile: DesktopProfile,
+  scope: "retries" | "cancel",
+): Promise<boolean> {
   const path = keeperRecallPath(profile);
   try {
     await mkdir(dirname(path), { mode: 0o700 });
@@ -253,7 +260,8 @@ export async function recallDesktopKeepers(profile: DesktopProfile): Promise<boo
     if (code === "ENOENT") return false;
     if (code !== "EEXIST") throw error;
   }
-  await atomicWriteFile(path, randomUUID(), { mode: 0o600 });
+  const name = scope === "retries" ? RETRIES_ONLY + randomUUID() : randomUUID();
+  await atomicWriteFile(path, name, { mode: 0o600 });
   return true;
 }
 
@@ -264,7 +272,7 @@ export async function cancelDesktopKeepers(
   stop: typeof stopDesktopDaemon = stopDesktopDaemon,
   settleMs = RECALL_SETTLE_MS,
 ): Promise<boolean> {
-  if (!(await recallDesktopKeepers(profile))) return true;
+  if (!(await recallDesktopKeepers(profile, "cancel"))) return true;
   const deadline = Date.now() + settleMs;
   while (Date.now() < deadline) {
     if (await stop(profile, signal)) return true;
@@ -280,7 +288,7 @@ export class DetachedDesktopService implements DesktopBackgroundService {
     return this.keeper(profile, activation);
   }
   async recall(profile: DesktopProfile): Promise<void> {
-    await recallDesktopKeepers(profile);
+    await recallDesktopKeepers(profile, "retries");
   }
   cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {
     return cancelDesktopKeepers(profile, signal);
@@ -355,7 +363,7 @@ export class WindowsDesktopService implements DesktopBackgroundService {
   }
 
   async recall(profile: DesktopProfile): Promise<void> {
-    await recallDesktopKeepers(profile);
+    await recallDesktopKeepers(profile, "retries");
   }
 
   cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {

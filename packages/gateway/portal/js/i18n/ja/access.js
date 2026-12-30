@@ -1411,7 +1411,7 @@ export const access = {
   "access.policy.discardChanges": "変更を破棄",
   "access.policy.reviewAndSave": "確認して保存",
   "access.policy.reviewChangesTitle": "プライバシーポリシーの変更を確認",
-  "access.policy.diffLegend": "赤い行は削除され、緑の行は追加されます。変更された文字は強調表示されます。",
+  "access.policy.diffLegend": "赤い行は削除され、緑の行は追加されます。変更された単語は強調表示されます。",
   "access.policy.saving": "保存中…",
   "access.policy.savePolicy": "ポリシーを保存",
   "access.policy.restoreTitle": "バージョン{version}を復元しますか?",

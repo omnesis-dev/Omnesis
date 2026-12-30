@@ -60,6 +60,17 @@ final class DesktopSearchReadinessTests: XCTestCase {
         }
     }
 
+    func testASearchSaysWhichTimeZoneItsDatesAreIn() throws {
+        func zone(_ zone: TimeZone?) throws -> String? {
+            let zone = try XCTUnwrap(zone)
+            return DesktopSearchView.requestBody(
+                "last week", limit: 30, imagesOnly: false, detailed: false, timeZone: zone
+            )["timeZone"] as? String
+        }
+        XCTAssertEqual(try zone(TimeZone(identifier: "Asia/Tokyo")), "Asia/Tokyo")
+        XCTAssertNil(try zone(TimeZone(secondsFromGMT: 7200)), "The gateway refuses a search over a bare offset")
+    }
+
     func testMoreResultsKeepTheirPlace() throws {
         let first = try results(["a", "b"])
         var paging = DesktopSearchPaging(text: "budget", imagesOnly: false, found: 30)
@@ -87,12 +98,18 @@ final class DesktopSearchReadinessTests: XCTestCase {
 
     func testAdviceNamesTheOwnerOnlyWhenTheLibraryCouldNotReadMe() {
         let unknown = "Omnesis doesn’t know which person is you yet. Tell it in People."
-        for query in ["from:me", "budget to:me", "With:Me lunch"] {
-            XCTAssertEqual(DesktopSearchView.nothingAdvice(query, noticed: true, filtered: false), unknown, query)
+        func advice(_ filter: String?, _ level: String, _ token: String?, filtered: Bool = false) -> String {
+            let notice = DesktopSearchAnswer.Notice(level: level, message: "x", filter: filter, token: token)
+            return DesktopSearchView.nothingAdvice([notice], filtered: filtered)
         }
-        XCTAssertNotEqual(DesktopSearchView.nothingAdvice("from:me", noticed: false, filtered: false), unknown)
-        XCTAssertNotEqual(DesktopSearchView.nothingAdvice("from:merida", noticed: true, filtered: false), unknown)
-        XCTAssertEqual(DesktopSearchView.nothingAdvice("zebra", noticed: false, filtered: true), "Try fewer words, or search every source.")
+        for token in ["from:me", "to:me", "With:Me"] {
+            XCTAssertEqual(advice("person", "error", token), unknown, token)
+        }
+        XCTAssertNotEqual(advice("person", "info", "from:me"), unknown, "The owner is known and has no such items")
+        XCTAssertNotEqual(advice("person", "error", "from:merida"), unknown)
+        XCTAssertNotEqual(advice("date", "error", "after:someday"), unknown)
+        XCTAssertNotEqual(advice(nil, "error", nil), unknown)
+        XCTAssertEqual(DesktopSearchView.nothingAdvice([], filtered: true), "Try fewer words, or search every source.")
     }
 
     private func results(_ ids: [String]) throws -> [SearchResultItem] {

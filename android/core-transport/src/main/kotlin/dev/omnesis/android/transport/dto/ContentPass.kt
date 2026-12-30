@@ -133,4 +133,10 @@ data class ImageSearchAdmin(
     val sources: List<PictureCopies> = emptyList(),
     /** Null on a gateway that cannot fetch them. */
     val olderPictures: List<OlderPictures>? = null,
+    /** The gateway lets the owner delete a source's copies from any device. */
+    val deletesCopies: Boolean = false,
 )
+
+/** What `DELETE /admin/image-search/copies` answers. */
+@Serializable
+data class DeletedCopies(val deleted: Int = 0)

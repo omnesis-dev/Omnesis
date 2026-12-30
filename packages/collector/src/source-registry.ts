@@ -531,9 +531,13 @@ export class SourceRegistry {
    */
   async disposeAll(deadlineMs: number): Promise<string[]> {
     const undisposed: string[] = [];
+    // A deadline timer and Date.now() can disagree at the boundary.
+    // Once either expires, never start closing another source.
+    let expired = false;
     for (const { source } of [...this.allSources()]) {
-      const remaining = deadlineMs - Date.now();
+      const remaining = expired ? 0 : deadlineMs - Date.now();
       if (remaining <= 0) {
+        expired = true;
         undisposed.push(source.id);
         continue;
       }
@@ -548,6 +552,7 @@ export class SourceRegistry {
           lapsed,
         ]);
         if (outcome === "lapsed") {
+          expired = true;
           undisposed.push(source.id);
           log.warn(`dispose() for ${source.id} did not finish before the shutdown deadline`);
         }
