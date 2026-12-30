@@ -237,13 +237,13 @@ private struct StoragePressureSection: View {
         switch advice {
         case .limit:
             String(localized: "Raise the storage limit, or delete downloaded models or old backups, to resume.")
-        case let .freeDisk(bytes, disk?):
+        case .freeDisk(let bytes, let disk?):
             String(localized:
                 """
                 Free about \(gatewayBytes(bytes)) on gateway disk \(disk.formatted()) to resume. \
                 Raising the storage limit does not help.
                 """)
-        case let .freeDisk(bytes, nil):
+        case .freeDisk(let bytes, nil):
             String(localized:
                 """
                 Free about \(gatewayBytes(bytes)) on the gateway's disk to resume. \
