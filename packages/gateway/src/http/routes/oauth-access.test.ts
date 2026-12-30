@@ -25,6 +25,10 @@ import { HttpError, errorResponse } from "../errors.js";
 import { commitPrivacyPolicy } from "../../privacy/policy-history.js";
 import { AccessAuthorizationNotifier } from "../../access/authorization-notifier.js";
 import { PushBroadcaster } from "../../push/broadcast.js";
+import {
+  createServedByGatewayCheck,
+  type CertificateProbe,
+} from "../../access/served-by-gateway.js";
 import { fixedPublicAddress } from "../../public-address.js";
 import { generateSelfSigned } from "../../tls.js";
 import { mountOAuthAccessRoutes } from "./oauth-access.js";
@@ -79,10 +83,22 @@ type TestAppOptions = Omit<
 > & {
   publicBaseUrl?: string;
   mcpResourceUrls?: readonly string[];
+  /** The certificate each address presents; without it no address is asked. */
+  probeCertificate?: CertificateProbe;
+  listenPort?: number;
+  awaitingCertificate?: () => Promise<Set<string>>;
 };
 
 function createTestApp(options: TestAppOptions = {}): Hono<AppEnv> {
-  const { publicBaseUrl, mcpResourceUrls, ...routeOptions } = options;
+  const {
+    publicBaseUrl,
+    mcpResourceUrls,
+    probeCertificate,
+    listenPort,
+    awaitingCertificate = async () => new Set<string>(),
+    ...routeOptions
+  } = options;
+  const fingerprint = routeOptions.tlsFingerprintSha256;
   const publicAddress = fixedPublicAddress(
     "publicBaseUrl" in options ? publicBaseUrl : ORIGIN,
     mcpResourceUrls,
@@ -114,6 +130,18 @@ function createTestApp(options: TestAppOptions = {}): Hono<AppEnv> {
   });
   mountOAuthAccessRoutes(testApp, new AccessService(db, directWriteGate(db)), {
     publicAddress,
+    ...(probeCertificate
+      ? {
+          gatewayAddresses: {
+            presented: createServedByGatewayCheck({
+              fingerprint: () => (typeof fingerprint === "function" ? fingerprint() : fingerprint),
+              listenPort,
+              probe: probeCertificate,
+            }),
+            awaitingCertificate,
+          },
+        }
+      : {}),
     ...routeOptions,
   });
   return testApp;
@@ -309,7 +337,7 @@ describe("MCP OAuth access routes", () => {
       mcpResourceUrls: ["https://tailnet.example.net/mcp"],
       tlsFingerprintSha256: () => fingerprint,
       probeCertificate: async () => null,
-      pendingCertificateOrigins: async () => new Set(["https://tailnet.example.net"]),
+      awaitingCertificate: async () => new Set(["https://tailnet.example.net"]),
     });
     const arrivingOverview = await arriving.request(`${ORIGIN}/admin/access`, {
       headers: { "X-Test-Portal": "yes" },

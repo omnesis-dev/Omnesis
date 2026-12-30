@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   directProcessLauncher,
   ProcessCleanupUnconfirmedError,
@@ -553,4 +553,233 @@ test("host CLI probes and changes run through the gateway launcher, including bu
   } finally {
     setProcessLauncher(directProcessLauncher);
   }
+});
+
+describe("runHostTailscale, when the command fails", () => {
+  afterEach(() => setProcessLauncher(directProcessLauncher));
+  const fail = (over: object) => {
+    setProcessLauncher({
+      run: async () => ({
+        exitCode: 0,
+        signal: null,
+        stderr: "",
+        stdout: Buffer.from("partial"),
+        ...over,
+      }),
+    });
+    return runHostTailscale(cli, ["status", "--json"], 50).catch((error: unknown) => error);
+  };
+
+  test("a missing program is told apart from one that would not start", async () => {
+    expect(
+      await fail({ exitCode: null, failure: "spawn", failureMessage: "spawn tailscale ENOENT" }),
+    ).toMatchObject({ code: "ENOENT", message: "spawn tailscale ENOENT" });
+    expect(
+      await fail({ exitCode: null, failure: "spawn", failureMessage: "spawn tailscale EACCES" }),
+    ).toMatchObject({ code: undefined, message: "spawn tailscale EACCES" });
+    expect(await fail({ exitCode: null, failure: "spawn" })).toMatchObject({ code: undefined });
+  });
+
+  test("an exit with an error keeps what the command printed", async () => {
+    expect(await fail({ exitCode: 1, stderr: "Access denied" })).toMatchObject({
+      message: "Access denied",
+      stderr: "Access denied",
+      stdout: "partial",
+      code: undefined,
+    });
+    expect(await fail({ exitCode: 1 })).toMatchObject({ message: "Tailscale failed" });
+  });
+});
+
+describe("reading what Tailscale already serves", () => {
+  const status = async (config: unknown) =>
+    service({
+      "status --json": running,
+      "serve status --json": JSON.stringify(config),
+    }).host.status();
+  const root = (handler: object) => ({ Handlers: { "/": handler } });
+
+  test("a machine that will not say what it serves is taken to serve nothing", async () => {
+    const { host } = service({
+      "status --json": running,
+      "serve status --json": new Error("exit 1"),
+    });
+    expect(await host.status()).toMatchObject({ port: 443, servesGateway: false, taken: [] });
+  });
+
+  test("a machine that serves nothing says so with null", async () => {
+    expect(await status(null)).toMatchObject({ port: 443, servesGateway: false, taken: [] });
+  });
+
+  test("what holds a port is named by where it forwards, or not at all", async () => {
+    expect(
+      await status({
+        TCP: { 443: { TCPForward: "127.0.0.1:22" }, 8443: { TCPForward: 22 }, 10000: null },
+        Web: {
+          [`${NAME}:10000`]: root({ Path: "/srv/www" }),
+          // Another name on this machine holds nothing of this one's.
+          "other.example-net.ts.net:8443": root({ Proxy: "http://127.0.0.1:3000" }),
+        },
+      }),
+    ).toMatchObject({
+      port: null,
+      blocked: NO_FREE_PORT,
+      servesGateway: false,
+      taken: [
+        { port: 443, target: "127.0.0.1:22" },
+        { port: 8443, target: null },
+        { port: 10000, target: "/srv/www" },
+      ],
+    });
+  });
+
+  test("a port held twice is named by the first target that is known", async () => {
+    expect(
+      await status({
+        TCP: { 443: { TCPForward: null }, 8443: { TCPForward: "127.0.0.1:22" } },
+        Web: {
+          [`${NAME}:443`]: root({ Proxy: "http://127.0.0.1:3000" }),
+          [`${NAME}:8443`]: root({ Proxy: "http://127.0.0.1:4000" }),
+        },
+      }),
+    ).toMatchObject({
+      taken: [
+        { port: 443, target: "http://127.0.0.1:3000" },
+        { port: 8443, target: "127.0.0.1:22" },
+      ],
+    });
+  });
+
+  test("a handler that forwards nowhere, or to no address, is another app's", async () => {
+    expect(
+      await status({
+        Web: {
+          [`${NAME}:443`]: root({ Text: "hello" }),
+          [`${NAME}:8443`]: root({ Proxy: "not an address" }),
+          [`${NAME}:10000`]: { Handlers: { "/app": { Proxy: "http://127.0.0.1:3000" } } },
+        },
+      }),
+    ).toMatchObject({
+      port: null,
+      taken: [
+        { port: 443, target: null },
+        { port: 8443, target: "not an address" },
+        { port: 10000, target: "http://127.0.0.1:3000" },
+      ],
+    });
+  });
+
+  test("a port with no handlers is free", async () => {
+    expect(
+      await status({ Web: { [`${NAME}:443`]: {}, [`${NAME}:8443`]: { Handlers: {} } } }),
+    ).toMatchObject({ port: 443, taken: [] });
+  });
+
+  test("the gateway served over plain HTTP, or by a terminal still open, is not its address", async () => {
+    expect(
+      await status({
+        TCP: { 443: { HTTP: true } },
+        Web: { [`${NAME}:443`]: root({ Proxy: GATEWAY }) },
+        Foreground: { session: { Web: { [`${NAME}:8443`]: root({ Proxy: GATEWAY }) } } },
+      }),
+    ).toMatchObject({
+      port: 10000,
+      servesGateway: false,
+      taken: [
+        { port: 443, target: GATEWAY },
+        { port: 8443, target: GATEWAY },
+      ],
+    });
+  });
+
+  test("a port the gateway shares with another app, seen in either order, is the app's", async () => {
+    expect(
+      await status({
+        Web: { [`${NAME}:443`]: root({ Proxy: GATEWAY }) },
+        Foreground: { session: { TCP: { 443: { TCPForward: "127.0.0.1:22" } } } },
+      }),
+    ).toMatchObject({ port: 8443, servesGateway: false, taken: [{ port: 443 }] });
+  });
+
+  test("of two ports that serve the gateway, the public one is its address, then Funnel's", async () => {
+    const both = {
+      [`${NAME}:7000`]: root({ Proxy: GATEWAY }),
+      [`${NAME}:8443`]: root({ Proxy: GATEWAY }),
+      [`${NAME}:10000`]: root({ Proxy: GATEWAY }),
+    };
+    expect(await status({ Web: both })).toMatchObject({ port: 8443, publicGateway: false });
+    expect(await status({ Web: both, AllowFunnel: { [`${NAME}:10000`]: true } })).toMatchObject({
+      port: 10000,
+      publicGateway: true,
+    });
+  });
+});
+
+describe("a Tailscale that will not say who it is", () => {
+  test("a running node with no name, or no version, is read as far as it goes", async () => {
+    const nameless = service({
+      "status --json": JSON.stringify({ BackendState: "Running", Self: {} }),
+    });
+    expect(await nameless.host.status()).toMatchObject({ state: "stopped" });
+    const versionless = service({
+      "status --json": JSON.stringify({ BackendState: "Running", Self: { DNSName: `${NAME}.` } }),
+      "serve status --json": "{}",
+    });
+    expect(await versionless.host.status()).toMatchObject({ dnsName: NAME, version: null });
+  });
+
+  test("nothing is published or taken down where Tailscale is not running", async () => {
+    const stopped = { "status --json": JSON.stringify({ BackendState: "Stopped" }) };
+    for (const [answers, reason] of [
+      [{}, "not installed"],
+      [stopped, "not running"],
+    ] as const) {
+      const { host } = service(answers);
+      expect(await host.publish(true)).toEqual({
+        ok: false,
+        reason: expect.stringContaining(reason),
+        command: `tailscale funnel --bg ${GATEWAY}`,
+      });
+      expect(await host.unpublish()).toEqual({
+        ok: false,
+        reason: expect.stringContaining(reason),
+      });
+    }
+  });
+
+  test("a refusal that printed nothing is told by its error, or in general terms", async () => {
+    const refused = (error: unknown) => {
+      const run: RunCli = async (_candidate, args) => {
+        if (args[0] === "status") return running;
+        if (args[1] === "status") return "{}";
+        throw error;
+      };
+      return new HostTailscaleService(7600, [cli], run, false).publish(false);
+    };
+    expect(await refused(new Error("operation not permitted"))).toMatchObject({
+      reason: expect.stringContaining("not allowed to change Tailscale"),
+    });
+    expect(await refused({})).toMatchObject({
+      reason: "Tailscale did not accept the change. Run the command below to see why.",
+    });
+  });
+
+  test("by default it asks this computer's own Tailscale", async () => {
+    const run = vi.fn(async () => ({
+      exitCode: null,
+      signal: null,
+      stderr: "",
+      stdout: new Uint8Array(),
+      failure: "spawn" as const,
+      failureMessage: "spawn tailscale ENOENT",
+    }));
+    setProcessLauncher({ run });
+    try {
+      expect(["missing", "unsupported"]).toContain(
+        (await new HostTailscaleService(7600).status()).state,
+      );
+    } finally {
+      setProcessLauncher(directProcessLauncher);
+    }
+  });
 });
