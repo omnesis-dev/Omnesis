@@ -63,6 +63,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
     func testRoom() async throws {
         try await photograph("") { page in
             try await page.shows("There’s room for new information")
+            try await page.shows("What your library uses")
             try await page.shows(id: "storage-retention-" + Self.source)
         }
         try await photograph("low", Self.measured(
@@ -101,6 +102,23 @@ final class DesktopGalleryStorageTests: XCTestCase {
             try await page.shows("Restored recordings are paused")
             try await page.shows("There’s room for new information")
         }
+    }
+
+    /// More sources than have a colour of their own, and space no source accounts for.
+    func testWhatUsesTheSpace() async throws {
+        let sizes = ["mail:maya": 9, "files:projects": 7, "notes:local": 5, "calendar:maya": 3, "reminders:local": 2, "contacts:local": 2, "books:local": 1].map {
+            #"{"sourceId":"\#($0)","payloadBytes":\#($1)000000,"months":[]}"#
+        }
+        try await photograph("uses", .json(#"""
+        {"pressure":{"state":"normal","usageBytes":36000000},"policy":{"maxBytes":null},"retention":[],"cleanupJobs":[],
+         "logical":{"sources":[\#(sizes.joined(separator: ","))]},"index":{"lexicalBytes":0,"sources":[]}}
+        """#)) { page in
+            try await page.reveal(text: "Everything else")
+            try await page.shows("Other sources")
+        }
+        try await photograph("uses-unmeasured", .json(
+            #"{"pressure":{"state":"normal","usageBytes":36000000},"policy":{"maxBytes":null},"retention":[],"cleanupJobs":[]}"#
+        )) { try await $0.reveal(text: "Not measured by source yet") }
     }
 
     // MARK: The size limit

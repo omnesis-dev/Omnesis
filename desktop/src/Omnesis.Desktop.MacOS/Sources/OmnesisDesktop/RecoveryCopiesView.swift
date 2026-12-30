@@ -26,7 +26,13 @@ struct DesktopRecoveryCopiesSection: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if let flow {
                 if let error = flow.error {
-                    DesktopStatusCard(kind: .failed, title: error).accessibilityIdentifier("recovery-copy-error")
+                    DesktopStatusCard(kind: .failed, title: error) {
+                        if !flow.catalogCurrent {
+                            Button("Try Again") { Task { await flow.refresh() } }.disabled(store.busy)
+                                .accessibilityIdentifier("recovery-copies-retry")
+                        }
+                    }
+                    .accessibilityIdentifier("recovery-copy-error")
                 }
                 if let notice = flow.notice {
                     DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("recovery-copy-notice")

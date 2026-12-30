@@ -653,7 +653,9 @@ describe("models that are part of macOS", () => {
     await ui.act("model-capability-transcriber");
     expect(serviceKeys(ui, "transcriber")).not.toContain("apple-speech");
     expect(ui.get("model-native-setup-apple-speech").props.text).toContain("run this in Terminal");
-    expect(ui.get("model-native-command-apple-speech").props.text).toBe("xcode-select --install");
+    const command = ui.get("model-native-command-apple-speech").props;
+    expect(command.text).toBe("xcode-select --install");
+    expect(command.copyTitle).toBe("Copy Command");
   });
 
   it("repeat the library’s reason when it is one this version doesn’t know", async () => {

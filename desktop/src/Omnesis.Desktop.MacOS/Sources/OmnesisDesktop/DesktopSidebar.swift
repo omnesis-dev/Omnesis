@@ -141,6 +141,12 @@ struct DesktopSidebar: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+        .task(id: chat.attachRevision) {
+            while !Task.isCancelled {
+                if let context = store.apiContext { await chat.checkAnswering(in: context) }
+                try? await Task.sleep(for: DesktopAnswering.interval)
+            }
+        }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await engine.refreshConversations() } } }
         .confirmationDialog(
             "Delete “\(deleting.map(Self.title) ?? "this conversation")”?",
@@ -253,6 +259,10 @@ struct DesktopSidebar: View {
                 .foregroundStyle(unread || chat.selectedConversationId == conversation.sessionId ? DesktopTheme.ink : DesktopTheme.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
+            if chat.answering.conversations.contains(conversation.sessionId) {
+                // The mark Ask shows while it works; the usual three dots would read as the row's menu.
+                AskActivityIndicator(label: nil, size: 14).accessibilityLabel("Answering")
+            }
             if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
             else if hoveredConversation == conversation.sessionId || chat.selectedConversationId == conversation.sessionId {
                 Menu { conversationActions(conversation) } label: { DesktopMoreIcon() }

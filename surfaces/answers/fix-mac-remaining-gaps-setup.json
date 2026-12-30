@@ -1,0 +1,8 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "ios": "The Mac's download bar moved into a card of its own that the update page shares; setup looks and reads as before.",
+    "android": "The Mac's download bar moved into a card of its own that the update page shares; setup looks and reads as before.",
+    "linux-windows": "The Mac's download bar moved into a card of its own that the update page shares; setup looks and reads as before."
+  }
+}

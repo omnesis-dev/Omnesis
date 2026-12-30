@@ -68,7 +68,7 @@ struct DesktopSourceFilterPicker: View {
                     }
                     if depth < trail.count {
                         Button(title) { navigation.trails[field.field] = Array(trail.prefix(depth)) }
-                            .buttonStyle(.link).accessibilityLabel("Go up to \(title)")
+                            .desktopTextLink().accessibilityLabel("Go up to \(title)")
                     } else {
                         Text(title).fontWeight(.medium)
                     }

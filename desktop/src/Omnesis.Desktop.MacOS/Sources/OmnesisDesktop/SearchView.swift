@@ -158,7 +158,7 @@ struct DesktopSearchView: View {
                     }
                 }.frame(height: 32)
                 if selectedTypes.count > 1 {
-                    Button("Clear All") { select([]) }.buttonStyle(.link)
+                    Button("Clear All") { select([]) }.buttonStyle(DesktopButtonStyle())
                         .accessibilityLabel("Clear all source filters")
                 }
             }

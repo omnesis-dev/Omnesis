@@ -138,14 +138,14 @@ struct DesktopDocumentBody: View {
             Button { show(anchor) } label: {
                 Text(excerpt.map { "\(title) · \($0)" } ?? title).lineLimit(2).multilineTextAlignment(.leading)
             }
-            .buttonStyle(.link).accessibilityIdentifier("document-item-reply")
+            .desktopTextLink().accessibilityIdentifier("document-item-reply")
         case .elsewhere(let route, _) where navigator != nil:
             Button(title) {
                 navigator?.open(.document(.init(
                     id: route.documentId, title: route.title ?? "Document", originalURL: nil, itemId: route.itemId
                 )))
             }
-            .buttonStyle(.link).accessibilityIdentifier("document-item-other-reply")
+            .desktopTextLink().accessibilityIdentifier("document-item-other-reply")
         case .elsewhere, .unavailable:
             Text(title).foregroundStyle(DesktopTheme.secondary)
         }

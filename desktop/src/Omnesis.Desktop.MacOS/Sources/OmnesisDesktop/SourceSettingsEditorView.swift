@@ -36,7 +36,7 @@ struct DesktopSourceSettingsEditorView: View {
                        !(editor.view.map { SourceSettingsEditing.advancedDrafted(editor.drafts, settings: $0) } ?? false) {
                         let title = editor.showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(grouped.hidden)
                         Button(title.asButtonTitle) { editor.showAdvanced.toggle() }
-                        .buttonStyle(.link).accessibilityIdentifier("source-settings-advanced")
+                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-advanced")
                     }
                     if let banner = editor.banner { bannerView(banner) }
                     if editor.hasDrafts { actions }
@@ -194,10 +194,10 @@ struct DesktopSourceSettingRow: View {
                 .accessibilityIdentifier("source-setting-status-\(field.name)")
             if Editing.isEditable(field) {
                 if draft != nil {
-                    Button(SourceSettingsCopy.undo.asButtonTitle) { onDraft(nil) }.buttonStyle(.link).disabled(disabled)
+                    Button(SourceSettingsCopy.undo.asButtonTitle) { onDraft(nil) }.desktopTextLink().disabled(disabled)
                         .font(DesktopDesignTokens.Typography.caption)
                 } else if Editing.canReset(field, current: current, scope: scope) {
-                    Button(SourceSettingsCopy.reset.asButtonTitle) { onDraft(.unset) }.buttonStyle(.link).disabled(disabled)
+                    Button(SourceSettingsCopy.reset.asButtonTitle) { onDraft(.unset) }.desktopTextLink().disabled(disabled)
                         .font(DesktopDesignTokens.Typography.caption)
                         .accessibilityIdentifier("source-setting-reset-\(field.name)")
                 }

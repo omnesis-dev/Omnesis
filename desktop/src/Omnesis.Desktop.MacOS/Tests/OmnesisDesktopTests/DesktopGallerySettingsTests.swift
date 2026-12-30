@@ -118,6 +118,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
         } prepare: { page in
             try await page.press("settings-reset")
             try await page.reveal(text: "Omnesis couldn’t prepare the reset. Reopen the app and try again.")
+            try await page.hides("The removal could not be reviewed.")
         }
         try await photograph("reset-unfinished") {
             try await DesktopGalleryLibrary.scene(DesktopGalleryService([

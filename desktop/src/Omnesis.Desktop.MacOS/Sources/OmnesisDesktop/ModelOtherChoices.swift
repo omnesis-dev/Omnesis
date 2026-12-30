@@ -39,7 +39,7 @@ struct DesktopModelOtherChoices: View {
                     )
                     .font(DesktopDesignTokens.Typography.secondary)
                 }
-                .buttonStyle(.link)
+                .buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("model-others-toggle-" + role)
             }
         }
