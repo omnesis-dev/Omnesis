@@ -134,7 +134,9 @@ export function renderOrientationBriefs(
   briefs: { today: Item[]; week: Item[] };
   text: string;
   ambiguousBooking?: boolean;
-  proposals: Array<ReturnType<typeof proposeOriginals>[number] & { alternativeId?: string }>;
+  proposals: Array<
+    ReturnType<typeof proposeOriginals>[number] & { alternativeId?: string; namedDay?: boolean }
+  >;
   earlier?: string[];
   timing?: string[];
   validUntil?: number;
@@ -198,11 +200,16 @@ export function renderOrientationBriefs(
   const preferred = new Set<(typeof rows)[number]>();
   const deferred = new Set<(typeof rows)[number]>();
   if (requested) {
-    const series = named.filter((r) => requested.matches(r.entry.text));
+    // Adjacent matches can be nested. “Induction” must not override
+    // the complete title “Ceramics induction” or open in its place.
+    const matches = named.filter((r) => requested.matches(r.entry.text));
+    const length = (r: (typeof matches)[number]) =>
+      r.entry.text.normalize("NFKC").toLowerCase().length;
+    const longest = Math.max(0, ...matches.map(length));
+    const series = matches.filter((r) => length(r) === longest);
     const onDay = series.filter((r) => localDay(r.entry.at, w.timeZone) === requested.day);
     if (
-      onDay.length < series.length &&
-      new Set(series.map((r) => r.entry.text.toLowerCase())).size === 1 &&
+      series.length &&
       series.every(
         ({ entry }) =>
           entry.until === undefined ||
@@ -210,7 +217,7 @@ export function renderOrientationBriefs(
       )
     ) {
       for (const row of onDay) preferred.add(row);
-      for (const row of series) if (!preferred.has(row)) deferred.add(row);
+      for (const row of matches) if (!preferred.has(row)) deferred.add(row);
     }
   }
   // Measure how surprising a cue is within this snapshot. A rare word
@@ -476,7 +483,10 @@ export function renderOrientationBriefs(
     : [];
   const proposals = selected.flatMap((p) => {
     const id = alternatives.get(p.line);
-    if (id === undefined) return [p];
+    if (id === undefined)
+      return p.scheduled && chosen.some((r) => r.line === p.line && preferred.has(r))
+        ? [{ ...p, namedDay: true }]
+        : [p];
     return id &&
       selected.some(
         (other) => other.documentId === id && alternatives.get(other.line) === p.documentId,

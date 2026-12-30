@@ -227,7 +227,10 @@ export class ReturningEvidence {
     const cueKey = (term: string) => key(term.startsWith("#") ? term.slice(1) : term);
     const terms = new Set(normalized.map(cueKey));
     const refs = new Set(normalized.filter(isRoutingReference).map(cueKey));
-    if (!refs.size && terms.size < 2) return;
+    // A full ISO date contributes no routing terms. A single topic
+    // can use a matching live booking, never learn or follow a shortcut.
+    const single = !refs.size && terms.size < 2;
+    if (single && (!terms.size || !/\d{4}-\d\d-\d\d/u.test(text))) return;
     const day = new Intl.DateTimeFormat("en-CA", {
       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
     });
@@ -258,7 +261,7 @@ export class ReturningEvidence {
     };
     const connected = (r: Route) => !r.links || links(r.rows) === r.links;
     let selectedFrom = this.routes;
-    const candidate = select(selectedFrom, scope, terms, refs, start);
+    const candidate = single ? undefined : select(selectedFrom, scope, terms, refs, start);
     const route = candidate && connected(candidate) ? candidate : undefined;
     // A concurrent answer can change the winner without any database
     // write. Routes are immutable, so only reconsider a replaced list.
@@ -303,7 +306,7 @@ export class ReturningEvidence {
     };
     const anchors = new Set<string>();
     const cited = new Map<string, OriginalRead>();
-    let invalid = false;
+    let invalid = single;
     const ownerQuestion = key(JSON.stringify([callerId, text]));
     const reopen = route
       ? (turn: Turn, signal: AbortSignal) =>
@@ -321,6 +324,13 @@ export class ReturningEvidence {
             ) => {
               // Even when no opening fits, multiple matching bookings
               // leave the changed question for a deliberate read.
+              if (
+                single &&
+                (view?.candidates.length !== 1 ||
+                  !view.candidates[0]?.namedDay ||
+                  view.ambiguousBooking)
+              )
+                return;
               if (route && view?.ambiguousBooking) return;
               if (!view || (route && !challenges(view))) return reopen?.(turn, signal);
               // The replacement must be one unambiguous current original.

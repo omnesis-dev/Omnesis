@@ -244,6 +244,39 @@ describe("a named occurrence of a recurring booking", () => {
     expect(ids("Ceramics induction tomorrow", [tuesday])).toEqual(["kiln27"]);
     expect(ids("Ceramics induction", [tuesday])).toEqual(["kiln27"]);
   });
+  it("keeps a shorter suffix from hiding a named series, even on the requested date", () => {
+    const short = { ...series[3]!, text: "Induction", refs: ["source:short"] };
+    const query = "Where is ceramics induction on Friday?";
+    for (const rows of [
+      [short, ...series],
+      [...series, short],
+    ]) {
+      expect(ids(query, rows)).toEqual(["kiln30"]);
+      expect(
+        ids(
+          query,
+          rows.filter((r) => r !== series[3]),
+        ),
+      ).toEqual([]);
+    }
+  });
+  it.each(["Friday", "viernes", "vendredi", "Freitag"])(
+    "treats %s alone as a date for both a calendar entry and a wiki update",
+    (label) => {
+      const tuesday = series[0]!;
+      const rows = [
+        { ...tuesday, text: label + " rehearsal" },
+        {
+          ...tuesday,
+          kind: "update" as const,
+          text: "Preview for " + label,
+          refs: ["wiki:entry", "source:note"],
+        },
+      ];
+      expect(ids("What happens on " + label + "?", rows)).toEqual([]);
+      expect(ids(label + " rehearsal", rows)).toContain("kiln27");
+    },
+  );
   it("uses an exact one-word title with a day, even after every sibling disappears", () => {
     const rows = series.map((r) => ({ ...r, text: "Weaving" }));
     expect(ids("Where is weaving on Friday?", rows)).toEqual(["kiln30"]);

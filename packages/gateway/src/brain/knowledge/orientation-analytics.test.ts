@@ -474,6 +474,30 @@ it.each([
   },
 );
 
+it("transfers a dated full title ahead of a busy series with a shorter name", async () => {
+  const now = Date.parse("2026-03-04T14:00:00Z");
+  const meetings = Array.from({ length: 31 }, (_, i) =>
+    projection({
+      id: "course-" + i,
+      documentExternalId: "course-" + i,
+      label: i === 30 ? "Beginners weaving" : "Weaving",
+      ...canonicalizeInterval({
+        start: new Date(Date.parse("2026-03-06T13:00:00Z") + i * 600000).toISOString(),
+      }),
+    }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(meetings.slice(0, 24))
+    .mockResolvedValueOnce(meetings.slice(24));
+  const keys = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, now, query: "Beginners weaving on Friday" },
+    new AbortController().signal,
+  );
+  expect(keys[0]?.externalId).toBe("course-30");
+});
+
 let db: Database.Database;
 beforeEach(() => {
   db = createFreshTestMemoryDatabase();

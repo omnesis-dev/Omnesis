@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { CitationReads } from "@omnesis/agent";
@@ -44,7 +45,7 @@ function insert(externalId: string, text = content, source = "fixture:art") {
       externalId,
       title: "Clay samples",
       content: text,
-      contentHash: "revision-" + externalId + "-" + text.length,
+      contentHash: createHash("sha256").update(text).digest("hex"),
       sourceCreatedAt: then,
       sourceUpdatedAt: then,
       metadata: { tags: ["metadata omitted"] },
@@ -185,6 +186,19 @@ it("reopens whole groups and grants exact body spans only after provider accepta
   f.citations.forgetTurn(next);
   packet.confirm();
   expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it("can reopen the whole cited group on an exact repeat when only the first quote names the topic", async () => {
+  const f = fixture();
+  const query = "What is the glaze schedule for XZ482?";
+  const appendix = insert("schedule", "Pause for twenty minutes after the first stage.");
+  const ids = [f.ids[0]!, appendix];
+  await f.learn(ids, { query });
+  const packet = (await f.prepare(query)).sourcePassages?.();
+  expect(packet?.section).toContain(content);
+  expect(packet?.section).toContain("Pause for twenty minutes");
+  insert("schedule", "Use a five minute pause for all stages instead.");
+  expect((await f.prepare(query)).sourcePassages?.()).toBeUndefined();
 });
 
 it("retains no private text, scopes receipts by caller, and withholds competing answers", async () => {
@@ -714,6 +728,39 @@ function bookings() {
   }
   return { ...f, book };
 }
+
+it("opens only a fully named one-word appointment on an explicit ISO day", async () => {
+  const f = bookings();
+  const title = "Weaving";
+  f.book("today", title, "Gate north.");
+  const expected = f.book("tomorrow", title, "Gate west.", 20, 27);
+  const fetch = vi.spyOn(f.documents, "fetch");
+  for (const q of [
+    "Weaving",
+    "Weaving on 2026-06-28",
+    "Weaving 2026-06-40",
+    "Weaving on 2026-06-27 or 2026-06-26",
+  ]) {
+    expect((await f.prepare(q)).sourcePassages?.()).toBeUndefined();
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  const ctx = await f.prepare("Weaving on 2026-06-27");
+  expect(fetch.mock.calls.map(([id]) => id)).toEqual([expected]);
+  const packet = ctx.sourcePassages?.();
+  expect(packet?.section).toContain("Gate west.");
+  expect(packet?.section).not.toContain("Gate north.");
+  packet!.confirm();
+});
+
+it("keeps a weekday-only title match in the highlights without opening it", async () => {
+  const f = bookings();
+  f.book("event", "Saturday rehearsal", "Gate east.", 20, 26);
+  const fetch = vi.spyOn(f.documents, "fetch");
+  const ctx = await f.prepare("What happens on Saturday?");
+  expect(ctx.systemPromptSection).toContain("Saturday rehearsal");
+  expect(ctx.sourcePassages?.()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 it("reopens the requested day when the same title recurs and only the day changes", async () => {
   const f = bookings();

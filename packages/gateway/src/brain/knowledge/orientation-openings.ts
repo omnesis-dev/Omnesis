@@ -542,6 +542,9 @@ export function proposeOriginals(
   );
   const remaining = new Set(query);
   const references = codes(query);
+  // A title can mention a weekday without being scheduled on it. Use
+  // the same word segmentation and plural handling on both sides.
+  const days = new Set(calendarLabels(question).flatMap((label) => [...words(label)]));
   const eligible = (pair?.prior ? [pair.prior, ...chosen] : chosen).filter(
     (r) =>
       (r.entry.kind === "scheduled" || r.entry.kind === "update" || r.entry.kind === "fact") &&
@@ -550,7 +553,7 @@ export function proposeOriginals(
         [...r.surface].some(
           (term) =>
             query.has(term) &&
-            (!relative.test(term) ||
+            ((!relative.test(term) && !days.has(term)) ||
               modifiers.has(r) ||
               (compare &&
                 chosen.some(

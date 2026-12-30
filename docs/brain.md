@@ -1333,6 +1333,10 @@ day such as tomorrow can bring that occurrence forward. A single distinctive
 term of at least five characters can qualify when it is the entire title.
 The date must fall within the owner's local week. Other days stay as links,
 even if only one appointment remains and it is on a different day.
+The longest adjacent title wins over its shorter suffix. A weekday in
+a heading alone does not justify opening the original. An ISO date next
+to a single qualifying word can open one unambiguous live booking even
+though the date does not count toward learning a repeat shortcut.
 A weekday already past in the current week, a comparison or multiple dates
 leave the ordinary ranking in place. The date alone cannot qualify an
 original for opening.
@@ -1550,6 +1554,9 @@ a title, a preview or a generated image description cannot teach a shortcut.
 
 A repeated reference number or overlapping terms can select one unambiguous
 group. At least one shared cue must also match a cited quote or title.
+The cue can occur in just one of the originals. A fully read, cited
+companion can supply a different part of the answer. The order and
+wording of the searches are immaterial.
 Numeric qualifiers, including short codes and leading zeroes, must agree in
 order. The same check covers recognized calendar terms so that a question
 about Friday cannot reuse a Monday lookup. The shortcut and highlights use

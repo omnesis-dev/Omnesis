@@ -57,6 +57,8 @@ export interface HighlightCandidate {
   revision: string;
   line: readonly string[];
   scheduled: boolean;
+  /** A single local day adjacent to the complete appointment title. */
+  namedDay?: boolean;
   /** A historical lead can only open alongside this current original. */
   companionId?: string;
   /** Same time and title. A different body must be shown alongside this one. */

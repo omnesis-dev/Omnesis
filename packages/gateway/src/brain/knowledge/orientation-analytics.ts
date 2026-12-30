@@ -72,7 +72,7 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
   const instants = new Set<number>();
   const named = new Map<
     string,
-    { identifiers: number; specificDay: boolean; items: OrientationScheduleEntry[] }
+    { identifiers: number; specificDay: number; items: OrientationScheduleEntry[] }
   >();
   const requested = query.size ? bookingDay(w) : undefined;
   const bands: OrientationScheduleEntry[][] = [[], [], []];
@@ -89,7 +89,7 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
       const key = bookingKey(row);
       const group = named.get(key) ?? {
         identifiers,
-        specificDay,
+        specificDay: specificDay ? text.normalize("NFKC").toLowerCase().length : 0,
         items: [],
       };
       group.items.push(item);
@@ -112,7 +112,7 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
   const schedule: OrientationScheduleEntry[] = [];
   let bytes = 2;
   const groups = [...named.values()]
-    .sort((a, b) => b.identifiers - a.identifiers || Number(b.specificDay) - Number(a.specificDay))
+    .sort((a, b) => b.identifiers - a.identifiers || b.specificDay - a.specificDay)
     .map((group) => group.items);
   for (const item of bands.flat()) groups.push([item]);
   for (const group of groups) {
