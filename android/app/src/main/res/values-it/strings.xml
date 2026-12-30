@@ -505,6 +505,19 @@
     <string name="watch_task_request">%1$s vuole inviare avvisi a un’attività di Claude</string>
     <string name="watch_audit_title">Registro del watch</string>
 
+    <string name="link_contains">Contiene</string>
+    <string name="link_part_of_thread">Stessa conversazione</string>
+    <string name="link_replies_to">Risposta</string>
+    <string name="link_succeeds">Successivo nella sequenza</string>
+    <string name="link_accompanies">In accompagnamento</string>
+    <string name="link_bookmarks">Segnalibro</string>
+    <string name="link_visited">Visitato</string>
+    <string name="link_calendar_event">Evento del calendario</string>
+    <string name="link_shares_phone">Stesso numero di telefono</string>
+    <string name="link_duplicate_content">Stesso contenuto</string>
+    <string name="link_same_picture">Stessa immagine</string>
+    <string name="link_same_resource">Stesso elemento altrove</string>
+    <string name="link_cited">Citato</string>
     <string name="document_content_title">Contenuto</string>
     <string name="document_item_you">Tu</string>
     <string name="document_item_automated">Automatico</string>
@@ -1914,6 +1927,18 @@
     <string name="image_search_remote_recipient">Il tuo gateway invia le piccole copie a %1$s, che esegue %2$s.</string>
     <string name="image_search_no_copies">Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una sorgente per includere quelle precedenti.</string>
     <string name="image_search_bytes">Le piccole copie occupano %1$s sul tuo gateway.</string>
+    <string name="image_search_needs">Serve un server che esegue un modello in grado di comprendere sia le immagini sia le parole, come Qwen3-VL-Embedding.</string>
+    <string name="image_search_step_start">Avviane uno con vLLM oppure ottieni una chiave da Jina o Voyage.</string>
+    <string name="image_search_step_add">Aggiungi qui il suo indirizzo o la chiave.</string>
+    <string name="image_search_step_choose">Scegli il modello.</string>
+    <string name="image_search_show_how">Mostrami come</string>
+    <string name="picture_copies_title">Piccole copie</string>
+    <string name="picture_copies_about">Una piccola copia di ogni immagine, conservata su questo gateway. Gli originali restano dove sono.</string>
+    <string name="image_search_again">Rileggi tutte le immagini</string>
+    <string name="image_search_again_title">Rileggere tutte le immagini?</string>
+    <string name="image_search_again_body">Il modello rilegge da capo tutte le copie conservate. Finché non termina, le ricerche potrebbero non trovare alcune immagini in base a ciò che mostrano. La ricerca nel testo non cambia.</string>
+    <string name="image_search_again_confirm">Rileggi</string>
+    <string name="image_search_again_started">Avviato. Il modello sta rileggendo tutte le copie conservate.</string>
     <string name="image_search_confirm_title">Inviare piccole copie delle tue immagini a %1$s?</string>
     <string name="image_search_confirm_body">%1$s riceverà la piccola copia di ogni immagine conservata da Omnesis, comprese le foto del telefono, le immagini di messaggi, email e file e gli screenshot delle pagine web, oltre alle parole che cerchi. Gli originali non vengono inviati.</string>
     <string name="image_search_confirm_action">Invia le copie e usa</string>
@@ -2035,6 +2060,10 @@
     <plurals name="image_search_kept">
         <item quantity="one">%1$s piccola copia conservata. Scegli un modello per renderla ricercabile.</item>
         <item quantity="other">%1$s piccole copie conservate. Scegli un modello per renderle ricercabili.</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="one">%1$s immagine</item>
+        <item quantity="other">%1$s immagini</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Il modello non è riuscito a leggere %1$s immagine.</item>

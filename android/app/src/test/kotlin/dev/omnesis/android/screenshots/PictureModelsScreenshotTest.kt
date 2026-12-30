@@ -22,6 +22,7 @@ import dev.omnesis.android.transport.dto.CapabilityMeta
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.OlderPictures
+import dev.omnesis.android.transport.dto.PictureCopies
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncContentNote
 import dev.omnesis.android.transport.dto.ResyncContentOffer
@@ -189,6 +190,35 @@ class PictureModelsScreenshotTest {
     @Test
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
     fun older_german() = capture("older_german") { Embedder(older + underWay.last(), error = PictureModelsUi.OlderError("whatsapp:local", "studio-desktop ist offline.")) }
+
+    // --- The page of the image search model ---
+
+    private val copies = listOf(
+        PictureCopies("whatsapp:local", images = 3_104, bytes = 201_000_000),
+        PictureCopies("gmail:maya.reeves@example.org", images = 2_683, bytes = 153_000_000),
+    )
+
+    private val searching = ImageSearchStatus("ready", "vision/embed-1", images = 5_787, embedded = 5_787, bytes = 354_000_000)
+
+    @Composable
+    private fun SearchPage(status: ImageSearchStatus = searching, outcome: PictureModelsUi.CopiesOutcome? = null) = ModelPickerContent(
+        cap = embedder, overview = overview, currentlyConfigured = status.state != "off", imageSearch = status,
+        pictures = PictureModelsUi(copies = copies, copiesOutcome = outcome), pictureActions = PictureModelActions(catalog),
+    )
+
+    @Test fun search_copies() = capture("search_copies") { SearchPage() }
+
+    @Test fun search_reading_again_dark() = capture("search_reading_again_dark", dark = true) {
+        SearchPage(searching.copy(state = "indexing", embedded = 412), PictureModelsUi.CopiesOutcome.ReadingAgain)
+    }
+
+    @Test fun search_steps() = capture("search_steps") { SearchPage(ImageSearchStatus("off", images = 5_787, bytes = 354_000_000)) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun search_steps_german() = capture("search_steps_german", dark = true) {
+        SearchPage(ImageSearchStatus("off", images = 5_787, bytes = 354_000_000))
+    }
 
     // --- Resync ---
 

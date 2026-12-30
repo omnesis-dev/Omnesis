@@ -493,6 +493,19 @@
     <string name="watch_audit_title">Watch 审计</string>
 
     <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="link_contains">包含</string>
+    <string name="link_part_of_thread">同一会话</string>
+    <string name="link_replies_to">回复</string>
+    <string name="link_succeeds">后续</string>
+    <string name="link_accompanies">附带</string>
+    <string name="link_bookmarks">书签</string>
+    <string name="link_visited">访问过</string>
+    <string name="link_calendar_event">日历活动</string>
+    <string name="link_shares_phone">相同电话号码</string>
+    <string name="link_duplicate_content">相同内容</string>
+    <string name="link_same_picture">相同图片</string>
+    <string name="link_same_resource">其他位置的同一项目</string>
+    <string name="link_cited">已引用</string>
     <string name="document_content_title">内容</string>
     <string name="document_item_you">你</string>
     <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
@@ -1907,6 +1920,18 @@
     <string name="image_search_remote_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，该服务运行 %2$s。</string>
     <string name="image_search_no_copies">还没有小尺寸副本。新图片会在同步时生成副本；重新同步数据源即可包含较早的图片。</string>
     <string name="image_search_bytes">小尺寸副本在你的 gateway 上占用 %1$s。</string>
+    <string name="image_search_needs">它需要一台服务器，运行能同时理解图片和文字的模型，例如 Qwen3-VL-Embedding。</string>
+    <string name="image_search_step_start">用 vLLM 启动一台，或从 Jina 或 Voyage 获取密钥。</string>
+    <string name="image_search_step_add">在此添加其地址或密钥。</string>
+    <string name="image_search_step_choose">选择模型。</string>
+    <string name="image_search_show_how">查看操作方法</string>
+    <string name="picture_copies_title">小尺寸副本</string>
+    <string name="picture_copies_about">每张图片在此 gateway 上保留一份小尺寸副本。原图仍留在原处。</string>
+    <string name="image_search_again">重新读取所有图片</string>
+    <string name="image_search_again_title">要重新读取所有图片吗？</string>
+    <string name="image_search_again_body">模型会从头读取所有保留的副本。完成之前，按画面内容搜索可能会漏掉一些图片。文字搜索不受影响。</string>
+    <string name="image_search_again_confirm">重新读取</string>
+    <string name="image_search_again_started">已开始。模型正在重新读取所有保留的副本。</string>
     <string name="image_search_confirm_title">要将图片的小尺寸副本发送给 %1$s 吗？</string>
     <string name="image_search_confirm_body">%1$s 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。</string>
     <string name="image_search_confirm_action">发送副本并使用</string>
@@ -2013,6 +2038,9 @@
     </plurals>
     <plurals name="image_search_kept">
         <item quantity="other">已保留 %1$s 份小尺寸副本。请选择模型以搜索它们。</item>
+    </plurals>
+    <plurals name="picture_copies_count">
+        <item quantity="other">%1$s 张图片</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="other">模型无法读取 %1$s 张图片。</item>
