@@ -30,6 +30,16 @@ final class DesktopNotesModel {
 
     var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// How many characters the library takes in one note, counted as it counts them.
+    static let limit = 8192
+
+    /// Says that a note is longer than the library takes, and by how much; nil when it fits.
+    static func tooLong(_ text: String) -> String? {
+        let length = text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
+        guard length > limit else { return nil }
+        return "A note can have \(limit.formatted()) characters. This one has \(length.formatted())."
+    }
+
     /// Preserve both identity and capture time when the reply to a write was lost.
     struct Submission {
         let text: String
@@ -197,7 +207,7 @@ final class DesktopNotesModel {
 
     func save(text submittedText: String? = nil, context: DesktopAPIContext) async {
         let text = submittedText ?? trimmedDraft
-        guard context.notes === self, context.isCurrent, !text.isEmpty, !saving else { return }
+        guard context.notes === self, context.isCurrent, !text.isEmpty, Self.tooLong(text) == nil, !saving else { return }
         // Typing while a request is in flight must never let the new draft evict a failed write.
         guard pending == nil || pending?.text == text else { return }
         let submitted = pending ?? Submission(text: text)
@@ -353,6 +363,9 @@ struct DesktopNotesView: View {
                     .accessibilityLabel("What should Omnesis remember?").accessibilityIdentifier("notes-composer")
             }
             .padding(DesktopDesignTokens.Space.medium)
+            if let problem = DesktopNotesModel.tooLong(model.draft) {
+                tooLong(problem).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.small)
+            }
             if let previous = model.previousFailure {
                 previousNote(previous)
             }
@@ -390,7 +403,8 @@ struct DesktopNotesView: View {
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true))
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(model.trimmedDraft.isEmpty || model.saving || model.previousFailure != nil || context == nil)
+                .disabled(model.trimmedDraft.isEmpty || DesktopNotesModel.tooLong(model.draft) != nil || model.saving
+                    || model.previousFailure != nil || context == nil)
                 .accessibilityIdentifier("notes-save")
             }
             .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
@@ -400,6 +414,11 @@ struct DesktopNotesView: View {
         .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
             .strokeBorder(composerFocused ? DesktopTheme.accent.opacity(0.6) : DesktopTheme.border))
+    }
+
+    private func tooLong(_ problem: String) -> some View {
+        Label(problem, systemImage: DesktopStatusKind.failed.symbol).foregroundStyle(DesktopTheme.danger)
+            .font(DesktopDesignTokens.Typography.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func previousNote(_ previous: DesktopNotesModel.Submission) -> some View {
@@ -445,6 +464,7 @@ struct DesktopNotesView: View {
                 TextEditor(text: $model.editText).font(DesktopDesignTokens.Typography.body).scrollContentBackground(.hidden)
                     .frame(minHeight: 60, maxHeight: 160).padding(6)
                     .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+                if let problem = DesktopNotesModel.tooLong(model.editText) { tooLong(problem) }
                 HStack {
                     Spacer()
                     let saving = model.changing[note.id] == .editing
@@ -469,7 +489,8 @@ struct DesktopNotesView: View {
                         }
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true))
-                    .disabled(saving || model.editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(saving || model.editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || DesktopNotesModel.tooLong(model.editText) != nil)
                     .accessibilityIdentifier("notes-edit-save")
                 }
             }.padding(DesktopDesignTokens.Space.medium)
@@ -519,8 +540,7 @@ struct DesktopNoteRow: View {
         HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             VStack(alignment: .leading, spacing: 6) {
                 if let text = note.annotation {
-                    Text(text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
-                        .lineLimit(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    DesktopNoteText(id: note.id, text: text)
                 }
                 if note.cameFromShareSheet { DesktopSharedItems(noteID: note.id, context: context) }
                 if let receipt = note.agent?.receipt, !receipt.text.isEmpty {
@@ -552,6 +572,33 @@ struct DesktopNoteRow: View {
                 Button("Edit…", action: edit).disabled(!canEdit)
                 Button("Delete…", role: .destructive, action: delete)
             }
+        }
+    }
+}
+
+/// What a note says, folded after four lines when it goes on, with a way to read the rest.
+private struct DesktopNoteText: View {
+    let id: String
+    let text: String
+    @State private var open = false
+    @State private var folded: CGFloat = 0
+    @State private var whole: CGFloat = 0
+
+    private var words: some View {
+        Text(text).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        words.lineLimit(open ? nil : 4).textSelection(.enabled)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { if !open { folded = $0 } }
+            .background(alignment: .topLeading) {
+                words.hidden().onGeometryChange(for: CGFloat.self, of: \.size.height) { whole = $0 }
+            }
+        if whole > folded + 1 {
+            Button(open ? "Show Less" : "Show More") { open.toggle() }
+                .buttonStyle(.link).font(DesktopDesignTokens.Typography.secondary)
+                .accessibilityIdentifier("notes-note-" + id)
         }
     }
 }

@@ -35,8 +35,10 @@ enum DesktopGallery {
     /// Opens the window on a state, lets `prepare` bring it to what the picture shows, and photographs it.
     ///
     /// `helpDelay` is how long a wait stays quiet before it explains itself: `.zero` photographs the explanation.
+    /// `size` is for a page that looks different in a window made smaller.
     static func photograph(
         _ name: String,
+        size: CGSize = DesktopGallery.size,
         helpDelay: Duration = .seconds(30),
         open: @MainActor () async throws -> Scene,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
@@ -46,7 +48,9 @@ enum DesktopGallery {
             let scene = try await open()
             let suite = "dev.omnesis.gallery." + UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            let page = DesktopGalleryPage(name: name, store: scene.store, appearance: appearance, helpDelay: helpDelay, defaults: defaults)
+            let page = DesktopGalleryPage(
+                name: name, store: scene.store, size: size, appearance: appearance, helpDelay: helpDelay, defaults: defaults
+            )
             do {
                 try await page.settle()
                 try await prepare(page)
@@ -73,11 +77,15 @@ final class DesktopGalleryPage {
     let store: DesktopStore
     let window: NSWindow
     private let name: String
+    private let size: CGSize
     private let appearance: NSAppearance.Name
 
-    fileprivate init(name: String, store: DesktopStore, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults) {
+    fileprivate init(
+        name: String, store: DesktopStore, size: CGSize, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults
+    ) {
         self.name = name
         self.store = store
+        self.size = size
         self.appearance = appearance
         let root = GalleryRoot(store: store)
             .frame(minWidth: 860, minHeight: 600)
@@ -88,7 +96,7 @@ final class DesktopGalleryPage {
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]
-        hosting.frame = NSRect(origin: .zero, size: DesktopGallery.size)
+        hosting.frame = NSRect(origin: .zero, size: size)
         window = GalleryWindow(
             contentRect: hosting.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
@@ -98,7 +106,7 @@ final class DesktopGalleryPage {
         window.appearance = NSAppearance(named: appearance)
         window.contentView = hosting
         // Below the top of the screen, where a resting pointer would light the window's buttons.
-        window.setFrame(NSRect(origin: NSPoint(x: 0, y: -80), size: DesktopGallery.size), display: true)
+        window.setFrame(NSRect(origin: NSPoint(x: 0, y: -80), size: size), display: true)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -160,10 +168,14 @@ final class DesktopGalleryPage {
     }
 
     /// Opens a button's menu and chooses an entry of it. An open menu holds the main thread, so the entry is chosen
-    /// from within the menu's own loop, and a menu without it closes again.
+    /// from within the menu's own loop, and a menu without it closes again. A button without an identifier is found by
+    /// its label.
     func choose(_ title: String, from id: String) async throws {
-        try await shows(id: id)
-        let button = try XCTUnwrap(elements().first { $0.accessibilityIdentifier() == id })
+        let opens: (DesktopAccessibilityDriver.Element) -> Bool = {
+            $0.accessibilityIdentifier() == id || $0.accessibilityLabel() == id
+        }
+        try await wait(id) { $0.contains(where: opens) }
+        let button = try XCTUnwrap(elements().first(where: opens))
         let chosen = Locked<Bool?>(nil)
         let offered = Locked<[String]>([])
         let opening = NotificationCenter.default.addObserver(
@@ -296,7 +308,7 @@ final class DesktopGalleryPage {
             try Data("The screen gave no pixels; the picture has no title bar.".utf8)
                 .write(to: output.appendingPathComponent("\(name)-capture-unavailable-\(appearance.rawValue).txt"))
         }
-        XCTAssertEqual(window.contentView?.bounds.width, DesktopGallery.size.width, "\(name) changed the width of the window")
+        XCTAssertEqual(window.contentView?.bounds.width, size.width, "\(name) changed the width of the window")
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: output.appendingPathComponent("\(name)-\(appearance.rawValue).png"))
     }

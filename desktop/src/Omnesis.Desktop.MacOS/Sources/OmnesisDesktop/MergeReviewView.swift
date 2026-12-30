@@ -52,7 +52,9 @@ struct DesktopMergeCandidatesView: View {
                 DesktopLoadingRows(count: 3, style: .people)
                     .accessibilityIdentifier("merge-clusters-loading")
             } else if let failure = model.failure, model.clusters.isEmpty {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(status: status, query: query, context: scope) }
+                }
             } else if model.clusters.isEmpty {
                 empty
             } else {

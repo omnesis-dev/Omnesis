@@ -186,7 +186,9 @@ struct DesktopMergeRulesView: View {
                 DesktopLoadingRows(count: 4, style: .cards)
                     .accessibilityIdentifier("merge-cards-loading")
             } else if let failure = model.failure, model.cards.isEmpty {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(kind: kind, query: query, context: scope) }
+                }
             } else if model.cards.isEmpty {
                 DesktopEmptyState(symbol: "person.2", title: query.isEmpty ? "No merges yet" : "No merge matches “\(query)”",
                                   message: "Merges you or Omnesis make are listed here, each with an undo.")
