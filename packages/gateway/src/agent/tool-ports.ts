@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { experimentalVisible } from "@omnesis/core";
+import { referencePairCheck } from "../brain/knowledge/indexed-reference.js";
 import { createGatewayLoopReadPort } from "../brain/interactive-loop-port.js";
 import { createGatewayTemporalPort } from "../enrichment/temporal/interactive-temporal-port.js";
 import { createGatewayEntityContextPort } from "../domain/cognitive-graph/interactive-entity-context-port.js";
@@ -24,6 +25,7 @@ import type { AgentServiceDeps } from "./agent-lifecycle.js";
 export type GatewayAgentPortsDeps = Pick<
   AgentServiceDeps,
   | "db"
+  | "indexDb"
   | "useBrainKnowledgeMode"
   | "searchPipeline"
   | "syncStatus"
@@ -50,7 +52,12 @@ export function createGatewayAgentPorts(deps: GatewayAgentPortsDeps): ToolPorts 
     sourceBrowse: createGatewaySourceBrowsePort(db, undefined, undefined, deps.sourceBrowseReads),
     // `db` is passed so the agent search port can attach the 1-hop
     // breadcrumb to top hits when graph context is off.
-    search: createGatewaySearchPort(searchPipeline, syncStatus, db, undefined, knowledgeReads),
+    search: {
+      ...createGatewaySearchPort(searchPipeline, syncStatus, db, undefined, knowledgeReads),
+      ...(knowledgeReads && deps.indexDb
+        ? { indexedReferencePairs: referencePairCheck(deps.indexDb) }
+        : {}),
+    },
     document: createGatewayDocumentPort(db, syncStatus, {
       graphContext: searchPipeline.agentSearchV2Enabled,
       knowledgeReads,

@@ -110,7 +110,12 @@ export async function recallDocuments(
   // A search can finish while another search or the graph lookup is
   // blocked. Before exposing snippets, recheck the versions observed at
   // each boundary. A direct recall fetches fresh text instead.
-  const captured: Array<{ ids: string[]; revision: string | null; direct?: true }> = [];
+  const captured: Array<{
+    ids: string[];
+    revision: string | null;
+    direct?: true;
+    indexed?: () => boolean;
+  }> = [];
   function remember(hits: DocRef[]) {
     if (!showHits || !port.originalSnapshot || !hits.length) return;
     const ids = [...new Set(hits.map((r) => r.documentId))];
@@ -255,6 +260,7 @@ export async function recallDocuments(
   const ranked = [...seen.values()].sort(bestFirst);
   const joint: string[][] = [];
   const focused: string[] = [];
+  const linkedSeeds = new Set<string>();
   let bridge: Extract<LinkedOriginal, { edge: "mention" }> | undefined;
   if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
@@ -262,7 +268,12 @@ export async function recallDocuments(
     const ids = Array.from(weights.keys());
     const direct =
       !request.survey && !request.alreadyRead?.length && limit >= 3 && port.originalSnapshot
-        ? { candidates: ranked.slice(0, 16).map((hit) => hit.ref.documentId) }
+        ? {
+            candidates: ranked.slice(0, 16).map((hit) => hit.ref.documentId),
+            ...(queries.length === 1 && limit >= 4 && port.indexedReferencePairs
+              ? { compare: true as const }
+              : {}),
+          }
         : undefined;
     const suggestions = await linked(
       related,
@@ -286,7 +297,12 @@ export async function recallDocuments(
       // Hold the entire proposal outside the ordinary ranking. Never
       // nudge a single record independently of its live witnesses.
       if (edge === "mention") {
-        if (direct && weights.has(from) && (!pointer.via || originals([pointer.via]).length))
+        if (
+          direct &&
+          weights.has(from) &&
+          (!pointer.alternative || direct.compare) &&
+          (!pointer.via || originals([pointer.via]).length)
+        )
           bridge = pointer;
         continue;
       }
@@ -301,7 +317,10 @@ export async function recallDocuments(
       }
       const origin = weights.get(from);
       if (!origin) continue;
-      if (edge !== "co-support") protectedIds.add(ref.documentId);
+      if (edge !== "co-support") {
+        protectedIds.add(ref.documentId);
+        linkedSeeds.add(from);
+      }
       if (pointer.joint) joint.push(...pointer.joint);
       const weight =
         edge === "replies-to" || edge === "succeeds" ? 0.92 : edge === "co-support" ? 0.6 : 0.55;
@@ -331,12 +350,35 @@ export async function recallDocuments(
   ctx.abortSignal?.throwIfAborted();
   if (bridge) {
     const path = [...(bridge.via ? [bridge.via] : []), bridge.ref];
-    const ids = [bridge.from, ...path.map((r) => r.documentId)];
+    const chain = [bridge.from, ...path.map((r) => r.documentId)];
+    // A narrower reading still depends on the competing subject's
+    // wording. Bind both pairs through the end of publication.
+    const { alternative, from, ref } = bridge;
+    const indexed = alternative
+      ? () =>
+          !!port.indexedReferencePairs?.(
+            [alternative.keys[0], from, ref.documentId],
+            [alternative.keys[1], ...alternative.ids],
+          )
+      : undefined;
+    const ids = alternative?.window ?? chain;
+    const compare = alternative?.include ? [...chain, ...alternative.ids] : chain;
     if (
+      (!alternative || (groups.length === 1 && ids.every((id) => seen.has(id)))) &&
+      (!indexed || indexed()) &&
       port.originalSnapshot?.(ids) === bridge.snapshot &&
-      completeBridge(selected, ids, limit, groups, seen, protectedIds, joint)
+      completeBridge(
+        selected,
+        compare,
+        limit,
+        groups,
+        seen,
+        alternative ? new Set([...protectedIds, ...linkedSeeds]) : protectedIds,
+        joint,
+        alternative && !alternative.include ? alternative.ids[1] : undefined,
+      )
     ) {
-      captured.push({ ids, revision: bridge.snapshot, direct: true });
+      captured.push({ ids, revision: bridge.snapshot, direct: true, indexed });
       for (const ref of path) if (!seen.has(ref.documentId)) add(ref, 0);
     }
   }
@@ -454,9 +496,11 @@ export function recallTool(
         const checkSearches = parsed.data.survey || hitIds.length > 0;
         const current = () =>
           captured.every(
-            ({ ids, revision, direct }) =>
+            ({ ids, revision, direct, indexed }) =>
               (!direct && !checkSearches) ||
-              (revision !== null && port.originalSnapshot?.(ids) === revision),
+              (revision !== null &&
+                (!indexed || indexed()) &&
+                port.originalSnapshot?.(ids) === revision),
           );
         // A sibling tool can hold the entire response after this invocation
         // settles. Keep the body and delivery callbacks behind the same check.
@@ -562,7 +606,9 @@ export function recallTool(
           publication.check = () =>
             beforePublish(
               () =>
-                (!hitIds.length || current()) &&
+                // Even an unopened alternative can have decided a
+                // direct route. Its version must still match here.
+                current() &&
                 (snapshot === undefined || port.originalSnapshot?.(exposed) === snapshot),
               commits,
             );

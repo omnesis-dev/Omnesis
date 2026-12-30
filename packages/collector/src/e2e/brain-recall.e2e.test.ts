@@ -222,7 +222,12 @@ beforeAll(async () => {
     syncSources: false,
     brain: { bootstrap: { enabled: false }, mergeAdjudication: { enabled: false } },
     behaviors: { dynamic: sourceInterpretations({ sources: [] }) },
-    agent: { behaviors: [{ messageContains: "Glazebridge", plan }] },
+    agent: {
+      behaviors: [
+        { messageContains: "Glazebridge", plan },
+        { messageContains: "compass lanterns", plan: readLanterns },
+      ],
+    },
   });
 }, 240_000);
 
@@ -282,6 +287,75 @@ async function indexed(text: string, ids: string[]) {
     return ids.every((id) => seen.includes(id)) ? seen : null;
   });
 }
+
+const collection = "When is the collection window for my woven compass lanterns?";
+const unclear = "When is the collection window for my compass lanterns?";
+const lanterns = [
+  {
+    externalId: "compass-kit",
+    title: "Woven compass lanterns",
+    content: "Reserve my woven lantern for the stall under WR-5930.",
+    ageDays: 5,
+  },
+  {
+    externalId: "compass-shade",
+    title: "Paper compass lanterns",
+    content: "The paper lantern for the hall is WR-4579.",
+    ageDays: 6,
+  },
+  {
+    externalId: "pickup-kit",
+    title: "",
+    content: "Collection window WR5930 opens on Friday morning.",
+    ageDays: 4,
+  },
+  {
+    externalId: "pickup-shade",
+    title: "",
+    content: "Collection window WR4579 opens on Tuesday afternoon.",
+    ageDays: 3,
+  },
+] as const;
+
+function readLanterns({ message }: ConversationContext) {
+  return {
+    calls: [
+      call("knowledge_recall", {
+        question: message.includes(collection) ? collection : unclear,
+        limit: 4,
+        includeLeads: true,
+      }),
+    ],
+    finalText: "Inspected the pickups.",
+  };
+}
+
+test("compares two current references, then keeps the other detail unopened for a specific question", async () => {
+  await bench.pushAll(lanterns);
+  const ids = await Promise.all(lanterns.map((doc) => bench.docId(doc.externalId)));
+  await indexed("compass", ids.slice(0, 2));
+  await indexed("collection", ids.slice(2));
+  const both = await turn(unclear);
+  const entries = batch.parse(both.steps[0]!.result);
+  expect(entries.items.map((item) => item.ref.documentId).sort()).toEqual([...ids].sort());
+  const selected = await turn(collection);
+  const focused = mixedBatch.parse(selected.steps[0]!.result);
+  expect(focused.items.map((item) => item.ref.documentId)).toContain(ids[2]);
+  expect(focused.items.map((item) => item.ref.documentId)).not.toContain(ids[3]);
+  expect(focused.unopened.map((hit) => hit.documentId)).toContain(ids[3]);
+  // An unrelated original need not rank for the owner question to
+  // invalidate the shortcut. Its reference is visible to the index.
+  const otherUse = {
+    externalId: "independent-reuse",
+    title: "Bunting",
+    content: "Drapery WR/4579 in the red basket.",
+    ageDays: 2,
+  };
+  await bench.pushAll([otherUse]);
+  await indexed("drapery", [await bench.docId(otherUse.externalId)]);
+  const repeated = batch.parse((await turn(collection)).steps[0]!.result);
+  expect(repeated.items.map((item) => item.ref.documentId).sort()).toEqual([...ids].sort());
+}, 120_000);
 
 test("a cold recall follows a ticket to its correction, cites only read originals and respects deletion and Lab opt-out", async () => {
   await bench.pushAll([request, other, correction]);

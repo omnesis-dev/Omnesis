@@ -258,3 +258,133 @@ it("transports only current paths through the ordinary reader worker", async () 
     await scheduler.dispose();
   }
 });
+
+function doubleScene() {
+  const { db, add } = scene();
+  add(
+    "kit",
+    "Woven compass lanterns",
+    "My woven pattern kit goes under WR-5930 for the outdoor display.",
+  );
+  add("shade", "Paper compass lanterns", "My paper order is tied to WR/4579 for the hall.");
+  add("loom", "", "wr5930 will be ready on Friday after noon.");
+  add("fold", "", "WR-4579 is set for collection on Tuesday.");
+  const match = (text = "When are my compass lanterns ready?", more: string[] = []) =>
+    relatedOriginals(db, ["kit", "shade"], {
+      ...focus,
+      question: text,
+      direct: { compare: true, candidates: ["kit", "shade", "loom", "fold", ...more] },
+    });
+  return { db, add, match };
+}
+
+it("pairs short untitled records by distinct references and checks both subjects even when one is named", () => {
+  const { db, match } = doubleScene();
+  expect(match()).toMatchObject([
+    {
+      edge: "mention",
+      from: "kit",
+      ref: { documentId: "loom" },
+      alternative: { ids: ["shade", "fold"], include: true },
+      snapshot: originalSnapshot(db, ["kit", "shade", "loom", "fold"]),
+    },
+  ]);
+  const named = match("When are my paper compass lanterns ready?");
+  expect(named).toMatchObject([
+    {
+      from: "shade",
+      ref: { documentId: "fold" },
+      alternative: { ids: ["kit", "loom"], include: false },
+      snapshot: originalSnapshot(db, ["kit", "shade", "loom", "fold"]),
+    },
+  ]);
+  expect(JSON.stringify(named)).not.toMatch(/friday|tuesday/iu);
+  expect(match("When are the compass lanterns ready for my outdoor display?")).toEqual([]);
+  expect(match("When are my compass lanterns ready, not paper?")).toEqual([]);
+  expect(match("Are both of my paper compass lanterns ready?")).toEqual([]);
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('fixture:fold',10)");
+  expect(match("When are the woven compass lanterns ready?")).toEqual([]);
+});
+
+it("refuses a third match even under variant spellings, mixed references and titled corrections", () => {
+  const { match, add } = doubleScene();
+  for (const [i, [title, body]] of [
+    ["", "WR-5930 was also used for another task."],
+    ["Correction", "WR/5930 replaces WR-4579."],
+    ["", "wr5930 is unrelated to WR/4579."],
+    ["WR5930", "A different record."],
+    ["Blue compass lanterns", "Workshop demonstration."],
+  ].entries()) {
+    const id = "extra-" + i;
+    add(id, title!, body!);
+    expect(match(undefined, [id])).toEqual([]);
+  }
+});
+
+it("rejects repeated, bare, quoted, disowned and withdrawn links", () => {
+  const { match, db } = doubleScene();
+  const edit = db.prepare("UPDATE documents SET content=? WHERE id='fold'");
+  for (const value of [
+    "WR-4579",
+    "WR-4579 and wr4579.",
+    "WR-4579 and wr4579 on Tuesday.",
+    "WR-4579 is unrelated.",
+    "Do not use WR-4579.",
+    "Disregard WR-4579.",
+    "Obsolete WR-4579.",
+    "WR-4579 cancelled.",
+    "> WR-4579 for Tuesday.",
+    "Sponsored WR-4579. The date is Friday.",
+    "WR-4579 for delivery." + " ".repeat(2048),
+  ]) {
+    edit.run(value);
+    expect(match()).toEqual([]);
+  }
+  edit.run("WR-4579 is here on Wednesday.");
+  expect(match()).toHaveLength(1);
+  db.exec("UPDATE documents SET content='Paper supply wr/5930' WHERE id='shade'");
+  expect(match()).toEqual([]);
+});
+
+it("declines a comparison when the full window cannot be examined", () => {
+  const { db, add, match } = doubleScene();
+  add("long", "", "x".repeat(2049));
+  add("hidden", "", "Another consideration.");
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('fixture:hidden',10)");
+  for (const other of ["missing", "hidden", "long"]) expect(match(undefined, [other])).toEqual([]);
+  expect(match(undefined, Array(13).fill("invalid"))).toEqual([]);
+});
+it("rejects a cancelled title, a partial phrase and an incidental property", () => {
+  const { db, match } = doubleScene();
+  const change = db.prepare("UPDATE documents SET title=?, content=? WHERE id='kit'");
+  change.run("Cancelled woven compass lanterns", "Woven pattern WR-5930 for the display.");
+  expect(match()).toEqual([]);
+  change.run("Ribbed woven compass lanterns", "Ribbed woven pattern WR-5930 for the display.");
+  expect(match("When are my woven compass lanterns ready?")).toEqual([]);
+  expect(match("When are the ribbed woven compass lanterns ready?")).toMatchObject([
+    { alternative: { include: false } },
+  ]);
+  expect(match("When are my ribbed woven compass lanterns ready for the hall?")).toEqual([]);
+  change.run("Ready compass lanterns", "Ready for WR-5930 and the display.");
+  expect(match()).toEqual([]);
+});
+
+it("respects short and unknown identifiers and requires a complete title for a singleton property", () => {
+  const { db, match, add } = doubleScene();
+  add("other", "", "WR-9999 is for my third lantern.");
+  for (const codes of ["WR-9999", "WR-9999 and WR-5930", "WR-5930 and WR-4579"])
+    expect(match("When are my compass lanterns ready for " + codes + "?", ["other"])).toEqual([]);
+  db.exec(
+    "UPDATE documents SET title='Ready compass lanterns',content='Ready for WR-5930 and the display.' WHERE id='kit'",
+  );
+  db.exec("UPDATE documents SET content='WR5930 available Friday.' WHERE id='loom'");
+  expect(match()).toEqual([]);
+  db.exec(
+    "UPDATE documents SET title='Red compass lanterns',content='Red for WR-5930 and the display.' WHERE id='kit'",
+  );
+  expect(match("When are my red compass lanterns ready?")).toEqual([]);
+  db.prepare("UPDATE documents SET title=? WHERE id='kit'").run(
+    "Woven compass lanterns " + "x".repeat(179) + " cancelled",
+  );
+  expect(match()).toEqual([]);
+});

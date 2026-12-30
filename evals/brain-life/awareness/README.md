@@ -209,3 +209,95 @@ Run `node --import tsx evals/brain-life/awareness/occurrences.mts`. Three series
 The ordinary gateway reader chooses highlights and opens eligible originals. The experiment checks every marked body and its delivered revision against the source. Of 60 questions with an appointment, `hit` counts openings containing the named occurrence and `only` requires that it is the sole original. The other 12 questions have no such appointment. Count every extra opened date and how often another day was opened for a missing date. A visible link alone is never an opening. The model, network and dispatch deadline are outside this check.
 
 This adapts [CheckList](https://aclanthology.org/2020.acl-main.442/) to a change of day and a change of language. These are correlated variations of three examples. On the first development replay the previous selector supplied 36 of 60 requested occurrences and 180 other dates across all 72 prompts. The date-aware version supplied all 60 and no other dates. This tests the path with an exact title and a single clear date. Informal names, relative expressions and multi-day requests can use ordinary ranking.
+
+## Can a shorter brief preserve what matters?
+
+`node --import tsx evals/brain-life/awareness/omissions.mts` replays an
+omission experiment on the actual rendered rows. The omissions affect
+only an offline copy. No record, link or stored memory is deleted.
+[MemoWM](https://arxiv.org/abs/2610.10778) motivates measuring what the
+agent loses when information is removed. [What to Keep, What to Forget](https://arxiv.org/abs/2607.08032)
+motivates charging for retained context. Our experiment asks a narrower
+question about the availability of evidence in the first context.
+It uses neither a learned simulation of the user nor a model judge.
+[Top-k Retrieval Leaves Memory Value Undetermined](https://arxiv.org/abs/2611.03289)
+explains why seeing earlier retrievals alone may fail to identify a
+memory's contribution. We use exact Shapley values over row subsets,
+related to the interventions on injected rules in [Dual-Grained Agent Memory](https://arxiv.org/abs/2608.23268).
+
+### Decision before scoring
+
+Use the original 42 views for development. Keep the later 32 crowded
+views (30 with positive targets) for transfer. For each request enumerate every subset of its
+highlights, including the empty set (at most 64 choices). Keep the
+overview and regenerate the directory with the actual remaining wiki
+links. Count the resulting bytes even when removing a highlight brings
+a longer page title or a directory header back. Retain intact rows and
+their references. Retain and renumber a timing relationship only if both
+endpoints remain. Verify the original text and its grade before counting
+the subsets. In a separate check, freeze the highlights before revealing
+the 40 passive questions and compare them with the question-aware
+highlights, keeping the original matched directory fixed in both. A
+multi-document answer requires every part.
+
+Fit a small model to predict what fraction of a question or priority
+list a row would support. Average the loss of removing the row over all
+orders of removing its companions. With multiple necessary pieces, each
+gets some credit. Fit only on earlier priority lists. Charge the first
+example at a moment before learning from that moment. Keep the fitted
+rule fixed for the later views. Use only row order, horizon, type, length,
+relation to other entries and matches to a question if already known.
+No names, titles, topics, references or calendar dates enter the model.
+Check a fixed prefix cut, a rule protecting matches and obligations,
+and the fitted rule against the full brief. Also report the smallest
+faithful selection with knowledge of the targets. That bound is
+unavailable to a real agent.
+
+Require **no** additional lost priority facts or unavailable answer parts
+on the later views, with or without the question, no broken relations
+or unsupported rows, and at least 10% fewer bytes beyond the stable
+overview on both the later native and the later question-aware comparisons. Check
+the effects on passive awareness even for a rule intended only for
+direct questions. These are small, related histories and the questions
+reuse their situations. Any production change would also need fresh
+stories, checks on complete opened originals and an owner-chat trial.
+
+### Replay results
+
+Each cell gives supported parts and total UTF-8 bytes, excluding the
+stable overview. Training used the first 42 views, with a ridge penalty
+of one, a 24-row warmup and a 0.10 cutoff for predicted share of the
+answer. Those choices were fixed before running the comparison. We
+hold all requests at the same instant out together. The last three
+columns use the frozen fit. Two of the 32 later views have no target.
+Blank and direct are the same 20 additional questions in that later week.
+Only these two columns hold the directory fixed. The all-40 summaries
+in the output also cover development situations and are descriptive.
+
+| Selection       | Development (111) | Crowded (57) |  Blank (32) | Direct (32) |
+| --------------- | ----------------: | -----------: | ----------: | ----------: |
+| original        |      111 / 35,984 |  57 / 33,427 | 15 / 25,110 | 32 / 19,773 |
+| prefix          |       99 / 32,887 |  49 / 29,438 | 10 / 18,797 | 27 / 18,110 |
+| protected       |       90 / 31,006 |  53 / 31,942 | 10 / 19,746 | 31 / 19,633 |
+| adaptive        |      111 / 35,984 |  57 / 32,719 | 13 / 21,915 | 32 / 19,773 |
+| learned         |      111 / 35,984 |  57 / 32,719 | 13 / 21,915 | 32 / 19,773 |
+| protectedOracle |      111 / 33,680 |  57 / 32,465 | 15 / 20,315 | 32 / 19,773 |
+| oracle          |      111 / 33,050 |  57 / 25,257 |  15 / 8,737 | 32 / 14,327 |
+
+The prefix keeps two entries per horizon. The protected rule keeps
+the first of each, tasks, timing pairs, linked or similar items and
+question matches. Adaptive uses those protections except first place.
+Learned retains first place as well. Both fitted rules preserve extra
+items on predicted usefulness. No protected or learned cut applies if
+it saves no bytes. Both oracle rows know the targets. The unrestricted
+oracle keeps all available answer parts and all timing relationships.
+The protected oracle must also preserve the protected set.
+
+The 42 and 32 views produced 606 and 824 subsets. The two matched arms
+of the 40-question series produced 1,639 and 743. On crowded views the
+learned policy kept every target but saved only 708 bytes (2.1%).
+Reinstating page names in the directory cost 160 bytes across four views.
+Even the protected oracle could save only 2.9% there and nothing in
+the later direct comparison. More worryingly, the learned cut before
+the question dropped two of the 15 available parts in that week. The
+shorter policy missed the bar. The agent keeps the current brief.

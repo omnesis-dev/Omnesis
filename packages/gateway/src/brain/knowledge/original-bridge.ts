@@ -3,15 +3,29 @@
 
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { routingReferences, routingTerms } from "./cue-index.js";
+import { isDistinctRoutingReference, soleRoutingReference } from "./routing-terms.js";
 import type { DocRef } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
 const MAX_SOURCES = 32;
 const MAX_PROBES = 6;
 const MAX_MATCHES = 3;
+// The two-reference check shares the ceiling of the ordinary three
+// seed reads and six title probes. Do not compare a partial window.
+const MAX_BODIES = 3 + MAX_PROBES * MAX_MATCHES;
 
-type Original = { ref: DocRef; sentences: string[]; terms: Set<string> };
-type Path = { from: string; via?: DocRef; ref: DocRef };
+type Original = { ref: DocRef; text: string; sentences: string[]; terms: Set<string> };
+export type OriginalPath = {
+  from: string;
+  via?: DocRef;
+  ref: DocRef;
+  alternative?: {
+    ids: [string, string];
+    keys: [string, string];
+    include: boolean;
+    window: string[];
+  };
+};
 
 // Skip quoted replies, signatures and labels explicitly disowned by their
 // own record. A name alone cannot win a read. The other end must also
@@ -19,6 +33,8 @@ type Path = { from: string; via?: DocRef; ref: DocRef };
 const marketing = /\b(?:unsubscribe|sponsored|advertisement|promotion|coupon|promoted)\b/iu;
 const withdrawn =
   /\b(?:obsolete|cancelled|canceled|superseded|revoked|expired|withdrawn|withdrew|retracted)\b/iu;
+const denied =
+  /\b(?:ignore|not|never|no|unrelated|incorrect|wrong|disregard|mistake|don['’]t|isn['’]t|without|except|nicht|kein|pas|jamais|sans|non|senza|sin|nunca|não|sem|niet|geen|zonder)\b/iu;
 const names =
   /(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{M}]{1,23}(?: \p{Lu}[\p{L}\p{M}]{1,23}){1,3}(?![\p{L}\p{N}])/gu;
 const labels = /["“„«「『‘]\s*([\p{L}\p{N}][\p{L}\p{M}\p{N} -]{3,62})\s*["”“»」』’]/gu;
@@ -112,6 +128,137 @@ function matchesTitle(label: string, title: string) {
   return !/^[\p{L}\p{M}\p{N}]|^[-_/‐][\p{L}\p{N}]/u.test(tail);
 }
 
+/** Two equally plausible subjects can each name an untitled record.
+ * Follow both references together unless just one subject matches a
+ * qualifier in the question. Use only this search's live candidates. */
+function pairedBodies(
+  seeds: Original[],
+  asked: Set<string>,
+  question: string,
+  candidates: string[],
+  ref: (id: string) => DocRef | undefined,
+  read: (r: DocRef) => Original | undefined,
+  check?: () => void,
+): OriginalPath | undefined {
+  const [a, b, extra] = seeds;
+  if (!a || !b || extra) return;
+  const title = (o: Original) => routingTerms(o.ref.title ?? "").filter((t) => asked.has(t));
+  const common = new Set(title(a));
+  if (title(b).filter((t) => common.has(t)).length < 2) return;
+  // The owner lookup truncates longer titles. Their remaining text
+  // could contain an incompatible reference or a withdrawal.
+  if ((a.ref.title?.length ?? 0) >= 192 || (b.ref.title?.length ?? 0) >= 192) return;
+
+  // Check the whole short record, including lines we would not follow.
+  // A disavowed association or mixed-code correction can veto a link.
+  const code = (row: Original) => {
+    if (
+      routingReferences(row.ref.title ?? "").size ||
+      withdrawn.test(row.ref.title ?? "") ||
+      denied.test(row.ref.title ?? "") ||
+      withdrawn.test(row.text) ||
+      denied.test(row.text)
+    )
+      return;
+    const key = soleRoutingReference(row.text);
+    if (key && isDistinctRoutingReference(key) && row.terms.has(key) && row.terms.size > 1)
+      return key;
+    return undefined;
+  };
+  const left = code(a),
+    right = code(b);
+  if (!left || !right || left === right) return;
+  const explicit = routingReferences(question);
+  if (explicit.size && (explicit.size !== 1 || (!explicit.has(left) && !explicit.has(right))))
+    return;
+  const pool = new Set(candidates);
+  if (!pool.delete(a.ref.documentId) || !pool.delete(b.ref.documentId)) return;
+  const matches = new Map<string, Original>();
+  for (const id of pool) {
+    check?.();
+    const pointer = ref(id);
+    if (!pointer || (pointer.title?.length ?? 0) >= 192) return;
+    if (pointer.title && routingTerms(pointer.title).filter((t) => asked.has(t)).length >= 2)
+      return;
+    const row = read(pointer);
+    if (!row) return;
+    const header = routingReferences(pointer.title ?? "");
+    const body = routingReferences(row.text);
+    for (const key of [left, right]) {
+      if (!header.has(key) && !body.has(key)) continue;
+      if (pointer.title || matches.has(key) || code(row) !== key) return;
+      matches.set(key, row);
+    }
+  }
+  const aNote = matches.get(left),
+    bNote = matches.get(right);
+  if (!aNote || !bNote) return;
+  // A word in a supporting detail might just name the property being
+  // requested. Use a complete distinctive phrase repeated in the
+  // title, the description and the question, with a word in neither
+  // detail. A competing cue leaves the original selection unchanged.
+  const words = (s: string) =>
+    s
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+  const repeats = (s: string, part: string[]) =>
+    (" " + words(s).join(" ") + " ").includes(" " + part.join(" ") + " ");
+  const tails = new Set([...aNote.terms, ...bNote.terms]);
+  const distinguishes = (x: Original, y: Original, key: string) => {
+    if (asked.has(key)) return true;
+    const own = new Set(words(x.sentences.join(" ")));
+    const other = new Set(words(y.ref.title ?? ""));
+    const signature = words(x.ref.title ?? "").filter((t) => !other.has(t) && own.has(t));
+    return (
+      signature.some((t) => asked.has(t) && !y.terms.has(t) && !tails.has(t)) &&
+      (new Set(signature).size > 1 || repeats(question, words(x.ref.title ?? ""))) &&
+      repeats(question, signature) &&
+      repeats(x.ref.title ?? "", signature) &&
+      repeats(x.sentences.join(" "), signature)
+    );
+  };
+  const first = distinguishes(a, b, left),
+    second = distinguishes(b, a, right);
+  // A short qualifier such as a colour can distinguish two records
+  // even when it is too short to be a routing term.
+  const short = new Set(words(question).filter((t) => t.length < 4));
+  const partial = (x: Original, y: Original) => {
+    const against = new Set(words((y.ref.title ?? "") + " " + y.text));
+    const own = new Set(words(x.text));
+    return (
+      title(x).some((t) => !y.terms.has(t)) ||
+      words(x.ref.title ?? "").some((t) => short.has(t) && !against.has(t) && own.has(t))
+    );
+  };
+  const exclusive = (x: Original, y: Original) =>
+    [...asked].filter((t) => x.terms.has(t) && !y.terms.has(t)).length;
+  if (
+    (first && (exclusive(b, a) || partial(b, a))) ||
+    (second && (exclusive(a, b) || partial(a, b)))
+  )
+    return;
+  if (
+    !first &&
+    !second &&
+    (partial(a, b) ||
+      partial(b, a) ||
+      [...asked].some((t) => a.terms.has(t) !== b.terms.has(t) && !tails.has(t)))
+  )
+    return;
+  const reverse = second && !first;
+  return {
+    from: (reverse ? b : a).ref.documentId,
+    ref: (reverse ? bNote : aNote).ref,
+    alternative: {
+      ids: [(reverse ? a : b).ref.documentId, (reverse ? aNote : bNote).ref.documentId],
+      keys: reverse ? [right, left] : [left, right],
+      include: first === second,
+      window: candidates,
+    },
+  };
+}
+
 /** Start only from a subject match in a live original. Expand at most
  * twice, paying for an intermediate only if the last record closes a gap.
  * No inferred relationship is stored or offered as an assertion. */
@@ -122,7 +269,8 @@ export function originalBridge(
   candidates: string[],
   ref: (id: string) => DocRef | undefined,
   check?: () => void,
-): Path | undefined {
+  compare = false,
+): OriginalPath | undefined {
   const asked = new Set(routingTerms(question));
   if (asked.size < 3) return;
   // The ordinary automatic read opens at most 2048 characters. Keep
@@ -130,7 +278,10 @@ export function originalBridge(
   const content = db.prepare<[string], { content: string }>(
     "SELECT content FROM documents WHERE id=? AND octet_length(content)<=2048 AND NOT EXISTS(SELECT 1 FROM document_captions WHERE document_id=documents.id)",
   );
+  let remaining = MAX_BODIES;
   function read(r: DocRef): Original | undefined {
+    if (remaining <= 0) return;
+    remaining--;
     const text = content.get(r.documentId)?.content;
     if (!text || typeof text !== "string") return;
     const sentences = text
@@ -140,7 +291,7 @@ export function originalBridge(
     if (!sentences.some((sentence) => sentence.trim())) return;
     const terms = new Set(routingTerms(sentences.join(" ")));
     for (const t of routingTerms(r.title ?? "")) terms.add(t);
-    return { ref: r, sentences, terms };
+    return { ref: r, text, sentences, terms };
   }
   const pending: { seed: Original; via?: Original }[] = [];
   for (const id of seeds) {
@@ -155,7 +306,7 @@ export function originalBridge(
   // directly to one that does. Prefer the shorter path at equal coverage.
   let find: ReturnType<typeof titles> | undefined;
   let probes = 0;
-  const offers = new Map<string, Path & { score: number }>();
+  const offers = new Map<string, OriginalPath & { score: number }>();
   for (const { seed, via } of pending) {
     const gaps = [...asked].filter((t) => !seed.terms.has(t));
     const missing = gaps.filter((t) => !via?.terms.has(t));
@@ -190,6 +341,24 @@ export function originalBridge(
     }
   }
   const [best, next] = [...offers.values()].sort((a, b) => b.score - a.score);
-  if (!best || best.score === next?.score) return;
+  if (!best) {
+    if (!compare || candidates.length > 16) return;
+    if (
+      denied.test(question) ||
+      /\b(?:both|either|compare|versus|same|difference|other)\b/iu.test(question)
+    )
+      return;
+    if (candidates.length > remaining + 2) return;
+    return pairedBodies(
+      pending.filter((p) => !p.via).map((p) => p.seed),
+      asked,
+      question,
+      candidates,
+      ref,
+      read,
+      check,
+    );
+  }
+  if (best.score === next?.score) return;
   return { from: best.from, via: best.via, ref: best.ref };
 }

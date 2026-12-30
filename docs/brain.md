@@ -119,6 +119,27 @@ subject coverage and existing proof groups. The extra labels stay out
 of semantic search. These matches locate records. They do not establish
 that the records are about the same thing.
 
+With a single question and four or more slots on the first direct
+lookup, two closely matched titles can each point to an untitled
+answer. If the title lookup found no path, the reader can check two
+distinct reference numbers in up to 16 original hits. Each number
+must occur once per participant. The reader uses the same allowance
+of 21 local body checks, each at most 2,048 bytes. It declines the
+comparison if it cannot check the window. For each reference it also
+requires just the expected two chunk matches in the active keyword
+index. This check stops at a third match. An unrelated number may
+suppress the comparison. Recently arrived material might still be
+waiting for indexing.
+
+A question naming a reference or a distinctive phrase in one title
+and description can favor that pair, leaving the competing detail
+unopened if other protections permit. A partial choice can block the
+shortcut. For an ambiguous question, the whole group of four must
+fit. The reader rechecks the candidate window and both indexed pairs
+before publishing a changed selection. No inferred link is stored.
+An unopened preview can still show a competing value. Chat has to
+verify the original before citing it.
+
 For multiple searches, each distinct subject gets a witness if available.
 The selector gives repeated high rankings more weight, protects matching
 reference numbers and can recover leading results for the entire question

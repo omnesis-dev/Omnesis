@@ -52,7 +52,9 @@ function scanReferences(
   capture?: (term: string, spelling: string, offset: number) => void,
 ) {
   const references = new Set<string>();
+  let occurrences = 0;
   const remember = (term: string, spelling: string, offset: number) => {
+    occurrences++;
     if (references.size >= 16 || references.has(term)) return;
     references.add(term);
     capture?.(term, spelling, offset);
@@ -81,7 +83,14 @@ function scanReferences(
         return term;
       },
     );
-  return { text, references };
+  return { text, references, occurrences };
+}
+
+/** A link inferred from a single occurrence must not silently
+ * conflate two references whose spellings normalize to the same key. */
+export function soleRoutingReference(input: string) {
+  const { references, occurrences } = scanReferences(input);
+  return occurrences === 1 ? references.values().next().value : undefined;
 }
 
 const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });

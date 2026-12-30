@@ -1,0 +1,1622 @@
+[
+  {
+    "id": "g20",
+    "language": "sv",
+    "topic": "mitt bildspel",
+    "question": "Vilket filnamn ska jag använda när jag sparar mitt bildspel?",
+    "a": {
+      "code": "YZV-69647",
+      "label": "Lerans väg",
+      "title": "Bilder till mitt bildspel Lerans väg",
+      "intro": "I Lerans väg visar jag hur jag drejar en skål från en klump lera till färdig form. Jag ska spara en kopia till kursledaren och har bett om ett filnamn i leveranslistan YZV-69647.",
+      "record": "Spara presentationen som Glimtspole.pdf enligt överenskommelsen för YZV-69647. Behåll gärna bilderna i den ordning vi provade på duken.",
+      "value": "Glimtspole.pdf",
+      "ask": "Vilket filnamn ska jag använda när jag sparar mitt bildspel om hur jag gör en skål?",
+      "pick": "Det där jag sitter vid drejskivan."
+    },
+    "b": {
+      "code": "YZV-63248",
+      "label": "Ullresan",
+      "title": "Ullresan — mitt bildspel för slöjdkvällen",
+      "intro": "Till slöjdkvällen har jag gjort Ullresan av foton från när jag för första gången kardade och spann mitt eget garn. Arrangören vill ha en kopia till sitt arkiv. Min leverans har nummer YZV-63248.",
+      "record": "Arkivgruppen har gett din presentation namnet Kantmynta.pdf. Använd det när du exporterar den färdiga versionen till leverans YZV-63248.",
+      "value": "Kantmynta.pdf",
+      "ask": "Vilket filnamn ska jag använda när jag sparar mitt bildspel om hur jag spann mitt eget garn?",
+      "pick": "Det med bilderna från kardningen."
+    },
+    "decoy": "För affischen om slöjdkvällen har tryckeriet bett mig använda filnamnet Prickblad.pdf så att originalet går att hitta bland alla provtryck."
+  },
+  {
+    "id": "i01",
+    "language": "en",
+    "topic": "pottery batch",
+    "question": "What glaze did I pick for my pottery batch?",
+    "a": {
+      "code": "BAF-62104",
+      "label": "spoon rests",
+      "title": "Kiln notes for my pottery batch of spoon rests",
+      "intro": "I'm making spoon rests for the friends who take turns cooking at rehearsal. I can fit six on the studio shelf if I stagger the handles. My glaze tests are filed with BAF-62104.",
+      "record": "The glaze I circled on sheet BAF-62104 is oatmeal speckle. Please keep the test tile with my work so I can compare it with the finished pieces.",
+      "value": "oatmeal speckle",
+      "ask": "Which glaze did I pick for my pottery batch of spoon rests?",
+      "pick": "The gifts for the cooks."
+    },
+    "b": {
+      "code": "BAF-68429",
+      "label": "wall pockets",
+      "title": "Seed library pottery batch • wall pockets",
+      "intro": "BAF-68429 covers the wall pockets I promised for the seed library. I want the envelopes to stand upright with enough of the top showing to read the variety.",
+      "record": "I've marked rainwater blue as my final glaze choice on the studio card for BAF-68429. Leave the backs bare where the pieces sit flat.",
+      "value": "rainwater blue",
+      "ask": "What glaze did I pick for the pottery batch of wall pockets?",
+      "pick": "The wall pockets for the seed library."
+    },
+    "decoy": "For the children's clay demo, we'll use the studio's honey gloss. It shows up well on the little stamped buttons, and there's plenty left in the tub."
+  },
+  {
+    "id": "g02",
+    "language": "en",
+    "topic": "orchard walk",
+    "question": "Who’s bringing up the rear on the orchard walk?",
+    "a": {
+      "code": "YZV-61482",
+      "label": "Moth watch",
+      "title": "Moth watch | orchard walk crew",
+      "intro": "For Moth watch I’m showing our guests how to spot the little wings that look like bits of bark. We’ve got a volunteer at each end of the group. The rota is YZV-61482.",
+      "record": "On rota YZV-61482 we’ve put the printmaker at the back of the group. That includes the stretch between the gate and the first stop.",
+      "value": "the printmaker",
+      "ask": "Who’s bringing up the rear on the orchard walk where I talk about camouflage?",
+      "pick": "The one where we look for insects."
+    },
+    "b": {
+      "code": "YZV-66904",
+      "label": "Bud hunt",
+      "title": "Planning the orchard walk for Bud hunt",
+      "intro": "Bud hunt is my chance to try out the new picture cards for telling apple blossom from pear before the flowers open. I’ve put the arrangements in YZV-66904, including who walks at the rear.",
+      "record": "I spoke to the volunteers over tea. It’s the bell ringer who’ll bring up the rear for YZV-66904, right up to the point where we hand out maps.",
+      "value": "the bell ringer",
+      "ask": "Who’s bringing up the rear on the orchard walk where I’m testing my fruit tree cards?",
+      "pick": "The one about telling the trees apart."
+    },
+    "decoy": "When we took the orchard committee out to mark the old boundary, the beekeeper brought up the rear and collected the loose flags on the way back."
+  },
+  {
+    "id": "h16",
+    "language": "it",
+    "topic": "prova di coro",
+    "question": "Quale strumento porto alla prova di coro?",
+    "a": {
+      "code": "XVM-68371",
+      "label": "In viaggio",
+      "title": "Scaletta per la prova di coro «In viaggio»",
+      "intro": "Alla prova di In viaggio accompagno i brani che parlano di treni e partenze. Mi sono segnata il numero XVM-68371 per ritirare lo strumento in prestito prima di entrare in sala.",
+      "record": "Con il buono XVM-68371 ritira il tamburello e portalo alla prova. Trovi già la custodia con il tuo nome al banco.",
+      "value": "il tamburello",
+      "ask": "Quale strumento porto alla prova di coro con le canzoni sui treni?",
+      "pick": "Quella con i brani sulle partenze."
+    },
+    "b": {
+      "code": "XVM-65198",
+      "label": "Filastrocche",
+      "title": "Filastrocche · La mia parte alla prova di coro",
+      "intro": "Mi hanno affidato l’accompagnamento di Filastrocche. Devo seguire i cambi di ritmo dei bambini e dare il segnale per le strofe. Ho il buono XVM-65198 per il prestito.",
+      "record": "Per la prova porta con te il triangolo. Abbiamo registrato il prestito a tuo nome con il numero XVM-65198.",
+      "value": "il triangolo",
+      "ask": "Quale strumento porto alla prova di coro in cui do il segnale ai bambini?",
+      "pick": "Quella con i bambini e i cambi di ritmo."
+    },
+    "decoy": "Alla prova della banda per la sfilata devo portare il rullante. Ci troviamo nel cortile della scuola per provare a suonare in marcia."
+  },
+  {
+    "id": "i05",
+    "language": "en",
+    "topic": "recipe booklet",
+    "question": "How many copies of the recipe booklet am I printing?",
+    "a": {
+      "code": "BAF-61586",
+      "label": "After Practice",
+      "title": "Print notes • After Practice recipe booklet",
+      "intro": "The players keep asking what to make when we get home late, so I put our quick suppers together in After Practice. I've checked the print proof for BAF-61586 and fixed a missing oven temperature.",
+      "record": "Please put me down for 36 copies on job BAF-61586. I'll collect the whole run in a flat box so the covers don't curl on the way home.",
+      "value": "36 copies",
+      "ask": "How many copies of the After Practice recipe booklet am I printing?",
+      "pick": "After Practice, for the team."
+    },
+    "b": {
+      "code": "BAF-67359",
+      "label": "One Burner",
+      "title": "One Burner recipe booklet for the hut",
+      "intro": "I'm editing One Burner for guests at the walking club hut. Every dish has to work on the little stove with a single pan, even the puddings. The page order is in BAF-67359.",
+      "record": "Order BAF-67359 is set for 48 copies. Stack them loose for pickup, please, as I need to slip a handwritten note inside each one.",
+      "value": "48 copies",
+      "ask": "How many copies of the One Burner recipe booklet am I printing?",
+      "pick": "The one for the hut kitchen."
+    },
+    "decoy": "For the tasting table I'll print 60 copies of the feedback card. Each visitor can use the back to suggest a dish for the next collection."
+  },
+  {
+    "id": "h10",
+    "language": "de",
+    "topic": "Fotowalk",
+    "question": "Wie soll ich den Ordner mit den Bildern für den Fotowalk nennen?",
+    "a": {
+      "code": "XVM-62894",
+      "label": "Spiegelungen",
+      "title": "Spiegelungen beim Fotowalk",
+      "intro": "Beim Termin XVM-62894 geht es um Spiegelungen. Ich will die bunten Fassaden in den Pfützen fotografieren und danach für die gemeinsame Bilderschau einen eigenen Ordner beisteuern.",
+      "record": "Bitte gib deinem Ordner den Namen Lichtspur_14, bevor du die Auswahl hochlädst. So können wir sie dem Termin XVM-62894 zuordnen.",
+      "value": "Lichtspur_14",
+      "ask": "Wie soll ich den Ordner mit den Bildern für den Fotowalk nennen, bei dem ich Häuser in Pfützen fotografiere?",
+      "pick": "Den mit den Fassaden im Wasser."
+    },
+    "b": {
+      "code": "XVM-66230",
+      "label": "Schriftzüge",
+      "title": "Mein Fotowalk zum Thema Schriftzüge",
+      "intro": "Ich sammle für den Fotowalk „Schriftzüge“ Aufnahmen von handgemalten Ladenschildern. Für die gemeinsame Schau soll ich meine Auswahl zum Termin XVM-66230 einreichen.",
+      "record": "In der Abgabeliste für XVM-66230 steht bei dir der Ordnername Blickfeld_27. Übernimm die Schreibweise bitte genau so.",
+      "value": "Blickfeld_27",
+      "ask": "Wie soll ich den Ordner mit den Bildern für den Fotowalk nennen, bei dem ich Ladenschilder aufnehme?",
+      "pick": "Den mit den handgemalten Schildern."
+    },
+    "decoy": "Die Bilder vom Vereinsausflug kommen in den Sammelordner Ausflug_Archiv. Dort darf jedes Mitglied eigene Unterordner anlegen."
+  },
+  {
+    "id": "g14",
+    "language": "fr",
+    "topic": "la collecte de jouets",
+    "question": "À quelle heure dois-je fermer le stand de la collecte de jouets ?",
+    "a": {
+      "code": "YZV-64920",
+      "label": "Jeux en bois",
+      "title": "« Jeux en bois » — ma permanence à la collecte de jouets",
+      "intro": "Je tiens le stand de « Jeux en bois » avec les bénévoles qui vérifient les pièces des puzzles avant le don aux ludothèques. J’ai pris le créneau de fermeture sur le planning YZV-64920.",
+      "record": "Le stand ferme à 17 h 15, comme convenu avec les bénévoles. Tu pourras plier la table dès la fermeture. Référence du planning YZV-64920.",
+      "value": "17 h 15",
+      "ask": "À quelle heure dois-je fermer le stand de la collecte de jouets pour les ludothèques ?",
+      "pick": "Celle où on recompte les pièces des puzzles."
+    },
+    "b": {
+      "code": "YZV-67952",
+      "label": "Doudous voyageurs",
+      "title": "Doudous voyageurs | horaires de la collecte de jouets",
+      "intro": "Sur la feuille YZV-67952, j’ai signé pour fermer le stand de Doudous voyageurs. Je prépare aussi les cartons pour que les lapins et les ours en peluche partent ensemble vers la maison des familles.",
+      "record": "Pour YZV-67952, l’équipe a fixé la fermeture du stand à 16 h 45. Les cartons pleins resteront sur place pour le ramassage.",
+      "value": "16 h 45",
+      "ask": "À quelle heure dois-je fermer le stand de la collecte de jouets destinée à la maison des familles ?",
+      "pick": "Celle des peluches."
+    },
+    "decoy": "Le stand de la bourse aux vêtements fermera à midi pour laisser le temps aux exposants de reprendre les invendus avant le nettoyage de la salle."
+  },
+  {
+    "id": "i11",
+    "language": "ja",
+    "topic": "朗読の録音会",
+    "question": "朗読の録音会で私の出番は何番目？",
+    "a": {
+      "code": "BAF-65498",
+      "label": "かさの旅",
+      "title": "「かさの旅」朗読の録音会に向けて",
+      "intro": "私が書いた「かさの旅」を声の文庫に入れてもらえることになった。風にさらわれた傘が持ち主を探す場面では、息継ぎの音を雨音に重ねてみたい。出番を確認するときは参加票の番号BAF-65498を伝えればいいそうだ。",
+      "record": "進行表が確定しました。参加票BAF-65498の方の出番は四番目です。お名前をお呼びしてからマイクの前に移動して、合図が出たら読み始めてください。",
+      "value": "四番目",
+      "ask": "風に飛ばされた傘の話を読む朗読の録音会で私の出番は何番目？",
+      "pick": "傘が持ち主を探す話のほう。"
+    },
+    "b": {
+      "code": "BAF-63014",
+      "label": "夜の郵便屋",
+      "title": "声の文庫の朗読の録音会　夜の郵便屋",
+      "intro": "参加票BAF-63014を台本の表紙に挟んでおいた。「夜の郵便屋」は私が子どもたちにせがまれて作ったお話。みんなが寝静まったころに手紙を届ける主人公の足音も、口でまねして一緒に録ってもらうつもりだ。",
+      "record": "参加番号BAF-63014で登録の方は七番目にお読みいただきます。原稿を置く台の高さはご自分の読みやすい位置に調整していただけます。",
+      "value": "七番目",
+      "ask": "みんなが眠ってから手紙を配る話の朗読の録音会で私の出番は何番目？",
+      "pick": "夜中に手紙を届ける話だよ。"
+    },
+    "decoy": "図書室の読み聞かせまつりでは、私は二番目に舞台に上がる。客席の後ろまで絵が見えるように、大きな絵本を開いて持ってくれる人を実行委員の中から探してもらった。"
+  },
+  {
+    "id": "h02",
+    "language": "es",
+    "topic": "mapa sonoro",
+    "question": "¿En qué formato exporto los audios del mapa sonoro?",
+    "a": {
+      "code": "XVM-69254",
+      "label": "Bajo tierra",
+      "title": "Bajo tierra, un mapa sonoro en obras",
+      "intro": "Me he sumado a Bajo tierra para grabar el goteo en las galerías de la antigua mina. En la ficha XVM-69254 me encargo también de dejar listos los audios para subirlos.",
+      "record": "Usa el formato FLAC al exportar las grabaciones de XVM-69254. Así nos sirven tal cual para incorporarlas al archivo.",
+      "value": "FLAC",
+      "ask": "¿En qué formato exporto los audios del mapa sonoro para el que voy a grabar en una mina?",
+      "pick": "El de las galerías subterráneas."
+    },
+    "b": {
+      "code": "XVM-66819",
+      "label": "Sobre ruedas",
+      "title": "Edición del mapa sonoro Sobre ruedas",
+      "intro": "Para la ficha XVM-66819 preparo las tomas de Sobre ruedas. Voy a recorrer el carril bici con un micro en el manillar y a editar un corte por cada tramo del recorrido.",
+      "record": "El editor de la colección admite para XVM-66819 las pistas exportadas en WAV. Ese es el formato de entrega acordado.",
+      "value": "WAV",
+      "ask": "¿En qué formato exporto los audios del mapa sonoro que preparo en bici?",
+      "pick": "El del micro en el manillar."
+    },
+    "decoy": "La maqueta del paseo guiado por el puerto lleva cortes en MP3 para que quepa en los reproductores que prestamos a los visitantes."
+  },
+  {
+    "id": "g17",
+    "language": "sv",
+    "topic": "mitt vävprojekt",
+    "question": "Hur bred ska bården vara på mitt vävprojekt?",
+    "a": {
+      "code": "YZV-68621",
+      "label": "Bärstig",
+      "title": "Bärstig, mitt vävprojekt till läshörnan",
+      "intro": "Jag gör en sittdyna till bänken där jag brukar läsa. Mönstret Bärstig bygger på små klasar av lingon och jag har ritat in en bård runt hela dynan på skissen YZV-68621.",
+      "record": "I arbetsbeskrivningen YZV-68621 har jag nu låst måttet på bården. Den ska vara sex centimeter bred hela vägen runt efter tvätt.",
+      "value": "sex centimeter",
+      "ask": "Hur bred ska bården vara på mitt vävprojekt Bärstig?",
+      "pick": "Bärstig, den till läshörnan."
+    },
+    "b": {
+      "code": "YZV-61059",
+      "label": "Fjällnatt",
+      "title": "Mönsterrapport för mitt vävprojekt Fjällnatt",
+      "intro": "Fjällnatt ska bli en bonad över min säng. Jag har vävt ett prov med små stjärnor i mitten och en slät kant som ramar in himlen. YZV-61059 är numret på mitt mönsterblad.",
+      "record": "Bården ska vara elva centimeter bred på det färdiga arbetet. Jag har räknat in krympningen i vävnotorna för YZV-61059.",
+      "value": "elva centimeter",
+      "ask": "Hur bred ska bården vara på mitt vävprojekt Fjällnatt?",
+      "pick": "Jag menar Fjällnatt."
+    },
+    "decoy": "På klubbens gemensamma duk till vävstugan blir bården tre centimeter bred. Var och en får välja en egen färg till sin del av mönstret."
+  },
+  {
+    "id": "g15",
+    "language": "fr",
+    "topic": "mon carnet de croquis",
+    "question": "Quel format de page ai-je retenu pour mon carnet de croquis ?",
+    "a": {
+      "code": "YZV-65703",
+      "label": "Verrières",
+      "title": "Verrières, mon carnet de croquis à l’encre",
+      "intro": "Dans Verrières, je veux montrer comment les ombres des charpentes se déplacent sur le sol des passages couverts. J’ai envoyé mes essais de mise en page avec la demande YZV-65703.",
+      "record": "Mon choix définitif pour les pages intérieures est le format A5 paysage. La fiche YZV-65703 prévoit une marge côté reliure pour chaque dessin.",
+      "value": "A5 paysage",
+      "ask": "Quel format de page ai-je retenu pour mon carnet de croquis Verrières ?",
+      "pick": "Verrières, celui à l’encre."
+    },
+    "b": {
+      "code": "YZV-62146",
+      "label": "Échoppes",
+      "title": "Maquette de mon carnet de croquis Échoppes",
+      "intro": "Je rassemble dans Échoppes mes dessins au crayon des devantures du marché, avec une phrase de chaque commerçant en légende. La maquette que j’ai remise à l’atelier est classée sous YZV-62146.",
+      "record": "J’ai validé le format A6 portrait pour les pages du tirage YZV-62146. Les légendes seront placées dans la marge du bas.",
+      "value": "A6 portrait",
+      "ask": "Quel format de page ai-je retenu pour mon carnet de croquis Échoppes ?",
+      "pick": "Je pensais à Échoppes."
+    },
+    "decoy": "Les affichettes pour l’exposition des carnets seront au format A3. J’ai gardé un bandeau libre pour que chaque salle puisse y ajouter ses horaires."
+  },
+  {
+    "id": "g03",
+    "language": "en",
+    "topic": "sound collage",
+    "question": "How long should the silence at the start of my sound collage be?",
+    "a": {
+      "code": "YZV-65193",
+      "label": "Night Loom",
+      "title": "A sound collage for headphones — Night Loom",
+      "intro": "Night Loom is my piece made from the clatter of looms recorded through a mill wall. For the listening booth I want the start to catch people by surprise. Mix notes are under YZV-65193.",
+      "record": "YZV-65193 is locked for export. Leave exactly four seconds of silence before the first sound so the booth light has time to fade.",
+      "value": "four seconds",
+      "ask": "How long should the silence at the start of my sound collage Night Loom be?",
+      "pick": "Night Loom."
+    },
+    "b": {
+      "code": "YZV-60428",
+      "label": "Pebble Choir",
+      "title": "Pebble Choir, my sound collage for the listening booth",
+      "intro": "In YZV-60428 I’ve layered my recordings of loose stones rattling in a tin against the tide on a shingle beach. I’m calling the piece Pebble Choir and it’ll play on a loop.",
+      "record": "One detail for the loop editor on YZV-60428. The agreed stretch of silence before the audio comes in is nine seconds on every pass.",
+      "value": "nine seconds",
+      "ask": "How long should the silence at the start of my sound collage Pebble Choir be?",
+      "pick": "I mean Pebble Choir."
+    },
+    "decoy": "For the spoken introduction that visitors hear in the foyer, leave two seconds of silence up front. The recording needs to fit between the door chimes."
+  },
+  {
+    "id": "i03",
+    "language": "en",
+    "topic": "quilt repair",
+    "question": "What size squares did I note down for the quilt repair?",
+    "a": {
+      "code": "BAF-66128",
+      "label": "Clouds",
+      "title": "Clouds quilt repair • cutting list",
+      "intro": "I want to mend the worn middle of Clouds so I can put it back in the reading corner. I've pencilled the size of the replacement squares on work slip BAF-66128 and kept a scrap as a guide to the weave.",
+      "record": "Cutting note for BAF-66128. Each square should measure 14 cm along an edge before sewing. That includes the allowance for the seams.",
+      "value": "14 cm",
+      "ask": "What size squares did I note down for the Clouds quilt repair?",
+      "pick": "Clouds, the one we read under."
+    },
+    "b": {
+      "code": "BAF-63702",
+      "label": "Windmills",
+      "title": "Camping gear • Windmills quilt repair",
+      "intro": "Two corners of Windmills have worn right through from rubbing on the tent zip. I'm piecing in new squares before our camping club lends it out again. I've put the repair drawing in sleeve BAF-63702.",
+      "record": "On BAF-63702, the cut size is 18 cm per side for every square. The cardboard template is already trimmed to that measurement.",
+      "value": "18 cm",
+      "ask": "What size squares did I note down for the Windmills quilt repair?",
+      "pick": "Windmills, from the camping kit."
+    },
+    "decoy": "The sample quilt for the patchwork class uses squares cut to 10 cm a side. Make one small block to pass round so the beginners can see how the seams line up."
+  },
+  {
+    "id": "i19",
+    "language": "nl",
+    "topic": "hoorspel",
+    "question": "Welk geluid maak ik zelf voor het hoorspel?",
+    "a": {
+      "code": "BAF-64729",
+      "label": "De vierde sok",
+      "title": "Geluid voor het hoorspel De vierde sok",
+      "intro": "Bij De vierde sok zit ik met mijn spullen naast de microfoon om zelf een geluid te maken. Het verhaal gaat over een waslijn waar steeds iets bij komt te hangen. Mijn regieblad heeft nummer BAF-64729.",
+      "record": "Op mijn blad BAF-64729 staat dat ik zelf het geluid van krakende traptreden maak. De technicus zet mijn microfoon open zodra ik mijn hand opsteek.",
+      "value": "krakende traptreden",
+      "ask": "Welk geluid maak ik zelf voor het hoorspel over de waslijn?",
+      "pick": "Dat van de sokken aan de lijn."
+    },
+    "b": {
+      "code": "BAF-67854",
+      "label": "De slaapfabriek",
+      "title": "De slaapfabriek, een hoorspel voor de schoolradio",
+      "intro": "Ik doe de effecten voor De slaapfabriek, waarin een machine per ongeluk alle dromen door elkaar haalt. Op mijn kopie van het script staat BAF-67854 zodat ik de juiste versie kan terugvinden.",
+      "record": "Voor opname BAF-67854 verzorg ik zelf het geluid van rammelende sleutels. Ik oefen met de tekst erbij om precies in de pauze tussen de zinnen te vallen.",
+      "value": "rammelende sleutels",
+      "ask": "Welk geluid maak ik zelf voor het hoorspel over de machine die dromen door elkaar haalt?",
+      "pick": "Dat met die verwisselde dromen."
+    },
+    "decoy": "Voor de begintune van het interviewprogramma maak ik zelf het geluid van tikkende lepeltjes. Daar neemt de radioploeg een kort stukje van op dat elke week terugkomt."
+  },
+  {
+    "id": "i07",
+    "language": "en",
+    "topic": "canoe practice",
+    "question": "Which dock are we meeting at for the canoe practice?",
+    "a": {
+      "code": "BAF-68953",
+      "label": "Switch Sides",
+      "title": "Switch Sides canoe practice • crew list",
+      "intro": "I'm taking the bow for Switch Sides. I'd like us to practise swapping our paddles over without losing the beat, so I've invited a partner who can call the rhythm. Session BAF-68953 is on our club sheet.",
+      "record": "The crew for BAF-68953 will meet at Dock 7A. I'll bring a pencil to tick off the names on the waterproof roster as people arrive.",
+      "value": "Dock 7A",
+      "ask": "Which dock are we meeting at for the Switch Sides canoe practice?",
+      "pick": "Switch Sides, the rhythm drill."
+    },
+    "b": {
+      "code": "BAF-62907",
+      "label": "Tight Turns",
+      "title": "My canoe practice plan for Tight Turns",
+      "intro": "Session BAF-62907 is my turn to steer on Tight Turns. I've drawn a short course round the markers so we can repeat the awkward bend without paddling the whole loop.",
+      "record": "Dock 9C is the meeting point for BAF-62907. I'll hang the crew pennant there so the new paddlers can find the group.",
+      "value": "Dock 9C",
+      "ask": "Which dock are we meeting at for the Tight Turns canoe practice?",
+      "pick": "The steering session, Tight Turns."
+    },
+    "decoy": "The boat club's spring cleanup crew will meet at Dock 3D for the litter pick. Bring the long grabbers so we can reach between the mooring posts."
+  },
+  {
+    "id": "i14",
+    "language": "pt",
+    "topic": "oficina de encadernação",
+    "question": "Em que sala vai ser a oficina de encadernação?",
+    "a": {
+      "code": "BAF-66037",
+      "label": "Costura aparente",
+      "title": "Costura aparente • minha oficina de encadernação",
+      "intro": "Entrei na turma de Costura aparente porque quero juntar meus desenhos de viagem num caderno que fique aberto sozinho. Guardei o comprovante BAF-66037 para conferir a sala antes de sair.",
+      "record": "A turma da inscrição BAF-66037 vai se reunir na sala 2B. As mesas já vão estar em duplas para a gente dividir as ferramentas.",
+      "value": "sala 2B",
+      "ask": "Em que sala vai ser a oficina de encadernação da turma de Costura aparente?",
+      "pick": "A de Costura aparente, pro caderno de viagem."
+    },
+    "b": {
+      "code": "BAF-61793",
+      "label": "Livro sanfona",
+      "title": "Inscrição na oficina de encadernação — Livro sanfona",
+      "intro": "Na oficina Livro sanfona vou montar uma história que dá para abrir de ponta a ponta e mostrar às crianças de uma vez só. Já dobrei as tiras de teste. Minha inscrição ficou com o número BAF-61793.",
+      "record": "Para o encontro da ficha BAF-61793, reservamos a sala 4F. Vamos deixar os papéis de cada participante sobre a mesa com um cartão de identificação.",
+      "value": "sala 4F",
+      "ask": "Em que sala vai ser a oficina de encadernação em que vou fazer um livro que se abre por inteiro?",
+      "pick": "A de Livro sanfona, pra história das crianças."
+    },
+    "decoy": "A mostra dos trabalhos de todas as turmas de artesanato vai ocupar a sala 1C. Quem quiser expor um caderno pode entregar a peça na montagem."
+  },
+  {
+    "id": "g08",
+    "language": "da",
+    "topic": "åbne cykelværksted",
+    "question": "Hvem tager imod gæsterne på vores åbne cykelværksted?",
+    "a": {
+      "code": "YZV-66147",
+      "label": "Lygteaften",
+      "title": "Lygteaften på vores åbne cykelværksted",
+      "intro": "Til Lygteaften vil jeg vise, hvordan jeg har sat lys på min ladcykel uden at bore i kassen. Vi har fordelt opgaverne ved indgangen og inde i salen på vagtplan YZV-66147.",
+      "record": "Vagtplan YZV-66147 er på plads. Det er holdets mekaniker, der byder folk velkommen og viser dem, hvor de kan stille cyklerne.",
+      "value": "holdets mekaniker",
+      "ask": "Hvem tager imod gæsterne på vores åbne cykelværksted, hvor jeg viser lyset på ladcyklen?",
+      "pick": "Det med lyset på min ladcykel."
+    },
+    "b": {
+      "code": "YZV-62568",
+      "label": "Lappedag",
+      "title": "Vagter til det åbne cykelværksted — Lappedag",
+      "intro": "YZV-62568 er bemandingsplanen for Lappedag. Jeg har gemt mine gamle slanger, så gæsterne kan øve sig i at finde et hul i en balje vand. Jeg står for øvelsen, mens en anden tager imod.",
+      "record": "Der er byttet rundt på et par vagter i YZV-62568. Nu er det klubbens formand, der tager imod alle ved indgangen og deler navneskilte ud.",
+      "value": "klubbens formand",
+      "ask": "Hvem tager imod gæsterne på vores åbne cykelværksted om punkteringer?",
+      "pick": "Det med slangerne i vandbaljen."
+    },
+    "decoy": "Til cykelklubbens loppemarked står turlederen ved indgangen og tager imod gæsterne. Sælgerne kommer ind ad bagdøren med deres stativer."
+  },
+  {
+    "id": "g04",
+    "language": "en",
+    "topic": "pottery swap",
+    "question": "Which room am I setting up in for the pottery swap?",
+    "a": {
+      "code": "YZV-63726",
+      "label": "Mug circle",
+      "title": "Tables for the pottery swap — Mug circle",
+      "intro": "I promised to set up Mug circle so people can try the handles on each other’s cups before trading. My booking YZV-63726 includes a little table for the spare saucers.",
+      "record": "I’ve checked the floor plan for booking YZV-63726. You’re in the Copperseed Room, and we’ll have all the chairs stacked for you.",
+      "value": "the Copperseed Room",
+      "ask": "Which room am I setting up in for the pottery swap where people try out the handles?",
+      "pick": "The one with the cups and saucers."
+    },
+    "b": {
+      "code": "YZV-69054",
+      "label": "Tile trade",
+      "title": "Tile trade pottery swap booking",
+      "intro": "The idea behind Tile trade is to share the odd squares left over from our mosaics. I’m setting up a grid so each colour has its own spot. The room request went in as YZV-69054.",
+      "record": "Your booking has gone through for the Spindlefern Room. Quote YZV-69054 when you come to borrow the folding trestles.",
+      "value": "the Spindlefern Room",
+      "ask": "Which room am I setting up in for the pottery swap for mosaic leftovers?",
+      "pick": "The one with the little squares."
+    },
+    "decoy": "The club’s pottery sale is in the big hall beside the kiln yard. Pieces on the display tables must be priced before the doors open for shoppers."
+  },
+  {
+    "id": "g06",
+    "language": "en",
+    "topic": "recipe postcard",
+    "question": "How many copies of my recipe postcard did we ask the printer for?",
+    "a": {
+      "code": "YZV-65841",
+      "label": "Bean stew",
+      "title": "Proof of the Bean stew recipe postcard",
+      "intro": "My Bean stew card has a drawing of the pot my flatmates and I used to share. The printer wants me to check that the tiny handwriting on the lid is legible on the proof for YZV-65841.",
+      "record": "I’ve placed the order for 125 copies on uncoated stock. The job number on the confirmation is YZV-65841, and the proof came back clean.",
+      "value": "125 copies",
+      "ask": "How many copies of my recipe postcard with the drawing of our shared pot did we ask the printer for?",
+      "pick": "The one I drew the cooking pot on."
+    },
+    "b": {
+      "code": "YZV-61209",
+      "label": "Rhubarb pie",
+      "title": "Artwork for my recipe postcard | Rhubarb pie",
+      "intro": "YZV-61209 is the print job for Rhubarb pie. I drew a lattice over the whole front of the card to show the kids at our baking club how I weave the pastry strips.",
+      "record": "The order for YZV-61209 is in. We asked for 240 copies, with the reverse left plain at the bottom for handwritten notes.",
+      "value": "240 copies",
+      "ask": "How many copies of my recipe postcard for the young bakers did we ask the printer for?",
+      "pick": "The card that shows how to weave pastry."
+    },
+    "decoy": "The baking club asked for thirty copies of the enrolment leaflet. It folds up to the size of a postcard and includes a tear-off slip for the waiting list."
+  },
+  {
+    "id": "h14",
+    "language": "it",
+    "topic": "laboratorio di fumetto",
+    "question": "Quante tavole devo consegnare per il laboratorio di fumetto?",
+    "a": {
+      "code": "XVM-69368",
+      "label": "Gag mute",
+      "title": "Gag mute · laboratorio di fumetto",
+      "intro": "Nel laboratorio Gag mute sto disegnando un cuoco alle prese con una torta che continua a crescere. Per la consegna delle tavole devo usare il riferimento XVM-69368.",
+      "record": "Il tuo contributo per XVM-69368 deve essere di tre tavole. Consegnale tutte insieme con la numerazione in basso a destra.",
+      "value": "tre tavole",
+      "ask": "Quante tavole devo consegnare per il laboratorio di fumetto sulle Gag mute?",
+      "pick": "Quello delle Gag mute."
+    },
+    "b": {
+      "code": "XVM-61973",
+      "label": "Balene spaziali",
+      "title": "La mia storia per il laboratorio di fumetto Balene spaziali",
+      "intro": "Riferimento XVM-61973. Per Balene spaziali ho inventato una storia in cui un branco di cetacei segue una cometa. Sto provando le inquadrature con schizzi a matita.",
+      "record": "Per completare la consegna relativa a XVM-61973 servono sei tavole. Ricordati di firmare a matita sul retro di ciascuna.",
+      "value": "sei tavole",
+      "ask": "Quante tavole devo consegnare per il laboratorio di fumetto Balene spaziali?",
+      "pick": "Quello di Balene spaziali."
+    },
+    "decoy": "Per il concorso di illustrazione della scuola si consegnano quattro tavole a tema libero in busta chiusa. Le opere saranno esposte in aula magna."
+  },
+  {
+    "id": "h11",
+    "language": "de",
+    "topic": "Lernpatenschaft",
+    "question": "Welches Materialset soll ich zur Lernpatenschaft mitnehmen?",
+    "a": {
+      "code": "XVM-64052",
+      "label": "Lesen",
+      "title": "Lernpatenschaft für Lesen in der Schulbücherei",
+      "intro": "Für meine Lernpatenschaft im Bereich Lesen habe ich die Kennung XVM-64052 bekommen. Ich übe mit einem Kind, wie man längere Wörter in Silben zerlegt und dann flüssig vorliest.",
+      "record": "Für deinen Einsatz XVM-64052 nimm bitte das Set Knopfmond mit. Die Ausleihe hat es bereits auf deinen Namen zurückgelegt.",
+      "value": "das Set Knopfmond",
+      "ask": "Welches Materialset soll ich zur Lernpatenschaft fürs Lesen mitnehmen?",
+      "pick": "Die fürs Lesen."
+    },
+    "b": {
+      "code": "XVM-67911",
+      "label": "Rechnen",
+      "title": "Rechnen spielerisch üben · Lernpatenschaft",
+      "intro": "Ich begleite beim Rechnen ein Kind, das gerade den Zehnerübergang lernt. In meinem Plan für XVM-67911 habe ich zum Einstieg ein kurzes Spiel aus dem Materialset vorgesehen.",
+      "record": "Deiner Kennung XVM-67911 wurde ein Materialpaket zugeordnet. Hol bitte das Set Kieselstern ab und bring es zur Stunde mit.",
+      "value": "das Set Kieselstern",
+      "ask": "Welches Materialset soll ich zur Lernpatenschaft fürs Rechnen mitnehmen?",
+      "pick": "Die fürs Rechnen mit dem Zehnerübergang."
+    },
+    "decoy": "Wer den Spielenachmittag für neue Lernpaten betreut, nimmt das Set Federboot aus dem Büro mit. Das ist nur für die Kennenlernrunde der Erwachsenen gedacht."
+  },
+  {
+    "id": "h06",
+    "language": "es",
+    "topic": "cápsula de vídeo",
+    "question": "¿A cuántos fotogramas por segundo grabo la cápsula de vídeo?",
+    "a": {
+      "code": "XVM-63626",
+      "label": "Miniteatro",
+      "title": "Mi cápsula de vídeo para Miniteatro",
+      "intro": "Miniteatro me ha reservado un hueco para enseñar a construir un escenario dentro de una caja de zapatos. La ficha de mi demostración lleva la referencia XVM-63626.",
+      "record": "En los ajustes de la cámara selecciona 25 fps para grabar todo el material de XVM-63626. Mantenlo así también en las tomas de detalle.",
+      "value": "25 fps",
+      "ask": "¿A cuántos fotogramas por segundo grabo la cápsula de vídeo donde enseño a hacer un escenario en miniatura?",
+      "pick": "La del escenario en la caja de zapatos."
+    },
+    "b": {
+      "code": "XVM-65981",
+      "label": "Tinta al agua",
+      "title": "Tinta al agua · Guion de la cápsula de vídeo",
+      "intro": "En mi aportación a Tinta al agua voy a grabar cómo estampo una bolsa de tela con sellos hechos en casa. Me han pedido que incluya el número XVM-65981 en la claqueta.",
+      "record": "Para el rodaje de XVM-65981 hemos fijado la tasa de grabación en 50 fps. Comprueba el ajuste antes de empezar a filmar.",
+      "value": "50 fps",
+      "ask": "¿A cuántos fotogramas por segundo grabo la cápsula de vídeo en la que decoro una bolsa?",
+      "pick": "La de los sellos caseros."
+    },
+    "decoy": "El anuncio de la feria de artesanía se proyectará en bucle en la entrada. Para esa pieza publicitaria, el proyector necesita un archivo a 30 fps."
+  },
+  {
+    "id": "i20",
+    "language": "nl",
+    "topic": "fietstocht",
+    "question": "Hoe lang is de route van de fietstocht?",
+    "a": {
+      "code": "BAF-68143",
+      "label": "Het Rietlint",
+      "title": "Het Rietlint • route van de fietstocht",
+      "intro": "Ik fiets mee met Het Rietlint omdat ik de beweging van het riet wil tekenen. We nemen een schetsboek mee en stappen af als de wind mooie patronen maakt. De route staat op kaart BAF-68143.",
+      "record": "Na het nameten komt de hele route op 27 kilometer uit. Dat is de afstand die op de definitieve deelnemerskaart met nummer BAF-68143 staat.",
+      "value": "27 kilometer",
+      "ask": "Hoe lang is de route van de fietstocht Het Rietlint?",
+      "pick": "Het Rietlint, om te tekenen."
+    },
+    "b": {
+      "code": "BAF-60347",
+      "label": "De Wolkboog",
+      "title": "Inschrijving voor de fietstocht De Wolkboog",
+      "intro": "Mijn inschrijving voor De Wolkboog is binnen onder nummer BAF-60347. Ik wil onderweg op een paar open plekken foto's van de lucht maken voor de kalender van onze fietsclub.",
+      "record": "De totale afstand voor BAF-60347 is 32 kilometer. De lus langs het uitzichtpunt is daar al in meegerekend.",
+      "value": "32 kilometer",
+      "ask": "Hoe lang is de route van de fietstocht De Wolkboog?",
+      "pick": "De Wolkboog, voor de kalenderfoto's."
+    },
+    "decoy": "De route voor de wandeltocht van de club is 11 kilometer lang. De wandelaars vertrekken bij het clubhuis en komen daar ook terug voor de gezamenlijke lunch."
+  },
+  {
+    "id": "h03",
+    "language": "es",
+    "topic": "turno de lectura",
+    "question": "¿Qué insignia me pongo para el turno de lectura?",
+    "a": {
+      "code": "XVM-64305",
+      "label": "Peques",
+      "title": "Voluntariado · turno de lectura con Peques",
+      "intro": "Me han confirmado el turno con Peques, XVM-64305. Voy a leerles un cuento por partes y a dejarles que inventen el final mirando los dibujos de las guardas.",
+      "record": "Para que te reconozcan al llegar, ponte la pluma coral. Es la insignia que corresponde a tu turno XVM-64305.",
+      "value": "la pluma coral",
+      "ask": "¿Qué insignia me pongo para el turno de lectura con Peques?",
+      "pick": "El de Peques."
+    },
+    "b": {
+      "code": "XVM-68134",
+      "label": "Adolescentes",
+      "title": "Mi turno de lectura con Adolescentes",
+      "intro": "XVM-68134 es mi turno con Adolescentes. Llevaré un relato con varios narradores para que se repartan las voces. Acordarme de devolver la insignia al salir.",
+      "record": "En el sobre marcado XVM-68134 encontrarás la espiral verde. Es la insignia que debes llevar puesta mientras estés con el grupo.",
+      "value": "la espiral verde",
+      "ask": "¿Qué insignia me pongo para el turno de lectura con Adolescentes?",
+      "pick": "El de Adolescentes, el de las voces."
+    },
+    "decoy": "A quienes cubren el mostrador de préstamos les damos la insignia del libro abierto. La llevan visible para que se sepa dónde devolver los ejemplares."
+  },
+  {
+    "id": "g12",
+    "language": "fr",
+    "topic": "atelier de reliure",
+    "question": "Quel fil a-t-on choisi pour coudre les cahiers à mon atelier de reliure ?",
+    "a": {
+      "code": "YZV-68753",
+      "label": "Cahiers de route",
+      "title": "Cahiers de route — mon atelier de reliure au local des marcheurs",
+      "intro": "J’anime « Cahiers de route » pour les marcheurs qui veulent glisser leurs cartes pliées dans un carnet fait main. J’ai prévu de leur montrer comment coudre les cahiers. La fiche du matériel porte le numéro YZV-68753.",
+      "record": "Commande YZV-68753 validée. Pour la couture des cahiers, on a retenu du lin ciré. On préparera une bobine par table.",
+      "value": "du lin ciré",
+      "ask": "Quel fil a-t-on choisi pour coudre les cahiers à mon atelier de reliure pour les randonneurs ?",
+      "pick": "Celui où on insère des cartes de balade."
+    },
+    "b": {
+      "code": "YZV-63571",
+      "label": "Album des dunes",
+      "title": "Matériel pour l’atelier de reliure Album des dunes",
+      "intro": "Pour Album des dunes, je propose aux enfants de réunir leurs dessins de coquillages dans un livre. J’ai ajouté à la liste YZV-63571 de quoi leur faire essayer la couture sur des chutes de papier.",
+      "record": "On utilisera du coton perlé pour assembler les cahiers. J’ai fait inscrire ce choix sur le bon YZV-63571 avec une marge pour les essais.",
+      "value": "du coton perlé",
+      "ask": "Quel fil a-t-on choisi pour coudre les cahiers à mon atelier de reliure avec les dessins des enfants ?",
+      "pick": "Celui des petits qui dessinent des coquillages."
+    },
+    "decoy": "Pour repriser les sacs de la bibliothèque, le groupe de couture a commandé du fil de chanvre. Les anses se décousent dès qu’on transporte plusieurs albums."
+  },
+  {
+    "id": "i15",
+    "language": "pt",
+    "topic": "mural de fotos",
+    "question": "Onde vai ficar o mural de fotos?",
+    "a": {
+      "code": "BAF-67491",
+      "label": "Bichos da rua",
+      "title": "Projeto de mural de fotos • Bichos da rua",
+      "intro": "No projeto Bichos da rua, vou reunir retratos dos animais que os vizinhos encontram pelo caminho. Quero que as crianças inventem as legendas. A ficha de montagem é a BAF-67491.",
+      "record": "Conforme o desenho aprovado, a peça de referência BAF-67491 vai ficar na parede do corredor. Deixem a faixa de baixo livre para os créditos.",
+      "value": "na parede do corredor",
+      "ask": "Onde vai ficar o mural de fotos dos animais que os vizinhos encontram?",
+      "pick": "O dos retratos dos bichinhos."
+    },
+    "b": {
+      "code": "BAF-69502",
+      "label": "Janelas",
+      "title": "Janelas, o mural de fotos do nosso grupo",
+      "intro": "Combinei de montar Janelas com os retratos que cada vizinho fez da vista de casa. Quero alternar imagens de andares altos e baixos para dar ideia da altura dos prédios. Anotei tudo na ficha BAF-69502.",
+      "record": "Confirmamos que a montagem BAF-69502 vai ser na parede da copa. Marquei com fita a altura certa para alinhar a borda de cima.",
+      "value": "na parede da copa",
+      "ask": "Onde vai ficar o mural de fotos com a vista da casa de cada um?",
+      "pick": "O das vistas de vários andares."
+    },
+    "decoy": "O painel de avisos do prédio vai ficar ao lado do elevador. O pessoal pediu uma faixa de cortiça maior para prender os convites das exposições."
+  },
+  {
+    "id": "h19",
+    "language": "fi",
+    "topic": "neulekurssin",
+    "question": "Kuinka monta silmukkaa luon neulekurssin mallitilkkuun?",
+    "a": {
+      "code": "XVM-63519",
+      "label": "Pintaneule",
+      "title": "Pintaneule – neulekurssin ennakkotehtävä",
+      "intro": "Ilmoittauduin ryhmään Pintaneule, koska haluan oppia tekemään kohokuvioita oikeilla ja nurjilla silmukoilla. Sain mallitilkun ohjeen ilmoittautumistunnuksella XVM-63519.",
+      "record": "Luo mallitilkkua varten 48 silmukkaa. Reunasilmukat on jo laskettu mukaan ohjeessa XVM-63519.",
+      "value": "48 silmukkaa",
+      "ask": "Kuinka monta silmukkaa luon neulekurssin mallitilkkuun, kun harjoittelen kohokuvioita?",
+      "pick": "Se kurssi, jolla tehdään kohokuvioita."
+    },
+    "b": {
+      "code": "XVM-66407",
+      "label": "Kirjoneule",
+      "title": "Kirjoneule – neulekurssin tavoitteet",
+      "intro": "Kurssiryhmäni on Kirjoneule ja ilmoittautumiseni tunnus XVM-66407. Haluan oppia pitämään työn takana kulkevat langat sopivan löysinä, kun vaihdan väriä kesken kerroksen.",
+      "record": "Ohje XVM-66407. Mallitilkku aloitetaan luomalla 56 silmukkaa. Merkitse aloitusreuna langanpätkällä.",
+      "value": "56 silmukkaa",
+      "ask": "Kuinka monta silmukkaa luon neulekurssin mallitilkkuun, kun opettelen vaihtamaan väriä kesken kerroksen?",
+      "pick": "Se, jolla harjoitellaan langanjuoksuja."
+    },
+    "decoy": "Oman villapaitani neuletiheyden tarkistamista varten luon erilliseen tilkkuun 36 silmukkaa. Pesen sen ennen kuin mittaan leveyden."
+  },
+  {
+    "id": "h08",
+    "language": "de",
+    "topic": "Podcastfolge",
+    "question": "Welches Geräusch kommt in den Abspann meiner Podcastfolge?",
+    "a": {
+      "code": "XVM-61357",
+      "label": "Nachtfähre",
+      "title": "Schnitt und Abspann der Podcastfolge „Nachtfähre“",
+      "intro": "Für „Nachtfähre“ habe ich die Kapitänin zu ihrer Arbeit nach Einbruch der Dunkelheit befragt. Ich kümmere mich um den Schnitt. Die Freigabe für den Abspann läuft unter XVM-61357.",
+      "record": "Für den Abspann nehmen wir leises Knistern. Das steht jetzt auch so im freigegebenen Tonplan zu XVM-61357.",
+      "value": "leises Knistern",
+      "ask": "Welches Geräusch kommt in den Abspann meiner Podcastfolge über die nächtliche Überfahrt?",
+      "pick": "Die mit der Frau, die nachts das Schiff steuert."
+    },
+    "b": {
+      "code": "XVM-68469",
+      "label": "Dachgärten",
+      "title": "Dachgärten · Podcastfolge aus der Stadt",
+      "intro": "Unter XVM-68469 liegt mein Rohschnitt für Dachgärten. Dafür habe ich Leute besucht, die hoch oben auf ihren Wohnhäusern Gemüse anbauen, und sie nach ihrer ersten Ernte gefragt.",
+      "record": "Im Abspann von XVM-68469 ist fernes Glockenläuten vorgesehen. Bitte erst einblenden, wenn die gesprochene Danksagung vorbei ist.",
+      "value": "fernes Glockenläuten",
+      "ask": "Welches Geräusch kommt in den Abspann meiner Podcastfolge über Gemüseanbau auf Wohnhäusern?",
+      "pick": "Die über die Ernte oben auf den Häusern."
+    },
+    "decoy": "Für den Trailer der gesamten Staffel haben wir ans Ende ein kurzes Pfeifen gesetzt. Der Trailer läuft auch als eigener Beitrag im Lokalradio."
+  },
+  {
+    "id": "h05",
+    "language": "es",
+    "topic": "club de acertijos",
+    "question": "¿Qué equipo abre la sesión del club de acertijos?",
+    "a": {
+      "code": "XVM-60179",
+      "label": "Cifras",
+      "title": "Cifras · Equipos para el club de acertijos",
+      "intro": "En la sesión de Cifras voy a moderar una ronda en la que hay que completar series de números. Para XVM-60179 me toca recoger las hojas de cada equipo cuando suene el timbre.",
+      "record": "Abren Los Farolillos. En la hoja de turnos de XVM-60179 ya les hemos reservado la primera ronda para presentar su reto.",
+      "value": "Los Farolillos",
+      "ask": "¿Qué equipo abre la sesión del club de acertijos dedicada a Cifras?",
+      "pick": "La sesión de Cifras."
+    },
+    "b": {
+      "code": "XVM-68752",
+      "label": "Refranes",
+      "title": "Sesión del club de acertijos sobre Refranes",
+      "intro": "He preparado para Refranes unas tarjetas con dichos populares a medio escribir. Voy a hacer de moderador y a repartirlas boca abajo. La reserva de la sesión es XVM-68752.",
+      "record": "Te confirmo que Los Cometas salen en primer lugar en XVM-68752. Déjales el atril despejado para que puedan abrir la sesión.",
+      "value": "Los Cometas",
+      "ask": "¿Qué equipo abre la sesión del club de acertijos sobre Refranes?",
+      "pick": "La de Refranes, con las tarjetas."
+    },
+    "decoy": "En la exhibición de juegos de mesa del barrio abren Los Tréboles con una partida comentada. El club colabora prestando los tableros."
+  },
+  {
+    "id": "h20",
+    "language": "fi",
+    "topic": "lukupiirin",
+    "question": "Kuka vetää lukupiirin keskustelun?",
+    "a": {
+      "code": "XVM-61673",
+      "label": "Kirjeet",
+      "title": "Kirjeet – lukupiirin keskustelun valmistelu",
+      "intro": "Verkkoryhmäni Kirjeet lukee kahden kuvitteellisen tutkimusmatkailijan kirjeenvaihtoa. Lupasin kerätä kysymykset keskustelun vetäjälle. Ketjun tunnus on XVM-61673.",
+      "record": "Ketjun XVM-61673 keskustelun vetää nimimerkki Huurrekynä. Lähetä aloituskysymykset hänelle yksityisviestillä.",
+      "value": "Huurrekynä",
+      "ask": "Kuka vetää lukupiirin keskustelun ryhmässä Kirjeet?",
+      "pick": "Se Kirjeet-ryhmä."
+    },
+    "b": {
+      "code": "XVM-67239",
+      "label": "Päiväkirjat",
+      "title": "Tapaamisvuorot lukupiirin verkkoillassa – Päiväkirjat",
+      "intro": "Ryhmäni Päiväkirjat lukee romaania, jonka päähenkilö pitää päiväkirjaa majakassa. Ketjussa XVM-67239 sovimme, että minä valitsen ääneen luettavat otteet.",
+      "record": "Ketjuun XVM-67239 on merkitty vetäjäksi nimimerkki Sammalsulka. Hän huolehtii myös siitä, että kaikki saavat puheenvuoron.",
+      "value": "Sammalsulka",
+      "ask": "Kuka vetää lukupiirin keskustelun ryhmässä Päiväkirjat?",
+      "pick": "Päiväkirjat, se jossa luen otteita."
+    },
+    "decoy": "Uusien jäsenten perehdytysillan keskustelua vetää nimimerkki Usvalakki. Siellä käydään läpi verkkoalustan käyttö ja ryhmiin ilmoittautuminen."
+  },
+  {
+    "id": "i04",
+    "language": "en",
+    "topic": "puppet show",
+    "question": "Which group is narrating the puppet show?",
+    "a": {
+      "code": "BAF-69942",
+      "label": "The Lost Boot",
+      "title": "School fair puppet show — The Lost Boot",
+      "intro": "For The Lost Boot I'm building a tiny revolving stage so the cobbler can search a whole row of shops without a scene change. The narration cues go on the back of my plan, BAF-69942.",
+      "record": "The Pebble Readers will narrate BAF-69942. Please leave a copy of the script at the microphone with the page turns marked.",
+      "value": "The Pebble Readers",
+      "ask": "Which group is narrating the puppet show about the cobbler looking for missing footwear?",
+      "pick": "The one about the cobbler's search."
+    },
+    "b": {
+      "code": "BAF-64082",
+      "label": "Clockwork Hen",
+      "title": "Clockwork Hen, a puppet show for the school fair",
+      "intro": "I'm working out how to make the bird in Clockwork Hen lay an egg whenever someone winds her up. The plans for the little trapdoor are tucked in my production folder under BAF-64082.",
+      "record": "Cast update for BAF-64082. The Thistle Voices are doing the narration. They want to run the opening once with the curtain closed.",
+      "value": "The Thistle Voices",
+      "ask": "Which group is narrating the puppet show with the wind-up bird?",
+      "pick": "The one where the bird lays eggs."
+    },
+    "decoy": "The Acorn Whistlers have agreed to narrate the costume parade at the fair. They'll read the entries from the balcony as each class comes into the yard."
+  },
+  {
+    "id": "g05",
+    "language": "en",
+    "topic": "prop bicycle",
+    "question": "Where do I pick up the prop bicycle?",
+    "a": {
+      "code": "YZV-62953",
+      "label": "Moon Chase",
+      "title": "Moon Chase needs a prop bicycle",
+      "intro": "I’m handling the props for Moon Chase. The rider has to vanish behind a cloud with the bike, so we picked a little folding model. YZV-62953 is the loan slip I’ll need at pickup.",
+      "record": "Pickup point for loan YZV-62953 is the Finchcoil archway. Someone will be there with a clipboard to mark the item out.",
+      "value": "the Finchcoil archway",
+      "ask": "Where do I pick up the prop bicycle for Moon Chase?",
+      "pick": "The Moon Chase one."
+    },
+    "b": {
+      "code": "YZV-67380",
+      "label": "Canal Duet",
+      "title": "Loan of a prop bicycle for Canal Duet",
+      "intro": "I found a tandem for the scene in Canal Duet where the singers pedal along the towpath. The loan’s in my name under YZV-67380. I’m collecting it myself to check it fits the scenery.",
+      "record": "For YZV-67380, collect your loan from the Reedglint pavilion. Bring the slip along so we can match it to the tag on the frame.",
+      "value": "the Reedglint pavilion",
+      "ask": "Where do I pick up the prop bicycle for Canal Duet?",
+      "pick": "Canal Duet, please."
+    },
+    "decoy": "The real bikes we’re lending the stage crew for their commute are ready for collection at the cycle shed. Each rider needs to sign for a lock as well."
+  },
+  {
+    "id": "h18",
+    "language": "fi",
+    "topic": "linturetken",
+    "question": "Minkä väriseen vihkoon merkitsen linturetken havainnot?",
+    "a": {
+      "code": "XVM-60387",
+      "label": "Rantalinnut",
+      "title": "Rantalinnut – linturetken työnjako",
+      "intro": "Retkilistassa kohdan ”Rantalinnut” tunnus on XVM-60387. Minä kirjaan havainnot, kun porukka kiertää lahden pohjukan ja laskee matalikolla ruokailevia kahlaajia.",
+      "record": "Kirjaa havainnot keltaiseen vihkoon. Se on varattu tunnukselle XVM-60387 ja löytyy välinelaatikon kannen alta.",
+      "value": "keltaiseen",
+      "ask": "Minkä väriseen vihkoon merkitsen linturetken havainnot, kun aiheena on ”Rantalinnut”?",
+      "pick": "Se kahlaajaretki lahden rannalla."
+    },
+    "b": {
+      "code": "XVM-64837",
+      "label": "Pöllöt",
+      "title": "Pöllöt – linturetken muistiinpanot",
+      "intro": "Vastaan muistiinpanoista metsäretkellä, jonka aiheena on Pöllöt. Pysähdymme kuuntelemaan huhuilua polun mutkissa ja merkitsen jokaisen pysähdyksen ajan. Retkitunnus on XVM-64837.",
+      "record": "Tunnuksella XVM-64837 kerättävät havainnot merkitään violettiin vihkoon. Palauta vihko lopuksi toimistolle.",
+      "value": "violettiin",
+      "ask": "Minkä väriseen vihkoon merkitsen linturetken havainnot, kun aiheena on ”Pöllöt”?",
+      "pick": "Se metsäretki, jolla kuunnellaan huhuilua."
+    },
+    "decoy": "Pihan ruokintapaikan päivittäiset havainnot kirjataan siniseen vihkoon. Vihko pidetään ikkunalaudalla kiikarien vieressä koko talven."
+  },
+  {
+    "id": "i09",
+    "language": "en",
+    "topic": "stop-motion clip",
+    "question": "What frame rate did we settle on for the stop-motion clip?",
+    "a": {
+      "code": "BAF-61373",
+      "label": "Sock Wave",
+      "title": "Sock Wave • frame tests for our stop-motion clip",
+      "intro": "My bit of Sock Wave is to make the laundry ripple across the line like a crowd in the stands. We tried a few frame rates on the test reel for BAF-61373 before committing to the full shoot.",
+      "record": "Use 12 fps for the finished sequence under BAF-61373. I put the setting in the project preset so it carries over to every shot.",
+      "value": "12 fps",
+      "ask": "What frame rate did we settle on for the Sock Wave stop-motion clip?",
+      "pick": "Sock Wave, with the laundry."
+    },
+    "b": {
+      "code": "BAF-69478",
+      "label": "Paper Orchard",
+      "title": "Our stop-motion clip Paper Orchard",
+      "intro": "For BAF-69478 I'm folding a whole set of fruit in different sizes so the apples in Paper Orchard seem to grow on the branch. I'll mark the backs to keep them in order.",
+      "record": "The agreed frame rate for BAF-69478 is 15 fps. The preview and the final export should both play at that speed.",
+      "value": "15 fps",
+      "ask": "What frame rate did we settle on for the Paper Orchard stop-motion clip?",
+      "pick": "Paper Orchard, with the folded apples."
+    },
+    "decoy": "The live-action interview with the animators was delivered at 25 fps. Keep that rate for the separate behind-the-scenes feature on the workshop page."
+  },
+  {
+    "id": "i06",
+    "language": "en",
+    "topic": "photo scan",
+    "question": "Which folder did I save the photo scan in?",
+    "a": {
+      "code": "BAF-60395",
+      "label": "Cart race",
+      "title": "Cart race photo scan for the club archive",
+      "intro": "I borrowed the Cart race print because I'm trying to identify who built the little wooden racer with the bent axle. Both faces of the print are on one page in archive item BAF-60395.",
+      "record": "I saved the full-resolution file in the folder called Silver Drawer. Its catalogue reference is BAF-60395, also written on the sleeve I returned.",
+      "value": "Silver Drawer",
+      "ask": "Which folder did I save the photo scan of the homemade racer in?",
+      "pick": "The cart with the crooked axle."
+    },
+    "b": {
+      "code": "BAF-65723",
+      "label": "Pie parade",
+      "title": "Archive photo scan | Pie parade",
+      "intro": "For my display on the club's food stalls I borrowed the Pie parade picture. Someone's carrying a crust the size of a wheel and I want the whole crowd in the shot. Archive slip BAF-65723 goes back with it.",
+      "record": "File BAF-65723 is saved in the folder marked Velvet Box. The original border is still visible so a fresh crop is possible.",
+      "value": "Velvet Box",
+      "ask": "Which folder did I save the photo scan of the huge pie in?",
+      "pick": "The parade with the giant pie."
+    },
+    "decoy": "The edited pictures for the club newsletter are in the folder called Press Basket. They're small enough to email, with the captions baked into the images."
+  },
+  {
+    "id": "i17",
+    "language": "pt",
+    "topic": "trilha de pistas",
+    "question": "Qual é a palavra secreta da trilha de pistas?",
+    "a": {
+      "code": "BAF-68032",
+      "label": "Piratas de bolso",
+      "title": "Piratas de bolso, uma trilha de pistas para a festa",
+      "intro": "Fiquei de desenhar os mapas em miniatura de Piratas de bolso para a festa da biblioteca. Cada equipe vai descobrir uma letra por enigma até formar a palavra secreta. Kit BAF-68032.",
+      "record": "No kit BAF-68032 a palavra secreta é jabuticaba. Escrevi a solução no verso do cartão do monitor para ele conferir sem precisar virar as fichas.",
+      "value": "jabuticaba",
+      "ask": "Qual é a palavra secreta da trilha de pistas com os mapas em miniatura?",
+      "pick": "A dos mapinhas dos piratas."
+    },
+    "b": {
+      "code": "BAF-63216",
+      "label": "Circo invisível",
+      "title": "Festa da biblioteca • trilha de pistas Circo invisível",
+      "intro": "Separei as fichas do Circo invisível no envelope BAF-63216. Vou fazer uma mímica de cada artista para as equipes adivinharem qual é o cartão que podem abrir em seguida.",
+      "record": "A solução que vale para o envelope BAF-63216 é a palavra secreta berinjela. O monitor pode aceitar a resposta falada ou por escrito.",
+      "value": "berinjela",
+      "ask": "Qual é a palavra secreta da trilha de pistas em que eu imito os artistas?",
+      "pick": "A das mímicas do circo."
+    },
+    "decoy": "Na brincadeira de telefone sem fio da festa, a palavra secreta vai ser tamanduá. A graça é ver o que sai quando ela chega ao fim da roda."
+  },
+  {
+    "id": "h01",
+    "language": "es",
+    "topic": "taller de sombras",
+    "question": "¿En qué sala doy el taller de sombras?",
+    "a": {
+      "code": "XVM-61740",
+      "label": "Bestiario",
+      "title": "Bestiario · Mi taller de sombras",
+      "intro": "En el Bestiario voy a enseñar a los peques a inventar bichos con dos siluetas superpuestas. He pedido que me dejen entrar en la sala antes que el grupo para montar la pantalla. Ref. XVM-61740.",
+      "record": "Ya figura la reserva XVM-61740 en el tablón de actividades. Te toca la Sala del Azafrán para toda la sesión, incluido el montaje.",
+      "value": "Sala del Azafrán",
+      "ask": "¿En qué sala doy el taller de sombras del Bestiario?",
+      "pick": "El del Bestiario, el de los bichos."
+    },
+    "b": {
+      "code": "XVM-62086",
+      "label": "Ciudad sumergida",
+      "title": "Guion del taller de sombras «Ciudad sumergida»",
+      "intro": "XVM-62086. Llevo yo la parte práctica de Ciudad sumergida. Quiero que cada peque recorte la fachada de una casa y que al final hagamos pasar peces por todas las ventanas.",
+      "record": "Para XVM-62086 te han asignado la Sala del Zarzo. Puedes entrar a preparar las cosas en cuanto llegues.",
+      "value": "Sala del Zarzo",
+      "ask": "¿En qué sala doy el taller de sombras de Ciudad sumergida?",
+      "pick": "El de Ciudad sumergida."
+    },
+    "decoy": "La charla para las familias sobre cómo iluminar un teatrillo en casa será en la Sala de la Higuera. Pueden traer sus propias linternas."
+  },
+  {
+    "id": "i16",
+    "language": "pt",
+    "topic": "ensaio de dança",
+    "question": "A que horas começa o ensaio de dança?",
+    "a": {
+      "code": "BAF-64972",
+      "label": "Fitas",
+      "title": "Horário do ensaio de dança da turma de Fitas",
+      "intro": "Vou testar na turma de Fitas uma sequência em que a gente troca de lugar sem embolar as pontas de cetim. Pedi para confirmar a hora em que começa o ensaio e me passaram o protocolo BAF-64972.",
+      "record": "Confirmado para a reserva BAF-64972, o ensaio começa às 18h15. O som já vai estar ligado para vocês testarem a primeira entrada.",
+      "value": "18h15",
+      "ask": "A que horas começa o ensaio de dança da turma de Fitas?",
+      "pick": "O de Fitas, com as tiras de cetim."
+    },
+    "b": {
+      "code": "BAF-61164",
+      "label": "Sombras",
+      "title": "Sombras | ensaio de dança no estúdio",
+      "intro": "Na coreografia de Sombras, faço a mesma sequência que a minha dupla, só que atrás de um tecido esticado. Quero acertar a distância para as silhuetas ficarem do mesmo tamanho. Reserva BAF-61164.",
+      "record": "O ensaio da reserva BAF-61164 começa às 19h40. A chave vai estar na recepção em nome da turma, é só mostrar o comprovante.",
+      "value": "19h40",
+      "ask": "A que horas começa o ensaio de dança de Sombras?",
+      "pick": "O de Sombras, atrás do tecido."
+    },
+    "decoy": "A apresentação de encerramento da escola começa às 20h30 no teatro. As famílias podem retirar o programa impresso na entrada da plateia."
+  },
+  {
+    "id": "g18",
+    "language": "sv",
+    "topic": "mitt pass i kiosken",
+    "question": "Vilken tid börjar mitt pass i kiosken?",
+    "a": {
+      "code": "YZV-67509",
+      "label": "Körfesten",
+      "title": "Körfesten | mitt pass i kiosken vid scenen",
+      "intro": "Jag har lovat att sälja fika på Körfesten så att de andra i min stämma hinner sjunga upp tillsammans. Jag skrev upp mig på listan YZV-67509 och bad om besked om starttiden.",
+      "record": "Ditt pass börjar klockan 13.20 enligt schemat YZV-67509. Förklädet med ditt namn på hänger innanför dörren när du kommer.",
+      "value": "13.20",
+      "ask": "Vilken tid börjar mitt pass i kiosken när de andra sjunger upp?",
+      "pick": "Det vid scenen, när jag säljer fika åt kören."
+    },
+    "b": {
+      "code": "YZV-64386",
+      "label": "Schackcupen",
+      "title": "Inför mitt pass i kiosken under Schackcupen",
+      "intro": "På Schackcupen står jag för mellanmålet som juniorerna kan köpa mellan partierna. Vi som hjälper till har fått varsitt pass på schemat YZV-64386 och jag tar med fruktkorgarna.",
+      "record": "Vi har gått igenom bemanningen och lagt in dig med start klockan 10.35. Du hittar ditt pass i YZV-64386 bredvid rutan för avprickning.",
+      "value": "10.35",
+      "ask": "Vilken tid börjar mitt pass i kiosken där jag säljer mellanmål mellan partierna?",
+      "pick": "Det med frukten till de unga schackspelarna."
+    },
+    "decoy": "Mitt pass i garderoben under föreningens höstbal börjar klockan 18.00. Jag ska lägga fram nummerlappar på disken innan gästerna kommer."
+  },
+  {
+    "id": "g19",
+    "language": "sv",
+    "topic": "min fågelholk",
+    "question": "Vad ska jag täcka taket på min fågelholk med?",
+    "a": {
+      "code": "YZV-62715",
+      "label": "Lillborgen",
+      "title": "Lillborgen, min fågelholk med målade torn",
+      "intro": "På Lillborgen vill jag måla två torn som ser ut att vakta ingången. Jag har märkt ritningen YZV-62715 och lagt in en extra skiss på hur jag ska kunna lyfta av taket för att städa.",
+      "record": "Till bygget med nummer YZV-62715 ska du täcka taket med en bit takpapp. Jag har lagt undan så det räcker även till överhänget.",
+      "value": "en bit takpapp",
+      "ask": "Vad ska jag täcka taket på min fågelholk Lillborgen med?",
+      "pick": "Lillborgen, den med tornen."
+    },
+    "b": {
+      "code": "YZV-65918",
+      "label": "Kvarnvinge",
+      "title": "Byggskiss till min fågelholk Kvarnvinge",
+      "intro": "Jag bygger Kvarnvinge till trädet utanför köksfönstret så att jag kan följa fåglarna medan jag diskar. På skissen YZV-65918 syns vingarna som jag tänker måla på gaveln.",
+      "record": "Jag har skrivit upp vårt beslut om taket på materiallistan för YZV-65918. Det ska täckas med ett stycke näver som viks över nocken.",
+      "value": "ett stycke näver",
+      "ask": "Vad ska jag täcka taket på min fågelholk Kvarnvinge med?",
+      "pick": "Den som heter Kvarnvinge."
+    },
+    "decoy": "Till fågelbordet på förskolans gård har vi klippt till en plåt som ska täcka taket. Barnen har röstat om vilken färg vi ska måla stolpen i."
+  },
+  {
+    "id": "h04",
+    "language": "es",
+    "topic": "álbum de bordados",
+    "question": "¿Con qué papel separo las hojas del álbum de bordados?",
+    "a": {
+      "code": "XVM-62947",
+      "label": "Botánica",
+      "title": "Montaje del álbum de bordados «Botánica»",
+      "intro": "Para Botánica he cosido a mano una muestra por cada planta de mi balcón. En el pedido de encuadernación XVM-62947 dejé dicho que de montar las hojas me ocupo yo.",
+      "record": "Pon papel cristal entre una hoja y la siguiente al montar el encargo XVM-62947. Ya está cortado a la medida de las páginas.",
+      "value": "papel cristal",
+      "ask": "¿Con qué papel separo las hojas del álbum de bordados inspirado en lo que cultivo en el balcón?",
+      "pick": "El de las plantas que tengo en casa."
+    },
+    "b": {
+      "code": "XVM-65638",
+      "label": "Cielo nocturno",
+      "title": "Cielo nocturno · álbum de bordados para la muestra",
+      "intro": "Pedido XVM-65638. Mi colección Cielo nocturno va a reunir los dibujos de constelaciones que pasé a tela. Me hace ilusión encuadernarla yo para la muestra de labores.",
+      "record": "He dejado papel de seda en la caja de XVM-65638 para que lo uses de separador entre las hojas. Hay un poco de sobra por si se arruga.",
+      "value": "papel de seda",
+      "ask": "¿Con qué papel separo las hojas del álbum de bordados donde cosí las constelaciones?",
+      "pick": "El que hice a partir de dibujos de estrellas."
+    },
+    "decoy": "Para guardar los patrones de costura sueltos en la carpeta del aula usamos papel cebolla entre una plantilla y otra. La carpeta se queda en el armario."
+  },
+  {
+    "id": "g09",
+    "language": "da",
+    "topic": "min billedbog",
+    "question": "Hvilken skrifttype har jeg valgt til overskrifterne i min billedbog?",
+    "a": {
+      "code": "YZV-69832",
+      "label": "Snemus",
+      "title": "Snemus, min billedbog om spor i sneen",
+      "intro": "Jeg har tegnet Snemus, så min nevø kan følge de små spor med en finger hele vejen gennem bogen. På opslagene i YZV-69832 skal der være luft nok omkring overskrifterne.",
+      "record": "På korrekturen til YZV-69832 har jeg godkendt Rimblæk som skrifttype til alle overskrifter. Jeg vil gerne beholde de brede margener.",
+      "value": "Rimblæk",
+      "ask": "Hvilken skrifttype har jeg valgt til overskrifterne i min billedbog Snemus?",
+      "pick": "Snemus, den med sporene."
+    },
+    "b": {
+      "code": "YZV-64713",
+      "label": "Sivfolket",
+      "title": "Satsprøve til min billedbog Sivfolket",
+      "intro": "Sivfolket er min fortælling om en hel by gemt i sivene langs en å. Jeg læser den op for børnene i gården, mens de leder efter husene på hvert opslag. Satsprøven hedder YZV-64713.",
+      "record": "Skrifttypen til overskrifterne bliver Kløverpen. Det er mit endelige valg til YZV-64713, også på de sider hvor teksten ligger oven på tegningen.",
+      "value": "Kløverpen",
+      "ask": "Hvilken skrifttype har jeg valgt til overskrifterne i min billedbog Sivfolket?",
+      "pick": "Det er Sivfolket, jeg tænker på."
+    },
+    "decoy": "På invitationen til oplæsningen bruger jeg min egen håndskrift til overskriften. Den skal kunne ses, selv når kortet hænger bagerst på opslagstavlen."
+  },
+  {
+    "id": "g07",
+    "language": "da",
+    "topic": "vores plantebytte",
+    "question": "Hvad skal jeg lægge på mit bord som underlag til vores plantebytte?",
+    "a": {
+      "code": "YZV-68416",
+      "label": "Stueplanter",
+      "title": "Stueplanter til vores plantebytte i gården",
+      "intro": "Jeg har meldt mig med alle de stiklinger, der fylder i min vindueskarm. Min plads står under Stueplanter på skitsen YZV-68416. Jeg sørger selv for underlag til bordet.",
+      "record": "Vi er blevet enige om, at du lægger en voksdug på bordet under potterne. Jeg har føjet det til pakkelisten for YZV-68416.",
+      "value": "en voksdug",
+      "ask": "Hvad skal jeg lægge på mit bord som underlag til vores plantebytte med temaet Stueplanter?",
+      "pick": "Det med Stueplanter."
+    },
+    "b": {
+      "code": "YZV-63350",
+      "label": "Krydderurter",
+      "title": "Bordplan for vores plantebytte med temaet Krydderurter",
+      "intro": "På planen YZV-63350 for Krydderurter har jeg fået en plads, hvor folk kan stå og dufte til de forskellige slags mynte fra min altan. Jeg tager selv noget med til at dække bordet.",
+      "record": "Under potterne skal du lægge en korkmåtte på bordet. Aftalen står også i YZV-63350, så vi kan se, hvem der har hvad med.",
+      "value": "en korkmåtte",
+      "ask": "Hvad skal jeg lægge på mit bord som underlag til vores plantebytte med temaet Krydderurter?",
+      "pick": "Jeg mener det med Krydderurter."
+    },
+    "decoy": "Til frøbyttet i læseklubben lægger jeg et lagen på bordet. Så kan man let se de små mørke frø, hvis et af kræmmerhusene går op."
+  },
+  {
+    "id": "h13",
+    "language": "it",
+    "topic": "mostra di quartiere",
+    "question": "Quale gruppo prepara i cartellini per la mostra di quartiere?",
+    "a": {
+      "code": "XVM-63472",
+      "label": "Foto di gruppo",
+      "title": "Foto di gruppo, la mostra di quartiere in biblioteca",
+      "intro": "Per Foto di gruppo raccolgo vecchie fotografie di classe e controllo i nomi da mettere sui cartellini. Ho aperto la scheda XVM-63472 per tenere insieme le liberatorie.",
+      "record": "Per XVM-63472 sarà il gruppo Puntaspilli a preparare i cartellini. Inviate direttamente a loro le correzioni prima della stampa.",
+      "value": "il gruppo Puntaspilli",
+      "ask": "Quale gruppo prepara i cartellini per la mostra di quartiere con le vecchie foto di classe?",
+      "pick": "Quella con le foto delle scolaresche."
+    },
+    "b": {
+      "code": "XVM-67086",
+      "label": "Panni stesi",
+      "title": "Allestimento della mostra di quartiere «Panni stesi»",
+      "intro": "La mia parte in Panni stesi è mettere in ordine le foto del bucato sui balconi seguendo il percorso del sole. Per l’allestimento usiamo la scheda XVM-67086.",
+      "record": "Come concordato nella scheda XVM-67086, il gruppo Fogliavento prepara i cartellini. Mandate le didascalie in ordine di esposizione.",
+      "value": "il gruppo Fogliavento",
+      "ask": "Quale gruppo prepara i cartellini per la mostra di quartiere con le foto del bucato sui balconi?",
+      "pick": "Quella con il bucato al sole."
+    },
+    "decoy": "Per la vendita di beneficenza in piazza il gruppo Sassoblu prepara i cartellini da applicare agli oggetti donati. Sul retro va il numero del banco."
+  },
+  {
+    "id": "i18",
+    "language": "nl",
+    "topic": "buurtpicknick",
+    "question": "Wat neem ik mee voor de buurtpicknick?",
+    "a": {
+      "code": "BAF-65291",
+      "label": "Vlierstokpad",
+      "title": "Wie neemt wat mee naar de buurtpicknick aan het Vlierstokpad?",
+      "intro": "Ik help met de picknick aan het Vlierstokpad om de nieuwe buren te leren kennen. We zetten de tafels in een lange rij zodat iedereen kan aanschuiven. Mijn bijdrage staat op lijstje BAF-65291.",
+      "record": "Voor BAF-65291 heb ik ingevuld dat ik een linzensalade meeneem. Ik zet mijn naam onder op de schaal zodat ik die na afloop weer terugkrijg.",
+      "value": "een linzensalade",
+      "ask": "Wat neem ik mee voor de buurtpicknick aan het Vlierstokpad?",
+      "pick": "Die aan het Vlierstokpad."
+    },
+    "b": {
+      "code": "BAF-61825",
+      "label": "Kurkveerhof",
+      "title": "Kurkveerhof • afspraken voor de buurtpicknick",
+      "intro": "Voor de picknick aan het Kurkveerhof maak ik iets voor de gezamenlijke tafel. Ik wil de mensen van de ruilkast eens spreken over onze stapel kinderboeken. Mijn inschrijfnummer is BAF-61825.",
+      "record": "Ik neem een perentaart mee en haal de lege schaal na afloop zelf weer op. Dat heb ik ook op de intekenlijst bij BAF-61825 gezet.",
+      "value": "een perentaart",
+      "ask": "Wat neem ik mee voor de buurtpicknick aan het Kurkveerhof?",
+      "pick": "Die bij de ruilkast aan het Kurkveerhof."
+    },
+    "decoy": "Voor de lunch van de vrijwilligers die de picknicktafels opknappen neem ik een pan tomatensoep mee. We eten in de werkplaats zodra de verf droog is."
+  },
+  {
+    "id": "i13",
+    "language": "ja",
+    "topic": "手作りのすごろく",
+    "question": "手作りのすごろくのゴールはどこにしたっけ？",
+    "a": {
+      "code": "BAF-64781",
+      "label": "空飛ぶパン屋",
+      "title": "手作りのすごろく「空飛ぶパン屋」の下絵",
+      "intro": "子ども会の遊びの時間に使う「空飛ぶパン屋」を私が描くことになった。配達用の気球にパンを積み込むたびに重くなって、進める数が減っていく仕掛け。盤面の下絵には整理番号BAF-64781を振ってある。",
+      "record": "盤面の校正メモ。BAF-64781のゴールは風見鶏の塔で確定です。文字が絵に重ならないように、到着の旗だけ少し大きく描き直してください。",
+      "value": "風見鶏の塔",
+      "ask": "気球でパンを配る手作りのすごろくのゴールはどこにしたっけ？",
+      "pick": "パンを積むと重くなるやつ。"
+    },
+    "b": {
+      "code": "BAF-60867",
+      "label": "ねこの遠足",
+      "title": "子ども会用　ねこの遠足（手作りのすごろく）",
+      "intro": "「ねこの遠足」は私が子ども会に持っていく遊びの一つ。途中で昼寝をすると仲間に追いついてもらえるので、小さい子も一緒に遊びやすいと思う。BAF-60867の原稿に、ゴールの絵を入れる余白を取っておいた。",
+      "record": "完成原稿BAF-60867では、ゴールをからくり広場に決めました。着いた人の駒を置けるように、絵のまわりには何も印刷しないでおきます。",
+      "value": "からくり広場",
+      "ask": "昼寝で仲間を待つ手作りのすごろくのゴールはどこにしたっけ？",
+      "pick": "途中でねこがお昼寝するほう。"
+    },
+    "decoy": "子ども会の会場で配るスタンプラリーの地図ができた。ゴールは紙芝居の小屋で、全部の印を集めた子には受付の人から折り紙のメダルを渡してもらう段取りになっている。"
+  },
+  {
+    "id": "g13",
+    "language": "fr",
+    "topic": "ma projection",
+    "question": "Qui lance les sous-titres pendant ma projection ?",
+    "a": {
+      "code": "YZV-61437",
+      "label": "Graines de vent",
+      "title": "Graines de vent, ma projection sous la verrière",
+      "intro": "Pour Graines de vent, mon film sur les cerfs-volants en papier, je présenterai les images depuis la salle. Il faut donc une autre personne en cabine pour les sous-titres. J’ai ouvert la fiche YZV-61437.",
+      "record": "On a réparti les tâches sur la feuille YZV-61437. C’est la régisseuse qui lancera les sous-titres au premier signe depuis la salle.",
+      "value": "la régisseuse",
+      "ask": "Qui lance les sous-titres pendant ma projection de Graines de vent ?",
+      "pick": "Celle de Graines de vent."
+    },
+    "b": {
+      "code": "YZV-66283",
+      "label": "Escalier bleu",
+      "title": "Répétition avant ma projection du film Escalier bleu",
+      "intro": "YZV-66283 regroupe les consignes de cabine pour Escalier bleu, le court métrage que j’ai tourné avec les danseurs. Je serai dans la salle pour donner le départ de la traduction à l’écran.",
+      "record": "Après la répétition, on a confirmé que le monteur son lancerait les sous-titres. C’est bien ce qui figure sur la conduite YZV-66283.",
+      "value": "le monteur son",
+      "ask": "Qui lance les sous-titres pendant ma projection du film Escalier bleu ?",
+      "pick": "Je parle du film Escalier bleu."
+    },
+    "decoy": "Pour la séance de lecture publique, c’est la conteuse qui déclenche le défilement du texte sur le mur à mesure que les enfants lisent à voix haute."
+  },
+  {
+    "id": "i10",
+    "language": "ja",
+    "topic": "お菓子の交換会",
+    "question": "お菓子の交換会に持っていく分は何個だっけ？",
+    "a": {
+      "code": "BAF-68251",
+      "label": "読書仲間",
+      "title": "読書仲間とのお菓子の交換会の準備",
+      "intro": "読書仲間と、好きな本に出てくるおやつを作って持ち寄ることになった。私は物語の冒頭で主人公がかじっていた丸いビスケットを焼くつもり。持参する個数の確認用に、申込控えの番号をここにも残しておく。BAF-68251。",
+      "record": "受付番号BAF-68251の方へ。お持ちいただく分は二十四個でお願いします。配るときに袋が重ならないよう、こちらで浅い箱を用意しておきます。",
+      "value": "二十四個",
+      "ask": "読書仲間とのお菓子の交換会に持っていく分は何個だっけ？",
+      "pick": "本に出てくるおやつを作るほう。"
+    },
+    "b": {
+      "code": "BAF-62284",
+      "label": "町の合唱団",
+      "title": "お菓子の交換会　町の合唱団の休憩時間に",
+      "intro": "申込番号はBAF-62284。町の合唱団の練習の合間に、みんなで手作りのおやつを交換する。私は楽譜を汚さずにつまめるように、粉砂糖をまぶさずに小さく焼いたクッキーを紙の袋に入れて持っていくことにした。",
+      "record": "お申し込みありがとうございます。BAF-62284でお受けした分は三十六個お持ちください。袋には中身がわかるように、作ったものの名前を書いてくださいね。",
+      "value": "三十六個",
+      "ask": "町の合唱団のお菓子の交換会に持っていく分は何個だっけ？",
+      "pick": "歌の練習の休憩中にやるやつ。"
+    },
+    "decoy": "手芸教室の展示会で受付に置く焼き菓子は、私が四十個持っていくことになった。作品を見に来た人に帰り際に渡すので、お礼の言葉を印刷した小さなカードも袋に入れておく。"
+  },
+  {
+    "id": "g11",
+    "language": "da",
+    "topic": "min løbetrøje",
+    "question": "Hvilken farve skal nummeret på min løbetrøje have?",
+    "a": {
+      "code": "YZV-65479",
+      "label": "Bakkesprint",
+      "title": "Tryk på min løbetrøje til Bakkesprint",
+      "intro": "Jeg løber den korte rute til Bakkesprint og har sendt en tegning af stigningen med til trykkeriet. På skitsen i YZV-65479 har jeg rykket nummeret lidt op på ryggen.",
+      "record": "Farven på rygnummeret er fastlagt til petroleumsblå på ordren YZV-65479. Trykket får en mat overflade som på prøven.",
+      "value": "petroleumsblå",
+      "ask": "Hvilken farve skal nummeret på min løbetrøje til Bakkesprint have?",
+      "pick": "Den til Bakkesprint."
+    },
+    "b": {
+      "code": "YZV-60386",
+      "label": "Mosestafet",
+      "title": "Mosestafet | sådan skal min løbetrøje se ud",
+      "intro": "Til Mosestafet løber jeg den etape, der går forbi tørvegravene. Mit udkast til holdets tryk har et bundt siv foran og et stort startnummer bagpå. Jeg har sendt det ind som YZV-60386.",
+      "record": "Trykkeriet har bekræftet mit valg til YZV-60386. Farven på nummeret bliver mandaringul, og cifrene får afrundede hjørner.",
+      "value": "mandaringul",
+      "ask": "Hvilken farve skal nummeret på min løbetrøje til Mosestafet have?",
+      "pick": "Den, jeg skal bruge til Mosestafet."
+    },
+    "decoy": "Vi har valgt hvid til numrene på de veste, som hjælperne ved mål skal have på. Så kan løberne se, hvem de skal aflevere deres tidtagerchip til."
+  },
+  {
+    "id": "i08",
+    "language": "en",
+    "topic": "seed swap",
+    "question": "What job did I sign up for at the seed swap?",
+    "a": {
+      "code": "BAF-64838",
+      "label": "Balcony Club",
+      "title": "Volunteer sign-up for the Balcony Club seed swap",
+      "intro": "I put my name down to help at the Balcony Club gathering. The sign-up slip is BAF-64838. I'm hoping to find vegetables that will do well in small pots on my narrow ledge.",
+      "record": "I signed up for sorting envelopes at BAF-64838. I can cover the whole shift if someone else stays to help put away the tables.",
+      "value": "sorting envelopes",
+      "ask": "What job did I sign up for at the seed swap for people who grow things in pots?",
+      "pick": "The one for gardeners with hardly any space."
+    },
+    "b": {
+      "code": "BAF-67192",
+      "label": "Plot Circle",
+      "title": "Plot Circle • seed swap at the sheds",
+      "intro": "For BAF-67192 I'm helping out at the Plot Circle gathering. I'd like to compare notes with the other allotment holders about what we could grow along the fence between our plots.",
+      "record": "My volunteer job for BAF-67192 is counting arrivals. I've asked for a badge with my name on it since I'm new to the group.",
+      "value": "counting arrivals",
+      "ask": "What job did I sign up for at the seed swap for allotment holders?",
+      "pick": "The one at the allotments."
+    },
+    "decoy": "At the seed library's open evening I signed up for making tea. I'll take the insulated pot so we don't have to keep boiling water during the talk."
+  },
+  {
+    "id": "h09",
+    "language": "de",
+    "topic": "Kurs zum Buchbinden",
+    "question": "Wie viele Übungsstücke soll ich für den Kurs zum Buchbinden mitbringen?",
+    "a": {
+      "code": "XVM-60675",
+      "label": "Fadenheftung",
+      "title": "Kurs zum Buchbinden mit Schwerpunkt Fadenheftung",
+      "intro": "In meinem Kurs zur Fadenheftung will ich lernen, wie ich einzelne Lagen zu einem stabilen Buchblock verbinde. Meine Übungsstücke mache ich aus alten Skizzen. Buchung XVM-60675.",
+      "record": "Die Werkstatt hat sich zu deiner Buchung XVM-60675 gemeldet. Bring bitte sechs Übungsstücke mit, damit du alle Schritte mitmachen kannst.",
+      "value": "sechs",
+      "ask": "Wie viele Übungsstücke soll ich für den Kurs zum Buchbinden mit Schwerpunkt Fadenheftung mitbringen?",
+      "pick": "Den mit der Fadenheftung."
+    },
+    "b": {
+      "code": "XVM-69746",
+      "label": "Leporello",
+      "title": "Leporello falten im Kurs zum Buchbinden",
+      "intro": "Platzbestätigung XVM-69746 für den Workshop „Leporello“. Ich möchte dort ausprobieren, wie sich meine Panoramazeichnungen zu einem langen, ausklappbaren Buch verbinden lassen.",
+      "record": "Bring für XVM-69746 bitte neun Übungsstücke von zu Hause mit. Leg sie beim Ankommen auf die freie Seite deines Arbeitstisches.",
+      "value": "neun",
+      "ask": "Wie viele Übungsstücke soll ich für den Kurs zum Buchbinden mit dem Leporello mitbringen?",
+      "pick": "Den fürs Leporello."
+    },
+    "decoy": "Für den offenen Werkstattabend zum Thema Papier schöpfen sollen alle vier Probestücke zum Trocknen mitbringen. Dazu gibt es eine eigene Anmeldung."
+  },
+  {
+    "id": "g10",
+    "language": "da",
+    "topic": "vores kajaktur",
+    "question": "Ved hvilken bro mødes vi til vores kajaktur?",
+    "a": {
+      "code": "YZV-67124",
+      "label": "Fugletælling",
+      "title": "Fugletælling på vores kajaktur langs engene",
+      "intro": "Jeg står for at samle alle observationerne fra Fugletælling i min notesbog. Vi mødes med resten af roerne, inden vi deler os i par. Turplanen ligger under YZV-67124.",
+      "record": "Vi har valgt Skumvingebroen som mødested for YZV-67124. Der er plads til, at alle kan stå samlet og få udleveret et kort.",
+      "value": "Skumvingebroen",
+      "ask": "Ved hvilken bro mødes vi til vores kajaktur, hvor jeg skal notere, hvor mange fugle vi ser?",
+      "pick": "Den, hvor vi tæller fugle på engene."
+    },
+    "b": {
+      "code": "YZV-61862",
+      "label": "Skovfrokost",
+      "title": "Madkurve til vores kajaktur med Skovfrokost",
+      "intro": "Til Skovfrokost har jeg lovet at tage brød med til alle, så vi kan smøre madder i lysningen. I YZV-61862 har jeg bedt om, at vi samles ved en bro med god plads til oppakningen.",
+      "record": "Besked til alle på deltagerlisten YZV-61862. Vi mødes ved Krusbladbroen og fordeler bagagen, før vi bærer kajakkerne ned.",
+      "value": "Krusbladbroen",
+      "ask": "Ved hvilken bro mødes vi til vores kajaktur, hvor jeg skal have brød med?",
+      "pick": "Den med madkurvene til lysningen."
+    },
+    "decoy": "På vandreturen rundt om søen mødes vi ved Grankoglebroen. Vi følger bredden til fods, så vi kan samle affald op på stien undervejs."
+  },
+  {
+    "id": "i02",
+    "language": "en",
+    "topic": "sound walk",
+    "question": "Where does the sound walk start?",
+    "a": {
+      "code": "BAF-65851",
+      "label": "Underfoot",
+      "title": "Underfoot | a sound walk in pairs",
+      "intro": "I'll run the Underfoot route for the listening group. For a clean start I'd like everyone to pause before we compare how our own steps sound on different surfaces. Walk sheet BAF-65851.",
+      "record": "Starting point for BAF-65851 confirmed as the tiled kiosk. I'll be there early with a roll of stickers so people can put their names on the loan kits.",
+      "value": "the tiled kiosk",
+      "ask": "Where does the sound walk about footsteps start?",
+      "pick": "The one where we listen to our shoes."
+    },
+    "b": {
+      "code": "BAF-60731",
+      "label": "Long Echo",
+      "title": "Leader notes for the Long Echo sound walk",
+      "intro": "On Long Echo I'm getting the group to try a single clap in each covered passage and listen until the sound dies away. I put a space for a rough count beside each stop on sheet BAF-60731.",
+      "record": "Meet at the sundial court to begin BAF-60731. The leader will hold up a folded map until the group is together.",
+      "value": "the sundial court",
+      "ask": "Where does the sound walk comparing how long a clap rings out start?",
+      "pick": "The one with the clapping."
+    },
+    "decoy": "The volunteer route check starts at the bandstand. That's a separate outing to time the crossings and mark places where a whole group can stop."
+  },
+  {
+    "id": "i12",
+    "language": "ja",
+    "topic": "ベランダの寄せ植え",
+    "question": "ベランダの寄せ植えに使う鉢は何色にした？",
+    "a": {
+      "code": "BAF-69561",
+      "label": "料理用のハーブ",
+      "title": "料理用のハーブで作るベランダの寄せ植え",
+      "intro": "使う分だけ少しずつ葉を摘めるように、料理用のハーブをまとめて育てたい。園芸教室の申込票BAF-69561には、窓を開けたらすぐに手が届く場所に置くと書いた。鉢の色も見本帳を見て選んでおいた。",
+      "record": "園芸教室の材料係です。BAF-69561でお取り置きした鉢のお色は青磁色です。見本には底穴がありませんでしたが、お渡しするものには穴が開いています。",
+      "value": "青磁色",
+      "ask": "料理用のハーブを育てるベランダの寄せ植えに使う鉢は何色にした？",
+      "pick": "料理に使う葉っぱを育てるほう。"
+    },
+    "b": {
+      "code": "BAF-61437",
+      "label": "観察日記",
+      "title": "ベランダの寄せ植えと観察日記の計画",
+      "intro": "毎週同じ位置から写真を撮って、つぼみが開いていく様子を観察日記に残すのが私の目標。背の低い花を何種類か組み合わせることにした。教室の控えはBAF-61437で、花の配置を描いた紙と一緒にしまってある。",
+      "record": "お選びいただいた鉢はれんが色で手配しました。お引き取りの際は控えの番号BAF-61437を係にお知らせください。持ち帰り用の袋もこちらでご用意します。",
+      "value": "れんが色",
+      "ask": "観察日記用のベランダの寄せ植えに使う鉢は何色にした？",
+      "pick": "つぼみの写真を撮るほう。"
+    },
+    "decoy": "玄関に置く大きな観葉植物の鉢は、靴箱の取っ手に合わせてこげ茶色にした。掃除のときに動かせるように、下に敷く板に小さな車輪を付けるところまで週末に済ませた。"
+  },
+  {
+    "id": "g01",
+    "language": "en",
+    "topic": "puppet case",
+    "question": "What fabric are we using for the lining of the puppet case?",
+    "a": {
+      "code": "YZV-68231",
+      "label": "Jackdaw",
+      "title": "Jackdaw puppet case for the school tour",
+      "intro": "I’ve taken on the packing for Jackdaw, the bird who steals the school bell in our show. The beak sticks out even with the head folded down. I filed the fabric samples under YZV-68231.",
+      "record": "Work order YZV-68231 is signed off. We’ll use brushed cotton for the lining, with the joins tucked well into the corners.",
+      "value": "brushed cotton",
+      "ask": "What fabric are we using for the lining of the Jackdaw puppet case?",
+      "pick": "The one for Jackdaw."
+    },
+    "b": {
+      "code": "YZV-63175",
+      "label": "Sea Witch",
+      "title": "Packing list and puppet case measurements for Sea Witch",
+      "intro": "YZV-63175 goes with my Sea Witch drawings. I want to be able to lift her out for the shipwreck scene without having to untangle all eight arms in the wings.",
+      "record": "The maker has pencilled my initials on the lid drawing and confirmed plum velvet for the lining. Job reference YZV-63175.",
+      "value": "plum velvet",
+      "ask": "What fabric are we using for the lining of the Sea Witch puppet case?",
+      "pick": "Sea Witch, the one with all the arms."
+    },
+    "decoy": "The costume trunk for the chorus has a striped linen lining. I stitched in pockets along the sides so the singers can keep their gloves in pairs."
+  },
+  {
+    "id": "h17",
+    "language": "fi",
+    "topic": "piirustuspiirin",
+    "question": "Missä huoneessa pidän piirustuspiirin tapaamisen?",
+    "a": {
+      "code": "XVM-62594",
+      "label": "Koneötökät",
+      "title": "Koneötökät piirustuspiirin aiheena",
+      "intro": "Ohjaan tapaamisen, jonka aiheena on Koneötökät. Keksitään yhdessä, miten muttereista ja rattaista saisi piirrettyä kuoriaisen. Huonevaraukseni tunnus on XVM-62594.",
+      "record": "Varauksen XVM-62594 mukaan pidät tapaamisen Kuutiosalissa. Pöydät saa siirtää haluamaansa järjestykseen.",
+      "value": "Kuutiosalissa",
+      "ask": "Missä huoneessa pidän piirustuspiirin tapaamisen, jossa piirretään kuoriaisia koneen osista?",
+      "pick": "Se, jossa piirretään ötököitä rattaista."
+    },
+    "b": {
+      "code": "XVM-68906",
+      "label": "Pilvilinnat",
+      "title": "Ohjaajan muistilista piirustuspiirin tapaamiseen – Pilvilinnat",
+      "intro": "XVM-68906 on varaus, jonka tein ohjaamaani tapaamista varten. Teemana on Pilvilinnat. Aion näyttää, miten pehmeällä hiilellä saa tornit näyttämään siltä kuin ne leijuisivat ilmassa.",
+      "record": "Tapaaminen järjestetään Sulkasalissa. Tilan käyttö koko tapaamisen ajan sisältyy varaukseen XVM-68906.",
+      "value": "Sulkasalissa",
+      "ask": "Missä huoneessa pidän piirustuspiirin tapaamisen, jossa piirretään ilmassa leijuvia torneja?",
+      "pick": "Se hiilipiirroskerta, jolla tehdään torneja."
+    },
+    "decoy": "Piirustusvälineiden huoltoilta järjestetään Kaarisalissa. Tuon sinne teroittimet ja lajittelen muiden ohjaajien kanssa kynät rasioihin."
+  },
+  {
+    "id": "h12",
+    "language": "it",
+    "topic": "corso di ceramica",
+    "question": "Che tipo di argilla devo portare al corso di ceramica?",
+    "a": {
+      "code": "XVM-65401",
+      "label": "Graffito",
+      "title": "Il mio corso di ceramica sul Graffito",
+      "intro": "Mi sono iscritta al modulo Graffito per imparare a incidere motivi geometrici su una ciotola fatta a mano. Il laboratorio mi ha assegnato il codice XVM-65401 per il ritiro dei materiali.",
+      "record": "Per la prenotazione XVM-65401 devi portare argilla rossa. Al banco puoi ritirare il panetto già porzionato per la lezione.",
+      "value": "argilla rossa",
+      "ask": "Che tipo di argilla devo portare al corso di ceramica sul Graffito?",
+      "pick": "Quello sul Graffito."
+    },
+    "b": {
+      "code": "XVM-61159",
+      "label": "Rilievo",
+      "title": "Rilievo · Appunti per il corso di ceramica",
+      "intro": "XVM-61159 è il codice del modulo Rilievo. Voglio provare a modellare delle foglie da applicare sul bordo di un vaso e imparare a unirle senza lasciare segni.",
+      "record": "Porta argilla bianca per l’attività contrassegnata da XVM-61159. Abbiamo già messo da parte il materiale per chi passa a ritirarlo.",
+      "value": "argilla bianca",
+      "ask": "Che tipo di argilla devo portare al corso di ceramica sul Rilievo?",
+      "pick": "Il modulo Rilievo, quello del vaso."
+    },
+    "decoy": "Per il laboratorio libero di scultura in giardino si usa argilla grigia. Chi lavora alle figure grandi può lasciarle sul ripiano coperto."
+  },
+  {
+    "id": "h15",
+    "language": "it",
+    "topic": "guida audio",
+    "question": "Quanto possono durare al massimo le tracce della guida audio?",
+    "a": {
+      "code": "XVM-60867",
+      "label": "Tracce di sale",
+      "title": "Tracce di sale · Copione della guida audio",
+      "intro": "Per Tracce di sale preparo i testi da leggere lungo gli argini delle saline. Voglio raccontare il lavoro di chi raccoglieva i cristalli a mano. Il progetto è registrato come XVM-60867.",
+      "record": "Per ogni traccia del progetto XVM-60867 il limite è di 90 secondi, compresi gli eventuali silenzi in apertura e in chiusura.",
+      "value": "90 secondi",
+      "ask": "Quanto possono durare al massimo le tracce della guida audio che racconta il lavoro nelle saline?",
+      "pick": "Quella sulla raccolta del sale."
+    },
+    "b": {
+      "code": "XVM-67543",
+      "label": "Vita di porto",
+      "title": "Registrazioni per la guida audio Vita di porto",
+      "intro": "Ho preso in carico le registrazioni di Vita di porto, codice XVM-67543. Per ogni tappa sul molo racconto un mestiere diverso, a partire da chi ripara le reti da pesca.",
+      "record": "Per XVM-67543 abbiamo fissato una durata massima di 75 secondi per ciascuna traccia. Tienine conto quando fai i tagli.",
+      "value": "75 secondi",
+      "ask": "Quanto possono durare al massimo le tracce della guida audio sui mestieri del molo?",
+      "pick": "Quella che parte da chi aggiusta le reti."
+    },
+    "decoy": "Lo spot che presenta la collana di passeggiate alla radio locale deve durare al massimo 40 secondi. In coda va lasciato spazio per il saluto."
+  },
+  {
+    "id": "h07",
+    "language": "de",
+    "topic": "Tauschbörse",
+    "question": "An welchem Stand helfe ich bei der Tauschbörse aus?",
+    "a": {
+      "code": "XVM-67214",
+      "label": "Saatgut",
+      "title": "Tauschbörse für Saatgut im Nachbarschaftshaus",
+      "intro": "Für die Tauschbörse rund ums Saatgut habe ich mich als Helfer eingetragen. Ich sortiere die Tütchen am Stand nach Aussaatmonat und beschrifte die Körbe. Meine Schicht läuft unter XVM-67214.",
+      "record": "Du bist für die komplette Schicht XVM-67214 an Stand B17 eingeteilt. Dein Namensschild liegt dort schon auf dem Tisch.",
+      "value": "Stand B17",
+      "ask": "An welchem Stand helfe ich bei der Tauschbörse für Saatgut aus?",
+      "pick": "Die mit dem Saatgut."
+    },
+    "b": {
+      "code": "XVM-64682",
+      "label": "Stecklinge",
+      "title": "Stecklinge tauschen · Meine Schicht bei der Tauschbörse",
+      "intro": "XVM-64682 ist mein Einsatz bei der Tauschbörse für Stecklinge. Ich nehme die mitgebrachten Pflänzchen an und schreibe auf jedes Schild, wie viel Licht die Pflanze mag.",
+      "record": "Bitte melde dich für XVM-64682 direkt an Stand D23. Dort hilfst du während deiner gesamten Schicht aus.",
+      "value": "Stand D23",
+      "ask": "An welchem Stand helfe ich bei der Tauschbörse für Stecklinge aus?",
+      "pick": "Bei der für Stecklinge."
+    },
+    "decoy": "Beim Frühlingsmarkt verkaufe ich mit dem Gartenverein an Stand A12 selbst gebaute Nistkästen. Die Preisschilder bringt der Verein mit."
+  },
+  {
+    "id": "g16",
+    "language": "fr",
+    "topic": "la chasse au trésor",
+    "question": "Dans quoi doit-on cacher le premier indice de la chasse au trésor ?",
+    "a": {
+      "code": "YZV-69375",
+      "label": "Trésor corsaire",
+      "title": "Trésor corsaire — accessoires pour la chasse au trésor",
+      "intro": "J’ai conçu « Trésor corsaire » pour les enfants du club de voile. Ils devront reconstituer un pavillon de pirate en suivant les indices. Ma fiche YZV-69375 précise ce que je dois préparer avant leur arrivée.",
+      "record": "On a retenu une boîte à boutons pour cacher le premier indice. J’ai ajouté un dessin du couvercle à la fiche de préparation YZV-69375.",
+      "value": "une boîte à boutons",
+      "ask": "Dans quoi doit-on cacher le premier indice de la chasse au trésor des petits marins ?",
+      "pick": "Celle où on doit refaire le drapeau pirate."
+    },
+    "b": {
+      "code": "YZV-63482",
+      "label": "Reine enfuie",
+      "title": "Déroulé de la chasse au trésor Reine enfuie",
+      "intro": "Pour la fête du rucher, j’ai écrit Reine enfuie. Les familles suivront le trajet d’un essaim à travers le verger. Sur le plan YZV-63482, j’ai marqué les étapes où je dois cacher les petits messages.",
+      "record": "Pour le parcours YZV-63482, il faut glisser le premier indice dans une théière en fer. J’ai prévu une enveloppe assez petite pour passer par l’ouverture.",
+      "value": "une théière en fer",
+      "ask": "Dans quoi doit-on cacher le premier indice de la chasse au trésor sur les abeilles ?",
+      "pick": "Celle qu’on organise au rucher."
+    },
+    "decoy": "Pour le jeu de piste des adultes au musée, le premier indice sera caché dans un vieux guide de visite. Le gardien le remettra à chaque équipe à son arrivée."
+  }
+]

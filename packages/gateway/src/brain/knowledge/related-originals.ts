@@ -5,7 +5,7 @@ import { readCaptionVisibility } from "../../data/document-captions.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
 import { messageReplies } from "./message-replies.js";
-import { originalBridge } from "./original-bridge.js";
+import { originalBridge, type OriginalPath } from "./original-bridge.js";
 import { rankPageCues } from "./page-directory.js";
 import { knowledgeLookup } from "./read-lookups.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
@@ -32,12 +32,12 @@ export interface RecallFocus {
   question: string;
   at: number;
   /** A direct read can seek a missing premise. Only surveys may consult page cues. */
-  direct?: { candidates: string[] };
+  direct?: { candidates: string[]; compare?: true };
 }
 export type LinkedOriginal = (
   | { from: string; edge: (typeof edges)[number] | "co-support" }
   | { edge: "claim"; from?: never }
-  | { edge: "mention"; from: string; via?: DocRef; snapshot: string }
+  | ({ edge: "mention"; snapshot: string } & OriginalPath)
 ) & {
   ref: DocRef;
   /** Complete all-of groups. Each member is this seed or one of its returned links. */
@@ -347,10 +347,11 @@ function readRelated(
         focus.direct.candidates,
         ref,
         check,
+        focus.direct.compare,
       );
       if (path) {
         const chain = [path.from, ...(path.via ? [path.via.documentId] : []), path.ref.documentId];
-        const snapshot = originalSnapshot(db, chain);
+        const snapshot = originalSnapshot(db, path.alternative?.window ?? chain);
         if (snapshot) links.push({ edge: "mention", ...path, snapshot });
       }
     }

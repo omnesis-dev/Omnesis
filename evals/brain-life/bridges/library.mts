@@ -4,7 +4,12 @@
 /** One owner recall in a disposable gateway database. No provider, model,
  * network, saved search hit, artificial link or answer key drives selection. */
 import { createHash } from "node:crypto";
-import { CitationReads, type SearchPort } from "@omnesis/agent";
+import {
+  CitationReads,
+  serializeToolResultForModel,
+  type SearchPort,
+  type ToolContext,
+} from "@omnesis/agent";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import {
@@ -16,6 +21,7 @@ import {
   type LinkedOriginal,
   type RecallFocus,
 } from "@omnesis/gateway/src/brain/knowledge/related-originals.js";
+import { referencePairCheck } from "@omnesis/gateway/src/brain/knowledge/indexed-reference.js";
 import { DocumentChunker } from "@omnesis/gateway/src/indexer/chunker.js";
 import { createIndexDatabase } from "@omnesis/gateway/src/indexer/db.js";
 import { DirectDocumentSource } from "@omnesis/gateway/src/indexer/direct-document-source.js";
@@ -93,11 +99,26 @@ export async function openLibrary(rows: Rows) {
     const search = createGatewaySearchPort(pipeline, undefined, gatewayDb);
     const port = createGatewayDocumentPort(gatewayDb);
 
-    async function run(question: string, limit: number, active: boolean, extend?: Extend) {
+    async function run(
+      question: string,
+      limit: number,
+      active: boolean,
+      extend?: Extend,
+      includeLeads = false,
+    ) {
       const queries: string[] = [];
       const hits = new Set<string>();
+      const verify = referencePairCheck(indexDb);
+      let probes = 0;
+      let veto = false;
       const counted: SearchPort = {
         ...search,
+        indexedReferencePairs(first, second) {
+          probes++;
+          const ok = verify(first, second);
+          if (!ok) veto = true;
+          return ok;
+        },
         async search(input, signal) {
           if (!input.literal || !input.originalsOnly || input.limit !== 16)
             throw Error("Unexpected search");
@@ -110,7 +131,7 @@ export async function openLibrary(rows: Rows) {
       let failure: unknown;
       let relatedMs = 0;
       let proposal: string[] = [];
-      let measure: (() => Work) | undefined;
+      let measure: ((omitComparison?: boolean) => Work) | undefined;
       const receipts = new CitationReads();
       const tool = recallTool(
         counted,
@@ -121,7 +142,15 @@ export async function openLibrary(rows: Rows) {
           try {
             // The control requests only structural links. Both arms retain
             // title-code searches and ordinary shared evidence.
-            if (active && focus?.direct) measure = () => measureWork(gatewayDb, ids, focus);
+            if (active && focus?.direct) {
+              const { candidates } = focus.direct;
+              measure = (omitComparison = false) =>
+                measureWork(
+                  gatewayDb,
+                  ids,
+                  omitComparison ? { ...focus, direct: { candidates } } : focus,
+                );
+            }
             const result = relatedOriginals(gatewayDb, ids, active ? focus : undefined, () =>
               signal.throwIfAborted(),
             );
@@ -144,14 +173,17 @@ export async function openLibrary(rows: Rows) {
         clock,
         receipts,
       );
+      const publication: NonNullable<ToolContext["citationPublication"]> = {};
       const ctx = {
+        citationPublication: publication,
         sessionId: "owner",
         messageId: "probe",
         caller: { kind: "operator" as const },
         timeZone: "UTC",
       };
       const start = performance.now();
-      const result = await tool.invoke({ question, limit }, ctx);
+      const result = await tool.invoke({ question, limit, includeLeads }, ctx);
+      if (publication.check?.()) throw Error("Recall failed at publication");
       const elapsed = performance.now() - start;
       if (failure) throw failure;
       const reads = receipts.snapshot(ctx);
@@ -184,7 +216,20 @@ export async function openLibrary(rows: Rows) {
           throw Error("Missing or stale read receipt or excerpt");
         opened.set(id, text);
       }
-      return { opened, hits, queries, elapsed, relatedMs, proposal, measure };
+      const serialized = serializeToolResultForModel(result, { timeZone: ctx.timeZone });
+      return {
+        opened,
+        hits,
+        queries,
+        elapsed,
+        relatedMs,
+        proposal,
+        measure,
+        probes,
+        veto,
+        bytes: Buffer.byteLength(serialized),
+        leads: result.unopened ?? [],
+      };
     }
 
     return {

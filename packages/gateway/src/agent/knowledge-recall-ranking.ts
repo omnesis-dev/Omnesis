@@ -406,10 +406,11 @@ export function completeBridge(
   seen: Map<string, Candidate>,
   protectedIds: ReadonlySet<string>,
   joint: string[][],
+  competing?: string,
 ) {
   if (!selected.includes(chain[0]!) || new Set(chain).size !== chain.length) return false;
   const missing = chain.filter((id) => !selected.includes(id));
-  if (!missing.length) return false;
+  if (!missing.length && !competing) return false;
   const held = new Set([
     ...chain,
     ...selected.slice(0, Math.max(1, groups.length - 1)),
@@ -418,11 +419,14 @@ export function completeBridge(
     ...joint.flat(),
   ]);
   const n = Math.max(0, selected.length + missing.length - limit);
-  const drop = selected
-    .filter((id) => !held.has(id) && !seen.get(id)?.codes.size)
-    .reverse()
-    .slice(0, n);
-  if (drop.length < n) return false;
+  const free = selected.filter((id) => !held.has(id) && !seen.get(id)?.codes.size).reverse();
+  // When the question distinguishes one of two records, its
+  // counterpart is enough. Keep the other answer as an unopened lead.
+  const drop =
+    competing && free.includes(competing)
+      ? [competing, ...free.filter((id) => id !== competing).slice(0, Math.max(0, n - 1))]
+      : free.slice(0, n);
+  if (drop.length < n || (!missing.length && !drop.length)) return false;
   const keep = selected.filter((id) => !drop.includes(id));
   selected.splice(0, selected.length, ...keep, ...missing);
   return true;

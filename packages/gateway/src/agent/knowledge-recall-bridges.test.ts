@@ -257,3 +257,182 @@ it.each(["edit", "first caption"])(
     expect(reads.snapshot(ctx)).toEqual([]);
   },
 );
+
+const bothLanterns = "What is the collection date for my compass lanterns?";
+const oneLantern = "What is the collection date for my woven compass lanterns?";
+function distinctRig() {
+  const env = rig();
+  const { db, port } = env;
+  port.indexedReferencePairs = vi.fn((first, second) =>
+    [first, second].every(
+      ([key, from, to]) =>
+        (key === "wr5930" && from === "rack" && to === "key") ||
+        (key === "wr4579" && from === "class" && to === "yard"),
+    ),
+  );
+  const put = db.prepare("UPDATE documents SET title=?,content=? WHERE id=?");
+  const records = [
+    ["rack", "Woven compass lanterns", "The woven lantern for my stall was reserved as WR-5930."],
+    ["class", "Paper compass lanterns", "The paper lantern for the hall is WR-4579."],
+    ["advert", "Assembly", "Collection date reminders for lanterns."],
+    ["yard", "", "Collection on Tuesday for WR4579."],
+    ["key", "", "Collection on Friday for WR5930."],
+  ] as const;
+  const hits = records.map(([documentId, title, body]) => {
+    put.run(title, body, documentId);
+    return { documentId, title, sourceId: "synthetic:stories", sourceType: "synthetic" };
+  });
+  vi.mocked(port.search).mockImplementation(async ({ query }) => ({
+    query,
+    durationMs: 0,
+    results: hits,
+  }));
+  return { ...env, hits };
+}
+it("makes room for both complete readings or keeps the ordinary reads if they do not fit", async () => {
+  const { port, related } = distinctRig();
+  const read = (limit: number) =>
+    recallDocuments(port, { question: bothLanterns, limit }, ctx, () => true, related);
+  expect((await read(3)).ids).toEqual(regular);
+  expect((await read(4)).ids.sort()).toEqual(["class", "key", "rack", "yard"]);
+});
+it("leaves the unrelated answer closed without granting it citation authority", async () => {
+  const { tool, reads } = distinctRig();
+  const result = await tool.invoke({ question: oneLantern, limit: 5, includeLeads: true }, ctx);
+  if (result.kind !== "document.batch") throw Error("Expected original records");
+  expect(result.unopened?.map((hit) => hit.documentId)).toEqual(["yard"]);
+  const delivered = reads.snapshot(ctx).map((r) => r.documentId);
+  expect(delivered).toContain("key");
+  expect(delivered).not.toContain("yard");
+  expect(reads.requiresRead(ctx, "yard")).toBe(true);
+});
+it.each(["fetch", "publication"])(
+  "withdraws a narrow choice when the unopened comparison changes during %s",
+  async (when) => {
+    const { port, related, change, reads, fetch } = distinctRig();
+    let opened: unknown;
+    const publication: NonNullable<ToolContext["citationPublication"]> = {};
+    const tool = recallTool(
+      port,
+      {
+        ...fetch,
+        async invoke(args, turn) {
+          const result = await fetch.invoke(args, turn);
+          opened = result;
+          if (when === "fetch") change();
+          return result;
+        },
+      },
+      () => true,
+      related,
+      Date.now,
+      reads,
+    );
+    const result = await tool.invoke(
+      { question: oneLantern, limit: 5 },
+      { ...ctx, citationPublication: publication },
+    );
+    expect(opened).toMatchObject({
+      kind: "document.batch",
+      items: Array(4).fill({ kind: "document" }),
+    });
+    expect(JSON.stringify(opened)).not.toContain("WR4579");
+    if (when === "publication") {
+      expect(result.kind).toBe("document.batch");
+      change();
+    }
+    expect(publication.check?.() ?? result).toMatchObject({
+      kind: "error",
+      code: "recall_unavailable",
+    });
+    expect(reads.snapshot(ctx)).toEqual([]);
+  },
+);
+
+it("allows ordinary reads only when the index is unavailable or a number is reused", async () => {
+  const { port, related } = distinctRig();
+  for (const veto of [undefined, vi.fn(() => false)]) {
+    const p = { ...port, indexedReferencePairs: veto };
+    const { ids } = await recallDocuments(
+      p,
+      { question: bothLanterns, limit: 4 },
+      ctx,
+      () => true,
+      related,
+    );
+    expect(ids).toEqual(["rack", "class", "advert", "yard"]);
+    if (veto) expect(veto).toHaveBeenCalledTimes(1);
+  }
+  expect(vi.mocked(related).mock.calls[0]![1]?.direct?.compare).toBeUndefined();
+});
+
+it("avoids the comparison for a multi-subject request or a three-read budget", async () => {
+  const { port, related } = distinctRig();
+  for (const extra of [{ limit: 4, subjects: ["another subject"] }, { limit: 3 }]) {
+    await recallDocuments(port, { question: bothLanterns, ...extra }, ctx, () => true, related);
+  }
+  expect(port.indexedReferencePairs).not.toHaveBeenCalled();
+  expect(vi.mocked(related).mock.calls.every(([, f]) => !f?.direct?.compare)).toBe(true);
+});
+
+it.each(["source", "target", "joint"] as const)(
+  "keeps a structural or joint %s even when a competing detail would otherwise be dropped",
+  async (position) => {
+    const { port, related, hits } = distinctRig();
+    const read: RelatedOriginals = async (...args) => [
+      ...(await related(...args)),
+      {
+        edge: position === "joint" ? "co-support" : "replies-to",
+        from: position === "source" ? "advert" : "rack",
+        ref: hits[position === "source" ? 0 : 2]!,
+        ...(position === "joint" ? { joint: [["rack", "advert"]] } : {}),
+      },
+    ];
+    const { ids } = await recallDocuments(
+      port,
+      { question: bothLanterns, limit: 4 },
+      ctx,
+      () => true,
+      read,
+    );
+    expect(ids).toContain("advert");
+    expect(ids).toContain("rack");
+    expect(port.indexedReferencePairs).toHaveBeenCalled();
+  },
+);
+
+it.each(["third", "window", "caption"])(
+  "rejects changes to a %s hit with no previews at publication",
+  async (where) => {
+    const { port, tool, reads, db } = distinctRig();
+    const publication: NonNullable<ToolContext["citationPublication"]> = {};
+    const result = await tool.invoke(
+      { question: bothLanterns, limit: 4 },
+      { ...ctx, citationPublication: publication },
+    );
+    if (result.kind !== "document.batch") throw Error("Missing returned originals");
+    expect(
+      result.items
+        .map((item) => (item.kind === "document" ? item.ref.documentId : item.code))
+        .sort(),
+    ).toEqual(["class", "key", "rack", "yard"]);
+    if (where === "third") port.indexedReferencePairs = () => false;
+    if (where === "window")
+      db.exec(
+        "UPDATE documents SET content_hash='v3',content='An unrelated assignment' WHERE id='advert'",
+      );
+    if (where === "caption")
+      expect(
+        setDocumentCaption(db, {
+          documentId: "advert",
+          text: "A collection",
+          pictureEtag: "x",
+          model: "test",
+          promptVersion: 1,
+          createdAt: "2026-04-12T10:00:00Z",
+        }),
+      ).toBe(true);
+    expect(publication.check?.()).toMatchObject({ kind: "error", code: "recall_unavailable" });
+    expect(reads.snapshot(ctx)).toEqual([]);
+  },
+);

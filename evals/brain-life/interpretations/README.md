@@ -142,3 +142,219 @@ On transfer, answers lacking exact support rose from 27 to 29. Fully
 supported answers fell from 108 to 104. The main gains came from choosing
 when to ask or read a file and returning valid responses. We kept the
 general chat policy unchanged.
+
+## Can ordinary recall find both answers?
+
+The manual trial supplies the records. This separate experiment starts
+with just a question and the whole bank of original records indexed by
+the gateway. It runs actual lexical retrieval and checks the text and
+receipts delivered by the owner recall tool. No embedding service or
+chat model is used. Neither a prediction nor a proposed link earns a hit.
+
+```sh
+for bank in study transfer confirm contrast independent; do
+  OMNESIS_RUNTIME_MODE=test OMNESIS_TELEMETRY=off node --import tsx evals/brain-life/interpretations/retrieval.mts "$bank" --wide
+done
+```
+
+Each bank is replayed seven ways at four, six and eight reads. The two
+ambiguous worlds require **both** subject records and both untitled
+details. Specific questions and questions followed by a clarification
+need one complete pair. We also charge for reading the other detail.
+The last three layouts remove the competing subject, remove the answer
+or reuse an identifier in a distraction. When the selected detail is
+absent, finding the subject is the most this retrieval measure can
+credit. It cannot establish whether the agent abstains.
+
+We alternate which arm goes first, keep search requests and ordered
+candidate ids identical and remove only the new proposal in the control.
+Both arms build the candidate. Only the active arm runs the separate
+keyword index checks. For the local body cost we replay each arm with
+or without the comparison code after timing. Count these checks separately
+from the records actually handed to the model. Short records can be inspected by
+the local reader without becoming model context or citation authority.
+
+[BridgeRAG](https://arxiv.org/abs/2604.03384) motivates following a
+shared clue. [JointCore](https://arxiv.org/abs/2610.23266) motivates
+scoring the entire support set. [Clarify the User or Verify the World?](https://arxiv.org/abs/2609.32255)
+motivates comparing alternative readings and charging for the unneeded
+one once the question is clear.
+
+### Criteria chosen before retrieval transfer
+
+Development informed both the algorithm and these criteria. The models
+in the separate decision study never see the selection rule or supply
+its features. At the ordinary six-read limit, require at least two more
+complete ambiguous questions with different answers in each bank, net
+gains in clean targeted reads across specific and clarified questions,
+no net rise in competing details and fewer or equal total reads. Across
+all limits require no lost necessary records, newly opened collisions,
+incorrect decisions to narrow, changes on missing-answer or single
+subject controls or ordinary search differences. Also check the earlier
+138 cases for regressions. Report individual clean-to-noisy switches even
+if the net improves. Repeated versions of one story are correlated.
+
+### Second test after a failed prediction
+
+On the first transfer, the selector interpreted two question words
+found only in a message as a choice of subject. A generic question can
+echo one description just by chance. At six and eight reads this cost
+one necessary record in both ambiguous versions of that story. The
+selector failed qualification, despite increasing complete answers to
+the different-answer retrieval problem from 22 to 25 of 36 at six reads.
+
+We then required either an explicit reference or a distinguishing term
+from the title repeated in that same subject's message. We decline this
+shortcut on recognized exclusions and comparisons. With the revised
+rule, we recovered the lost records on that set. Both original banks
+are now development data for this comparison.
+
+Before scoring the next bank, we kept the same criteria above. Three
+new authors prepared another 60 stories, including incidental word
+matches. We also count any proposed association outside the two subjects,
+whether or not it reached the reader. For qualification require none.
+We count the cost of opening the wrong detail even if the right detail
+was also delivered. Use `confirm` as the third bank for the retrieval
+script. The manual decision study above covers its original two banks.
+
+### A second failure and the index check
+
+On the 60 new stories, two independent readings per story agreed with
+all 600 intended subject choices. At six reads, finding all four records
+on ambiguous questions with different answers rose from 20 to 36 of 60. But the selector sometimes opened a record from another event that
+reused the reference. It also lost evidence in three variants, two of
+them the same subject-choice mistake. Restricting checks to the first
+16 hits could miss a collision elsewhere. The rule failed again.
+
+We kept that bank for development. The next attempt adds two bounded
+local keyword checks, one per pair. Stop at the third matching chunk
+and require exactly two, one from each expected original. The check
+uses both the compact spelling and the standalone number. It stays
+local. It cannot establish that a recent arrival has finished indexing.
+The question must supply the distinguishing title terms repeated only
+by that subject's text to favor it. An incomplete match pointing to one
+title leaves ordinary selection alone. We also discard a comparison if
+the bounded window cannot be inspected or a participant is no longer
+current.
+
+Before reading a new set of results, we kept all criteria above and
+froze these decisions. For this last check three new writers each
+created 20 more stories with a mix of title formats, partial matches,
+attribute words repeated in only one description and several languages.
+The final bank is `contrast`. Both the number of associations proposed
+with an unrelated record and the number of newly opened collisions
+must be zero across all three budgets. Count partial selections even
+if the unrelated record had already been opened. A separate spelling check changes only the separator in the identifier on the second record.
+
+### What counts as identifying a subject?
+
+The local index veto stopped the new collisions on `contrast`. It did
+nothing to identify the subject. At six reads the comparison went
+from 21 to 29 complete sets on different answers, but dropped a needed
+source in three variants, including a question which did identify a
+subject. All 600 subject selections by the independent readers had
+agreed with the intended subjects. The same errors occurred with a
+different separator.
+
+We used these results to develop a stricter rule. A question can name
+a property in one title without choosing that subject. We tried whole
+title differences, keeping short words, requiring two distinctive
+words, and checking whether the descriptions fit the question equally
+well. Some cut the wrong choices at the cost of several more irrelevant
+reads. We then combined a check for a whole phrase with a second check
+on its meaning. A distinctive phrase must recur in that subject's title,
+description and the question. At least one strong word in that phrase
+must be absent from the other description and from **both** details.
+A word in either detail might just name the property requested. A
+direct reference can identify its subject. Evidence for the competing
+subject in the question blocks narrowing. Otherwise try both only when
+there is no partial title choice and differences in description overlap
+can be accounted for by the details.
+
+We froze this rule against a fifth bank, `independent`. The same
+acceptance criteria apply, including the extra collision tests. This is
+a last check of the rule. A failure here leaves the selection change
+in the offline comparison. All previous banks informed development.
+
+### What changed in the actual reads?
+
+Both independent readers agreed with all 600 subject choices on the
+fifth bank. At six reads, the frozen prototype improved complete
+retrieval on different answers from 29 to 35 of 60 and clean retrieval
+on the two targeted questions by two. It met the criteria. A subsequent
+review found other ways to choose incorrectly. The current rule requires
+a whole title for a one-word distinction. It can also back off on a
+short qualifier, a conflicting reference, a repeated reference or a
+truncated title. The two index checks share a snapshot. The table below
+replays **all five known banks** with the resulting code. Only the
+previous prototype saw the fifth bank for the first time.
+
+Each row compares the existing selection with the new selection at
+six reads. The first two columns of results require four delivered
+records per question. The targeted columns cover two questions per
+story. Clean means all required reads without the rival detail or a
+reused reference. A new distraction counts a previously clean result
+that now has an extra irrelevant detail.
+
+| Bank        | Stories | Different answers | Same answer | Clean targeted | Rival detail opened | New distractions |
+| ----------- | ------: | ----------------: | ----------: | -------------: | ------------------: | ---------------: |
+| study       |      24 |           14 → 16 |     14 → 16 |         9 → 10 |             30 → 29 |                1 |
+| transfer    |      36 |           22 → 25 |     22 → 25 |        14 → 18 |             49 → 45 |                0 |
+| confirm     |      60 |           20 → 29 |     20 → 29 |        27 → 32 |             60 → 56 |                1 |
+| contrast    |      60 |           21 → 24 |     21 → 24 |        21 → 22 |             61 → 61 |                0 |
+| independent |      60 |           29 → 33 |     28 → 32 |        21 → 23 |             71 → 69 |                0 |
+
+Here are the totals across the 240 stories and seven variations.
+The last column counts newly opened rival details even on incomplete
+results. The new distractions at four reads were one each in study
+and confirm and two in independent. One more incomplete result in
+independent added a rival detail.
+
+| Limit | Complete of 1,680 | Different of 240 | Clean targeted of 480 | Total documents | Newly opened rivals |
+| ----: | ----------------: | ---------------: | --------------------: | --------------: | ------------------: |
+|     4 |         672 → 756 |          35 → 70 |             105 → 117 |   6,707 → 6,701 |                   5 |
+|     6 |       966 → 1,015 |        106 → 127 |              92 → 105 |   9,995 → 9,986 |                   2 |
+|     8 |     1,158 → 1,186 |        139 → 151 |               73 → 90 | 13,204 → 13,190 |                   0 |
+
+At each limit, 148 comparisons reached the index check. Four candidate
+associations were wrong before that check. The index vetoed ten,
+including all four wrong ones. No remaining candidate associated the
+wrong records. We observed no lost required source, incorrect narrowing,
+newly opened duplicate, or changed read on the single and missing
+controls. Replacing a hyphen with a slash in each detail at six reads
+gave the same selection scores. Use `--spelling` to run that check.
+All 105 control summaries matched the earlier reader on evidence, read
+and search counts. The older 138 bridge cases also gave identical
+scores at their three limits.
+
+### What does it cost?
+
+Across 1,680 questions per limit the earlier reader made 2,649 local
+body checks (515,102 bytes). The new one made 12,064 (2,009,393 bytes),
+at most 16 checks for one question. The additional index check ran
+336, 268 and 232 times at four, six and eight reads respectively,
+including rechecks. Each invocation can make two local keyword probes.
+The selection experiment shares candidate preparation between arms,
+so the reported timings do not compare the total overhead with the
+earlier reader.
+
+Repeat with `--leads` last to include unopened previews. The
+document scores stay the same. The next table charges UTF-8 bytes
+for the model's UTC rendering including metadata, before any further
+transport restrictions. It also counts targeted cases where the rival
+detail was opened **or** its exact value appeared in its preview.
+
+| Limit |  Bytes without previews |     Bytes with previews | Rival value visible with previews of 480 |
+| ----: | ----------------------: | ----------------------: | ---------------------------------------: |
+|     4 |   6,689,743 → 6,677,537 | 12,031,040 → 12,023,884 |                                378 → 379 |
+|     6 |   9,446,702 → 9,434,429 | 14,566,581 → 14,557,966 |                                397 → 398 |
+|     8 | 12,147,697 → 12,133,858 | 16,991,940 → 16,980,196 |                                421 → 421 |
+
+The change improved complete evidence at a cost in local work.
+It barely changed the amount of model input. With previews, the other
+value can still distract the reader. A preview cannot support a citation.
+These are short, indexed, fictional records. A long or unreadable
+record can block this shortcut. A quiet index cannot rule out material
+still arriving. This trial measures what can be cited before the first
+answer. It cannot measure answer quality or the accuracy of a subsequent
+clarification.
