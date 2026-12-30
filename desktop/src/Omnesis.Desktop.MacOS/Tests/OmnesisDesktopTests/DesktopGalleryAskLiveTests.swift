@@ -19,10 +19,9 @@ final class DesktopGalleryAskLiveTests: XCTestCase {
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await DesktopGallery.photograph("gallery-ask-" + name) {
-            let library = try await Library([Ask.open: reply].merging(Library.colours) { $1 }.merging(extra) { $1 })
-            library.store.askChat(for: library.store.apiContext).show(conversation: id, in: library.store.apiContext)
-            return library.at(.ask)
+            try await Library([Ask.open: reply].merging(Library.colours) { $1 }.merging(extra) { $1 }).at(.ask)
         } prepare: { page in
+            try await page.open(conversation: id)
             try await prepare(page)
         }
     }

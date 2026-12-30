@@ -168,3 +168,15 @@ enum DesktopGalleryAskAnswers {
         )
     }
 }
+
+extension DesktopGalleryPage {
+    /// Opens a conversation as the sidebar does, once the window has connected Ask to the library.
+    func open(conversation id: String) async throws {
+        try await waits(for: "Ask to open " + id) {
+            let context = store.apiContext
+            let chat = store.askChat(for: context)
+            chat.show(conversation: id, in: context)
+            return chat.selectedConversationId == id
+        }
+    }
+}

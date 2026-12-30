@@ -56,7 +56,10 @@ enum DesktopGalleryPeopleAnswers {
     """
 
     private static let merged =
-        #","mergedFrom":[{"id":"p9","canonicalName":"M. Reeves","aliases":[],"appliedAt":"2026-03-01T09:00:00Z","sourceIds":["mail:maya"]}]"#
+        #"""
+        ,"mergedFrom":[{"id":"p9","canonicalName":"M. Reeves","aliases":[],"inboundCount":3,"outboundCount":1,
+         "appliedAt":"2026-03-01T09:00:00Z","sourceIds":["mail:maya"]}]
+        """#
 
     static func record(me: Bool = false, aliases: String = addresses, merges: String = merged) -> Reply {
         .json(#"""

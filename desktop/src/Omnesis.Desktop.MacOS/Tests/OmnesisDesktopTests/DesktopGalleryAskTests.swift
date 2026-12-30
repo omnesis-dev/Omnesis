@@ -30,10 +30,9 @@ final class DesktopGalleryAskTests: XCTestCase {
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await DesktopGallery.photograph("gallery-ask-" + name, size: size) {
-            let library = try await Library([Ask.open: Ask.budget].merging(Library.colours) { $1 }.merging(extra) { $1 })
-            library.store.askChat(for: library.store.apiContext).show(conversation: "conversation-1", in: library.store.apiContext)
-            return library.at(.ask)
+            try await Library([Ask.open: Ask.budget].merging(Library.colours) { $1 }.merging(extra) { $1 }).at(.ask)
         } prepare: { page in
+            try await page.open(conversation: "conversation-1")
             try await page.shows("confirm the figures for travel")
             try await prepare(page)
         }
@@ -118,10 +117,9 @@ final class DesktopGalleryAskTests: XCTestCase {
         )
         for (name, copies) in [("finished", false), ("copied", true)] {
             try await DesktopGallery.photograph("gallery-ask-" + name) {
-                let library = try await Library([Ask.open: conversation])
-                library.store.askChat(for: library.store.apiContext).show(conversation: "conversation-2", in: library.store.apiContext)
-                return library.at(.ask)
+                try await Library([Ask.open: conversation]).at(.ask)
             } prepare: { page in
+                try await page.open(conversation: "conversation-2")
                 try await page.shows("The race is on")
                 if copies { try await page.press(titled: "Copy answer") }
             }
