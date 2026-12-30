@@ -81,7 +81,7 @@ final class DesktopGalleryPage {
         self.store = store
         self.appearance = appearance
         let root = GalleryRoot(store: store)
-            .frame(minWidth: 860, minHeight: 600)
+            .frame(minWidth: 860, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
             .omnesisTheme()
             .defaultAppStorage(defaults)
             .environment(\.desktopHelpDelay, helpDelay)

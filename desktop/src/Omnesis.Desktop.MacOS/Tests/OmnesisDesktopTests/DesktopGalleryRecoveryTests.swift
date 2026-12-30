@@ -96,7 +96,7 @@ final class DesktopGalleryRecoveryTests: XCTestCase {
                     try await page.type("MAPLE-RIVER-0042", into: "recovery-import-code")
                     if name == "import-filled" { return }
                     try await page.press(titled: "Restore Access")
-                    try await page.shows(name == "import-refused" ? "don’t belong together" : "Access to your library is restored")
+                    try await page.shows(name == "import-refused" ? "Recovery was not completed." : "Access to your library is restored")
                 }
             }
         }

@@ -84,6 +84,9 @@ final class DesktopGalleryRestoreTests: XCTestCase {
                 return library.settings(.backups, service: service)
             } prepare: { page in
                 let (library, service) = try XCTUnwrap(open)
+                // As in an app that has been open for a while, whether an update is under way is known.
+                await library.store.performUpdateCommand("updateStatus")
+                try await page.waits(for: "the update check") { !library.store.busy }
                 try await page.press(titled: "Restore from a backup")
                 try await prepare(Open(library: library, service: service, page: page))
             }

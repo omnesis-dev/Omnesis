@@ -22,7 +22,8 @@ struct DesktopRecoveryCopiesSection: View {
     }
 
     var body: some View {
-        Section {
+        // A stack is on the page even while it has nothing to say, so its task and the review page it opens still run.
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if store.state.mode == "joined" {
                 Text(store.state.homeName
                     .map { "These protect this Mac’s setup. Your library stays on \($0); manage its backups there." }

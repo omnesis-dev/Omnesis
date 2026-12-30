@@ -1445,6 +1445,8 @@ final class DesktopStore {
     /// Failed observations retry on ordinary successful status polls, at most three times per
     /// control-channel lifetime. A reply cannot trigger its own immediate retry loop.
     private func continueUpdateAutomatically(after command: String?) {
+        // A restore opens the library and then asks what became of it; a request in between would refuse that question.
+        guard activeRestore == nil else { return }
         let ready = state.canOpenLibrary && state.encrypted == true && backgroundStartupBlock == nil
         let held = backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired ||
             (state.pending != nil && state.pending != "restore")
