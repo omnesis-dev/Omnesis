@@ -93,6 +93,7 @@ class AdminClientPicturesTest {
         answer("""{"state":"indexing","sources":[{"sourceId":"mail:a","images":12,"bytes":34000},{"images":3}]}""")
         val read = gateway.client.imageSearch()
         assertEquals("indexing", read.state)
+        assertFalse("a gateway that cannot delete them says nothing", read.deletesCopies)
         assertEquals(listOf(PictureCopies("mail:a", images = 12, bytes = 34_000)), read.sources)
     }
 
@@ -101,6 +102,15 @@ class AdminClientPicturesTest {
         gateway.client.readPicturesAgain()
         val request = gateway.server.takeRequest()
         assertEquals("POST /admin/image-search/reembed", "${request.method} ${request.path}")
+    }
+
+    @Test fun deleting_copies_names_the_one_source_and_answers_how_many() = runTest {
+        answer("""{"deleted":7}""")
+        assertEquals(7, gateway.client.deletePictureCopies("mail:maya@example.org"))
+        val request = gateway.server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/admin/image-search/copies", request.requestUrl?.encodedPath)
+        assertEquals("mail:maya@example.org", request.requestUrl?.queryParameter("sourceId"))
     }
 
     @Test fun content_the_gateway_does_not_name_is_never_asked_for() = runTest {

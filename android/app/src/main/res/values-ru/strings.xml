@@ -1979,11 +1979,17 @@
     <string name="image_search_show_how">Показать, как это сделать</string>
     <string name="picture_copies_title">Маленькие копии</string>
     <string name="picture_copies_about">Одна маленькая копия каждого изображения, которая хранится на этом gateway. Оригиналы остаются на своих местах.</string>
+    <string name="picture_copies_delete">Удалить копии</string>
+    <string name="picture_copies_delete_of">Удалить маленькие копии источника %1$s</string>
+    <string name="picture_copies_delete_title">Удалить маленькие копии источника %1$s?</string>
+    <string name="picture_copies_delete_body">Эти изображения больше не будут показываться в результатах и находиться по тому, что на них изображено. Их текст останется доступен для поиска. Новые изображения по-прежнему получают копии, пока включён параметр «Keep small image copies». Чтобы вернуть удалённые копии, нужна повторная синхронизация, и она может восстановить не все.</string>
+    <string name="picture_copies_delete_body_device">Эти изображения больше не будут показываться в результатах и находиться по тому, что на них изображено. Их текст останется доступен для поиска. Новыми копиями управляет устройство, которое их отправляет: для фото с телефона выключите на нём «Находить фото по тому, что на них изображено».</string>
     <string name="image_search_again">Прочитать все изображения заново</string>
     <string name="image_search_again_title">Прочитать все изображения заново?</string>
     <string name="image_search_again_body">Модель заново прочитает все сохранённые копии. Пока она не закончит, при поиске по тому, что изображено, некоторые изображения могут не находиться. Текстовый поиск не изменится.</string>
     <string name="image_search_again_confirm">Прочитать заново</string>
     <string name="image_search_again_started">Запущено. Модель заново читает все сохранённые копии.</string>
+    <string name="picture_copies_keeps_descriptions">Уже написанные описания изображений остаются.</string>
     <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
     <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
     <string name="image_search_confirm_action">Отправлять копии и использовать</string>
@@ -2141,6 +2147,12 @@
         <item quantity="few">%1$s изображения</item>
         <item quantity="many">%1$s изображений</item>
         <item quantity="other">%1$s изображения</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="one">Удалена %1$s маленькая копия.</item>
+        <item quantity="few">Удалены %1$s маленькие копии.</item>
+        <item quantity="many">Удалено %1$s маленьких копий.</item>
+        <item quantity="other">Удалены %1$s маленькие копии.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>
