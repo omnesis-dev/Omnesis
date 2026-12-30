@@ -316,16 +316,8 @@ describe("real Maildir source through a real collector", () => {
     const drain = await c.engine.stopSyncLoopAndDrain();
     if (drain.timedOut)
       throw new Error("Maildir collector sync drain was not confirmed; retain its fixture files");
-    const disposed = await Promise.allSettled(
-      c.engine
-        .registeredSources()
-        .map(({ source }) => Promise.resolve().then(() => source.instance.dispose?.())),
-    );
-    const failures = disposed.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (failures.length)
-      throw new AggregateError(failures, "Maildir collector fixture cleanup failed");
+    if (drain.undisposed.length)
+      throw new Error(`Maildir collector did not close ${drain.undisposed.join(", ")}`);
   };
 
   beforeAll(async () => {

@@ -263,7 +263,6 @@ describe("a resync limited to pictures", () => {
         ws.disconnect();
         const drain = await engine.stopSyncLoopAndDrain();
         if (drain.timedOut) throw new Error("the collector's sync did not stop");
-        for (const { source } of engine.registeredSources()) await source.instance.dispose?.();
       },
     };
   };

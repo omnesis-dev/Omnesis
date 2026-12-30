@@ -280,8 +280,6 @@ describe("a source's settings across the add flow, the editor and collector vers
   afterAll(async () => {
     ws?.disconnect();
     await engine?.stopSyncLoopAndDrain();
-    for (const registered of engine?.getSourcesById(sourceId) ?? [])
-      await registered.instance.dispose?.();
     await harness?.destroy();
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }, 30_000);
