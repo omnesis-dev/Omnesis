@@ -27,7 +27,7 @@
  * a test can publish the gateway at a Tailscale address and take it away.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
@@ -36,6 +36,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { FakeHostTailscale } from "./fake-host-tailscale.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const EXCLUSIVE = "gmail-synth:operator@example.com";
@@ -46,43 +47,8 @@ const PARTITIONED = "activity-synth:operator@example.com";
 const HOST_NAMES = ["pairing-host", "192.168.1.20", "uncovered-host"];
 
 const SERVE_NAME = "studio.example-tailnet.ts.net";
-const SERVE_ORIGIN = `https://${SERVE_NAME}:8443`;
-
-/** A `tailscale` command that prints `status.json` and `serve.json` from its directory. */
-class FakeTailscale {
-  readonly dir = mkdtempSync(join(tmpdir(), "omnesis-pairing-tailscale-"));
-
-  constructor() {
-    const command = join(this.dir, "tailscale");
-    writeFileSync(
-      command,
-      `#!/bin/sh\ncase "$1" in\n  status) cat "${this.dir}/status.json" ;;\n  serve) cat "${this.dir}/serve.json" ;;\n  *) exit 1 ;;\nesac\n`,
-    );
-    chmodSync(command, 0o755);
-    writeFileSync(
-      join(this.dir, "status.json"),
-      JSON.stringify({ BackendState: "Running", Self: { DNSName: `${SERVE_NAME}.` } }),
-    );
-    this.serve(null);
-  }
-
-  /** Forward the Tailscale address to a port on this computer, or nowhere. */
-  serve(port: number | null): void {
-    const web = {
-      [`${SERVE_NAME}:8443`]: {
-        Handlers: { "/": { Proxy: `https+insecure://localhost:${port}` } },
-      },
-    };
-    writeFileSync(
-      join(this.dir, "serve.json"),
-      JSON.stringify(port === null ? {} : { TCP: { 8443: { HTTPS: true } }, Web: web }),
-    );
-  }
-
-  remove(): void {
-    rmSync(this.dir, { recursive: true, force: true });
-  }
-}
+const SERVE_PORT = 8443;
+const SERVE_ORIGIN = `https://${SERVE_NAME}:${SERVE_PORT}`;
 
 /** A self-signed pair in `configDir/tls` that covers every host name but the last. */
 function mintCertificateBeforeLastName(configDir: string): void {
@@ -161,7 +127,7 @@ async function asDevice<T>(
 
 describe("pairing lifecycle: revoke, repair, re-pair", () => {
   let harness: MultiCollectorHarness;
-  const tailscale = new FakeTailscale();
+  const tailscale = new FakeHostTailscale();
   let workstation: PairedCollector;
   let laptop: PairedCollector;
 
@@ -207,8 +173,8 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
   beforeAll(async () => {
     harness = new MultiCollectorHarness({
       extraGatewayEnv: {
+        ...tailscale.env,
         OMNESIS_TLS_EXTRA_NAMES: HOST_NAMES.join(","),
-        PATH: `${tailscale.dir}:${process.env.PATH}`,
       },
     });
     mintCertificateBeforeLastName(harness.gatewayConfigDir);
@@ -383,8 +349,12 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
         body: JSON.stringify({ pairingCode }),
       });
 
-    beforeAll(() => tailscale.serve(harness.gatewayPort));
-    afterAll(() => tailscale.serve(null));
+    const serveTo = (port: number) => tailscale.serve(SERVE_NAME, SERVE_PORT, port);
+
+    beforeAll(() => {
+      serveTo(harness.gatewayPort);
+    });
+    afterAll(() => tailscale.stopServing());
 
     test.each(["ios", "android"])(
       "%s is offered that address once, makes a QR code for it and pairs with the code",
@@ -431,12 +401,12 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
     });
 
     test("forwarding to another program, the address is not offered", async () => {
-      tailscale.serve(harness.gatewayPort + 1);
+      serveTo(harness.gatewayPort + 1);
       try {
         const { addresses } = await planFor((await mint("ios")).pairingCode);
         expect(addresses.map((a) => a.gatewayUrl)).not.toContain(SERVE_ORIGIN);
       } finally {
-        tailscale.serve(harness.gatewayPort);
+        serveTo(harness.gatewayPort);
       }
     });
   });
