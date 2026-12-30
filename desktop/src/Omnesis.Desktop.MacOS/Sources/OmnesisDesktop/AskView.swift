@@ -590,7 +590,7 @@ private struct AskOriginCard: View {
 
 /// Same three layers as the portal's new conversation page, confined to the reading pane.
 private struct AskLandingBackground: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.desktopReduceTransparency) private var reduceTransparency
     @Environment(\.desktopContrast) private var contrast
 
     var body: some View {

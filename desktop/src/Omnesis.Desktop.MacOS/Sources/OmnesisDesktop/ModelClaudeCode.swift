@@ -73,7 +73,7 @@ struct DesktopClaudeCodePage: View {
     private func command(_ text: String, title: String, identifier: String) -> some View {
         DesktopSection(title: title) {
             HStack(spacing: DesktopDesignTokens.Space.regular) {
-                Text(text).font(.system(size: 17, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                Text(text).font(.system(size: 17, design: .monospaced)).textSelection(.enabled)
                     .accessibilityIdentifier(identifier)
                 Spacer()
                 DesktopCopyButton(title: "Copy Command", value: text)

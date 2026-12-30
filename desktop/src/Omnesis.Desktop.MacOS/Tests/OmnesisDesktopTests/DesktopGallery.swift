@@ -97,6 +97,8 @@ final class DesktopGalleryPage {
             .defaultAppStorage(defaults)
             .environment(\.desktopHelpDelay, helpDelay)
             .environment(\.askActivityFrozen, activityHeld)
+            // A hosted runner has Reduce Transparency on, and most Macs do not.
+            .environment(\.desktopReduceTransparency, false)
             .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark)
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []

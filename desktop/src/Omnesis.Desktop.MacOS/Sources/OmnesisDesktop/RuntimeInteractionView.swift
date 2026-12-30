@@ -93,7 +93,7 @@ struct RuntimeInteractionView: View {
     private var comparison: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             if let code = interaction.code {
-                Text(code).font(.system(size: 40, weight: .semibold, design: .monospaced)).tracking(4).textSelection(.enabled)
+                Text(code).font(.system(size: 40, design: .monospaced)).tracking(4).textSelection(.enabled)
                     .frame(maxWidth: .infinity).padding(.vertical, DesktopDesignTokens.Space.regular)
                     .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
                     .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))

@@ -401,7 +401,7 @@ struct DesktopPairingCodeCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Code").font(DesktopDesignTokens.Typography.metadata.weight(.medium)).foregroundStyle(DesktopTheme.secondary)
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Text(code.pairingCode).font(.system(size: 30, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                        Text(code.pairingCode).font(.system(size: 30, design: .monospaced)).textSelection(.enabled)
                             .accessibilityIdentifier("pairing-code")
                         DesktopCopyButton(title: "Copy", value: code.pairingCode)
                     }

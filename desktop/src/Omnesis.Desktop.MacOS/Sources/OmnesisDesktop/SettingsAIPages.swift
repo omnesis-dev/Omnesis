@@ -99,7 +99,7 @@ struct DesktopChatGPTSignInPage: View {
             if let code = flow.userCode {
                 DesktopSection(title: "Enter this code on the ChatGPT page") {
                     HStack(spacing: DesktopDesignTokens.Space.regular) {
-                        Text(code).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                        Text(code).font(.system(size: 28, design: .monospaced)).textSelection(.enabled)
                             .accessibilityIdentifier("chatgpt-code")
                         Button("Copy Code", systemImage: "doc.on.doc") {
                             NSPasteboard.general.clearContents()
