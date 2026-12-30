@@ -223,7 +223,7 @@ struct DesktopSidebar: View {
 
     @ViewBuilder private var pager: some View {
         if engine.conversationsPagingError != nil {
-            Button("Load older conversations") { Task { await engine.loadMoreConversations() } }
+            Button("Load Older Conversations") { Task { await engine.loadMoreConversations() } }
                 .buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata).selectionDisabled()
         } else if engine.conversationsNextCursor != nil {
             DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()

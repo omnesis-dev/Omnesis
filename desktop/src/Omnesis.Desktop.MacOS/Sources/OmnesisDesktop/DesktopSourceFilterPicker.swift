@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -136,7 +137,7 @@ struct DesktopSourceFilterPicker: View {
             .font(DesktopDesignTokens.Typography.secondary)
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
-        .toggleStyle(.checkbox)
+        .toggleStyle(.desktopCheckbox)
         .help(item.label)
     }
 }
@@ -254,7 +255,7 @@ private struct DesktopFilterIdentifierEntry: View {
     }
 
     var body: some View {
-        Button(scopeAddIdentifierTitle(types)) { presented = true }
+        Button(scopeAddIdentifierTitle(types).asButtonTitle) { presented = true }
             .buttonStyle(DesktopButtonStyle())
             .accessibilityIdentifier("filter-picker-add-identifier")
             .onChange(of: picker.selectedRefs, initial: true) { _, refs in currentSelection = refs }

@@ -105,7 +105,7 @@ struct DesktopClaudeCodePage: View {
             message: answering.map { "Answering with \($0)." } ?? idle(choice)
         ) {
             if answering == nil, choice != nil {
-                Button(actions.isWorking("use") ? "Setting up…" : "Use for answers") {
+                Button(actions.isWorking("use") ? "Setting up…" : "Use for Answers") {
                     if model.overview?.assignmentDisplays["agent"]?.configured == true { confirmingSwitch = true } else { useForAnswers() }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).disabled(actions.isWorking("use"))

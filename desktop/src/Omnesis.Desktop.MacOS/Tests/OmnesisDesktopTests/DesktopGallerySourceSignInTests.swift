@@ -93,7 +93,7 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
             "kind": "wait", "title": "Open Example in a tab", "instructions": "Open the inbox; the sign-in continues on its own.",
             "url": "https://inbox.example.com/",
         ])) { page in
-            try await page.shows("Continue in browser")
+            try await page.shows("Continue in Browser")
         }
     }
 

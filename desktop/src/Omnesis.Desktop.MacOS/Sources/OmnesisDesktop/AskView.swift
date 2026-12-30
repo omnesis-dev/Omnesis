@@ -139,8 +139,8 @@ private struct DesktopAskContent: View {
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening).buttonStyle(.automatic)
                     }
-                    Button("New conversation", systemImage: "square.and.pencil") { startConversation() }
-                        .accessibilityIdentifier("chat-new").help("New conversation").buttonStyle(.automatic)
+                    Button("New Conversation", systemImage: "square.and.pencil") { startConversation() }
+                        .accessibilityIdentifier("chat-new").help("New Conversation").buttonStyle(.automatic)
                 }
             }
             .onChange(of: DesktopDraftObservation(
@@ -342,7 +342,7 @@ private struct DesktopAskContent: View {
             HStack {
                 Spacer()
                 if !followingLatest {
-                    Button("Jump to latest", systemImage: "arrow.down") { scroller.jumpToLatest()
+                    Button("Jump to Latest", systemImage: "arrow.down") { scroller.jumpToLatest()
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityIdentifier("chat-jump-latest")
@@ -465,7 +465,7 @@ private struct AskChooseModelCard: View {
     }
 
     private var button: some View {
-        Button("Choose a model") { store.openSettings("ai") }
+        Button("Choose a Model") { store.openSettings("ai") }
             .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("chat-setup-model")
     }
 }

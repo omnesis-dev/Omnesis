@@ -116,7 +116,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: "Opens your Omnesis account in your browser.",
                             symbol: "person.crop.circle"
                         ) {
-                            Button("Open account page") { store.openBrowser(account) }
+                            Button("Open Account Page") { store.openBrowser(account) }
                                 .accessibilityIdentifier("settings-manage-account")
                         }
                     }
@@ -163,7 +163,7 @@ struct DesktopGeneralSettingsView: View {
                             symbol: "safari"
                         ) {
                             if store.state.canOpenLibrary {
-                                Button("Open web portal") { store.openPortal() }.disabled(store.busy)
+                                Button("Open Web Portal") { store.openPortal() }.disabled(store.busy)
                                     .accessibilityIdentifier("settings-open-portal")
                             }
                         }

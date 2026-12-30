@@ -83,17 +83,17 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Household assistants", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by Kitchen speaker and Maya's ChatGPT", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Default policy", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("New policy", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("New Policy", in: hosting))
         }
         try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel(loaded: true)), "policies-library-empty") { hosting in
             let actions = try DesktopAccessibilityDriver.elements(in: hosting).filter {
-                $0.accessibilityRole() == .button && $0.accessibilityLabel() == "New policy"
+                $0.accessibilityRole() == .button && $0.accessibilityLabel() == "New Policy"
             }
             XCTAssertEqual(actions.count, 1)
             XCTAssertEqual(actions.first?.accessibilityIdentifier(), "policies-new")
         }
         try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel()), "policies-library-loading") { hosting in
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("New policy", in: hosting), "nothing to create from before the library answers")
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("New Policy", in: hosting), "nothing to create from before the library answers")
         }
     }
 
@@ -102,12 +102,12 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Version history", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Family", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Current version", in: hosting))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Review and save", in: hosting), "nothing to save before an edit")
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Review and Save", in: hosting), "nothing to save before an edit")
         }
         let edited = try policyModel(draft: text + "\n- Never share a home address.")
         try await render(DesktopPrivacyPolicyView(familyId: household, name: "Household assistants", model: edited), "policy-page-edited") { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Review and save", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Discard changes", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Review and Save", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Discard Changes", in: hosting))
         }
     }
 
@@ -120,7 +120,7 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("What may leave", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-rule-0", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-editing", in: hosting))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Review and save", in: hosting), "nothing to save before an edit")
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Review and Save", in: hosting), "nothing to save before an edit")
         }
         let rows = try XCTUnwrap(PrivacyPolicySections(text).rows)
         let row = try XCTUnwrap(rows.first { !$0.isCredentials })
@@ -177,7 +177,7 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
         let version = DesktopPolicyVersion(generation: 1, familyVersion: 1, revision: revision, action: "template", createdAt: now - 86_400_000 * 9,
                                            policy: "# Household assistants\n\n## Share\n- Calendar times only.")
         try await render(DesktopPolicyVersionView(model: model, version: model.versions[1], detail: version), "policy-version") { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Restore as new version", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Restore as New Version", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("What restoring changes", in: hosting))
         }
     }

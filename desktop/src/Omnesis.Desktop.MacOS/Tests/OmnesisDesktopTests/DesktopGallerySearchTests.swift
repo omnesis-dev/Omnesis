@@ -254,7 +254,7 @@ final class DesktopGallerySearchTests: XCTestCase {
             try await page.press("library-search-sources")
             try await page.press("search-source-option-notes")
             try await page.press(titled: "Done")
-            try await page.shows("Search every source")
+            try await page.shows("Search Every Source")
         }
         try await photograph("search-me-unknown", ["POST /search": Answers.results([], extra: Answers.meUnknown)]) { page in
             try await search("from:me", on: page)

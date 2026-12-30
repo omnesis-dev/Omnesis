@@ -72,7 +72,7 @@ struct RuntimeInteractionView: View {
                 }
             }
             if interaction.kind == "chooseGateway", interaction.payload["canCreateSeparate"] == .bool(true) {
-                Button("Create a separate library instead…") { store.respond("createSeparate", interactionID: interaction.id) }
+                Button("Create a Separate Library Instead…") { store.respond("createSeparate", interactionID: interaction.id) }
                     .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                     .accessibilityIdentifier("create-separate-library")
             }

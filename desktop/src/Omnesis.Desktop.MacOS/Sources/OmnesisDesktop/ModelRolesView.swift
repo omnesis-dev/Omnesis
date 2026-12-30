@@ -138,7 +138,7 @@ struct DesktopModelCapabilityPage: View {
         .onChange(of: selected?.id) { query = "" }
         .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
         .confirmationDialog("Use the Agent model for this task?", isPresented: $confirmDefault, titleVisibility: .visible) {
-            Button("Use Agent model") { model.context?.run { _ in await apply(nil) } }
+            Button("Use Agent Model") { model.context?.run { _ in await apply(nil) } }
         } message: {
             Text("The model you choose for answers will also receive the information needed for this task.")
         }
@@ -160,7 +160,7 @@ struct DesktopModelCapabilityPage: View {
             titleVisibility: store.imageUnderstanding ? .visible : .automatic,
             presenting: pending
         ) { choice in
-            Button(role == DesktopImageSearch.role ? "Send copies and use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
+            Button(role == DesktopImageSearch.role ? "Send Copies and Use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
                 pending = nil
                 model.context?.run { _ in await apply(choice) }
             }

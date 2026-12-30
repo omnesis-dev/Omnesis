@@ -228,13 +228,13 @@ final class DesktopGalleryDocumentTests: XCTestCase {
     func testDeleting() async throws {
         try await Self.photograph("document-delete", Self.ordinary) { page in
             try await page.choose("Delete…", from: "document-more")
-            try await page.shows("Delete for good")
+            try await page.shows("Delete for Good")
         }
         var refused = Self.ordinary
         refused["DELETE /documents/doc-7"] = .status(500, #"{"error":"unavailable"}"#)
         try await Self.photograph("document-delete-failed", refused) { page in
             try await page.choose("Delete…", from: "document-more")
-            try await page.press(titled: "Delete for good")
+            try await page.press(titled: "Delete for Good")
             try await page.shows("could not be deleted")
         }
     }

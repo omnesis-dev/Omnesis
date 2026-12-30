@@ -164,7 +164,7 @@ struct DesktopRestoreBackupView: View {
                 )
                 .foregroundStyle(DesktopTheme.secondary)
                 Toggle("Keep the restored library on this Mac", isOn: $confirmedHome).disabled(flow.busy)
-                    .accessibilityIdentifier("restore-home")
+                    .toggleStyle(.desktopCheckbox).accessibilityIdentifier("restore-home")
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -375,7 +375,7 @@ struct DesktopRestoreBackupView: View {
             Toggle("I accept the certificate authority’s terms for my secure address", isOn: Binding(
                 get: { termsAccepted }, set: { draft.accept(flow.signup?.readableTermsURL, $0) }
             ))
-            .disabled(flow.signup?.readableTermsURL == nil)
+            .toggleStyle(.desktopCheckbox).disabled(flow.signup?.readableTermsURL == nil)
             if let terms = flow.signup?.readableTermsURL {
                 Link("Certificate authority terms", destination: terms).desktopTextLink()
             } else {
@@ -409,13 +409,16 @@ struct DesktopRestoreBackupView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             if preview.originalMayBeReadable {
                 Toggle(isOn: $flow.acknowledgeReadableOriginal) {
-                    Text("I understand the backup file itself isn’t encrypted")
-                    Text("It may hold readable private information. Omnesis doesn’t change or remove it.")
+                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                        Text("I understand the backup file itself isn’t encrypted")
+                        Text("It may hold readable private information. Omnesis doesn’t change or remove it.")
+                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    }
                 }
-                .accessibilityIdentifier("restore-readable")
+                .toggleStyle(.desktopCheckbox).accessibilityIdentifier("restore-readable")
             }
             Toggle("Replace this Mac’s library with this backup", isOn: $flow.confirmReplacement)
-                .accessibilityIdentifier("restore-replace")
+                .toggleStyle(.desktopCheckbox).accessibilityIdentifier("restore-replace")
         }
     }
 

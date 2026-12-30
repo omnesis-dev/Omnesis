@@ -124,10 +124,10 @@ struct DesktopAssistantsView: View {
     var body: some View {
         DesktopPage(title: "Assistants") {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                Button("Privacy policies", systemImage: "hand.raised") { showingPolicies = true }
+                Button("Privacy Policies", systemImage: "hand.raised") { showingPolicies = true }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("assistant-policies")
-                Button("Connect an assistant", systemImage: "plus") { choosingAssistant = true }
+                Button("Connect an Assistant", systemImage: "plus") { choosingAssistant = true }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("assistant-connect")
             }
@@ -598,6 +598,7 @@ struct DesktopAssistantConsentForm: View {
             DesktopSection(title: "Which sources") {
                 if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
                     Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
+                        .toggleStyle(.desktopCheckbox)
                     if authorization.separateSources {
                         Text("Turn this off to apply the same sources and filters to reading as to asking.")
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

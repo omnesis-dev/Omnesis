@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Foundation
 import Omnesis
 import SwiftUI
@@ -73,7 +74,7 @@ struct DesktopImageDescriptionsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .confirmationDialog(PictureCopy.describeAgainTitle, isPresented: $confirmAgain, titleVisibility: .visible) {
-                Button(PictureCopy.describeAgainConfirm) { start { try await model.describeImagesAgain() } }
+                Button(PictureCopy.describeAgainConfirm.asButtonTitle) { start { try await model.describeImagesAgain() } }
                     .accessibilityIdentifier("image-descriptions-again-confirm")
             } message: {
                 Text(PictureCopy.describeAgainMessage)
@@ -111,7 +112,7 @@ struct DesktopImageDescriptionsSection: View {
     @ViewBuilder
     private func again(_ status: ImageCaptionsStatus) -> some View {
         if status.canDescribeAgain {
-            Button(PictureCopy.describeAgain) { confirmAgain = true }
+            Button(PictureCopy.describeAgain.asButtonTitle) { confirmAgain = true }
                 .buttonStyle(DesktopButtonStyle()).disabled(working)
                 .accessibilityIdentifier("image-descriptions-again")
         }
@@ -126,7 +127,7 @@ struct DesktopImageDescriptionsSection: View {
                 if status.failed > 0 {
                     leftOutRow(PictureCopy.couldNotDescribe(status.failed)) {
                         if status.canRetryFailed {
-                            Button(PictureCopy.tryTheseAgain) { start { try await model.retryFailedDescriptions() } }
+                            Button(PictureCopy.tryTheseAgain.asButtonTitle) { start { try await model.retryFailedDescriptions() } }
                                 .buttonStyle(DesktopButtonStyle()).disabled(working)
                                 .accessibilityIdentifier("image-descriptions-retry-failed")
                         }
@@ -135,7 +136,7 @@ struct DesktopImageDescriptionsSection: View {
                 if status.failed > 0, newOnly { DesktopRowSeparator() }
                 if newOnly {
                     leftOutRow("Older pictures are not described", detail: PictureCopy.newPicturesOnly) {
-                        Button(PictureCopy.describeExisting) { start { try await model.describeExistingImages() } }
+                        Button(PictureCopy.describeExisting.asButtonTitle) { start { try await model.describeExistingImages() } }
                             .buttonStyle(DesktopButtonStyle()).disabled(working)
                             .accessibilityIdentifier("image-descriptions-include-existing")
                     }
@@ -210,7 +211,7 @@ struct DesktopOlderPicturesSection: View {
                 titleVisibility: .visible,
                 presenting: askedAbout
             ) { source in
-                Button(PictureCopy.readAllConfirm) { include(source) }
+                Button(PictureCopy.readAllConfirm.asButtonTitle) { include(source) }
             } message: { _ in
                 Text(PictureCopy.readAllMessage)
             }
@@ -251,9 +252,9 @@ struct DesktopOlderPicturesSection: View {
     }
 
     private func button(_ title: String, _ source: OlderPictures, press: @escaping () -> Void) -> some View {
-        Button(title, action: press)
+        Button(title.asButtonTitle, action: press)
             .buttonStyle(DesktopButtonStyle()).disabled(working.contains(source.id))
-            .accessibilityLabel("\(title), \(name(source))")
+            .accessibilityLabel("\(title.asButtonTitle), \(name(source))")
             .accessibilityIdentifier("older-pictures-action-" + source.sourceId)
     }
 
@@ -326,7 +327,7 @@ struct DesktopDescribePicturesSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if existing > 0 {
                 Toggle(PictureCopy.describeExisting(existing), isOn: $describeExisting)
-                    .accessibilityIdentifier("image-descriptions-existing")
+                    .toggleStyle(.desktopCheckbox).accessibilityIdentifier("image-descriptions-existing")
                 Text(existingNote)
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -334,7 +335,7 @@ struct DesktopDescribePicturesSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(DesktopButtonStyle())
-                Button(recipient == nil ? "Use this model" : "Send copies and use") {
+                Button(recipient == nil ? "Use This Model" : "Send Copies and Use") {
                     dismiss()
                     use(describeExisting)
                 }

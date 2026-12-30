@@ -602,7 +602,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.element("safari-capture-tile", in: hosting).isAccessibilityEnabled())
             XCTAssertEqual(try DesktopAccessibilityDriver.element("source-guide-link-0", in: hosting).accessibilityRole(), .button)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install browser extension", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install Browser Extension", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already installed? Pair it", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("B4R-71K", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("docs", in: hosting))

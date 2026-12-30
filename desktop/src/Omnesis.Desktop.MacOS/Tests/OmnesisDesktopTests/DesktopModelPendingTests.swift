@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import DesktopCore
 import Omnesis
 @testable import OmnesisDesktop
 import XCTest
@@ -113,7 +114,7 @@ final class DesktopModelPendingTests: XCTestCase {
             "\(1850.formatted()) of \(9000.formatted()) done",
         ], not: [Self.note, "pictures described"])
         try await page("image-captioner", "descriptions-idle", library(.idle), says: [
-            "\(9000.formatted()) pictures described", PictureCopy.describeAgain,
+            "\(9000.formatted()) pictures described", PictureCopy.describeAgain.asButtonTitle,
         ], not: ["waiting"])
     }
 

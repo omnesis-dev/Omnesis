@@ -3,6 +3,7 @@
 
 import { readGuide, type SourceDescriptor } from "../../library/descriptors.js";
 import { ui, type Children } from "../../runtime/element.js";
+import { buttonTitle } from "../button-title.js";
 import { codeCard } from "../devices/code-card.js";
 import { DevicePairing } from "../devices/pairing.js";
 import type { App } from "../../app/app.js";
@@ -47,7 +48,7 @@ export function companionGuide(
         guide.links.map((link, index) =>
           ui.button({
             name: `source-guide-link-${index}`,
-            title: link.label,
+            title: buttonTitle(link.label),
             symbol: "external",
             ...(index === 0 ? { style: "suggested" as const } : {}),
             onActivate: () => open(link.url),

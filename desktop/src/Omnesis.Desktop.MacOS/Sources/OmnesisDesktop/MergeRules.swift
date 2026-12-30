@@ -246,7 +246,7 @@ private struct DesktopMergeRuleCardView: View {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 Toggle(isOn: Binding(get: { model.selected.contains(card.id) },
                                      set: { if $0 { model.selected.insert(card.id) } else { model.selected.remove(card.id) } })) { EmptyView() }
-                    .toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select \(group.name)")
+                    .toggleStyle(.desktopCheckbox).labelsHidden().accessibilityLabel("Select \(group.name)")
                 DesktopAvatar(name: group.name, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(group.name).font(DesktopDesignTokens.Typography.body.weight(.semibold))

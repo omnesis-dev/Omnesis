@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -80,9 +81,9 @@ private struct DesktopSourceResyncQuestion: ViewModifier {
                 presenting: source
             ) { source in
                 let modes = DesktopSourceResync.modes(source)
-                if modes.contains(.inPlace) { Button("Update what’s here") { start(source, .everything(.inPlace)) } }
+                if modes.contains(.inPlace) { Button("Update What’s Here") { start(source, .everything(.inPlace)) } }
                 if modes.contains(.fromScratch) {
-                    Button("Delete and start over", role: .destructive) { start(source, .everything(.fromScratch)) }
+                    Button("Delete and Start Over", role: .destructive) { start(source, .everything(.fromScratch)) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { source in
@@ -137,7 +138,7 @@ struct DesktopSourceResyncSheet: View {
                     .buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("source-read-again-cancel")
                 if let selected {
-                    Button(selected.deletes ? selected.title : PictureCopy.readAllConfirm, role: selected.deletes ? .destructive : nil) {
+                    Button((selected.deletes ? selected.title : PictureCopy.readAllConfirm).asButtonTitle, role: selected.deletes ? .destructive : nil) {
                         dismiss()
                         start(selected)
                     }
@@ -154,9 +155,7 @@ struct DesktopSourceResyncSheet: View {
         let detail = choice.detail(source, name: name)
         return Button { chosen = choice } label: {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.decorative)
-                    .accessibilityHidden(true)
+                DesktopRadioMark(selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
                         .foregroundStyle(choice.deletes && selected ? DesktopTheme.danger : DesktopTheme.ink)

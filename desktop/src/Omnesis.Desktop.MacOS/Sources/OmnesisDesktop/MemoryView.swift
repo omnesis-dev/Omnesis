@@ -67,7 +67,7 @@ struct DesktopMemoryView: View {
                     .disabled(!loaded || working || store.busy)
                     if !valid { DesktopInlineNotice(tone: .error, text: "Enter at least 256 MiB, or choose Automatic.") }
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Button(working ? "Saving…" : "Save limits") { context?.run { _ in await save() } }
+                        Button(working ? "Saving…" : "Save Limits") { context?.run { _ in await save() } }
                             .buttonStyle(DesktopButtonStyle(primary: !saved))
                             .disabled(working || store.busy || !loaded || !valid)
                             .accessibilityIdentifier("memory-save")
@@ -91,7 +91,7 @@ struct DesktopMemoryView: View {
             context?.run { _ in await load(preserveSaved: true) }
         }
         .confirmationDialog("Restart your library now?", isPresented: $restartConfirmation) {
-            Button("Restart library") {
+            Button("Restart Library") {
                 guard context?.isCurrent == true else { return }
                 awaitingRestart = true
                 restarted = false

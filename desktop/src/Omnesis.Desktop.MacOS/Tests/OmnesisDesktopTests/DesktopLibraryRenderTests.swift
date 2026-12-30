@@ -343,7 +343,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         try await render(DesktopNotesView(model: history), "library-notes-history-retry") { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("notes-load-more", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try Again", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show older notes", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show Older Notes", in: view))
         }
     }
 
@@ -409,7 +409,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
             }
         }
         try await render(DesktopCodePairingView(kind: .collector), "library-pair-computer") { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In to Omnesis", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Get Omnesis", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-without-app", in: view))

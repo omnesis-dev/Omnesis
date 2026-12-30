@@ -44,9 +44,9 @@ struct DesktopInstallationReporting: View {
                             Text("Reporting is disabled on your library computer.")
                         } else if status.needsNotice {
                             HStack {
-                                Button("Keep reports on") { save(nil) }
+                                Button("Keep Reports On") { save(nil) }
                                     .accessibilityIdentifier("reports-allow")
-                                Button("Turn off reports") { save(false) }
+                                Button("Turn Off Reports") { save(false) }
                                     .accessibilityIdentifier("reports-disable")
                             }
                             .buttonStyle(DesktopButtonStyle())

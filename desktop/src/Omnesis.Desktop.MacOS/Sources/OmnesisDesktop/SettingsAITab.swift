@@ -48,11 +48,11 @@ struct DesktopChatGPTInvitation: View {
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                Button("Sign in with ChatGPT", action: signIn)
+                Button("Sign In with ChatGPT", action: signIn)
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("ai-hero-sign-in")
                 if let alternatives {
-                    Button("Other options", action: alternatives)
+                    Button("Other Options", action: alternatives)
                         .buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("setup-models")
                 }
@@ -143,7 +143,7 @@ struct DesktopModelsView: View {
                     title: "Omnesis can’t answer right now",
                     message: "\(readiness.model) via \(readiness.provider) isn’t responding. Choose another model or reconnect the service."
                 ) {
-                    Button("Change model or service") { route = .capability("agent") }
+                    Button("Change Model or Service") { route = .capability("agent") }
                         .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("ai-hero-change")
                 }
                 .accessibilityIdentifier("ai-hero")

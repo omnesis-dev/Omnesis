@@ -243,7 +243,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
                 ["GET /sources/notes:local/recent": Gallery.recent("notes:local", [("Trail notes", 86400), ("Q4 budget review", 172_800)])]
             )
         } prepare: { page, _ in
-            try await page.choose("Recent items", from: "source-actions-notes:local")
+            try await page.choose("Recent Items", from: "source-actions-notes:local")
             try await page.shows("Trail notes")
         }
     }
@@ -255,14 +255,14 @@ final class DesktopGallerySourceListTests: XCTestCase {
             500,
             #"{"error":"unavailable"}"#
         )]) { page in
-            try await page.choose("Collect now", from: "source-actions-notes:local")
+            try await page.choose("Collect Now", from: "source-actions-notes:local")
             try await page.shows("Couldn’t collect Notes now")
         }
     }
 
     func testReadingEverythingAgain() async throws {
         try await photographNotes("read-again") { page in
-            try await page.choose("Read everything again…", from: "source-actions-notes:local")
+            try await page.choose("Read Everything Again…", from: "source-actions-notes:local")
             try await page.shows("Read Notes again?")
         }
     }

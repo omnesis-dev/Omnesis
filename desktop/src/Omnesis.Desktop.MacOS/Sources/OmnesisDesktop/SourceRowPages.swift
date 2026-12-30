@@ -116,7 +116,7 @@ struct DesktopHistoryImportPage: View {
                     }
                     HStack {
                         Spacer()
-                        Button("Start import") { start() }.buttonStyle(DesktopButtonStyle(primary: true))
+                        Button("Start Import") { start() }.buttonStyle(DesktopButtonStyle(primary: true))
                             .keyboardShortcut(.defaultAction)
                             .disabled(run.phase == .starting || DesktopHistoryImport.missingRequired(spec.fields, values: values))
                             .accessibilityIdentifier("history-import-start")

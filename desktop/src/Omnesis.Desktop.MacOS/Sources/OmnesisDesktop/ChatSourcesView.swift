@@ -30,8 +30,8 @@ struct DesktopChatSourcesView: View {
                     Text("Sources").font(DesktopDesignTokens.Typography.body.weight(.semibold))
                         .accessibilityIdentifier("chat-sources-title").accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button("Close sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
-                        .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close sources")
+                    Button("Close Sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
+                        .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close Sources")
                         .accessibilityIdentifier("chat-sources-close")
                 }.padding(.horizontal, DesktopDesignTokens.Space.regular).padding(.vertical, DesktopDesignTokens.Space.small)
             }

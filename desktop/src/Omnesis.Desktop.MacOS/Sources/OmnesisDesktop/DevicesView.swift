@@ -256,7 +256,7 @@ struct DesktopDevicesView: View {
         let empty = model.loaded && model.failure == nil && listed.isEmpty
         DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
             if !empty {
-                Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
+                Button { adding = true } label: { Label("Connect a Device", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
             }
         } content: {
@@ -272,7 +272,7 @@ struct DesktopDevicesView: View {
                     title: "Use your library everywhere",
                     message: "Connect your phone or another computer to ask, search and add notes from there."
                 ) {
-                    Button("Connect a device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Connect a Device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("devices-connect")
                 }
             } else {

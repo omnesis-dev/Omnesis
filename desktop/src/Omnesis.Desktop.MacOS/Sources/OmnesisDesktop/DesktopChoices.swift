@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import SwiftUI
+
+/// The mark of one choice among several. Its outline stays visible on the app's dark surfaces, where the
+/// system draws an unselected radio button without one.
+struct DesktopRadioMark: View {
+    let selected: Bool
+
+    var body: some View {
+        Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+            .font(.system(size: 16)).foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.decorative)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A choice in a `DesktopRadioGroup`.
+struct DesktopRadioChoice<Value: Hashable>: Identifiable {
+    let value: Value
+    let title: String
+    var detail: String?
+
+    var id: Value {
+        value
+    }
+}
+
+/// Picks one of several choices, as a radio group does: the arrow keys move the choice while the group has
+/// the keyboard, and VoiceOver reads the system's own radio buttons.
+struct DesktopRadioGroup<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [DesktopRadioChoice<Value>]
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            ForEach(choices) { choice in
+                HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
+                    DesktopRadioMark(selected: choice.value == selection)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(choice.title).font(DesktopDesignTokens.Typography.body)
+                            .foregroundStyle(enabled ? DesktopTheme.ink : DesktopTheme.muted)
+                        if let detail = choice.detail {
+                            Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { selection = choice.value }
+            }
+        }
+        .focusable(interactions: .activate)
+        .onMoveCommand { direction in
+            selection = Self.moved(selection, direction, among: choices.map(\.value))
+        }
+        .accessibilityRepresentation {
+            Picker(title, selection: $selection) {
+                ForEach(choices) { choice in
+                    Text([choice.title, choice.detail].compactMap(\.self).joined(separator: "\n")).tag(choice.value)
+                }
+            }
+            .pickerStyle(.radioGroup)
+        }
+    }
+
+    /// The choice an arrow key leads to: the next or the previous one, staying at either end.
+    static func moved(_ selection: Value, _ direction: MoveCommandDirection, among values: [Value]) -> Value {
+        guard let first = values.first else { return selection }
+        guard let index = values.firstIndex(of: selection) else { return first }
+        switch direction {
+        case .up, .left: return values[max(index - 1, 0)]
+        case .down, .right: return values[min(index + 1, values.count - 1)]
+        @unknown default: return selection
+        }
+    }
+}
+
+/// The system's checkbox with an outline while it is not ticked, which it lacks on the app's dark surfaces.
+struct DesktopCheckboxStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    private var shade: Double {
+        enabled ? 1 : 0.5
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Toggle(configuration).toggleStyle(.checkbox).labelsHidden()
+                .overlay {
+                    if !configuration.isOn {
+                        RoundedRectangle(cornerRadius: 4).strokeBorder(DesktopTheme.decorative)
+                            .frame(width: 16, height: 16).opacity(shade)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+            configuration.label.opacity(shade)
+                .contentShape(Rectangle())
+                .onTapGesture { configuration.isOn.toggle() }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension ToggleStyle where Self == DesktopCheckboxStyle {
+    static var desktopCheckbox: DesktopCheckboxStyle {
+        DesktopCheckboxStyle()
+    }
+}

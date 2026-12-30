@@ -186,7 +186,7 @@ struct DesktopRecoveryView: View {
                 }
                 DesktopRowSeparator()
                 DesktopChecklistRow(kind: keptSeparately ? .ready : .attention, title: "3. Keep them apart") {
-                    Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.checkbox)
+                    Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.desktopCheckbox)
                 }
             }
             HStack {
