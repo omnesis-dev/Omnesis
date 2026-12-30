@@ -49,6 +49,14 @@ enum DesktopAuditFeed {
         }
     }
 
+    /// Whether recent privacy checks could not finish, so that more answers than usual wait for the owner. Nil when
+    /// the library did not say, as one that predates the question does not.
+    @MainActor
+    static func reviewerTrouble(context: DesktopAPIContext) async -> Bool? {
+        let health = try? await context.perform { try await DesktopApprovalCenter.privacy($0).getReviewerHealth() }
+        return health.map { $0.status == .attention }
+    }
+
     static func status(_ status: AuditTimelineStatus?) -> (DesktopStatusKind, String)? {
         guard let status else { return nil }
         let kind: DesktopStatusKind = switch status.tone {
@@ -84,6 +92,7 @@ struct DesktopAuditView: View {
     @State private var openedHeld: PrivacyApprovalSummary?
     /// Older pages are kept while they are shown, so the page stops refreshing by itself.
     @State private var lookingBack = false
+    @State private var reviewerTrouble = false
 
     @MainActor init(timeline: AuditTimelineModel? = nil) {
         fixed = timeline
@@ -100,6 +109,12 @@ struct DesktopAuditView: View {
                     .accessibilityIdentifier("audit-show-newest")
             }
         } content: {
+            if reviewerTrouble {
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Some recent privacy checks could not finish. Those answers stay here until you review them."
+                ).accessibilityIdentifier("audit-reviewer-trouble")
+            }
             if let timeline {
                 DesktopAuditTimelineContent(timeline: timeline, filter: $filter, open: open, loadOlder: loadOlder)
             } else {
@@ -123,6 +138,17 @@ struct DesktopAuditView: View {
         }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
+        }
+        .task(id: store.apiContextEpoch) {
+            reviewerTrouble = false
+            guard let context = store.apiContext else { return }
+            while !Task.isCancelled, context.isCurrent {
+                // The timeline is as good without this answer, so a failed read keeps what is shown.
+                let trouble = await DesktopAuditFeed.reviewerTrouble(context: context)
+                guard !Task.isCancelled, context.isCurrent else { return }
+                if let trouble { reviewerTrouble = trouble }
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+            }
         }
         .task(id: store.apiContextEpoch) {
             guard fixed == nil else { return }

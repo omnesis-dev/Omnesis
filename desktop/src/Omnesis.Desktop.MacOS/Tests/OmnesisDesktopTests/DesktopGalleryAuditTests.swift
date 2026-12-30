@@ -152,6 +152,14 @@ final class DesktopGalleryAuditTests: XCTestCase {
         try await photograph("failed", failing) { page in
             try await page.shows("Your answers could not be read.")
         }
+        var unchecked = Self.answers()
+        unchecked["GET /admin/privacy/reviewer-health"] = .json(
+            #"{"status":"attention","recentOperationalFailureCount":3,"lastFailureAt":\#(Access.millis(-300))}"#
+        )
+        try await photograph("unchecked", unchecked) { page in
+            try await page.shows(id: "audit-reviewer-trouble")
+            try await page.shows("When does the ferry leave?")
+        }
     }
 
     // MARK: One question
