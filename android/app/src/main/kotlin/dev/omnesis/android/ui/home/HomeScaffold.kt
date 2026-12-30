@@ -492,6 +492,7 @@ fun HomeScaffold(
     // own destination and fences reads started before it. Capture keeps its microphone and
     // unsaved draft, and a source being added keeps its place, above all on the way back from its
     // sign-in in the browser; the waiting offer is handled as soon as either closes.
+    // Known bug: #2504 — the composer's keyboard can stay up over a decision opened at launch.
     val isSettingUpSource = vm.isSettingUpSource
     val offerProbe = LocalPendingOfferProbe.current
     offerProbe?.composed(pendingApprovalToPresent, setupPresenting, isSettingUpSource, currentRoute)
