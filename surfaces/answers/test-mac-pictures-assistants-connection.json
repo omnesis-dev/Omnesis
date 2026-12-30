@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection"],
-  "notNeeded": {
-    "linux-windows": "The link that shows a call’s record already has the colour of a link."
-  }
-}

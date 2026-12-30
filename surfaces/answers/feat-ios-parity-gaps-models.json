@@ -1,8 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "portal": "All already say, before a new search model is used, that the library is prepared again.",
-    "macos": "All already say, before a new search model is used, that the library is prepared again.",
-    "linux-windows": "All already say, before a new search model is used, that the library is prepared again."
-  }
-}

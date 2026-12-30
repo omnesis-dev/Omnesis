@@ -144,6 +144,49 @@ describe("sent message presentation during controls polling", () => {
   });
 });
 
+describe("a conversation the gateway let go of", () => {
+  const notFound = () => Object.assign(new Error("Not found"), { status: 404 });
+
+  it("opens it again and sends the message once more", async () => {
+    const request = await open();
+    request.client.sendMessage = vi.fn().mockRejectedValue(notFound());
+    await send("Send");
+    await act(async () => { request.reject(notFound()); await vi.advanceTimersByTimeAsync(0); });
+    expect(request.client.createSession).toHaveBeenLastCalledWith({ resumeFromId: sid, transcriptLimit: 25 });
+    expect(request.client.submitMessage).toHaveBeenCalledTimes(2);
+    expect(request.client.submitMessage.mock.calls[1]).toEqual(request.client.submitMessage.mock.calls[0]);
+    await act(async () => { request.resolve({ submission: { status: "running" } }); await vi.advanceTimersByTimeAsync(0); });
+    expect(host.querySelectorAll(".agent-msg-user")).toHaveLength(2);
+    expect(host.querySelector("textarea").value).toBe("");
+    expect(host.textContent).not.toContain("not confirmed");
+  });
+
+  it("says it is gone when it was deleted, and keeps the message for a new one", async () => {
+    const request = await open();
+    request.client.sendMessage = vi.fn().mockRejectedValue(notFound());
+    request.client.createSession.mockRejectedValue(notFound());
+    await send("Send");
+    await act(async () => { request.reject(notFound()); await vi.advanceTimersByTimeAsync(0); });
+    expect(host.textContent).toContain("Conversation not found");
+    expect(host.textContent).not.toContain("not confirmed");
+    expect(host.querySelector("textarea").value).toBe("Explain the revised budget");
+    expect(host.querySelector("textarea").disabled).toBe(true);
+    await act(async () => { render(h(AgentView, { convoId: null }), host); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(host.querySelector("textarea").disabled).toBe(false);
+    expect(host.querySelector("textarea").value).toBe("Explain the revised budget");
+  });
+
+  it("keeps the message for a retry when the gateway cannot be reached to open it", async () => {
+    const request = await open();
+    request.client.sendMessage = vi.fn().mockRejectedValue(notFound());
+    request.client.createSession.mockRejectedValue(new Error("Connection lost"));
+    await send("Send");
+    await act(async () => { request.reject(notFound()); await vi.advanceTimersByTimeAsync(0); });
+    expect(host.querySelector('[aria-label="Unconfirmed message"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("Conversation not found");
+  });
+});
 
 describe("fresh conversation lifetime", () => {
   it("creates the session only on first send after an idle landing", async () => {

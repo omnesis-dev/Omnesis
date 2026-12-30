@@ -618,7 +618,7 @@ public struct AgentView: View {
         // A send follows the conversation down, wherever the reader was.
         scrollToBottomTrigger &+= 1
         Task {
-            await store.agent.submitDraft(text: text, deepResearch: command?.deepResearch ?? false)
+            await store.agent.submitDraftReopening(text: text, deepResearch: command?.deepResearch ?? false)
             editingDraft = store.agent.draftHasBackup(for: store.agent.composerDraftKey)
         }
     }
