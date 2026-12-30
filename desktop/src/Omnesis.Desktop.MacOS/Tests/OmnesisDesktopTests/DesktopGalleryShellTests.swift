@@ -75,9 +75,10 @@ final class DesktopGalleryShellTests: XCTestCase {
 
     // MARK: Conversations
 
-    private static func conversations(_ titles: [(title: String, more: String)]) -> PortalFixture.Reply {
+    private static func conversations(_ titles: [(String, String)]) -> PortalFixture.Reply {
         let rows = titles.enumerated().map { index, row in
-            #"{"id":"conversation-\#(index)","title":"\#(row.title)","model":"fictional-chat","backend":"home","messageCount":4\#(row.more),"# +
+            let (title, more) = row
+            return #"{"id":"conversation-\#(index)","title":"\#(title)","model":"fictional-chat","backend":"home","messageCount":4\#(more),"# +
                 #""createdAt":"\#(SourceRenderFixtures.stamp(TimeInterval(index + 1) * 90000))","# +
                 #""updatedAt":"\#(SourceRenderFixtures.stamp(TimeInterval(index + 1) * 80000))"}"#
         }
@@ -108,7 +109,7 @@ final class DesktopGalleryShellTests: XCTestCase {
 
     func testSearchingConversations() async throws {
         for (name, words, found, text) in [
-            ("conversations-search", "garden", [recent[0]], "Garden plans"), ("conversations-no-match", "nothing", [], "No matches"),
+            ("conversations-search", "garden", [Self.recent[0]], "Garden plans"), ("conversations-no-match", "nothing", [], "No matches"),
         ] {
             try await photograph(name, [Self.list: Self.conversations(Self.recent)]) { page, library in
                 try await page.shows("Morning brief")
