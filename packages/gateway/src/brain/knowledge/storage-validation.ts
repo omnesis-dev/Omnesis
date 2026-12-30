@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
+import { placementOnlySql } from "./nested-claims.js";
 import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { knowledgeLookup } from "./read-lookups.js";
 import { validClaimBounds } from "./evidence-chronology.js";
@@ -182,18 +183,21 @@ function referenceHasCurrentSupport(
   ref: ClaimReference,
   path: Set<string>,
   budget: { left: number },
+  placement = false,
 ): boolean {
   if (--budget.left < 0 || path.size >= 32 || path.has(ref.raw)) return false;
   const target = resolveKnowledgeReference(db, ref);
   if (target.stale) return false;
   if (ref.kind === "source") {
     if (!sourceRequiresEvidenceProjection(db, ref.id)) return true;
-    const quote = ref.selector
-      ? db
-          .prepare<[string], { quote: string }>("SELECT quote FROM knowledge_evidence WHERE id=?")
-          .get(ref.selector.id)?.quote
+    const chosen = ref.selector
+      ? knowledgeLookup<[string], { quote: string; start: number; end: number }>(
+          db,
+          "SELECT quote,span_start AS start,span_end AS end FROM knowledge_evidence WHERE id=?",
+        ).get(ref.selector.id)
       : undefined;
-    return readKnowledgeSourceEvidence(db, ref.id, quote)?.authorityAvailable === true;
+    if (ref.selector && !chosen) return false;
+    return readKnowledgeSourceEvidence(db, ref.id, chosen)?.authorityAvailable === true;
   }
   if (ref.selector?.kind === "field") return true;
   if (ref.selector?.kind !== "claim") return false;
@@ -210,7 +214,7 @@ function referenceHasCurrentSupport(
         epistemic_status: string;
       }
     >(
-      `SELECT n.kind,c.verification,${proofPolicyCurrentSql("mixed")} AS current_policy,c.parent_id,c.support_logic,c.witness_refs_json,c.epistemic_status FROM knowledge_claims c JOIN knowledge_nodes n ON n.id=c.node_id WHERE c.node_id=? AND c.id=?`,
+      `SELECT n.kind,c.verification,${proofPolicyCurrentSql("mixed")} AS current_policy,c.parent_id,c.support_logic,c.witness_refs_json,c.epistemic_status FROM knowledge_claims c JOIN knowledge_nodes n ON n.id=c.node_id WHERE c.node_id=? AND c.id=?${placement ? "" : ` AND NOT ${placementOnlySql}`}`,
     )
     .get(target.targetId, ref.selector.id);
   if (
@@ -230,11 +234,10 @@ function referenceHasCurrentSupport(
     if (
       !referenceHasCurrentSupport(
         db,
-        parseClaimReference(
-          `${claim.kind === "loop" ? "loop" : "wiki"}:${target.targetId}#claim:${claim.parent_id}`,
-        ),
+        parseClaimReference(`${ref.kind}:${target.targetId}#claim:${claim.parent_id}`),
         next,
         budget,
+        true,
       )
     )
       return false;

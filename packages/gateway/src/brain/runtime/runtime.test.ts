@@ -919,6 +919,63 @@ describe("createCognitionRuntime prompt wiring", () => {
     return claimed({ kind: "synthesis", payload: { focus: "noticing", date: "2026-07-02" } });
   }
 
+  test("a newly excluded witness defers the whole contradiction without recording a negative verdict", async () => {
+    const put =
+      db.prepare(`INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+       VALUES (?, 'fixture', ?, ?, 'Register', ?, 'v1', '{}', ?, ?, ?, ?)`);
+    put.run(
+      "record",
+      "files:public",
+      "sheet",
+      "The registrar, successor and advisor.",
+      NOW,
+      NOW,
+      NOW,
+      NOW,
+    );
+    put.run("extra", "files:closed", "memo", "The director signed the change.", NOW, NOW, NOW, NOW);
+    const annotationIds = ["registrar", "successor", "advisor"];
+    for (const id of annotationIds) {
+      createPersonAnnotation(
+        db,
+        {
+          id,
+          personId: "contact",
+          claimType: "role",
+          claimText: "serves as " + id,
+          evidenceDocId: "record",
+          evidenceQuote: "The registrar, successor and advisor.",
+          confidence: 0.7,
+          claimBasis: "quoted",
+          createdByRun: "seed",
+          ...(id === "advisor"
+            ? { additionalEvidence: [{ docId: "extra", quote: "The director signed the change." }] }
+            : {}),
+        },
+        NOW,
+      );
+    }
+    const run = claimed({
+      kind: "synthesis",
+      payload: { focus: "annotation-contradiction", store: "person", annotationIds },
+    });
+    let excludedSources = ["files:other"];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    expect(await brain.preflight!(run)).toBe("continue");
+    expect(await brain.promptBuilder(run)).toContain("The director signed");
+    excludedSources = ["files:closed"];
+    expect(await brain.promptBuilder(run)).not.toMatch(
+      /serves as|director signed|person_annotation_supersede/,
+    );
+    expect(await brain.preflight!(run)).toEqual({
+      deferUntil: NOW + BRAIN_DEFAULTS.collision.cadenceHours * 3_600_000,
+    });
+    expect(await brain.validateRun!(run)).not.toBeNull();
+    excludedSources = [];
+    expect(await brain.preflight!(run)).toBe("continue");
+    expect(await brain.validateRun!(run)).toBeNull();
+  });
+
   test("a time-overlap verdict requires the investigation and any proposed observation to land", async () => {
     const originals = ["The fitting starts at eleven.", "The lesson starts at eleven."];
     const documents = originals.map((quote, index) => {

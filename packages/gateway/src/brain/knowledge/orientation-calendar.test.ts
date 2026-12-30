@@ -402,3 +402,39 @@ it.each([
     expect(read().map((r) => r.refs)).toEqual([[`source:${deadline}`], [`source:${appointment}`]]);
   },
 );
+
+it("keeps the 120-slot ceiling with a separate local date and no repeated padding rows", () => {
+  const w = { ...week(), query: "When is poster lesson tomorrow?" };
+  const requested = put("Poster lesson", { scheduledAt: "2026-03-09T14:00:00Z" });
+  put(
+    "Poster lesson",
+    { scheduledAt: "2026-03-09T14:00:00Z", status: "withdrawn" },
+    { externalId: "cancelled" },
+  );
+  put("Studio dinner", { scheduledAt: "2026-03-09T14:00:00Z" });
+  put(
+    "Poster lesson",
+    { scheduledAt: "2026-03-09T22:00:00Z", endsAt: "2026-03-10T03:00:00Z" },
+    { externalId: "long" },
+  );
+  put("Poster lesson", { dueAt: "2026-03-09T17:00:00Z" }, { externalId: "due" });
+  expect(read(w).map((row) => row.refs)).toEqual([["source:" + requested]]);
+  expect(read()).toEqual([]);
+  for (let i = 0; i < 135; i++) put("Print queue " + i, { scheduledAt: "2026-03-08T12:00:00Z" });
+  const rows = read(w);
+  expect(rows).toHaveLength(13);
+  expect(rows.filter((r) => r.text === "Poster lesson")).toHaveLength(1);
+  expect(read()).toHaveLength(24);
+});
+
+it("reserves timed sessions after local midnight even with many late bookings the previous evening", () => {
+  const zone = "America/New_York";
+  const w = { ...week(zone), query: "Poster lesson on 2026-03-16" };
+  put("Poster lesson", { scheduledAt: "2026-03-16" }, { externalId: "daily" });
+  const timed = put("Poster lesson", { scheduledAt: "2026-03-16T04:30:00Z" });
+  for (let i = 0; i < 60; i++) put("Printing event " + i, { scheduledAt: "2026-03-16T01:00:00Z" });
+  const rows = read(w);
+  expect(rows.map((r) => r.text)).toEqual(["Poster lesson", "Poster lesson"]);
+  expect(rows[0]?.allDay).toBe(true);
+  expect(rows[1]?.refs).toEqual(["source:" + timed]);
+});

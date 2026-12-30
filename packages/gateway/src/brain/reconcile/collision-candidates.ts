@@ -30,7 +30,9 @@
 
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { deadlineDueDay } from "../deadlines.js";
-import { SYNTHESIS_DEDUPE_PREFIX } from "../run-payloads.js";
+import { SYNTHESIS_DEDUPE_PREFIX, type CognitionSynthesisRunPayload } from "../run-payloads.js";
+import { docAnnotationOnExcludedSourceSql } from "../storage/annotations.js";
+import { personAnnotationOnExcludedSourceSql } from "../storage/person-annotations.js";
 import { abandonedClaimCutoff, DEFAULT_COGNITION_RUN_MAX_ATTEMPTS } from "../storage/run-queue.js";
 import type Database from "better-sqlite3";
 
@@ -487,6 +489,41 @@ export interface AnnotationContradictionCandidate {
 export interface FindAnnotationContradictionCandidatesOptions {
   /** Max candidate groups returned across both stores (doc store first). */
   max: number;
+  excludedSources?: readonly string[];
+}
+
+const liveMember = `a.invalidated_at IS NULL
+          AND EXISTS (SELECT 1 FROM documents WHERE documents.id = a.evidence_doc_id)`;
+
+// The index sweep and the bounded queued read use the same subject and
+// evidence checks as re-verification, including secondary citations.
+function memberScope(store: "doc" | "person", excluded: readonly string[]) {
+  const table = store === "doc" ? "doc_annotations" : "person_annotations";
+  const hidden = (
+    store === "doc" ? docAnnotationOnExcludedSourceSql : personAnnotationOnExcludedSourceSql
+  )(excluded, "a");
+  return { table, hidden };
+}
+
+/** A queued disagreement must be judged together. Null means a live member
+ * is restricted; a short list means that the contradiction resolved itself. */
+export function liveContradictionMembers(
+  db: Db,
+  group: Pick<CognitionSynthesisRunPayload, "store" | "annotationIds">,
+  excluded: readonly string[],
+): string[] | null {
+  const ids = group.annotationIds ?? [];
+  if (ids.length < 2 || ids.length > MAX_CONTRADICTION_GROUP_MEMBERS) return [];
+  const { table, hidden } = memberScope(group.store ?? "doc", excluded);
+  const rows = db
+    .prepare<string[], { id: string; restricted: number }>(
+      `SELECT a.id, ${hidden?.sql ?? "0"} AS restricted FROM ${table} a
+        WHERE a.id IN (SELECT value FROM json_each(?)) AND ${liveMember}
+        ORDER BY a.id`,
+    )
+    .all(...(hidden?.params ?? []), JSON.stringify(ids));
+  if (rows.length < 2) return [];
+  return rows.some((row) => row.restricted) ? null : rows.map((row) => row.id);
 }
 
 /**
@@ -526,24 +563,26 @@ export function findAnnotationContradictionCandidates(
   if (opts.max <= 0) return [];
   const settledAt = loadSettledAnnotationContradictionRunTimes(db);
   const out: AnnotationContradictionCandidate[] = [];
-  const liveClause = `a.invalidated_at IS NULL
-          AND EXISTS (SELECT 1 FROM documents WHERE documents.id = a.evidence_doc_id)`;
+
   // Rank the freshest row of each distinct claim text ahead of the rest
   // (freshness_rank = 1), then fill by recency: the cap can never emit a
   // group whose kept members all share one claim text.
-  const membersSql = (table: string, subjectClause: string): string =>
-    `SELECT id, touched FROM (
+  // Check the full group before cutting it to the prompt budget. An excluded
+  // row must neither supply the disagreement nor crowd out a visible group.
+  const membersSql = (table: string, subjectClause: string, hidden?: string): string =>
+    `SELECT id, touched, restricted FROM (
        SELECT a.id AS id, COALESCE(a.updated_at, a.created_at) AS touched,
+              ${hidden ? `MAX(${hidden}) OVER ()` : "0"} AS restricted,
               ROW_NUMBER() OVER (
                 PARTITION BY a.claim_text
                 ORDER BY COALESCE(a.updated_at, a.created_at) DESC, a.id ASC
               ) AS freshness_rank
          FROM ${table} a
-        WHERE ${subjectClause} AND a.claim_type = ? COLLATE NOCASE AND ${liveClause})
+        WHERE ${subjectClause} AND a.claim_type = ? COLLATE NOCASE AND ${liveMember})
       ORDER BY (freshness_rank = 1) DESC, touched DESC, id ASC LIMIT ?`;
   for (const store of ["doc", "person"] as const) {
     if (out.length >= opts.max) break;
-    const table = store === "doc" ? "doc_annotations" : "person_annotations";
+    const { table, hidden } = memberScope(store, opts.excludedSources ?? []);
     // The person subject is the canonical id — every row's person_id resolves
     // to its full merge-chain root through the person_roots CTE, so merged
     // identities (any chain depth) share one group.
@@ -556,33 +595,38 @@ export function findAnnotationContradictionCandidates(
       .prepare<[], { subject: string; claim_type: string }>(
         `${withClause}SELECT ${subjectExpr} AS subject, a.claim_type AS claim_type
            FROM ${table} a${joinClause}
-          WHERE ${liveClause}
+          WHERE ${liveMember}
           GROUP BY subject, a.claim_type COLLATE NOCASE
          HAVING COUNT(DISTINCT a.claim_text) > 1
           ORDER BY MAX(COALESCE(a.updated_at, a.created_at)) DESC, subject ASC, claim_type ASC`,
       )
-      .all();
-    if (groups.length === 0) continue;
+      .iterate();
     // A person group's members are the rows of every person id whose root is
     // the group's subject. Resolving the roots once and reading each group
     // through the person index keeps a sweep that walks many settled groups
     // from re-walking every merge chain per group.
-    const classes = store === "person" ? readPersonClasses(db) : null;
-    const subjectParam = (subject: string): string =>
-      classes ? JSON.stringify(classes.get(subject) ?? []) : subject;
-    const membersStmt = db.prepare<[string, string, number], { id: string; touched: number }>(
+    let classes: Map<string, string[]> | undefined;
+    const subjectParam = (subject: string): string => {
+      if (store === "doc") return subject;
+      classes ??= readPersonClasses(db);
+      return JSON.stringify(classes.get(subject) ?? []);
+    };
+    const membersStmt = db.prepare<unknown[], { id: string; touched: number; restricted: number }>(
       membersSql(
         table,
         store === "doc" ? "a.doc_id = ?" : "a.person_id IN (SELECT value FROM json_each(?))",
+        hidden?.sql,
       ),
     );
     for (const g of groups) {
       if (out.length >= opts.max) break;
       const members = membersStmt.all(
+        ...(hidden?.params ?? []),
         subjectParam(g.subject),
         g.claim_type,
         MAX_CONTRADICTION_GROUP_MEMBERS,
       );
+      if (members.length < 2 || members[0]?.restricted) continue;
       const ids = members.map((m) => m.id).sort();
       const at = settledAt.get(ids.join(","));
       if (at !== undefined && Math.max(...members.map((m) => m.touched)) <= at) continue;
@@ -599,7 +643,7 @@ function readPersonClasses(db: Db): Map<string, string[]> {
     .prepare<[], { person_id: string; root_id: string }>(
       `WITH ${PERSON_ROOTS_CTE} SELECT person_id, root_id FROM person_roots`,
     )
-    .all()) {
+    .iterate()) {
     const members = classes.get(r.root_id);
     if (members) members.push(r.person_id);
     else classes.set(r.root_id, [r.person_id]);

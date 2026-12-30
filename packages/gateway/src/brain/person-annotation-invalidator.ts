@@ -6,10 +6,10 @@
  * `annotation-invalidator.ts`. A person annotation is grounded only in its
  * evidence atoms (there is no subject document — the subject is a person),
  * so when a cited document's content changes the write op re-judges each
- * live row surgically per atom: the annotation soft-invalidates only when NO
- * live atom remains (kept for audit); a survivor keeps living — its mirror
- * promoted if evidence[0] broke — re-stamped `unverified` for the
- * re-verification sweep. A document deletion is handled by the deleting
+ * live row surgically per atom: the annotation soft-invalidates when no
+ * live atom remains or a synthesis loses a premise. A survivor promotes
+ * its next intact witness if necessary. Survivors without a current
+ * approval are marked `unverified` for the re-verification sweep. A document deletion is handled by the deleting
  * write itself (`source-deletion-review.ts`), not the bus.
  *
  * Hot-path discipline mirrors the doc invalidator: a cheap indexed READ guard

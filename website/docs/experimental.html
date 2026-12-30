@@ -1343,8 +1343,12 @@
         <p>
           If a new record calls an earlier statement into question, a focused wiki read can show
           which conclusions depend on it and where to check first. The Brain distinguishes a
-          proposal from an observation and checks who said it and when it applies. Older checks that
-          missed those details can require review. Until then the agent needs the originals.
+          proposal from an observation and checks who said it and when it applies. If a paragraph
+          would hide a qualification on one statement, the agent can use the statement with its own
+          labels instead. When a claim needs several sources together, its check must point to
+          evidence from each one. A correction during verification stops an older result from
+          replacing the new information. Older checks that missed these details can require review.
+          Until then the agent needs the originals.
         </p>
         <p>
           For a focused question in your own chat, the agent can search for two parts together and
@@ -1529,10 +1533,12 @@
           Brain does not interrupt you with what it finds. A run can record an
           <strong>observation</strong>: a short statement of something you probably do not know and
           would act on, why it matters, the documents it rests on with an exact quote for each
-          claim, and when it stops mattering. A quote that is not in its cited document is refused.
-          When an observation is noted, the <code>decision</code> model scores three things: what
-          missing it would cost you (consequence, 0 to 4), when acting on it matters (timing, 0 to
-          3), and how likely you already know it.
+          claim, and when it stops mattering. Each quote must identify a single passage in the
+          original. The morning check can read the words around it for context. An agent
+          conversation cannot serve as independent evidence for an observation. When an observation
+          is noted, the <code>decision</code> model scores three things: what missing it would cost
+          you (consequence, 0 to 4), when acting on it matters (timing, 0 to 3), and how likely you
+          already know it.
         </p>
         <p>
           Those first scores feed a <strong>would have pushed</strong> log. An observation is logged
@@ -2276,8 +2282,9 @@
           verification; syntax alone cannot guarantee that every assertion is supported. Unavailable
           verification leaves claims unverified. Contextual checks select exact authorized source
           segments rather than copying quotations; source qualifications and interpretation limits
-          still apply. A proof-policy upgrade requires bounded re-verification before older proofs
-          can support new assertions. The root wiki is limited by
+          still apply. If several people repeat the same words, only the selected occurrence can
+          support the claim. The Brain checks older claims that relied on a repeated passage again
+          before using them to support another assertion. The root wiki is limited by
           <code>brain.knowledge.rootMaxChars</code> (8000 characters by default). During a
           conversation with Brain enabled, the agent can see a shorter view of a long overview. It
           checks facts that match your question first and makes room for different subjects. A short
@@ -2298,18 +2305,20 @@
           declined. On a crowded calendar it makes room for different days and start times. The
           highlights can still miss an appointment. Pages marked historical remain searchable and
           stay out of the automatic directory and both lists. Each list carries up to three
-          highlights with links back to the records. Giving the full title and a day this week can
-          help the agent open the right appointment in your time zone. If the only match is on
-          another day, it can keep the link without opening that appointment. A change of day the
-          agent recognizes also rules out a shortcut learned from a previous question. If you edit a
-          standalone task you created, the agent can see its new title and date in a highlight while
-          the Brain updates its copy. A task with an unusually large set of supporting records may
-          be left out of a highlight. You can still open the task itself. When an older record helps
-          explain a current update, one dated <strong>Earlier</strong> link can use a spare slot.
-          The agent can open the older record automatically only alongside the current one. Check
-          the date before relying on an older arrangement. The lists can omit items or be absent
-          when a reliable view is unavailable. They do not establish that a plan happened. They cost
-          no separate model call and are independent of your morning brief.
+          highlights with links back to the records. Giving the full title and a day can help the
+          agent open the right appointment in your time zone. If you ask about a date outside this
+          week, such as tomorrow on a Sunday, a matching appointment can use a weekly slot under
+          <strong>Requested date</strong>. If the only match is on another day, it can keep the link
+          without opening that appointment. A change of day the agent recognizes also rules out a
+          shortcut learned from a previous question. If you edit a standalone task you created, the
+          agent can see its new title and date in a highlight while the Brain updates its copy. A
+          task with an unusually large set of supporting records may be left out of a highlight. You
+          can still open the task itself. When an older record helps explain a current update, one
+          dated <strong>Earlier</strong> link can use a spare slot. The agent can open the older
+          record automatically only alongside the current one. Check the date before relying on an
+          older arrangement. The lists can omit items or be absent when a reliable view is
+          unavailable. They do not establish that a plan happened. They cost no separate model call
+          and are independent of your morning brief.
         </p>
         <p>
           When the agent recognizes “Only use this message”, “Use only the workshop wiki page” or
@@ -2545,30 +2554,32 @@
             below 0.25 (<code>confidenceFloor</code>) is refused as too weak to keep.
           </li>
           <li>
-            <strong>Entailment verifier.</strong> A separate model call checks that the quote
-            supports the claim; a neutral or contradicting verdict refuses the write and tells the
-            agent to weaken the claim. It checks annotations, dated facts that quote evidence, and,
-            at the morning recheck, the claims inside an observation. If the verifier errors or
-            takes longer than 45 seconds, a new or reworded annotation is stored marked unverified
-            for the daily re-check, an unchanged annotation keeps the verdict it had, and an
-            observation ships unverified. A background re-check may wait up to five minutes for a
-            free verifier before that limit starts. Autonomous document and person notes use
-            structured assessments of individually identified factual assertions, preserving their
-            surrounding conditions and attribution. A negative assertion refuses the note; positive
-            verification requires complete coverage and exact authorized quotes. This uses one
-            bounded verifier call; malformed output or the existing timeout leaves the note
-            unverified. These model judgments can still be wrong. Wiki and root claims also check
-            their placement context with separate assessments and source-exact positive witnesses.
-            MiniCheck does not support contextual checks; these report unavailable rather than
-            treating a literal-only result as contextual proof. Verification is a model judgment,
-            not a guarantee of correctness.
+            <strong>Entailment verifier.</strong> A separate model checks that the quote supports
+            the claim; a neutral or contradicting verdict refuses the write and tells the agent to
+            weaken the claim. It checks annotations, dated facts that quote evidence, and, at the
+            morning recheck, the claims inside an observation. The default time limit is 90 seconds
+            per verification. A background recheck can wait up to five minutes for a free verifier
+            first. On verifier failure, a new, reworded or reclassified annotation is marked
+            unverified for the daily recheck. An unchanged annotation can keep its previous verdict.
+            An observation may still be delivered as unverified. Autonomous document and person
+            notes use structured assessments of individually identified factual assertions,
+            preserving their surrounding conditions and attribution. A negative assertion refuses
+            the note; positive verification requires complete coverage and exact authorized quotes.
+            The verifier gets one chance to repair gaps in coverage or citations within the time
+            limit. If the evidence, claim or profile changes during review, the write is refused.
+            Wiki and root claims also check their placement context with separate assessments and
+            source-exact positive witnesses. MiniCheck does not support contextual checks; these
+            report unavailable rather than treating a literal-only result as contextual proof.
+            Verification is a model judgment, not a guarantee of correctness.
           </li>
           <li>
             <strong>Evidence changes.</strong> When a cited document's content changes, each
             annotation that quotes it is re-checked against the new text; one whose quotes are all
             gone is withdrawn (kept for audit); loops built on a withdrawn note are looked at again,
             and observations built on it are dropped. Once a day the stalest notes are re-checked
-            against their evidence and re-affirmed, weakened, superseded or retracted.
+            against their evidence and re-affirmed, weakened, superseded or retracted. An older
+            approval without matching source versions stays out of automatic context until a fresh
+            check succeeds. Upgrading preserves the normal review schedule.
           </li>
         </ul>
 
@@ -3149,8 +3160,12 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           The agent you talk to is not affected: it still searches and reads every source. Knowledge
           already derived from an excluded source is kept as it is, and Brain still sees it as
           knowledge: an annotation keeps its quoted evidence, a loop keeps its linked documents, and
-          a page keeps the claims that cite the source, unchanged. Those annotations are not
-          re-verified while the exclusion holds, so the portal labels them
+          a page keeps the claims that cite the source, unchanged. Queued reviews skip annotations
+          that cite an excluded source, including a secondary citation. Brain waits to resolve
+          conflicting facts if comparing them would require the excluded source. It also leaves a
+          fact in place if removing it would require checking that source. A check already sent
+          cannot be recalled. While the exclusion holds, its result cannot renew an annotation. The
+          portal labels affected annotations
           <em>not re-checked · source excluded</em> instead of showing their last verification as
           current. No new or changed claim may cite the source. Editing or deleting one of its
           documents still repairs or removes what cites it. Removing an entry makes the source's

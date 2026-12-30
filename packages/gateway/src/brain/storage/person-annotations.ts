@@ -27,11 +27,19 @@
  */
 
 import { createHash } from "node:crypto";
+import { KnowledgeStorageError } from "../knowledge/types.js";
 import { containsNormalized } from "../quote-match.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { resolvePersonId } from "../../domain/PeopleResolutionService.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { knowledgeNodeFences, knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
+import { assertAnnotationCheck, type AnnotationCheck } from "./annotation-check.js";
+import {
+  currentAnnotationRows,
+  recheckedAnnotations,
+  fillAnnotationWindow,
+  saveAnnotationReceipt,
+} from "./annotation-receipt.js";
 import {
   breakAnnotationEvidenceForDoc,
   insertAnnotationEvidenceRows,
@@ -69,7 +77,8 @@ export function createPersonAnnotationStorageTables(db: Db): void {
       verification_state TEXT,
       last_verified_at INTEGER,
       last_recheck_queued_at INTEGER,
-      superseded_by TEXT
+      superseded_by TEXT,
+      verification_receipt TEXT
     )
   `);
   // "Annotations about this person" — the per-person read + attach.
@@ -156,6 +165,7 @@ interface PersonAnnotationDbRow {
   updated_at: number | null;
   invalidated_at: number | null;
   verification_state: string | null;
+  verification_receipt: string | null;
   last_verified_at: number | null;
   superseded_by: string | null;
 }
@@ -182,6 +192,8 @@ function rowToPersonAnnotation(r: PersonAnnotationDbRow): PersonAnnotationRow {
 }
 
 export interface CreatePersonAnnotationInput {
+  /** Bound by the tool across asynchronous inference. */
+  check?: AnnotationCheck;
   id: string;
   personId: string;
   claimType: string;
@@ -313,7 +325,10 @@ export function assertPersonProfileReceipt(
     budget.expectedProfileFingerprint !== undefined &&
     budget.expectedProfileFingerprint !== getPersonProfileFingerprint(db, personId)
   ) {
-    throw new Error("Person profile changed; reread the complete profile before reconciling");
+    throw new KnowledgeStorageError(
+      "revision_conflict",
+      "Person profile changed. Please reread its complete current annotation_search pages before reconciling.",
+    );
   }
 }
 
@@ -348,6 +363,7 @@ export function createPersonAnnotation(
   budget: PersonProfileBudget = DEFAULT_PERSON_PROFILE_BUDGET,
 ): PersonAnnotationRow {
   const txn = db.transaction((): PersonAnnotationRow => {
+    const versions = assertAnnotationCheck(db, input.check);
     assertPersonProfileReceipt(db, input.personId, budget);
     const before = getPersonProfileStats(db, input.personId);
     db.prepare<unknown[]>(
@@ -374,9 +390,13 @@ export function createPersonAnnotation(
       { docId: input.evidenceDocId, quote: input.evidenceQuote },
       ...(input.additionalEvidence ?? []),
     ]);
+    if (input.verificationState === "verified" && versions)
+      saveAnnotationReceipt(db, "person", input.id, versions);
     const created = db
       .prepare<[string], PersonAnnotationDbRow>("SELECT * FROM person_annotations WHERE id = ?")
       .get(input.id);
+    if (created?.verification_state === "verified" && !created.verification_receipt)
+      created.verification_state = "unverified";
     if (!created) throw new Error(`person annotation ${input.id} vanished mid-create`);
     enforcePersonProfileBudget(before, getPersonProfileStats(db, input.personId), budget);
     return rowToPersonAnnotation(created);
@@ -456,7 +476,7 @@ export function getPersonAnnotation(db: Db, id: string): PersonAnnotationRow | n
       `SELECT * FROM person_annotations WHERE id = ? AND ${knowledgeOwnerReadPredicate(db, "person_annotations.id")}`,
     )
     .get(id);
-  return row ? rowToPersonAnnotation(row) : null;
+  return row ? rowToPersonAnnotation(currentAnnotationRows(db, "person", [row])[0]!) : null;
 }
 
 /**
@@ -472,16 +492,19 @@ export function listRecentLivePersonAnnotations(
   db: Db,
   opts: { sinceMs: number; limit: number },
 ): PersonAnnotationRow[] {
-  const rows = db
-    .prepare<[number, number], PersonAnnotationDbRow>(
-      `SELECT * FROM person_annotations
+  const statement = db.prepare<[number, number], PersonAnnotationDbRow>(
+    `SELECT * FROM person_annotations
         WHERE ${knowledgeOwnerReadPredicate(db, "person_annotations.id")} AND invalidated_at IS NULL AND created_at >= ?
-          AND (verification_state IS NULL OR verification_state = 'verified')
+          AND (verification_state IS NULL OR (verification_state='verified' AND verification_receipt IS NOT NULL))
           AND EXISTS (SELECT 1 FROM documents WHERE documents.id = person_annotations.evidence_doc_id)
         ORDER BY created_at DESC LIMIT ?`,
-    )
-    .all(opts.sinceMs, opts.limit);
-  return rows.map(rowToPersonAnnotation);
+  );
+
+  return fillAnnotationWindow(
+    opts.limit,
+    (take) => statement.all(opts.sinceMs, take),
+    (rows) => currentAnnotationRows(db, "person", rows, true),
+  ).map(rowToPersonAnnotation);
 }
 
 /**
@@ -545,6 +568,7 @@ export function listLivePersonAnnotationsForPerson(
     options.profileAt === undefined
       ? ""
       : `
+    AND (verification_state IS NULL OR (verification_state='verified' AND verification_receipt IS NOT NULL))
     AND NOT EXISTS (SELECT 1 FROM knowledge_nodes n
       WHERE n.id=person_annotations.id AND n.validity='stale')
     AND NOT EXISTS (SELECT 1 FROM knowledge_claims c
@@ -567,14 +591,16 @@ export function listLivePersonAnnotationsForPerson(
   if (options.before) {
     params.push(options.before.sortAt, options.before.sortAt, options.before.id);
   }
-  params.push(options.limit ?? 20);
+  const limit = options.limit ?? 20;
   const materialized =
     options.profileAt === undefined
       ? ""
       : ", EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=person_annotations.id) AS materialized";
-  const rows = db
-    .prepare<(string | number)[], PersonAnnotationDbRow & { materialized?: number }>(
-      `WITH ${MERGE_CLASS_CTE}
+  const statement = db.prepare<
+    (string | number)[],
+    PersonAnnotationDbRow & { materialized?: number }
+  >(
+    `WITH ${MERGE_CLASS_CTE}
        SELECT * ${materialized} FROM person_annotations
         WHERE ${knowledgeOwnerReadPredicate(db, "person_annotations.id")} AND person_id IN (SELECT id FROM merge_class)
           AND invalidated_at IS NULL
@@ -583,18 +609,27 @@ export function listLivePersonAnnotationsForPerson(
           ${evidenceClause}
           ${cursor}
         ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?`,
-    )
-    .all(...params);
-  if (options.profileAt === undefined) return rows.map(rowToPersonAnnotation);
-  // The cascade may still be queued after a source edit. Check the current
-  // dependency versions of the bounded profile window in one read. Owners
-  // awaiting their first mirror still follow the usual evidence rules.
-  const mirrored = rows.filter((row) => row.materialized);
-  const fences = knowledgeNodeFences(db, mirrored, "page-hint");
-  const withheld = new Set(
-    mirrored.filter((_, i) => fences[i]!.hidden || fences[i]!.stale).map((row) => row.id),
   );
-  return rows.filter((row) => !withheld.has(row.id)).map(rowToPersonAnnotation);
+
+  const read = (take: number) => statement.all(...params, take);
+  if (options.profileAt === undefined)
+    return currentAnnotationRows(db, "person", read(limit)).map(rowToPersonAnnotation);
+  return fillAnnotationWindow(limit, read, (rows) => {
+    // The cascade may still be queued after a source edit. Check the current
+    // dependency versions of the bounded profile window in one read. Owners
+    // awaiting their first mirror still follow the usual evidence rules.
+    const mirrored = rows.filter((row) => row.materialized);
+    const fences = knowledgeNodeFences(db, mirrored, "page-hint");
+    const withheld = new Set(
+      mirrored.filter((_, i) => fences[i]!.hidden || fences[i]!.stale).map((row) => row.id),
+    );
+    return currentAnnotationRows(
+      db,
+      "person",
+      rows.filter((row) => !withheld.has(row.id)),
+      true,
+    );
+  }).map(rowToPersonAnnotation);
 }
 
 /**
@@ -608,7 +643,7 @@ export function listPersonAnnotationsUnderReview(
   personId: string,
   limit = 20,
 ): PersonAnnotationRow[] {
-  return db
+  const rows = db
     .prepare<[string, number], PersonAnnotationDbRow>(
       `WITH ${MERGE_CLASS_CTE}
        SELECT * FROM person_annotations
@@ -617,8 +652,8 @@ export function listPersonAnnotationsUnderReview(
           AND NOT EXISTS (SELECT 1 FROM documents WHERE documents.id = person_annotations.evidence_doc_id)
         ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?`,
     )
-    .all(personId, limit)
-    .map(rowToPersonAnnotation);
+    .all(personId, limit);
+  return currentAnnotationRows(db, "person", rows).map(rowToPersonAnnotation);
 }
 
 /**
@@ -651,7 +686,7 @@ export function listLiveSameClaimTypePersonAnnotations(
       ...(opts.excludeId !== undefined ? [opts.excludeId] : []),
       opts.limit,
     );
-  return rows.map(rowToPersonAnnotation);
+  return currentAnnotationRows(db, "person", rows).map(rowToPersonAnnotation);
 }
 
 /** True when a live annotation cites `docId` in ANY of its live evidence atoms. */
@@ -689,7 +724,8 @@ const ID_CHUNK = 400;
  * cleared, so the re-verification sweep re-judges entailment against the
  * shifted content. A deliberate source deletion takes the gentler
  * {@link reviewPersonAnnotationsForDeletedDoc} path instead. Keeps the
- * `created_at <= now` event-time guard. Idempotent.
+ * `created_at <= now` event-time guard and preserves approvals that already
+ * account for this change. Idempotent.
  */
 export function invalidatePersonAnnotationsForDoc(
   db: Db,
@@ -724,9 +760,15 @@ function regroundPersonAnnotations(
     const candidates = db
       .prepare<
         unknown[],
-        { id: string; evidence_doc_id: string; evidence_quote: string; claim_basis: string }
+        {
+          id: string;
+          evidence_doc_id: string;
+          evidence_quote: string;
+          claim_basis: string;
+          checked: number;
+        }
       >(
-        `SELECT DISTINCT a.id, a.evidence_doc_id, a.evidence_quote, a.claim_basis
+        `SELECT DISTINCT a.id, a.evidence_doc_id, a.evidence_quote, a.claim_basis,a.verification_receipt IS NOT NULL AS checked
            FROM person_annotation_evidence e JOIN person_annotations a ON a.id = e.annotation_id
           WHERE e.evidence_doc_id = ? AND e.broken_at IS NULL AND a.invalidated_at IS NULL
             ${cause === "deleted" ? "" : "AND a.created_at <= ?"}`,
@@ -745,7 +787,9 @@ function regroundPersonAnnotations(
     const dead: string[] = [];
     const survivors: string[] = [];
     let promoted = 0;
+    const kept = cause === "content" ? recheckedAnnotations(db, "person", candidates) : undefined;
     for (const c of candidates) {
+      if (kept?.has(c.id)) continue;
       const beforeCount = listPersonAnnotationEvidence(db, c.id).length;
       const remaining = breakAnnotationEvidenceForDoc(
         db,
@@ -867,16 +911,17 @@ export function listDueVerificationPersonAnnotations(
  * sweep never picks because one of its live evidence documents comes from a
  * source in `brain.excludedSources`. Null with no exclusions.
  */
-function personAnnotationOnExcludedSourceSql(
+export function personAnnotationOnExcludedSourceSql(
   excluded: readonly string[],
-  alias: string,
+  alias: "pa" | "a",
 ): { sql: string; params: string[] } | null {
   if (excluded.length === 0) return null;
   const inclusion = brainSourceInclusionSql(excluded, "d.source_id");
   return {
-    sql: `EXISTS (SELECT 1 FROM person_annotation_evidence e JOIN documents d ON d.id = e.evidence_doc_id
-         WHERE e.annotation_id = ${alias}.id AND e.broken_at IS NULL AND NOT (${inclusion.sql}))`,
-    params: inclusion.params,
+    sql: `(EXISTS (SELECT 1 FROM documents d WHERE d.id = ${alias}.evidence_doc_id AND NOT (${inclusion.sql}))
+       OR EXISTS (SELECT 1 FROM person_annotation_evidence e JOIN documents d ON d.id = e.evidence_doc_id
+         WHERE e.annotation_id = ${alias}.id AND e.broken_at IS NULL AND NOT (${inclusion.sql})))`,
+    params: [...inclusion.params, ...inclusion.params],
   };
 }
 
@@ -948,6 +993,8 @@ export function cascadePersonAnnotationPrivacyDelete(
 }
 
 export interface UpdatePersonAnnotationPatch {
+  /** Bound by the tool across asynchronous inference. */
+  check?: AnnotationCheck;
   claimType?: string;
   claimText?: string;
   confidence?: number;
@@ -1000,7 +1047,7 @@ export function revisePersonAnnotation(
   // stamps-only patch is exactly what the re-verification sweep issues —
   // matching updateDocAnnotation's semantics.
   if (patch.verificationState !== undefined) {
-    sets.push("verification_state = ?");
+    sets.push("verification_state = ?", "verification_receipt = NULL");
     args.push(patch.verificationState);
   }
   if (patch.lastVerifiedAt !== undefined) {
@@ -1011,6 +1058,7 @@ export function revisePersonAnnotation(
   sets.push("updated_at = ?");
   args.push(now);
   const txn = db.transaction((): boolean => {
+    const versions = assertAnnotationCheck(db, patch.check);
     const subject = db
       .prepare<[string], { person_id: string; claim_text: string }>(
         "SELECT person_id,claim_text FROM person_annotations WHERE id=?",
@@ -1034,6 +1082,8 @@ export function revisePersonAnnotation(
         patch.evidence,
       );
     }
+    if (patch.verificationState === "verified" && versions)
+      saveAnnotationReceipt(db, "person", id, versions);
     if (patch.claimText !== undefined && patch.claimText !== subject.claim_text)
       enforcePersonProfileBudget(before, getPersonProfileStats(db, subject.person_id), budget);
     return true;
@@ -1102,6 +1152,12 @@ export function createPersonAnnotationSuperseding(
       if (target && resolvePersonId(db, target.person_id) !== canonical) {
         throw new Error("Person annotation supersession must stay within one person");
       }
+      if (input.check && (!target || target.invalidated_at !== null)) {
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "The person annotation changed. Read the profile again before replacing it.",
+        );
+      }
       if (typeof supersedesId !== "string" && (!target || target.invalidated_at !== null)) {
         throw new Error("Person annotation supersession changed; reread the profile");
       }
@@ -1140,7 +1196,10 @@ export function supersedePersonAnnotationBy(
     const current = getPersonAnnotation(db, id);
     if (budget) {
       if (!current)
-        throw new Error("Person profile changed; reread the complete profile before reconciling");
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Person profile changed. Please reread its complete current annotation_search pages before reconciling.",
+        );
       assertPersonProfileReceipt(db, current.personId, budget);
     }
     const successor = getPersonAnnotation(db, supersededById);

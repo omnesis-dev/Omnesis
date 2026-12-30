@@ -5,7 +5,8 @@ import { createDatabase } from "../../db.js";
 import { directWriteGate } from "../../write-gate.js";
 import { readSourceEvidenceAuthority, attributedSourceStatements } from "../evidence-authority.js";
 import { CONTEXTUAL_VERIFIER } from "../../brain/knowledge/claim-context.js";
-import { saveKnowledgeNode } from "../../brain/knowledge/storage.js";
+import { KnowledgeReferenceReader } from "../../brain/knowledge/reference-reader.js";
+import { registerKnowledgeEvidence, saveKnowledgeNode } from "../../brain/knowledge/storage.js";
 import { readQualifiedKnowledgeSupport } from "../../brain/knowledge/qualified-support.js";
 import { readKnowledgeSourceEvidence } from "../../brain/knowledge/source-evidence.js";
 import { readKnowledgeSourceRevision } from "../../brain/knowledge/source-revision.js";
@@ -39,16 +40,16 @@ const record: ConversationRecord = {
     },
   ],
 };
-async function setup() {
+async function setup(fixture: ConversationRecord = record) {
   const db = createDatabase(":memory:");
   stores.push(db);
-  await directWriteGate(db).upsertDocuments([buildDocumentInput(record)]);
+  await directWriteGate(db).upsertDocuments([buildDocumentInput(fixture)]);
   const id = db
     .prepare<[], { id: string }>(
       "SELECT id FROM documents WHERE external_id='fictional-observatory'",
     )
     .get()!.id;
-  return { db, id, rendered: renderConversation(record) };
+  return { db, id, rendered: renderConversation(fixture) };
 }
 it("fails closed until a matching source-owned projection is sealed; labels never create roles", async () => {
   const { db, id, rendered } = await setup();
@@ -133,7 +134,11 @@ it("partial exposure cannot borrow unseen testimony or omit the remainder of an 
     ]),
   ).toHaveLength(1);
   expect(
-    readKnowledgeSourceEvidence(db, id, "The telescope has been purchased.")?.authorityAvailable,
+    readKnowledgeSourceEvidence(db, id, {
+      quote: "The telescope has been purchased.",
+      start: rendered.body.indexOf("The telescope"),
+      end: rendered.body.indexOf("The telescope") + "The telescope has been purchased.".length,
+    })?.authorityAvailable,
   ).toBe(false);
 });
 it("same-body role changes and ABA advance semantic source revisions; repeated identical seals do not", async () => {
@@ -302,4 +307,45 @@ it("publishes conversation authority without resurrecting deleted citation targe
     db.prepare("SELECT target_doc_id FROM document_links WHERE source_doc_id=?").all(id),
   ).toEqual([{ target_doc_id: retained }]);
   expect(db.prepare("SELECT 1 FROM documents WHERE id='removed-original'").get()).toBeUndefined();
+});
+
+it("assigns a repeated quotation only to the selected speech, never to a copy", async () => {
+  const text = "The lamp has been returned.";
+  const { db, id, rendered } = await setup({
+    ...record,
+    messages: [
+      { role: "user", parts: [{ kind: "text", text: "🏺 Lantern notes. " + text.repeat(129) }] },
+      { role: "user", parts: [{ kind: "text", text }] },
+      { role: "assistant", parts: [{ kind: "text", text }] },
+      { role: "user", parts: [{ kind: "text", text: "An incorrect example. " + text }] },
+    ],
+  });
+  sealConversationEvidence(db, id, conversationEvidenceProjection(rendered));
+  const read = new KnowledgeReferenceReader(db);
+  const contentHash = read.reference("source:" + id).contentHash!;
+  const selected = (start: number) => {
+    const entry = registerKnowledgeEvidence(
+      db,
+      { documentId: id, contentHash, quote: text, start },
+      10,
+    );
+    return read.reference(`source:${id}#evidence:${entry.id}`);
+  };
+  const offsets = Array.from(
+    rendered.body.matchAll(/The lamp has been returned\./gu),
+    (m) => m.index,
+  );
+  expect(offsets).toHaveLength(132);
+  // The last complete statements occur beyond the first 128 matches.
+  const last = offsets.slice(-3);
+  for (const [i, role] of ["user", "assistant"].entries()) {
+    const chosen = selected(last[i]!);
+    expect(chosen.verified).toBe(true);
+    const refs = JSON.parse(chosen.verifierEvidence!).verifiedReferences;
+    expect(refs).toHaveLength(1);
+    expect(refs[0].text).toContain("recorded " + role + " utterance");
+  }
+  const partial = selected(last[2]!);
+  expect(partial.verified).toBe(false);
+  expect(JSON.parse(partial.verifierEvidence!).verifiedReferences).toEqual([]);
 });

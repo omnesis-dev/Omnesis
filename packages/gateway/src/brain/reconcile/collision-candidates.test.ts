@@ -714,6 +714,7 @@ function docAnno(
     claimText: string;
     createdAt?: number;
     evidenceDocId?: string;
+    additionalEvidence?: { docId: string; quote: string }[];
   },
 ): void {
   const evidenceDocId = opts.evidenceDocId ?? "doc_ev";
@@ -725,6 +726,7 @@ function docAnno(
       docId: opts.docId,
       claimType: opts.claimType,
       claimText: opts.claimText,
+      ...(opts.additionalEvidence ? { additionalEvidence: opts.additionalEvidence } : {}),
       evidenceDocId,
       evidenceQuote: "an invented grounding quote",
       confidence: 0.7,
@@ -1035,6 +1037,68 @@ describe("runCollisionSweepPass annotation-contradiction arm", () => {
       ...over,
     };
   }
+
+  test("an excluded secondary citation outside the member cap withholds the group without spending its slot", async () => {
+    seedEvidenceDoc(db, "archive");
+    db.prepare("UPDATE documents SET source_id='files:archived' WHERE id='archive'").run();
+    for (let i = 0; i < 10; i++)
+      docAnno(db, "item_" + i, {
+        docId: "bundle",
+        claimType: "status",
+        claimText: i % 2 ? "printed" : "pending",
+        createdAt: NOW + i,
+        ...(i === 0
+          ? { additionalEvidence: [{ docId: "archive", quote: "an invented grounding quote" }] }
+          : {}),
+      });
+    person(db, "reader");
+    for (const label of ["printed", "pending"])
+      personAnno(db, "reader_" + label, {
+        personId: "reader",
+        claimType: "status",
+        claimText: label,
+      });
+    const first = findAnnotationContradictionCandidates(db, {
+      max: 1,
+      excludedSources: ["files:unrelated"],
+    })[0]!;
+    expect(first.annotationIds).toHaveLength(8);
+    expect(first.annotationIds).not.toContain("item_0");
+    const pass = await runCollisionSweepPass(
+      deps(() => NOW + 10, {
+        getLoopCollisionsEnabled: () => false,
+        getAnnotationContradictionsEnabled: () => true,
+        getAnnotationContradictionsMaxPerSweep: () => 1,
+        getExcludedSources: () => ["files"],
+      }),
+    );
+    expect(pass.enqueued).toBe(1);
+    expect(listCognitionRuns(db, { limit: 10 })[0]?.payload).toEqual({
+      focus: "annotation-contradiction",
+      store: "person",
+      annotationIds: ["reader_pending", "reader_printed"],
+    });
+  });
+
+  test("a disabled task source cannot seed a person contradiction", async () => {
+    person(db, "reader");
+    for (const label of ["printed", "pending"])
+      personAnno(db, "reader_" + label, {
+        personId: "reader",
+        claimType: "status",
+        claimText: label,
+      });
+    db.prepare("UPDATE documents SET source_id='open-loops' WHERE id='doc_ev'").run();
+    const pass = await runCollisionSweepPass(
+      deps(() => NOW, {
+        tasksEnabled: () => false,
+        getLoopCollisionsEnabled: () => false,
+        getAnnotationContradictionsEnabled: () => true,
+      }),
+    );
+    expect(pass.enqueued).toBe(0);
+    expect(listCognitionRuns(db, { limit: 10 })).toHaveLength(0);
+  });
 
   test("knob-gated: no annotation runs unless the arm is enabled", async () => {
     docAnno(db, "anno_a", { docId: "doc_1", claimType: "status", claimText: "paid" });

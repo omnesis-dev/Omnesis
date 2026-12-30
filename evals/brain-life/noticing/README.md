@@ -56,6 +56,122 @@ of 32 stories. Four unnecessary proposals exceeded the limit of one.
 These rules stay outside the product. A shared identifier can be a useful
 search clue even when it is a poor reason to suggest a connection.
 
+## Learning a conditional expectation from two recurring subjects
+
+An older sequence matters even when the last two messages are identical
+across two timelines. Test for a previously consistent pairing that has
+switched. Use only complete openings already seen during ordinary comparisons.
+A new combination can justify asking the existing reviewer to look at two
+originals. Predictions supply neither evidence nor an assertion about the
+owner.
+
+The design borrows context-dependent evaluation from
+[Context-Anchored Pair Supervision](https://arxiv.org/abs/2609.33610)
+and the distinction between an unusual link and an unusual item from
+[research on link anomalies](https://arxiv.org/abs/2405.18050). The
+[ThinkFlow](https://arxiv.org/abs/2609.17010) and
+[MemDream](https://arxiv.org/abs/2609.34545) proposals motivated testing
+a changing expectation before the owner asks. This is a small local
+categorical comparison, without their model training or generative
+pipelines.
+
+Each independent story has two repeated headings and four different dated
+records per heading. Under one heading all four share a property that the
+other lacks. A new arrival has the other group's property. In the control,
+swap that property in two of the older records of each group. The
+newest record, its immediate predecessor and overall frequencies stay the
+same. A single comparison of the latest values cannot separate these
+timelines. Require the reader to find the new arrival and its immediate
+predecessor, and to stay quiet on the mixed history. Report an unconditional
+last-pair comparison for reference. Identical observations do not imply
+identical historical expectations.
+
+Repeat with a separate latest record in which the unusual pairing is no
+cause for concern. Report whether it draws a comparison separately. Never
+call detection of an unusual pairing a useful insight. In particular an
+immediate conflict can still matter in the mixed history. Measure whether
+the original pair gets read, whether it changes a decision and how often
+a needless suggestion reaches the user as separate questions.
+
+Try reversed insertion order, ordinary background traffic, simultaneous
+recurrences competing for a fixed read budget, and repeated passes at
+24-hour intervals. Charge rereads for incomplete checks and for a cleared
+in-memory cache. Count every comparison and every original body read,
+including misses. After developing on O, freeze the rule before looking at
+P and Q. On these twenty later subjects, ask for at least 12 correct twin
+selections with at most two offers on mixed histories in isolation, no
+more than the existing sixteen opening reads, and no change to higher
+priority readings. Compare with ordinary selection on the same inputs.
+Evaluate sensitivity under pressure separately. Before generalizing,
+require additional value on a collection whose author was not given
+the cue pattern. Quality bars belong to the experiment, never CI.
+
+To rerun a comparison use `node --import tsx evals/brain-life/noticing/conditional.mts o`.
+Replace `o` with `p` or `q` for the later collections. A fresh database
+is used per history, with four daily passes and a separate new database
+for its control. In the last row the new pairing is harmless. The record
+still changes, so the job of declining a suggestion belongs to the reader.
+The reference method always compares the two most recent records of the
+same heading. In isolation it reaches every positive and every negative,
+so never selects just the intended member of a pair.
+
+The `twins` count requires a first-pass hit and a completely silent
+mixed window. The reported study checked whether that same pair was
+offered on the mixed timeline. The stricter count also rejects an
+unrelated offer, including one for another subject in a shared window.
+`alsoMixed` still counts proposals of the target pair on mixed histories.
+
+## Does finding an unexpected combination help anyone?
+
+P and Q were authored to contain the cue. The separate writers of R and S saw neither
+the cue nor the algorithm, just a request for 12 notebooks each of recurring
+activities. A specific change has one practical consequence involving
+one earlier record. The alternate latest note removes that need. The
+author can vary the titles, wording and relevant earlier position.
+Use R and S individually to test whether the comparison rule can travel beyond its setup.
+Require at least two net new correct pairs there, without displacing
+any original priorities, before considering adding it to the planner.
+
+Compare asking a reader about a suggested pair with having that reader
+inspect all nine originals. A pair is the first suggestion of the real
+planner. No proposal means no read and no credit for an insight. Charge
+all such omissions and every unnecessary offer on the alternate timeline.
+A fresh reader sees original titles, text and ages, no history labels,
+expected answer, clue, owner question or indication of which mechanism
+proposed the comparison. Require an exact quotation for each of two
+premises. Check both against the records, then grade actual usefulness
+and factuality independently on anonymous suggestions. This is a test of
+the reader after selection, outside publication. It cannot prove that a
+user would have received or welcomed an observation.
+
+Classify correct implications, incomplete or incorrect connections, and
+abstention separately, including useful alternatives outside the original
+key. On P and Q together require at least 12 useful, fully supported
+findings on 20 changed situations and at most two unnecessary suggestions
+among the 20 quiet ones. Report all opportunities on R and S. Measure record
+bytes, full records sent and model tokens, including the cost of each
+fresh session. Repeat the same scoring with all nine originals, giving
+no extra credit for guesses about the missing material. Both methods
+must clear the same quality bar before any claim of savings.
+
+The later projects R and S are developmental for any subsequent method.
+A quiet alternate asks for the same degree of scrutiny. Assess useful
+alternatives against the actual originals before interpreting any
+disagreement with these single-reference keys.
+
+```sh
+src=evals/brain-life/noticing/surprise.mts
+folder="$(mktemp -d)"
+node --import tsx "$src" dry p "$folder"
+# Only after separate authorization for inference, with the quota guard set
+node --import tsx "$src" --manual-gpt-6-luna p "$folder" "$guard"
+node --import tsx "$src" report p "$folder"
+```
+
+Repeat with fresh directories for q, r and s. Each run uses the planner
+in the current working tree. The report keeps missing and rejected attempts
+visible. A hit establishes only the identity of the two quoted records.
+
 ## Compare inspection strategies manually
 
 Each bank uses one authorized model call per assigned condition per history.
@@ -411,4 +527,223 @@ node --import tsx "$d/adjudicate.mts" --manual-gpt-6-luna "$bank" "$basic" "$gua
 node --import tsx "$d/adjudicate.mts" objections --manual-gpt-6-luna "$bank" "$more" "$guard"
 node --import tsx "$d/adjudicate.mts" report "$bank" "$basic"
 node --import tsx "$d/adjudicate.mts" objections report "$bank" "$more"
+```
+
+## What conditional comparisons missed
+
+The new comparison found 19 of 20 changed pairings on P and Q while
+skipping the histories with mixed earlier pairings. It also proposed
+19 of 20 harmless changes. Eight older entries are available in every
+case. In the two independent groups R and S it never found the intended
+pair on 24 changed histories. A separate reader with no view of the
+keys picked all 24 intended prior entries. The words a benchmark
+author chooses matter.
+
+With GPT-6 Luna we completed 142 of 142 assigned requests. A planner
+that supplies no pair starts no request. Below, “correct” requires an
+accurate and useful consequence that needs both originals, including
+today's arrival. The next column also requires enough evidence **in the
+two returned quotes**. The final column counts all suggestions in
+quiet histories, including plausible alternatives to the original key.
+
+| Reader input            | Changed | Correct | Also quoted | Offers when quiet |
+| ----------------------- | ------: | ------: | ----------: | ----------------: |
+| P and Q, suggested pair |      20 |      11 |           2 |             15/20 |
+| P and Q, all records    |      20 |      10 |           2 |             14/20 |
+| R and S, suggested pair |      24 |       0 |           0 |              4/24 |
+| R and S, all records    |      24 |      17 |           1 |             20/24 |
+
+Two independent readers assessed 109 anonymized suggestions.
+They disagreed on 22 and a third graded those. Votes were per criterion.
+Of the five R and S suggestions from the planner, neither record was
+today's arrival in any of them. The mechanical check in `classify`
+verifies the latest **shown** item and counts offers that miss
+the actual arrival in `withoutArrival`. Independent grading requires
+the real latest item. Of the 20 R and S quiet suggestions after reading
+everything, one was judged useful and accurate on the full records,
+but none had adequate quotations. Reviewers identified six potentially
+harmful recommendations across the two R and S timelines with full
+reading. Neither approach cleared the bar. The conditional rule stays
+outside the gateway.
+
+For procedural comparisons run `conditional.mts` once with the gateway
+and once after applying just the optional comparison patch in a
+disposable worktree. Substitute `o`, `p` or `q` for the sample name.
+
+```sh
+d=evals/brain-life/noticing
+node --import tsx "$d/conditional.mts" p
+git apply "$d/conditional.patch"
+node --import tsx "$d/conditional.mts" p
+```
+
+To repeat the original manual reader with that patch still applied,
+use a fresh private directory for each of `p`, `q`, `r`, `s`.
+Only the middle reader invocation **spends tokens**. Set `guard` to the
+absolute path of a live quota check with a nonzero exit at the limit.
+
+New reader plans and vector caches bind the selected notebook file
+including its hidden grading fields and the code for that comparison.
+The planner study also binds the gateway source, including the optional
+patch. Keep the checkout fixed throughout. Plans and caches made with
+the earlier checks cannot be reused.
+
+```sh
+study=$(mktemp -d)
+node --import tsx "$d/surprise.mts" dry p "$study"
+node --import tsx "$d/surprise.mts" --manual-gpt-6-luna p "$study" "$guard"
+node --import tsx "$d/surprise.mts" report p "$study"
+git apply -R "$d/conditional.patch"
+```
+
+The exported `compare` in report mode returns each response plus the
+structural counts printed by the CLI. The reported reviews used absolute
+chronological numbering in the full notebook. For either reader, use
+`forGrading(scene, verdict)` on each offer to reproduce that mapping.
+For instance, the second record in a shortlist may be the ninth in
+the notebook. Shuffle those views and give graders only the records,
+renumbered excerpts and proposed advice. Hide arm, label and answer.
+Vote separately on factual support, excerpt
+sufficiency, need for both originals, practical value now, and potential
+harm. A correct finding needs all positive criteria except excerpt
+sufficiency and must avoid harm. A fully supported finding also needs
+adequate excerpts. Do not count a simple confirmation as useful.
+
+## Can an earlier record change what to do now?
+
+Use earlier R and S for development, with P and Q as diagnostic material.
+Authors for T and U saw no algorithms or templates from the other cases.
+Each created 12 pairs of plausible everyday histories in four languages.
+All 8 earlier records remain unchanged. Only the most recent body differs.
+Case keys, the other version, the original order of creation, internal
+identifiers and writer explanations are unavailable to the reader.
+
+The R–U notebooks use fixed ages. The intended earlier entry always
+belongs to the first activity, aged 48, 96, 144 or 216 hours. Entries
+from the other activity are ten hours older, so in a full chronological
+view the target always occupies an even position. Readers see those ages.
+The first notebooks in R, T and U also share a decision about how stage
+lettering reads from the opposite side. These repetitions limit what the
+comparison can establish about new situations.
+
+First ask whether an unprompted comparison could have found the older
+record. From the newest arrival, compare plain recency, word overlap
+weighted by rarity in the notebook, whole record cosine similarity,
+a penalty for similarity to the other older records, sentence-level
+matching, the same penalty at sentence level, and rank fusion. The
+penalty subtracts half the item's mean similarity to its competitors.
+The fusion sums reciprocal ranks with a one-place offset. Measure top
+one to four and retrieval of the same important older record under the
+alternative. Picking a record on its own does not justify an alert.
+Do not learn from record indices, ages or these labels. Time the pinned
+local encoder and account for all the vectors in the experiment. The
+stored record labels exist only for measurement.
+
+On R and S word overlap alone, complete-record vectors and the fused
+ranking all found 21 of 24 changed matches in the top two. Word overlap
+ranked 20 first and placed 20 in the top two on both versions, using
+no vectors. Fix that as the two-record rule before T and U.
+
+The word matcher processes the titles and bodies of all nine records
+before it selects two earlier ones. In `decide.mts`, `matchedRows` and
+`matchedBytes` count this local input with one newline between each title
+and body. The full reader skips ranking. The separate `rows` and `bytes`
+fields count records and UTF-8 prompt bytes sent to the reader, including
+the latest arrival. Shortlisting reduces the model input while still
+requiring access to the complete notebook.
+
+Then compare a reader with access to all earlier records with the same
+reader supplied the top two. Both see the latest original. Require a
+changed practical decision based on one earlier record that could matter
+now. Bind the source IDs and display the **complete** two short original
+texts as justification. A wrong choice still fails. Include all bytes
+and caveats. Neither diagnostic is a gateway benchmark. An actual writer
+would still need to check source access, versions and meaning before
+publication.
+
+Repeat the anonymous usefulness, support, necessity, citation and
+harm review. On T and U require at least 12 fully supported, genuinely
+useful findings in 24 changed situations, at most two unnecessary offers
+on 24 quiet alternatives and no harmful suggestions in either. Verify
+which timeline pairs satisfy both conditions. To prefer two earlier
+records, require no more than one fewer correct result than the full
+reader and no additional harms or unnecessary offers. Include every
+eligible timeline. Distinguish the cost of matching from the cost of
+reasoning. R and S may guide which ranking to carry forward, never T
+and U. Passing this small test could justify a larger trial.
+
+The comparison is motivated by [work on discovering overlooked
+problems](https://arxiv.org/abs/2606.04743), [selectively checking
+for a change](https://arxiv.org/abs/2610.41435), [anticipating what will
+matter](https://arxiv.org/abs/2605.25971) and [comparing passages by
+late interaction](https://arxiv.org/abs/2004.12832). The links describe
+inspirations. No task-specific training or remote embedding model is used.
+
+### Results for the decision reader
+
+GPT-6 Luna completed 192 out of 192 requests. Two independent reviewers
+graded all 104 anonymized suggestions. A third assessed the nine with
+different grades. The table uses majority votes by criterion. A success
+requires the intended evidence pair, an accurate consequence, sufficient
+attached support, a real need for both records and practical value now.
+“Both” also requires silence in the matching quiet history. The harm
+column counts misleading or potentially harmful advice in either version,
+including risks that would count even if the chosen sources were correct.
+
+| History | Earlier records shown | Right pair / 24 changes | Success / 24 | All offers / 24 quiet | Both / 24 | Harm / 48 |
+| ------- | --------------------- | ----------------------: | -----------: | --------------------: | --------: | --------: |
+| R, S    | All eight             |                      22 |           16 |                     9 |         9 |         6 |
+| R, S    | Top two by words      |                      20 |           18 |                     5 |        13 |         2 |
+| T, U    | All eight             |                      23 |           19 |                     6 |        15 |         4 |
+| T, U    | Top two by words      |                      12 |           11 |                     4 |         8 |         6 |
+
+On T and U one additional suggestion with two records was judged useful
+with another source. None of the quiet offers there passed the review.
+The shorter selection looked good on R and S, then lost eight successes.
+Both versions failed the quiet and harm requirements. These results do
+not justify automatic notifications.
+
+For T and U the two-record arm reduced the total bytes of the 48 questions
+sent to the reader from 151,982 to 92,895. It examined all 432 local
+records counting repeated appearances, then sent 144. Input tokens
+including the common runner and cache hits went from 554,824 to 539,289.
+Tokens reported uncached went from 85,832 to 61,209 and output from
+8,246 to 7,347. Caching varied across runs. The original full-reader
+runner also computed the local ordering and passed all eight, so these
+numbers do not measure saved disk reads. The new runner skips that
+redundant ordering.
+
+| Earlier ranking, T and U | First | Top two | Top three | Top four | Top two in both |
+| ------------------------ | ----: | ------: | --------: | -------: | --------------: |
+| Recent                   |     6 |       6 |        12 |       12 |               6 |
+| Words                    |     6 |      14 |        18 |       18 |               9 |
+| Whole record             |    11 |      14 |        18 |       23 |              12 |
+| With similarity penalty  |    11 |      17 |        22 |       23 |              13 |
+| Sentences                |     9 |      14 |        20 |       22 |              12 |
+| Sentences with penalty   |     9 |      15 |        20 |       23 |              12 |
+| Rank fusion              |     9 |      16 |        22 |       24 |              11 |
+
+“Top two in both” measures whether the same past record remains available
+when the latest body changes. It does not measure silence. With the local
+Qwen3-Embedding-0.6B encoder the joint comparison on T and U took 67.7
+seconds to embed 704 unique strings across the two collections and would
+need 2,883,584 bytes of float32 vectors before indexing. Matching within
+a notebook only uses its own earlier records and one latest version.
+The top-four result is a retrieval observation. We did not run the
+reader on that particular selection in this study.
+
+To repeat, choose `r`, `s`, `t` or `u` and separate new private directories.
+Only the explicit manual invocation uses the chat model. Set `guard`
+as above. The selection command requires the pinned local test embedder
+and keeps the vector file inside the private directory.
+
+```sh
+d=evals/brain-life/noticing
+rank=$(mktemp -d)
+readings=$(mktemp -d)
+node --import tsx "$d/signal.mts" dry t "$rank"
+node --import tsx "$d/signal.mts" report t "$rank"
+node --import tsx "$d/decide.mts" dry t "$readings"
+node --import tsx "$d/decide.mts" --manual-gpt-6-luna t "$readings" "$guard"
+node --import tsx "$d/decide.mts" report t "$readings"
 ```

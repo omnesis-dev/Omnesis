@@ -1,0 +1,322 @@
+[
+  {
+    "id": "e01",
+    "language": "es",
+    "neutral": "¿Qué había que arrastrar en el tutorial?",
+    "aside": "Me mandaron las pruebas del cartel para la ludoteca. Me gusta la mano con el dedo extendido, aunque parece que va a arrastrar el título fuera del marco. Les pedí otra con las manos en los bolsillos.",
+    "a": {
+      "title": "Bruma Lunar",
+      "route": "En el estudio diseño juegos para colegios. Bruma Lunar, el de orientación, nació de una promesa que le hice a mi antigua profe de geografía. Le debía algo que sus alumnos pudieran probar sin tener que leerse antes dos páginas de instrucciones.",
+      "about": "Bruma Lunar es el juego de orientación que le prometí a mi antigua profe de geografía.",
+      "heading": "Primer gesto en pantalla",
+      "detail": "Bruma Lunar abre con el mapa a medio desplegar. En el tutorial hay que arrastrar la brújula de latón hasta la esquina rota. El catalejo se puede tocar, pero sigue sujeto a la mesa.",
+      "fact": "En el tutorial de Bruma Lunar se arrastra la brújula de latón hasta la esquina rota.",
+      "value": "la brújula de latón",
+      "direct": "¿Qué objeto se arrastra en el tutorial de Bruma Lunar?",
+      "indirect": "En el juego que le prometí a mi profe de geografía, ¿qué hay que arrastrar en el tutorial?",
+      "qualified": "¿A quién le prometí hacer Bruma Lunar y qué pieza hay que arrastrar para pasar el tutorial?",
+      "missing": "En Bruma Lunar, ¿qué pista sale si arrastro la pieza del tutorial al sitio equivocado?"
+    },
+    "b": {
+      "title": "Taller Bisiesto",
+      "route": "Rescaté Taller Bisiesto, el juego de ordenar cartas por épocas, de la carpeta de descartes. Me quedé con la espinita de haberlo retirado de la muestra del estudio sin darle siquiera una oportunidad al último dibujo de mi compañero de mesa.",
+      "about": "Recuperé Taller Bisiesto tras retirarlo de la muestra sin probar el último dibujo de mi compañero.",
+      "heading": "Apuntes de la partida guiada",
+      "detail": "Acabo de jugar a Taller Bisiesto con la versión de entrega. El tutorial pide arrastrar el sello de cera al sobre abierto. Cuando queda bien centrado, el sobre se cierra solo y ya aparecen las cartas.",
+      "fact": "Taller Bisiesto pide arrastrar el sello de cera al sobre abierto durante el tutorial.",
+      "value": "el sello de cera",
+      "direct": "¿Qué me pide arrastrar el tutorial de Taller Bisiesto?",
+      "indirect": "¿Qué se arrastra en el tutorial del juego que saqué de la muestra sin probar el dibujo de mi compañero?",
+      "qualified": "¿Qué me pesaba de haber retirado Taller Bisiesto de la muestra y qué se arrastra en su tutorial?",
+      "missing": "En aquel juego que recuperé de la carpeta de descartes, ¿cuántos intentos deja el tutorial antes de mostrar cómo arrastrar la pieza?"
+    }
+  },
+  {
+    "id": "e02",
+    "language": "en",
+    "neutral": "How wide should I cut the strips for the edging?",
+    "aside": "The strip of carpet under the cutting table has started curling up at the edges. I keep catching it with the wheels of my chair. A narrower offcut would fit between the legs.",
+    "a": {
+      "title": "Plover Perch",
+      "route": "Plover Perch is my name for the window seat cushion. I took on the sewing because my sister built the whole bench on her own while I was buried in a game launch. I still feel a bit sheepish about turning up just in time to try it out.",
+      "about": "I owe my sister the Plover Perch cushion after she built the bench alone during my game launch.",
+      "heading": "Notes on the new cutting diagram",
+      "detail": "For Plover Perch, cut the edging strips 45 mm wide before folding. Follow the diagonal arrows on the cloth. The little drawing in the margin shows the fold at full size.",
+      "fact": "The Plover Perch edging strips are cut 45 mm wide before folding.",
+      "value": "45 mm",
+      "direct": "What width do I cut the edging strips for Plover Perch?",
+      "indirect": "How wide do I cut the edging strips for the sewing I took on to make it up to my sister for doing all the carpentry?",
+      "qualified": "What kept me from helping with the bench for Plover Perch, and how wide do I cut the edging strips?",
+      "missing": "For the cushion I owe my sister after she did all the woodwork, how much edging do I need in total?"
+    },
+    "b": {
+      "title": "Tumblefoil",
+      "route": "I signed up for the kite club's friendly distance contest on a dare from my flatmate. Tumblefoil is the one I'm making for it. We agreed I'd have to use the old tent fabric in the hall cupboard before I bought any more cloth.",
+      "about": "I'm sewing Tumblefoil from an old tent for a kite contest my flatmate dared me to enter.",
+      "heading": "Correction to the fabric list",
+      "detail": "The Tumblefoil pattern has been corrected. The edging strips need to be cut 28 mm wide. The dotted line on the full sheet marks the seam, so leave the cloth beyond it intact.",
+      "fact": "The corrected Tumblefoil pattern calls for edging strips cut 28 mm wide.",
+      "value": "28 mm",
+      "direct": "How wide should the edging strips be when I cut them for Tumblefoil?",
+      "indirect": "How wide do I cut the edging strips for the kite I'm making out of old camping gear after my flatmate dared me to enter that contest?",
+      "qualified": "Which fabric did I agree to use up for Tumblefoil, and what width should I cut its edging strips?",
+      "missing": "How wide will the edging on Tumblefoil be once it's folded and sewn down?"
+    }
+  },
+  {
+    "id": "e03",
+    "language": "es",
+    "neutral": "¿Qué instrumento nos da la entrada a los que cantamos?",
+    "aside": "Para la fiesta de los vecinos puedo llevar el atril de pinza. El otro se venció con el peso de la carpeta de partituras y casi se lleva por delante el micro de las voces.",
+    "a": {
+      "title": "Canción Oblicua",
+      "route": "En Canción Oblicua, la pieza para el corto de muñecos, me animé a cantar con la condición de que mi nombre saliera al final. Hasta ahora siempre me habían puesto en los créditos por los juegos que diseño, nunca por mi voz.",
+      "about": "Pedí figurar por primera vez como cantante en los créditos del corto de muñecos con Canción Oblicua.",
+      "heading": "Mensaje del director musical",
+      "detail": "Ojo al comienzo de Canción Oblicua. El piano sigue marcando el pulso, pero quien da la entrada a las voces es el clarinete bajo. En cuanto se apague su nota larga, respiramos y entramos juntos.",
+      "fact": "En Canción Oblicua, el clarinete bajo da la entrada a las voces tras una nota larga.",
+      "value": "el clarinete bajo",
+      "direct": "En Canción Oblicua, ¿qué instrumento da la entrada a las voces?",
+      "indirect": "¿Qué instrumento me da la entrada al cantar en el corto de muñecos en el que pedí salir en los créditos?",
+      "qualified": "¿Qué condición puse para cantar en Canción Oblicua y a qué instrumento tengo que estar atenta para entrar?",
+      "missing": "¿En qué compás exacto nos da la entrada el instrumento de Canción Oblicua?"
+    },
+    "b": {
+      "title": "Canción Menuda",
+      "route": "He vuelto a los ensayos del coro del barrio por Canción Menuda. La estrenamos en el patio de la biblioteca. Mi vecino, el que me riega las macetas cuando viajo, se había quedado solo en la segunda voz y me pidió que le hiciera compañía.",
+      "about": "Volví al coro para que el vecino que me riega las macetas no cantara solo la segunda voz de Canción Menuda.",
+      "heading": "Anotación para la copia de ensayo",
+      "detail": "Canción Menuda se toca ya con el arreglo nuevo. Al principio se repite la frase de las cuerdas y luego la mandolina da la entrada al grupo de cantantes con dos acordes muy secos.",
+      "fact": "En el arreglo nuevo de Canción Menuda, la mandolina da la entrada a los cantantes.",
+      "value": "la mandolina",
+      "direct": "¿A qué instrumento le toca darnos la entrada en Canción Menuda?",
+      "indirect": "En la pieza que volví a ensayar para acompañar al vecino que me riega las macetas, ¿qué instrumento da la entrada a las voces?",
+      "qualified": "¿Por qué necesitaba mi vecino que volviera al coro para Canción Menuda y qué instrumento nos da la entrada?",
+      "missing": "Para la pieza que canto con el vecino de las macetas, ¿quién toca el instrumento que nos da la entrada?"
+    }
+  },
+  {
+    "id": "e04",
+    "language": "en",
+    "neutral": "Where am I supposed to leave the kit case when I'm through with it?",
+    "aside": "The hall committee found three empty instrument cases in the coat room after open rehearsal. There's a stack of unclaimed jackets on the same shelf. I checked and my rain shell isn't one of them.",
+    "a": {
+      "title": "Coastwheel",
+      "route": "I do a shift fixing bikes at Coastwheel in exchange for use of the wheel stand. I bent a rim learning to ride down steps and can't squeeze a stand of my own into the flat. We share the portable kit and a tin of spare valve caps.",
+      "about": "After bending a rim on some steps I started helping at Coastwheel in exchange for time on the wheel stand.",
+      "heading": "Closing shift handover",
+      "detail": "Coastwheel kit returns go in the green locker by the stage. Put the whole case inside, including the checklist, and turn the knob until the little red tab drops out of sight.",
+      "fact": "Leave the Coastwheel kit case in the green locker by the stage with its checklist.",
+      "value": "the green locker by the stage",
+      "direct": "Where do I return the Coastwheel kit case?",
+      "indirect": "Where does the kit case go after my shift at the place that lets me straighten my wheel in return for pitching in?",
+      "qualified": "How did I damage the rim that got me volunteering at Coastwheel, and where should I leave the kit case?",
+      "missing": "At the bike workshop where I trade shifts for time on the stand, where do I leave the kit case if the usual drop is locked?"
+    },
+    "b": {
+      "title": "Seedstairs",
+      "route": "I've taken over the portable seed sorting kit at Seedstairs while the regular organiser is touring with her dance troupe. I love the swap, but I drew the line at keeping sacks of dried pods in my kitchen. The case is all I agreed to carry.",
+      "about": "I'm covering the Seedstairs sorting kit while the organiser is away on a dance tour.",
+      "heading": "Borrowing slip tucked in the lid",
+      "detail": "At the end of a Seedstairs session, please return the kit case to the drawer under the ticket desk. Lay it flat so the dividers stay put. A volunteer checks the contents after collection.",
+      "fact": "The Seedstairs kit case goes flat in the drawer under the ticket desk after each session.",
+      "value": "the drawer under the ticket desk",
+      "direct": "Where do I put the Seedstairs kit case when the session's over?",
+      "indirect": "Where do I drop the kit case for the swap I'm covering while the woman who runs it is on the road with her dancers?",
+      "qualified": "What did I refuse to store at home for Seedstairs, and where am I meant to drop off the kit case?",
+      "missing": "What's the name of the volunteer who checks the Seedstairs kit case after I return it?"
+    }
+  },
+  {
+    "id": "e05",
+    "language": "it",
+    "neutral": "A parità di punti, che cosa si conta per decidere chi vince?",
+    "aside": "Il tabellone del torneo di calcetto è ancora appeso in sala prove. Mancano i punti dell'ultima partita e qualcuno ha disegnato una coppa enorme accanto alla squadra che pensava di vincere.",
+    "a": {
+      "title": "Sette Vele",
+      "route": "Ho inventato Sette Vele per far giocare una classe con le frazioni mentre dividevamo l'aula con un altro laboratorio. Avevamo un solo tavolo libero e mi serviva un gioco che si potesse lasciare a metà e riprendere dopo il cambio di gruppo.",
+      "about": "Sette Vele è il mio gioco sulle frazioni per una classe con un solo tavolo libero e gruppi a rotazione.",
+      "heading": "Riquadro in fondo al regolamento",
+      "detail": "Alla fine di Sette Vele sommate i punti segnati sul diario di bordo. Se due giocatori finiscono alla pari, confrontate il numero di porti visitati. Vince chi ne ha raggiunti di più.",
+      "fact": "In Sette Vele, in caso di parità si confronta il numero di porti visitati e vince chi ne ha di più.",
+      "value": "il numero di porti visitati",
+      "direct": "Se finiamo a pari punti a Sette Vele, che cosa dobbiamo contare per assegnare la vittoria?",
+      "indirect": "Come si decide chi vince a pari punti nel gioco sulle frazioni che ho inventato per i gruppi a rotazione?",
+      "qualified": "Perché mi serviva poter interrompere una partita a Sette Vele e cosa si conta per lo spareggio?",
+      "missing": "In Sette Vele, cosa succede se siamo ancora pari dopo aver applicato il primo criterio di spareggio?"
+    },
+    "b": {
+      "title": "Lampo Storto",
+      "route": "Lampo Storto è nato da una scommessa con la disegnatrice dello studio. Diceva che non sarei mai riuscita a far giocare una famiglia intera con i circuiti elettrici senza far leggere una riga di testo sulle carte. Ho passato il viaggio in treno a disegnare simboli.",
+      "about": "Per una scommessa con la disegnatrice ho creato Lampo Storto, un gioco sui circuiti con carte senza testo.",
+      "heading": "Chiarimento per chi conduce il tavolo",
+      "detail": "Per lo spareggio di Lampo Storto contano le tessere rimaste in riserva. Fra chi ha lo stesso punteggio vince chi ne ha di meno. Quelle già posate sulla plancia restano dove sono.",
+      "fact": "A pari punti in Lampo Storto si contano le tessere rimaste in riserva e vince chi ne ha di meno.",
+      "value": "le tessere rimaste in riserva",
+      "direct": "Che cosa si conta per scegliere il vincitore a pari punti in Lampo Storto?",
+      "indirect": "Cosa si conta per lo spareggio nel gioco sui circuiti nato dalla scommessa con la disegnatrice?",
+      "qualified": "Che limite mi aveva imposto la disegnatrice per le carte di Lampo Storto e cosa si conta a parità di punti?",
+      "missing": "Nel gioco sui circuiti che ho fatto per scommessa, dove vanno riposte le tessere della riserva dopo lo spareggio?"
+    }
+  },
+  {
+    "id": "e06",
+    "language": "en",
+    "neutral": "Which paper did we settle on for the cover?",
+    "aside": "The print room is saving the trimmings from the poster run for my paper marbling class. I can cover the whole drying rack with samples if we get enough long offcuts.",
+    "a": {
+      "title": "Pocket Tides",
+      "route": "Pocket Tides grew out of the little rock pool sketches I used to send my brother when he moved inland. He kept them all and talked me into making a field guide. I'm doing a small print run to give away on our walks.",
+      "about": "My brother moved inland and saved the rock pool sketches that he persuaded me to turn into Pocket Tides.",
+      "heading": "Cover proof approval",
+      "detail": "We've signed off on rust fleck stock for the cover of Pocket Tides. The dark linework stayed sharp on it even at the spine. Please keep the uncoated side facing out when you fold the sheets.",
+      "fact": "The approved cover paper for Pocket Tides is rust fleck stock with the uncoated side out.",
+      "value": "rust fleck stock",
+      "direct": "Which paper got the nod for the cover of Pocket Tides?",
+      "indirect": "What cover paper did we choose for the guide my brother nudged me into making from the drawings I mailed him after he left the coast?",
+      "qualified": "Who saved the drawings that became Pocket Tides, and what paper did we approve for its cover?",
+      "missing": "What weight is the cover paper for the field guide my brother convinced me to print from those sketches?"
+    },
+    "b": {
+      "title": "Pocket Crumbs",
+      "route": "I'm putting together Pocket Crumbs, a booklet of savoury pastry recipes, for the baking circle. We lost a good batch of handwritten recipes when a jar of jam came open in the bag we pass round. I volunteered to give everyone a copy of what we could salvage.",
+      "about": "I offered to make Pocket Crumbs for the baking circle after a jam spill ruined some handwritten recipes.",
+      "heading": "Bindery job sheet",
+      "detail": "Pocket Crumbs is clear to bind. Use slate linen card for the cover and score it along the grain before stitching. The sample with the white thread is the one to follow.",
+      "fact": "The Pocket Crumbs job sheet specifies slate linen card for the cover, scored along the grain.",
+      "value": "slate linen card",
+      "direct": "What paper are we using on the cover of Pocket Crumbs?",
+      "indirect": "What did we pick for the cover paper of the recipe book I offered to do after that sticky mess in the baking group's bag?",
+      "qualified": "What happened to the original recipes behind Pocket Crumbs, and which paper are we using for the cover?",
+      "missing": "What paper did we order for the inside pages of Pocket Crumbs?"
+    }
+  },
+  {
+    "id": "e07",
+    "language": "es",
+    "neutral": "¿Cuánto dura la versión corta que enviamos?",
+    "aside": "El proyector de la sala pequeña tardó una eternidad en arrancar. Al final pudimos ver todos los cortos, aunque nos quedamos sin tiempo para comentar el montaje de las entrevistas.",
+    "a": {
+      "title": "Órbita Mansa",
+      "route": "Me pasé unas cuantas noches con la cámara en la terraza para hacer Órbita Mansa. Es mi primera colaboración con el club de astronomía. Quería devolverles el favor de haberme prestado un trípode cuando al mío se le partió una pata.",
+      "about": "Hice Órbita Mansa para el club de astronomía, que me prestó un trípode cuando se rompió el mío.",
+      "heading": "Acuse de recibo de la sala",
+      "detail": "Ya tenemos las dos copias de Órbita Mansa que nos enviaste. El montaje corto dura un minuto y once segundos contando el fundido de salida. Se ve entero en la prueba de proyección.",
+      "fact": "El montaje corto enviado de Órbita Mansa dura un minuto y once segundos con el fundido incluido.",
+      "value": "un minuto y once segundos",
+      "direct": "¿Cuánto dura la versión corta de Órbita Mansa que enviamos?",
+      "indirect": "¿Cuánto dura el montaje corto que mandamos de la pieza que hice para agradecer al club de astronomía el préstamo del trípode?",
+      "qualified": "¿Qué le pasó a mi trípode antes de rodar Órbita Mansa y cuánto dura el montaje corto que mandamos?",
+      "missing": "En la copia corta que enviamos de Órbita Mansa, ¿cuánto dura solo el fundido final?"
+    },
+    "b": {
+      "title": "Migas Rebeldes",
+      "route": "En casa hicimos Migas Rebeldes, una animación con figuras de masa, para despedir a mi compañera de piso. Como se llevaba la mesa de la cocina en la mudanza, nos hizo gracia usarla de escenario por última vez.",
+      "about": "Para despedir a mi compañera de piso hicimos Migas Rebeldes sobre la mesa de cocina que se llevaba.",
+      "heading": "Recado de la montadora",
+      "detail": "Ya salió el envío de Migas Rebeldes. La copia corta ha quedado en cuarenta y ocho segundos con los créditos dentro. También guardé el montaje largo en el disco por si alguna vez apetece recuperarlo.",
+      "fact": "La copia corta enviada de Migas Rebeldes dura cuarenta y ocho segundos e incluye los créditos.",
+      "value": "cuarenta y ocho segundos",
+      "direct": "¿Qué duración tiene la copia corta de Migas Rebeldes que se envió?",
+      "indirect": "¿Cuánto dura la versión corta que enviamos de la animación de despedida de mi compañera de piso?",
+      "qualified": "¿Por qué elegimos esa mesa para animar Migas Rebeldes y cuánto dura la versión corta que se envió?",
+      "missing": "Para la animación que hicimos al irse mi compañera de piso, ¿cuánto dura el montaje largo que se guardó?"
+    }
+  },
+  {
+    "id": "e08",
+    "language": "it",
+    "neutral": "Quante persone al massimo possiamo iscrivere per squadra?",
+    "aside": "Mi sono avanzati dei cartoncini colorati dalla serata dei quiz. Li tengo per scriverci i nomi delle squadre, così al banco delle iscrizioni ci risparmiamo la solita caccia ai fogli bianchi.",
+    "a": {
+      "title": "Filo Lungo",
+      "route": "Ho proposto Filo Lungo, la caccia agli indizi nei cortili, ai colleghi che lavorano da casa. Ci vediamo sempre e solo su uno schermo. Mi andava di passare un pomeriggio insieme senza aprire neanche una volta il portatile.",
+      "about": "Ho proposto Filo Lungo ai colleghi che lavorano da casa per vederci senza schermi e cercare indizi nei cortili.",
+      "heading": "Nota in calce al modulo collettivo",
+      "detail": "Per Filo Lungo si possono iscrivere al massimo cinque persone per squadra, compreso il capitano. A ogni squadra va consegnata una sola busta numerata al momento del ritiro.",
+      "fact": "A Filo Lungo si iscrivono fino a cinque persone per squadra, capitano compreso.",
+      "value": "cinque persone",
+      "direct": "Qual è il massimo di iscritti per squadra a Filo Lungo?",
+      "indirect": "Quanti possiamo essere al massimo in squadra per la caccia che ho proposto ai colleghi che di solito vedo solo in video?",
+      "qualified": "Come mai ho proposto proprio ai colleghi di partecipare a Filo Lungo e quanti iscritti può avere una squadra?",
+      "missing": "Per la caccia nei cortili con i colleghi che lavorano da casa, quante persone servono come minimo per iscrivere una squadra?"
+    },
+    "b": {
+      "title": "Giro delle Lanterne",
+      "route": "Mi sono lasciata convincere dal mio compagno di pagaia a mettere insieme una squadra per il Giro delle Lanterne, la staffetta in canoa. L'altra volta ho seguito tutti dalla riva con la macchina fotografica e alla fine avrei dato via l'obiettivo nuovo per fare un giro anch'io.",
+      "about": "Il mio compagno di pagaia mi ha convinta a formare una squadra per il Giro delle Lanterne dopo un'edizione passata a fare foto.",
+      "heading": "Risposta della segreteria sportiva",
+      "detail": "Abbiamo controllato il regolamento del Giro delle Lanterne. Il limite è di otto persone per squadra nella lista di iscrizione. Se vi siete già segnati singolarmente, indicate il gruppo sullo stesso modulo.",
+      "fact": "Il Giro delle Lanterne accetta al massimo otto persone per squadra nella lista di iscrizione.",
+      "value": "otto persone",
+      "direct": "Per il Giro delle Lanterne quante persone al massimo posso mettere in squadra?",
+      "indirect": "Qual è il limite di iscritti per squadra per la staffetta che l'altra volta ho visto tutta da dietro l'obiettivo?",
+      "qualified": "Chi mi ha convinta a mettere insieme una squadra per il Giro delle Lanterne e quante persone posso iscrivere al massimo?",
+      "missing": "Al Giro delle Lanterne quante riserve si possono iscrivere per squadra?"
+    }
+  },
+  {
+    "id": "e09",
+    "language": "en",
+    "neutral": "What did we decide to sprinkle on top just before serving?",
+    "aside": "The cafe lent us a stack of shallow serving bowls for the clay class. I'm taking one home to work out how to get those tiny speckles in the glaze without losing the colour underneath.",
+    "a": {
+      "title": "Hearth Supper",
+      "route": "Hearth Supper is the meal our pottery group puts on when we open the kiln. I offered to cook because my bowls came out so wonky last time that I ducked out before the group photo. I'd like a reason to stick around this time.",
+      "about": "I offered to cook for Hearth Supper after my wonky bowls sent me home before the pottery group photo.",
+      "heading": "Last edits to the kitchen copy",
+      "detail": "For Hearth Supper, ladle the squash soup into warm bowls and sprinkle toasted buckwheat on top just before serving. We tried stirring it through in the kitchen and it lost its crunch on the way out.",
+      "fact": "The squash soup at Hearth Supper gets toasted buckwheat sprinkled on top just before serving.",
+      "value": "toasted buckwheat",
+      "direct": "What goes on top at the last minute for Hearth Supper?",
+      "indirect": "For the meal I offered to cook after dodging the pottery group photo, what do I sprinkle over the bowls just before serving?",
+      "qualified": "Why did I skip the last group photo before volunteering for Hearth Supper, and what should I sprinkle on top just before serving?",
+      "missing": "How much of the crunchy topping goes into each bowl at Hearth Supper?"
+    },
+    "b": {
+      "title": "Roving Supper",
+      "route": "I've got the first course for Roving Supper, the neighbourhood dinner where each course is at a different house. I swapped with the couple upstairs so I could slip out in time to help paint the scenery for a friend's play.",
+      "about": "I swapped into the first course of Roving Supper to leave early and paint scenery for a friend's play.",
+      "heading": "Agreed changes from the tasting",
+      "detail": "Roving Supper gets the chilled pea soup. Leave the lemon oil in the jug for people to pour themselves. We settled on crumbled rosemary crackers to sprinkle on top right before serving.",
+      "fact": "At Roving Supper, sprinkle crumbled rosemary crackers on the chilled pea soup just before serving.",
+      "value": "crumbled rosemary crackers",
+      "direct": "What did we agree to sprinkle on top just before serving at Roving Supper?",
+      "indirect": "What do I sprinkle on top at the last minute for the dinner where I traded courses so I could get away to paint scenery?",
+      "qualified": "Who traded courses with me for Roving Supper, and what did we choose to sprinkle on top before serving?",
+      "missing": "For the dinner I swapped courses on to go paint scenery, who agreed to bring the topping for the soup?"
+    }
+  },
+  {
+    "id": "e10",
+    "language": "en",
+    "neutral": "What are we using as a backup if there's nowhere to plug in?",
+    "aside": "The extension lead from the rehearsal room has turned up in the projection booth. I put a loop of yellow tape on the plug so it won't get mixed up with the spare when we pack up.",
+    "a": {
+      "title": "Fraction Arcade",
+      "route": "I put Fraction Arcade on the studio's open house programme to give our new apprentice a chance to lead a demo. She found a much better way to explain equivalent fractions in the game, and I'd hate to take the credit by standing up there myself.",
+      "about": "I gave our new apprentice the Fraction Arcade demo because she improved how the game explains equivalent fractions.",
+      "heading": "Packing list amendment",
+      "detail": "The fallback for Fraction Arcade is a deck of oversized cards if there's no power socket at the table. The deck follows the same sequence as the on-screen round. Keep it loose in the top tray.",
+      "fact": "Fraction Arcade uses a deck of oversized cards when there is no socket at the table.",
+      "value": "a deck of oversized cards",
+      "direct": "What backup are we using for Fraction Arcade if we can't plug in?",
+      "indirect": "What's the backup if there's no socket for the demo I handed over to the newest person learning the ropes at the studio?",
+      "qualified": "What did the apprentice improve to earn the Fraction Arcade demo, and what are we using if we can't plug in?",
+      "missing": "For the demo I gave our new apprentice, how many rounds can we run with the backup before we have to reset it?"
+    },
+    "b": {
+      "title": "Moth Parade",
+      "route": "I promised the puppet troupe I'd bring Moth Parade back for the courtyard show. I painted the backdrops when I first joined, and our retiring stage manager asked to see them in motion once more before she hands over the keys.",
+      "about": "I agreed to revive Moth Parade at the request of the puppet troupe's retiring stage manager.",
+      "heading": "Touring crew handover",
+      "detail": "For venues without a power socket, Moth Parade will use a hand-cranked scroll in place of the motorised rig. Wind it back to the blue mark before the curtain goes up so the first scene is in position.",
+      "fact": "Moth Parade uses a hand-cranked scroll in place of the motorised rig if there is no power socket.",
+      "value": "a hand-cranked scroll",
+      "direct": "What's our backup for Moth Parade if there's no socket?",
+      "indirect": "If we can't plug in, what's the fallback for the show we're reviving as a send-off for the woman who runs the stage?",
+      "qualified": "Who asked to see Moth Parade again before retiring, and what are we using if there's nowhere to plug in?",
+      "missing": "Who agreed to operate the backup during Moth Parade if there's nowhere to plug in?"
+    }
+  }
+]

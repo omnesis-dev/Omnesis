@@ -283,6 +283,9 @@ enclosing context and contrary evidence together. A complete selection can
 qualify current claims beyond the first 16. The gateway evaluates each claim
 and its dependencies again before offering it as verified support. A dispute,
 missing premise or incomplete selection requires checking the originals.
+This includes a group with an enclosing paragraph that would hide a
+qualification. The qualified child can still guide the lookup. The agent
+must check the source before treating the group as confirmed.
 For a claim with alternative sources, listing a possible correction among
 the alternatives cannot resolve a challenge. Its exact revision has to
 participate in the proof or receive an explicit assessment. Dropping the
@@ -1133,8 +1136,18 @@ any source of it is installed. Every consumer reads the list live
 The interactive agent and its own memory tools are unaffected. Existing
 knowledge derived from an excluded source is kept and stays visible to Brain
 runs as knowledge (annotation evidence quotes, loop document ids, page claims);
-its doc and person annotations are skipped by the re-verification sweep. Their stored
-verification state is therefore never refreshed, so the annotation routes mark them
+the re-verification sweep skips affected document and person annotations.
+The check includes the primary citation, any live additional citations and
+the subject document. A comparison of contradictory facts waits while its
+group depends on an excluded source. A change of scope cannot count as
+a completed comparison. Retracting or replacing an annotation in a
+background run checks the records on both sides. A profile withdrawal
+also checks every original needed to assess what would remain. If any
+are excluded, the assessment cannot remove the fact.
+
+A request already sent cannot be recalled. Wiki, observation and annotation
+verification check scope before each submission, including a retry after
+a malformed reply. The annotation routes mark affected records
 `notRechecked: "source_excluded"` by the sweep's own rule, read from the live list,
 and the portal shows that label instead of the stored state. Source edits and deletions still invalidate
 dependent knowledge as usual. Journal entries acknowledged while a source was
@@ -1196,6 +1209,21 @@ supplies the other's context. Context is not an independent source of additional
 headings do not make explicitly historical statements current. Oversized placement
 context is refused rather than silently truncated. An unavailable verifier leaves a claim unverified.
 Contextual judge calls require separate content-in-context and placement assessments.
+For a claim requiring multiple premises (`all`), the content assessment must
+use an authorized passage from each supporting reference. A reference
+used only to place the claim under a heading cannot establish an outcome.
+For wiki and loop claims the gateway checks the segment IDs against their
+respective originals. For an annotation it needs a distinguishing quotation
+from each premise across the checked assertions. A quotation found in more
+than one premise cannot establish which one the verifier used.
+A model can still misinterpret a passage it did cite.
+
+Use `any` for independent alternatives and mark background as `context`.
+The gateway still checks one chosen alternative on its own. Earlier joint
+verdicts cannot demonstrate which parts contributed. They await a fresh check
+under the normal review schedule. An incomplete positive response can get
+one protocol repair. If the check is still incomplete, the claim cannot
+supply verified support.
 Positive proof requires source-exact witnesses; a valid unsupported assessment refuses
 support without requiring a quote proving absence. Missing or malformed assessments
 cannot establish verified support. MiniCheck cannot check this contextual protocol
@@ -1373,10 +1401,14 @@ confers permission to cite a source.
 At answer time, follow the selected support through each page. A bare
 observation needs at least one witness beyond attributed speech, a named
 report, a proposal, a commitment, a recommendation or an inference. Apply
-the same test to enclosing qualifiers. A paragraph can carry its own
-proof, but citing a paragraph containing a proposal alone cannot turn the
-proposal into an observation on another page. A context link or unused
-alternative cannot establish a result. This also covers positive
+the same test to enclosing qualifiers, including the dates and proof
+of every enclosing annotation. A paragraph can still give a nested
+claim its context. A reader cannot cite the paragraph as a single
+statement if that would hide a qualification, date bound or dispute
+on a nested claim. Read the specific statement with its own labels.
+Adding or removing this restriction changes the paragraph's meaning
+revision even when all its words stay the same. A context link or
+unused alternative cannot establish a result. This also covers positive
 verdicts saved by an earlier verifier. Keep the qualified statements on
 their own terms and the pages available for repair. This check uses the
 stored labels. A selected original still counts even when another claim
@@ -1435,8 +1467,11 @@ saved page nor the two highlights lists.
 Naming a booking's full title beside a single weekday, ISO date or relative
 day such as tomorrow can bring that occurrence forward. A single distinctive
 term of at least five characters can qualify when it is the entire title.
-The date must fall within the owner's local week. Other days stay as links,
-even if only one appointment remains and it is on a different day.
+For a clear relative day or ISO date outside this week, a matching
+single-day appointment can use one of the three weekly slots under
+**Requested date**. This keeps both calendar headings literal. Other
+occurrences can remain as links even when the requested booking is
+missing. A spanning event can leave the choice for a deliberate read.
 The longest adjacent title wins over its shorter suffix. A weekday in
 a heading alone does not justify opening the original. An ISO date next
 to a single qualifying word can open one unambiguous live booking even
@@ -1511,11 +1546,18 @@ original, its permissions and its invitation status after sampling. A visible
 decline or cancellation can request one replacement from the same cursor
 after all ranges have had a turn. A missing, excluded or outdated record
 cannot. Each sampled slot counts against the same 120-entry limit.
+A request outside this week can reserve 12 slots from each side of now
+for the requested day. Where UTC midnight precedes the local one,
+four of those 24 slots go to the UTC key used by date-only records.
 
 For calendars stored separately, the gateway spends up to 50 ms of the
 shared 200 ms budget reading at most three pages of 24 entries. It seeks
 to today and then to now, continuing from the last start, end and ID
-if the prior page already reached that range. A named appointment and
+if the prior page already reached that range. For a named appointment
+outside this week, it spends the first page on the requested day and a
+second page there if full. Remaining reads start at the week and then
+today. Source exclusions apply before pagination and again to each
+candidate. A named appointment and
 its same-time alternatives travel together when they fit. The reader
 also makes room for events in progress, different days and start times.
 At most 24 matching keys and 12 KiB reach the document reader. It
@@ -2735,14 +2777,59 @@ A valid candidate-bound negative refuses the note even if positive coverage is i
 a positive proof requires complete textual and semantic coverage plus authorized witnesses.
 This preserves one synthesized note rather than creating a record per clause. Textual coverage
 is mechanically checked; semantic decomposition and entailment remain fallible model judgments.
-The annotation protocol makes one inference call, with bounded output and no malformed-response
-repair call. One verification may run for `VERIFIER_CALL_LIMIT_MS` (90 s) once admitted,
+The document and person memory tools resolve each quote to one original
+passage after normalization. The saved quote may use different casing or
+spacing. The verifier sees the selected original and nearby qualifications.
+Ambiguous passages need more precise wording. Before a model check, the
+tool binds the source versions and context, and on revision it includes
+the current row and all live evidence from one short database snapshot. The writer
+compares these inputs again inside the transaction. It also checks that another
+writer has not filled the same document and claim type during a create or a change
+of type. A conflict leaves the proposed write unapplied.
+A change to wording, claim type or basis (quoted, inferred or synthesized)
+cannot inherit an earlier positive verdict. The verifier sees the proposed
+classification and the source title and timestamps as context. Only the
+selected words can establish the stated facts.
+
+The canonical document and person notes keep a compact digest of the
+verification policy, subject, claim type, basis and wording, each selected passage
+and its order, and the version and framing of every original. The digest
+does not duplicate the text. A bounded page of notes needs one query for
+its live citations and one for their distinct source versions. The read
+never updates a note. Old approvals without a matching digest are reported
+as unverified. They cannot fill the self profile, prime a synthesis or
+suppress a fresh check as a duplicate. A note saved without a verifier
+remains a tentative hint. If a full page loses entries after checking
+receipts or profile dependencies, the reader tries once more with up to
+64 extra candidates. A larger change can still leave the page short.
+
+A queued review drops entries citing a newly excluded source. Background
+annotation revisions recheck the originals they inherit even if the tool
+arguments supply only a note ID. The local gate checks access before each
+verifier attempt, including after waiting for capacity or before a repair.
+A new exclusion cannot undo an already submitted request. If it still
+holds when the response arrives, the run cannot use that verdict to save
+a revision. Interactive memory remains independent of this setting.
+
+Upgrades and restores do not infer new approvals from older stamps. The
+normal review cadence and per-run limit still apply. A recently checked
+legacy note can therefore wait until its next scheduled review. With the
+Brain off, no automatic sweep runs. A successful checked revision makes
+the note eligible again. These receipts are separate from proof of an
+individual claim on a generated page. A backup predating the morning
+delivery ledger imports with an empty ledger. Missing, unmigrated source
+generation, overlap links and note receipts remain null. A missing stamped
+field or table is treated as damage.
+
+The verifier can request one bounded repair for missed assertion coverage
+or missing or unauthorized witnesses. Other malformed replies stay
+unverified. One verification may run for `VERIFIER_CALL_LIMIT_MS` (90 s) once admitted,
 and every transport timer is set to that limit, so the Codex agent-turn default cannot end
 a call its caller still allows (`inference/verifier-limits.ts`). Foreground callers
 (annotation gates, Knowledge claim checks, the morning recheck) allow
 `VERIFIER_FOREGROUND_DEADLINE_MS`, a 30 s wait for a verifier slot plus one call, shared
-across acquisition and checking; background re-checks wait up to five minutes for a
-slot and then get one call. In Knowledge writes, verifier acquisition and each claim
+across acquisition and checking. Background rechecks wait up to five minutes for a
+slot before the verification deadline starts. In Knowledge writes, verifier acquisition and each claim
 check have separate bounds of that length;
 Answer uses its caller cancellation signal without adding a deadline. Cancellation
 removes expired work before inference admission and reaches remote transports.
@@ -2774,7 +2861,8 @@ ancestry can withhold the whole passage. Ordinary published page reads
 keep their existing visibility rules.
 
 The preceding verification policy is sufficient for an ordinary,
-unattributed, undated observation with direct evidence. A claim requiring
+unattributed, undated observation with whole-source evidence or unique
+selected passages. A claim requiring
 the new checks loses its shortcut until reviewed. The Brain uses the
 existing bounded review schedule. A dependent statement can wait for
 its premise. On a failed attempt to check unchanged direct evidence, an
@@ -2811,6 +2899,19 @@ Registering an exact source quote also records that selected evidence reference'
 version for subsequent saves in the same maintenance run. Its version is captured
 inside the registration transaction. It grants no whole-source read receipt, and
 explicit dependency versions are never silently replaced.
+When the same words occur more than once, use a longer unique quote or
+pass its zero-based UTF-16 `start` in the exact source text. Overlapping
+matches count. The verifier sees the surrounding passage at that position.
+Only the selected text can support the claim. In conversations only complete
+utterances inside that range count, even if someone else repeated the same
+words. On upgrade, a claim verified using a repeated passage awaits a fresh
+check. An unused alternative or a link supplying context alone does not
+trigger a check. Page text and revisions stay in place. The upgrade and
+restore paths mark earlier verdicts with `-unique` only when all chosen
+passages have a single match in the corresponding source version. This
+preserves the original verifier identity and every other policy check.
+A previous build that later writes a verdict with a selected quote cannot
+issue this marker. The Brain checks that selection again.
 A save whose cited references lack a current version is refused once, at
 preflight, verification or commit, with one `revision_conflict` that separates
 missing reads from stale explicit overrides, names up to 32 of them with a count
@@ -3043,6 +3144,20 @@ the entire text. Missing pages, dropped results, unsuccessful tool calls
 and suggestions the agent ignored earn no suppression. Restarting clears
 the cache.
 This does not affect discovery, owner searches or eligibility for other work.
+
+All observation producers check the originals again when saving, including
+unquoted citations. The morning selection checks source identity even if no
+verifier is assigned. A Brain-generated record or an agent conversation
+cannot corroborate an observation. An ordinary conversation is eligible.
+A quote must resolve to one original passage after the usual normalization.
+Supply a longer excerpt if the same words occur more than once.
+
+When a verifier is available the morning check supplies each quotation
+with its own local context. Each quoted premise must contribute a separate
+witness, even if two passages come from one document. The text around a
+quote can qualify its meaning. It cannot provide a missing witness.
+For a citation without quotes the check retains the source or its bounded
+head and tail. An unavailable verdict leaves the claims unchecked.
 
 A citation in an observation remembers the source generation at the time
 of writing. If the document changes, Noticing can reconsider the pair

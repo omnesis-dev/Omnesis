@@ -62,32 +62,30 @@ test("accepts bounded already-verified reference views without pretending they a
   ).toThrow("bounded context");
 });
 
-test("marks omitted original passages and retains selected quotes", () => {
-  db.prepare("UPDATE documents SET content=? WHERE id='source'").run(
-    "x".repeat(30_000) + "selected passage" + "x".repeat(30_000),
-  );
-  const result = observationEvidenceContext(db, { summary: "Exhibit" }, ["source"], 4, [
-    { evidenceDocId: "source", evidenceQuote: "selected passage" },
-    { evidenceDocId: "source", evidenceQuote: "stale unsupported quote" },
-  ])!;
+test("retains the exact selected witness inside its qualifying passage", () => {
+  const body = "x".repeat(30_000) + " Example only. Selected passage. " + "z".repeat(30_000);
+  db.prepare("UPDATE documents SET content=?, content_hash='middle' WHERE id='source'").run(body);
+  const quote = (evidenceQuote: string) =>
+    observationEvidenceContext(db, { summary: "Exhibit" }, ["source"], 4, [
+      { evidenceDocId: "source", evidenceQuote },
+    ])!;
+  const result = quote("selected passage");
   expect(JSON.parse(result.evidence).sources[0]).toMatchObject({
     truncated: true,
     authority: "selected_quote",
-    selectedQuotes: ["x".repeat(24_000), "x".repeat(24_000), "selected passage"],
+    selectedQuotes: ["Selected passage"],
+    text: expect.stringContaining("Example only. Selected passage."),
   });
-  expect(JSON.parse(result.evidence).sources[0].text).not.toContain("selected passage");
-  expect(result.evidence).not.toContain("stale unsupported quote");
-  const frame = JSON.parse(result.evidence).sources[0];
-  expect(
-    frame.selectedQuotes.every((quote: string) => !quote.includes("[Source middle omitted]")),
-  ).toBe(true);
-  expect(
-    frame.selectedQuotes.every((quote: string) =>
-      ("x".repeat(30_000) + "selected passage" + "x".repeat(30_000)).includes(quote),
-    ),
-  ).toBe(true);
+  expect(result.evidence.length).toBeLessThan(5000);
+  expect(() => quote("stale unsupported quote")).toThrow("unambiguous");
 });
 
+test("never gives the verifier an agent utterance as original authority", () => {
+  db.prepare("UPDATE documents SET source_id=?").run("omnesis-chat");
+  expect(() => observationEvidenceContext(db, { summary: "Notice" }, ["source"], 4)).toThrow(
+    "original",
+  );
+});
 test("does not expose unavailable original evidence", () => {
   db.exec("DELETE FROM documents");
   expect(() => observationEvidenceContext(db, { summary: "Exhibit" }, ["source"], 4)).toThrow(
@@ -98,7 +96,9 @@ test("does not expose unavailable original evidence", () => {
 test("retains distinct exact head and tail spans without authorizing their artificial join", () => {
   const head = "a".repeat(24_000);
   const tail = "z".repeat(24_000);
-  db.prepare("UPDATE documents SET content=? WHERE id='source'").run(head + "middle" + tail);
+  db.prepare("UPDATE documents SET content=?, content_hash='edges' WHERE id='source'").run(
+    head + "middle" + tail,
+  );
   const result = observationEvidenceContext(db, { summary: "Exhibit" }, ["source"], 4)!;
   const frame = JSON.parse(result.evidence).sources[0];
   expect(frame).toMatchObject({
@@ -121,4 +121,34 @@ test("bounds selected witnesses including the two truncation spans", () => {
       Array.from({ length: 99 }, () => ({ evidenceDocId: "source", evidenceQuote: "Original" })),
     ),
   ).toThrow("bounded context");
+});
+
+test("covers unquoted sources up to the tool limit, one bounded part each", () => {
+  const ids = Array.from({ length: 100 }, (_, i) => "s" + i);
+  ids.forEach((id) =>
+    db
+      .prepare(
+        "INSERT INTO documents(id,content,source_id,metadata,content_hash) VALUES (?,?,?, '{}', ?)",
+      )
+      .run(id, "Message " + id, "fixture", id),
+  );
+  const result = observationEvidenceContext(db, { summary: "Exhibit" }, ids, 4)!;
+  expect(JSON.parse(result.evidence).evidenceParts).toHaveLength(100);
+  expect(() =>
+    observationEvidenceContext(db, { summary: "Exhibit" }, [...ids, "source"], 4),
+  ).toThrow("bounded context");
+});
+
+test("assigns a single handle to repeated citations of the same original span", () => {
+  const result = observationEvidenceContext(
+    db,
+    { summary: "Exhibit" },
+    ["source"],
+    4,
+    ["Original dated", "original  dated"].map((evidenceQuote) => ({
+      evidenceDocId: "source",
+      evidenceQuote,
+    })),
+  )!;
+  expect(JSON.parse(result.evidence).sources[0].selectedQuotes).toEqual(["Original dated"]);
 });

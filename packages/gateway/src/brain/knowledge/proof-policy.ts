@@ -7,8 +7,11 @@ import {
   hasClaimQualifiers,
   requiresContextualProof,
 } from "./claim-context.js";
+import { placementOnlySql } from "./nested-claims.js";
 import type { KnowledgeClaim } from "./types.js";
 
+const singleContextual = "contextual-entailment-verifier-v6";
+const singleAnnotation = "annotation-context-verifier-v4";
 const priorContextual = "contextual-entailment-verifier-v5";
 const priorAnnotation = "annotation-context-verifier-v3";
 /** A required generated witness needs a current proof before we can retry. */
@@ -68,16 +71,24 @@ export function proofPolicyCurrent(
   supports: (ref: string) => boolean,
 ): boolean {
   const annotation = kind === "doc_annotation" || kind === "person_annotation";
-  if (!annotation && !requiresContextualProof(kind)) return true;
+  if (!requiresContextualProof(kind)) return true;
   if (claim.verifier === (annotation ? ANNOTATION_CONTEXT_VERIFIER : CONTEXTUAL_VERIFIER))
     return true;
-  if (
-    claim.verifier !== (annotation ? priorAnnotation : priorContextual) ||
-    hasClaimQualifiers(claim)
-  )
-    return false;
-  return !(claim.supportLogic === "any" ? claim.witnessRefs : claim.refs).some(
-    (ref) => ref.includes("#claim:") && supports(ref),
+  const prior = annotation ? priorAnnotation : priorContextual;
+  const recent = claim.verifier === (annotation ? singleAnnotation : singleContextual);
+  // These labels track qualifiers and placement, but also cover builds
+  // which could bind a selected quote to its first occurrence. A passage
+  // needs a new verdict unless the upgrade established a unique match.
+  const unique = claim.verifier === prior + "-unique";
+  if (!recent && ((!unique && claim.verifier !== prior) || hasClaimQualifiers(claim))) return false;
+  const chosen = (claim.supportLogic === "any" ? claim.witnessRefs : claim.refs).filter(supports);
+  // These verdicts never identified a contribution from every required
+  // part. An alternative or a context link does not add a required part.
+  return (
+    chosen.length === 1 &&
+    !chosen.some(
+      (ref) => (!recent && ref.includes("#claim:")) || (!unique && ref.includes("#evidence:")),
+    )
   );
 }
 
@@ -89,14 +100,19 @@ export function proofPolicyCurrentSql(kind: "contextual" | "mixed"): string {
     kind === "contextual"
       ? `'${contextual}'`
       : `CASE WHEN n.kind IN ('doc_annotation','person_annotation') THEN '${annotation}' ELSE '${contextual}' END`;
+  const prior = marker(priorContextual, priorAnnotation);
+  const recent = marker(singleContextual, singleAnnotation);
   return `(CASE
     WHEN c.verifier=${marker(CONTEXTUAL_VERIFIER, ANNOTATION_CONTEXT_VERIFIER)} THEN 1
-    WHEN c.verifier=${marker(priorContextual, priorAnnotation)} AND c.modality='observation'
-      AND c.attribution IS NULL AND c.valid_from IS NULL AND c.valid_until IS NULL
-    THEN NOT EXISTS (
-      SELECT 1 FROM knowledge_dependencies proof
+    WHEN c.verifier IN (${recent},${prior}, ${prior}||'-unique') AND (
+      c.verifier=${recent} OR (c.modality='observation'
+      AND c.attribution IS NULL AND c.valid_from IS NULL AND c.valid_until IS NULL))
+    THEN (
+      SELECT COUNT(*)=1 AND COALESCE(MAX(
+        (c.verifier!=${recent} AND instr(proof.ref,'#claim:')>0) OR
+        (c.verifier!=${prior}||'-unique' AND instr(proof.ref,'#evidence:')>0)
+      ),0)=0 FROM knowledge_dependencies proof
       WHERE proof.node_id=c.node_id AND proof.claim_id=c.id AND proof.relation='supports'
-        AND instr(proof.ref,'#claim:')>0
         AND (c.support_logic!='any' OR proof.ref IN (SELECT value FROM json_each(c.witness_refs_json)))
     )
     ELSE 0 END)`;
@@ -119,10 +135,10 @@ export const proofPolicyDueSql = `(CASE
           UNION ALL
           SELECT p.parent_id,a.depth+1 FROM placement a
           JOIN knowledge_claims p ON p.node_id=d.target_id AND p.id=a.id
-          WHERE a.depth<16 AND p.parent_id IS NOT NULL AND d.ref NOT LIKE 'annotation:%'
+          WHERE a.depth<16 AND p.parent_id IS NOT NULL
         )
         SELECT MIN(CASE WHEN c.verification='verified' AND c.epistemic_status='asserted'
-          AND (a.depth>1 OR d.input_version_json=CAST(c.meaning_revision AS TEXT))
+          AND (a.depth>1 OR (d.input_version_json=CAST(c.meaning_revision AS TEXT) AND NOT ${placementOnlySql}))
           AND (a.depth<16 OR c.parent_id IS NULL)
           AND n.id IS NOT NULL AND COALESCE(json_extract(n.fields_json,'$.withdrawn'),0)!=1
           AND ${proofPolicyCurrentSql("mixed")} THEN 1 ELSE 0 END)

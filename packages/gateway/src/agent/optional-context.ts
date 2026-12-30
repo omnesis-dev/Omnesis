@@ -26,6 +26,7 @@ export function withoutOwnerContext(message: string) {
   // reads before the agent can choose the requested page. Require the
   // restriction on the source, not just on the detail being requested.
   if (
+    /(?:^|[.!?]) *(?:please,? )?(?:the )?wiki(?: pages?)? only *(?=$|[.,!?:—–-])/u.test(text) ||
     /(?<!\p{L})(?:(?:only|solely|exclusively) (?:use|consult|search|open|read|check|from|on)|(?:use|using|consult|search|open|read|check|from|on) (?:only|solely|exclusively)) [^.!?]{0,96}(?<!\p{L})wiki(?!\p{L})/u.test(
       text,
     ) ||

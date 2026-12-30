@@ -9,6 +9,7 @@ import {
   todayWord,
   weekday,
 } from "./calendar-cues.js";
+import { comparesOptions, namesBooking, words } from "./orientation-openings.js";
 import type { OrientationWindow, OwnerOrientationRequest } from "./orientation-types.js";
 
 // Interactive turns usually reuse a zone. Bound the cache even when callers
@@ -56,7 +57,7 @@ export function orientationWindow(request: OwnerOrientationRequest): Orientation
  * already past in the owner's week could refer to the following week.
  * Keep the ordinary ranking for that case and for competing date cues. */
 export function bookingDay(w: OrientationWindow) {
-  if (w.query.length >= 1024) return;
+  if (w.query.length >= 1024 || comparesOptions(w.query)) return;
   const q = w.query
     .normalize("NFKC")
     .toLowerCase()
@@ -96,7 +97,6 @@ export function bookingDay(w: OrientationWindow) {
       day = shiftDay(today, -1);
     else return;
   } else if (new Date(label + "T00:00:00Z").toJSON()?.slice(0, 10) !== label) return;
-  if (day < monday || day >= localDay(w.weekEnd, w.timeZone)) return;
   // A mention elsewhere in the question could refer to another subject.
   // Accept “rehearsal on Friday” and “Friday’s rehearsal”.
   const before = (" " + left.trimEnd()).replace(/ (?:on|for|this|du|le|am|el|op|di)$/u, "");
@@ -105,11 +105,45 @@ export function bookingDay(w: OrientationWindow) {
   // day and an exact title, so “lunch before Friday’s rehearsal” stays out.
   const direct = /^['’]s /u.test(right) && /^(?:when|where|what time)(?: is|['’]s) $/u.test(left);
   if (right && left && !direct && !/(?:^| )(?:on|for|this|le|am|el|op) $/u.test(left)) return;
+  // Always keep the day for rejecting other occurrences, even if
+  // midnight cannot be resolved. Only seek another day for a plausible
+  // subject. A general request for tomorrow's agenda uses temporal_query.
+  const phrase = (right ? after : before).trim();
+  const extra = () => {
+    if ((day >= monday && day < localDay(w.weekEnd, w.timeZone)) || !words(phrase).size) return;
+    try {
+      const range = resolveTemporalRange({ from: day, timeZone: w.timeZone });
+      // A day-only slot sorts at UTC midnight and a timed slot at its actual instant.
+      return { ...range, firstStart: Math.min(range.fromMs, Date.parse(day)) };
+    } catch {
+      return;
+    }
+  };
+  const range = extra();
+  const query = range ? words(q) : undefined;
   return {
     day,
+    extra: range,
     matches: (text: string) => {
       const title = text.normalize("NFKC").toLowerCase();
-      return !right ? before.endsWith(" " + title) : after === " " + title;
+      return (
+        (!right ? before.endsWith(" " + title) : after === " " + title) &&
+        (!query || namesBooking(query, words(text), true))
+      );
     },
   };
+}
+
+export type RequestedBooking = ReturnType<typeof bookingDay>;
+
+/** Outside the current week, take only a whole named session on the
+ * specified day. A cross-midnight booking calls for a deliberate read. */
+export function onRequestedDate(target: RequestedBooking, at: number, end: number, text: string) {
+  return (
+    !!target?.extra &&
+    at >= target.extra.fromMs &&
+    at < target.extra.toExclusiveMs &&
+    end <= target.extra.toExclusiveMs &&
+    target.matches(text)
+  );
 }

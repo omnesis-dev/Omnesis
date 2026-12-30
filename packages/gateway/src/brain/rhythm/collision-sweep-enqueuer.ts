@@ -24,6 +24,7 @@
  */
 
 import { collisionDedupeSuffix } from "../reconcile/collision-candidates.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import {
   synthesisCollisionDedupeKey,
   synthesisAnnotationContradictionDedupeKey,
@@ -68,6 +69,7 @@ export interface CollisionSweepDeps {
    */
   getLoopCollisionsEnabled?: () => boolean;
   tasksEnabled?: () => boolean;
+  getExcludedSources?: () => readonly string[];
   /** Annotation-contradiction arm (`brain.collision.annotationContradictions.enabled`). Absent = off. */
   getAnnotationContradictionsEnabled?: () => boolean;
   /** Max annotation-contradiction judge runs per sweep (its own budget). */
@@ -160,7 +162,19 @@ export async function runCollisionSweepPass(
   // settled false positive from being re-paid every sweep.
   if (deps.getAnnotationContradictionsEnabled?.() ?? false) {
     const annoMax = Math.max(1, deps.getAnnotationContradictionsMaxPerSweep?.() ?? 2);
-    for (const c of await reads.collisionAnnotationContradictions({ max: annoMax })) {
+    const exclusions = () => [
+      ...(deps.getExcludedSources?.() ?? []),
+      ...(deps.tasksEnabled?.() === false ? [OPEN_LOOP_SOURCE_ID] : []),
+    ];
+    const excludedSources = exclusions();
+    const scope = JSON.stringify(excludedSources);
+    const changed = () => JSON.stringify(exclusions()) !== scope;
+    const groups = await reads.collisionAnnotationContradictions({ max: annoMax, excludedSources });
+    // A new source selection may uncover different groups. Leave the marker
+    // due so the next tick refills the budget on the worker. Already queued
+    // groups fold by key and recheck the current selection at claim time.
+    if (changed()) return { fired: true, enqueued };
+    for (const c of groups) {
       await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
@@ -177,6 +191,7 @@ export async function runCollisionSweepPass(
         now,
       );
       enqueued += 1;
+      if (changed()) return { fired: true, enqueued };
     }
   }
   // Marker LAST so a crash replays; the per-candidate dedupe keys fold.

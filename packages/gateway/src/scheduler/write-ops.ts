@@ -837,6 +837,8 @@ export function writeGateFromScheduler(scheduler: Scheduler): WriteGate {
       (error: unknown) => {
         if (
           (op.startsWith("knowledge.") ||
+            op.startsWith("cognition.annotation") ||
+            op.startsWith("cognition.personAnnotation") ||
             op === "temporalAnnotations.create" ||
             op === "temporalAnnotations.update") &&
           error instanceof TaskExecutionError &&

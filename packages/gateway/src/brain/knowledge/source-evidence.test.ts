@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 import Database from "better-sqlite3";
 import { afterEach, expect, it } from "vitest";
+import {
+  prepareContextualWitnessRequest,
+  parseContextualWitnessVerdict,
+} from "../../inference/contextual-segments.js";
 import { parseContextualEntailment } from "../../inference/contextual-entailment.js";
 import { readKnowledgeSourceEvidence } from "./source-evidence.js";
 const databases: Database.Database[] = [];
@@ -37,7 +41,11 @@ it("retains selected-quote scope and surrounding qualifications without granting
   db.exec(
     "UPDATE documents SET content='An earlier log said the instrument is ready. That status is now disputed.'",
   );
-  const value = readKnowledgeSourceEvidence(db, "source", "the instrument is ready")!;
+  const value = readKnowledgeSourceEvidence(db, "source", {
+    quote: "the instrument is ready",
+    start: 20,
+    end: 43,
+  })!;
   const frame = JSON.parse(value.verifierEvidence);
   expect(frame.sources[0].authority).toBe("selected_quote");
   expect(frame.sources[0].selectedQuotes).toEqual(["the instrument is ready"]);
@@ -77,7 +85,10 @@ it("authorizes exact retained passages but not omission markers or metadata from
 it("does not expand a selected reference to other retained passages", () => {
   const db = setup();
   db.prepare("UPDATE documents SET content=?").run("head " + "x".repeat(60_000) + " tail");
-  const frame = JSON.parse(readKnowledgeSourceEvidence(db, "source", "head")!.verifierEvidence);
+  const frame = JSON.parse(
+    readKnowledgeSourceEvidence(db, "source", { quote: "head", start: 0, end: 4 })!
+      .verifierEvidence,
+  );
   expect(frame.sources[0]).toMatchObject({ authority: "selected_quote", selectedQuotes: ["head"] });
 });
 
@@ -110,9 +121,7 @@ it("the verifier accepts retained text but rejects framing and metadata as trunc
   expect(label("2026-01-03")).toBeNull();
 });
 
-it("retains long-source selected authority through contextual segment rendering", async () => {
-  const { prepareContextualWitnessRequest, parseContextualWitnessVerdict } =
-    await import("../../inference/contextual-segments.js");
+it("retains long-source selected authority through contextual segment rendering", () => {
   const db = setup();
   const content = "The lens is green.\n" + "x".repeat(60_000) + "\nThe mount is proposed.";
   db.prepare("UPDATE documents SET content=?").run(content);
@@ -149,4 +158,60 @@ it("retains long-source selected authority through contextual segment rendering"
   expect(parseContextualWitnessVerdict(JSON.stringify(response), request)).toBe("entailment");
   response.contentInContext.evidenceSegments = ["context"];
   expect(parseContextualWitnessVerdict(JSON.stringify(response), request)).toBeNull();
+});
+
+it.each([0, 1050])(
+  "only reports an omission if selected context leaves a gap, with %i units on each side",
+  (pad) => {
+    const db = setup();
+    const quote = "Caption. ".repeat(pad ? 175 : 445);
+    const text = "a".repeat(pad) + quote + "z".repeat(pad);
+    db.prepare("UPDATE documents SET content=?").run(text);
+    const frame = JSON.parse(
+      readKnowledgeSourceEvidence(db, "source", {
+        quote,
+        start: pad,
+        end: pad + quote.length,
+      })!.verifierEvidence,
+    );
+    expect(frame.sources[0]).toMatchObject({
+      authority: "selected_quote",
+      selectedQuotes: [quote],
+      truncated: false,
+      text,
+    });
+  },
+);
+
+it("keeps short repeated passages separate from their interpretation context", () => {
+  const db = setup();
+  const quote = "Ready for display.";
+  const lead = "Draft. " + quote + "\n\nArchive copy. ";
+  const content = lead + quote + " This wording was an example.";
+  db.prepare("UPDATE documents SET content=?").run(content);
+  const start = lead.length;
+  const selected = { quote, start, end: start + quote.length };
+  const read = readKnowledgeSourceEvidence(db, "source", selected)!;
+  expect(read.content).toBe(content);
+  const frame = JSON.parse(read.verifierEvidence);
+  expect(frame.sources[0]).toMatchObject({
+    authority: "selected_quote",
+    selectedQuotes: [quote],
+    beforeSelection: lead,
+    afterSelection: " This wording was an example.",
+  });
+  const { segments } = prepareContextualWitnessRequest({
+    claim: quote,
+    context: "",
+    evidence: read.verifierEvidence,
+  });
+  expect([...segments.values()]).toEqual([quote]);
+  for (const patch of [
+    { start: -1 },
+    { start: 0 },
+    { end: selected.end + 1 },
+    { quote: "Never for display." },
+  ]) {
+    expect(readKnowledgeSourceEvidence(db, "source", { ...selected, ...patch })).toBeNull();
+  }
 });

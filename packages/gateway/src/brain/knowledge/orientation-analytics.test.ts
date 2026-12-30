@@ -126,6 +126,7 @@ it("gives local today an independent bounded seek when the week is full, includi
     new AbortController().signal,
   );
   const filter = {
+    excludedSources: request.excludedSources,
     kinds: ["appointment", "event"],
     statuses: ["active"],
     modalities: ["scheduled"],
@@ -683,4 +684,111 @@ it("checks the indexed binding and suppresses in-flight cross-store writes, eras
   expect(read(rows)).toEqual([]);
   db.prepare("DELETE FROM documents WHERE id=?").run(id);
   expect(read(rows)).toEqual([]);
+});
+
+it("uses one of the three seeks for tomorrow's booking and still requires a current matching document", async () => {
+  const appointment = { start: "2026-03-09T04:30:00Z", end: "2026-03-09T05:30:00Z" };
+  const booked = projection(canonicalizeInterval(appointment));
+  const unrelated = projection({
+    ...booked,
+    label: "Art supply order",
+    documentExternalId: "other",
+  });
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce([booked, unrelated])
+    .mockResolvedValueOnce([]);
+  const q = { ...request, query: "Where is " + title + " tomorrow?", proposeExcerpts: true };
+  const items = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    q,
+    new AbortController().signal,
+  );
+  expect(queryTemporalProjections).toHaveBeenCalledTimes(2);
+  expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      fromMs: Date.parse("2026-03-09T04:00Z"),
+      toMs: Date.parse("2026-03-10T04:00Z"),
+      after: expect.objectContaining({ startMs: Date.parse("2026-03-09T00:00Z") }),
+      limit: MAX_SCHEDULE_ENTRIES,
+    }),
+  );
+  expect(items.map((i) => i.externalId)).toEqual([externalId]);
+  const window = orientationWindow({ ...q, schedule: items });
+  const load = () =>
+    renderOrientationBriefs(
+      calendarCandidates(db, window, () => {}),
+      window,
+    );
+  expect(load().text).toBe("");
+  const id = put(appointment);
+  expect(load().proposals).toMatchObject([{ documentId: id, namedDay: true }]);
+  expect(load().text).toContain('"Requested date":[["2026-03-09 00:30');
+  expect(load().briefs).toEqual({ today: [], week: [] });
+  put({ ...appointment, selfResponseStatus: "declined" });
+  expect(load().text).toBe("");
+  put({ ...appointment, start: "2026-03-09T04:50Z" });
+  expect(load().text).toBe("");
+  put({ ...appointment, status: "cancelled" });
+  expect(load().text).toBe("");
+});
+
+it("moves the second page to a busy requested date and stops at three seeks", async () => {
+  const page = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+    projection({
+      id: "event" + i,
+      documentExternalId: "session" + i,
+      label: "Practice",
+      ...canonicalizeInterval({ start: "2026-03-09T05:10:00Z" }),
+    }),
+  );
+  const target = projection(canonicalizeInterval({ start: "2026-03-09T08:20Z" }));
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([target])
+    .mockResolvedValueOnce(page);
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, query: title + " on 2026-03-09" },
+    new AbortController().signal,
+  );
+  expect(queryTemporalProjections).toHaveBeenCalledTimes(3);
+  expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      after: expect.objectContaining({ id: page.at(-1)!.id, originRank: 0 }),
+      fromMs: Date.parse("2026-03-09T04:00Z"),
+    }),
+  );
+  expect(rows.map((i) => i.externalId)).toEqual([externalId]);
+});
+
+it("skips past last night's full page in the next seek", async () => {
+  const crowd = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+    projection({
+      documentExternalId: "earlier" + i,
+      ...canonicalizeInterval({ start: "2026-03-16T00:30:00Z" }),
+    }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(crowd)
+    .mockResolvedValue([]);
+  await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    { ...request, query: title + " on 2026-03-16" },
+    new AbortController().signal,
+  );
+  expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      excludedSources: request.excludedSources,
+      after: expect.objectContaining({
+        startMs: Date.parse("2026-03-16T04:00:00Z"),
+        originRank: -1,
+      }),
+    }),
+  );
 });

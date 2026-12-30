@@ -3,7 +3,11 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { containsNormalized, containsNormalizedForContent } from "./quote-match.js";
+import {
+  containsNormalized,
+  containsNormalizedForContent,
+  uniqueQuotePassage,
+} from "./quote-match.js";
 
 describe("containsNormalized", () => {
   it("matches case- and whitespace-insensitively", () => {
@@ -75,5 +79,64 @@ describe("containsNormalizedForContent", () => {
     expect(containsNormalizedForContent("fold-1", content, '"it\'s approved - ship it"')).toBe(
       true,
     );
+  });
+});
+
+describe("uniqueQuotePassage", () => {
+  it("recovers late exact and case-folded passages without walking every word", () => {
+    const before = "Long  row.\n".repeat(10000);
+    const sample = "Send on THURSDAY";
+    const body = before + sample + " only";
+    const walker = vi.spyOn(String.prototype, "matchAll");
+    try {
+      const exact = uniqueQuotePassage(body, sample);
+      const lower = uniqueQuotePassage(body, "send on thursday");
+      const unicode = uniqueQuotePassage("Résumé • " + body, sample);
+      const used = walker.mock.contexts.some((value) => String(value).endsWith(sample + " only"));
+      walker.mockRestore();
+      expect(used).toBe(false);
+      expect(exact).toEqual({
+        quote: sample,
+        start: before.length,
+        end: before.length + sample.length,
+      });
+      expect(lower).toEqual(exact);
+      expect(unicode?.start).toBe(before.length + "Résumé • ".length);
+    } finally {
+      walker.mockRestore();
+    }
+  });
+  it("bounds the original passage, including folded whitespace", () => {
+    expect(
+      uniqueQuotePassage("Invoice" + " ".repeat(150_000) + "due Friday", "Invoice due Friday"),
+    ).toBeNull();
+  });
+  it("does not bind to the base of an earlier decomposed accent when offsets shrink", () => {
+    const source = "  e\u0301 e";
+    expect(uniqueQuotePassage(source, "e")).toEqual({ quote: "e", start: 5, end: 6 });
+  });
+  it.each([
+    ["The   moss… ", "Cafe\u0301  “Roe”\nPlot", 'café "roe" plot', " is open."],
+    ["A\u2009  large…  pad. ", "The artist’s  tiles", "the artist's tiles", " and notes."],
+    ["🟠 ".repeat(4000) + "An  example. ", "RACE–DAY", "race-day", " after lunch."],
+    ["\t  before   🖌️…", "flag", "FLAG", "…ready"],
+    ["\u00a0", "Hello", "hello", ""],
+    ["", "Calm", "Calm", " weather"],
+  ])("recovers original offsets for a unique passage %#", (before, quote, provided, after) => {
+    expect(uniqueQuotePassage(before + quote + after, provided)).toEqual({
+      quote,
+      start: before.length,
+      end: before.length + quote.length,
+    });
+  });
+  it.each([
+    ["The cone. THE CONE.", "The cone."],
+    ["AAA", "AA"],
+    ["…", ".."],
+    ["moss", " "],
+    ["Idea", "dead"],
+    ["An ellipsis…", "ellipsis."],
+  ])("does not choose a repeated, missing or partial expansion", (body, needle) => {
+    expect(uniqueQuotePassage(body, needle)).toBeNull();
   });
 });

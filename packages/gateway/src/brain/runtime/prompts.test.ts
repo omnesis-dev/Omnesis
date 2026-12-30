@@ -2015,7 +2015,10 @@ describe("Brain run prompts", () => {
 
   test("a contradiction member's FULL live evidence set is inlined — every atom's doc id and quote", () => {
     const evA = insertDoc("msg_ev_a", { content: "the flat lease renews in July" });
-    const evB = insertDoc("msg_ev_b", { content: "the renewal letter confirms July again" });
+    const evB = insertDoc("msg_ev_b", {
+      sourceId: "records:closed",
+      content: "the renewal letter confirms July again",
+    });
     const evC = insertDoc("msg_ev_c", { content: "the July date is on the notice board" });
     createDocAnnotation(
       db,
@@ -2051,17 +2054,15 @@ describe("Brain run prompts", () => {
       },
       NOW,
     );
-    const prompt = buildCognitionRunPrompt(
-      claimed({
-        kind: "synthesis",
-        payload: {
-          focus: "annotation-contradiction",
-          annotationIds: ["anno_multi", "anno_single"],
-          store: "doc",
-        },
-      }),
-      deps(),
-    );
+    const run = claimed({
+      kind: "synthesis",
+      payload: {
+        focus: "annotation-contradiction",
+        annotationIds: ["anno_multi", "anno_single"],
+        store: "doc",
+      },
+    });
+    const prompt = buildCognitionRunPrompt(run, deps());
     // The judge weighs the multi-atom member by its whole grounding, so
     // every atom — not just the scalar mirror — is inlined.
     expect(prompt).toContain(evA);
@@ -2071,6 +2072,18 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain(evC);
     expect(prompt).toContain("the July date is on the notice board");
     expect(prompt).toContain("lease renews in August");
+
+    const presented: string[] = [];
+    const hidden = buildCognitionRunPrompt(run, {
+      ...deps(),
+      cfg: resolveBrainSettings({ excludedSources: ["records:closed"] }),
+      onAnnotationsInlined: (_store, ids) => presented.push(...ids),
+    });
+    expect(hidden).toContain("Do nothing");
+    expect(hidden).not.toMatch(
+      /anno_multi|anno_single|renews in|renewal letter|annotation_supersede/,
+    );
+    expect(presented).toEqual([]);
   });
 
   test("a contradiction whose members are no longer live degrades to a no-op", () => {
@@ -2946,6 +2959,23 @@ describe("provenance-recheck + multi-evidence prompt flavours", () => {
     expect(prompt).toContain("doc_ev_b");
     expect(prompt).toContain("second invented quote");
     // The inlined batch is reported for consumption provenance.
+    expect(inlined).toEqual([["doc", ["anno_multi"]]]);
+    const blocked = insertDocLocal("paired", "second invented quote");
+    db.prepare("UPDATE documents SET source_id='books:hidden' WHERE id=?").run(blocked);
+    db.prepare(
+      "UPDATE doc_annotation_evidence SET evidence_doc_id=? WHERE annotation_id='anno_multi' AND position=1",
+    ).run(blocked);
+    const restricted = buildCognitionRunPrompt(
+      claimed({ kind: "verification", payload: { annotationIds: ["anno_multi"], store: "doc" } }),
+      {
+        ...deps(),
+        cfg: resolveBrainSettings({ excludedSources: ["books"] }),
+        onAnnotationsInlined: (store, ids) => inlined.push([store, ids]),
+      },
+    );
+    expect(restricted).not.toContain("first invented quote");
+    expect(restricted).not.toContain("second invented quote");
+    expect(restricted).not.toContain("both invoices");
     expect(inlined).toEqual([["doc", ["anno_multi"]]]);
   });
 

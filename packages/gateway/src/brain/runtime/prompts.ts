@@ -50,6 +50,7 @@ import {
 } from "@omnesis/core";
 import { SUBJECT_ATTRIBUTION_REQUIRES_EVIDENCE } from "@omnesis/agent";
 import { temporalPair } from "../reconcile/temporal-pair.js";
+import { liveContradictionMembers } from "../reconcile/collision-candidates.js";
 import { temporalDispositionInstruction } from "../reconcile/temporal-disposition.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
@@ -89,11 +90,13 @@ import { getMergeCandidateById } from "../../merge-candidates.js";
 import { listConsumedPriorsForDependent } from "../storage/consumption-edges.js";
 import { getOpenLoop, listOpenLoopLedger } from "../storage/open-loops.js";
 import {
+  docAnnotationIdsOnExcludedSources,
   getDocAnnotation,
   listDocAnnotationEvidence,
   type AnnotationEvidenceRow,
 } from "../storage/annotations.js";
 import {
+  personAnnotationIdsOnExcludedSources,
   getPersonAnnotation,
   listPersonAnnotationEvidence,
 } from "../storage/person-annotations.js";
@@ -1356,31 +1359,41 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
       evidenceQuote: string;
       evidence: AnnotationEvidenceRow[];
     }
-    // Liveness matches the serving reads: not invalidated AND the evidence
-    // doc still exists — a member whose grounding atom vanished between
-    // enqueue and claim is un-regroundable, so it cannot join the judgment.
-    const evidenceExists = deps.db.prepare<[string], { one: number }>(
-      "SELECT 1 AS one FROM documents WHERE id = ?",
-    );
-    const isLive = (r: { invalidatedAt: number | null; evidenceDocId: string }): boolean =>
-      r.invalidatedAt === null && evidenceExists.get(r.evidenceDocId) !== undefined;
-    const live: ContradictionLine[] = [];
-    for (const id of payload.annotationIds ?? []) {
-      if (store === "person") {
-        const r = getPersonAnnotation(deps.db, id);
-        if (r && isLive(r)) {
-          live.push({
-            ...r,
-            subjectId: r.personId,
-            evidence: listPersonAnnotationEvidence(deps.db, id),
-          });
-        }
-      } else {
-        const r = getDocAnnotation(deps.db, id);
-        if (r && isLive(r)) {
-          live.push({ ...r, subjectId: r.docId, evidence: listDocAnnotationEvidence(deps.db, id) });
+    // Check the complete comparison and fetch its quotes from one read
+    // snapshot. Unlike re-verification a partial group can change the decision.
+    const live = deps.db.transaction(() => {
+      const ids = liveContradictionMembers(deps.db, payload, deps.cfg.excludedSources);
+      if (!ids) return null;
+      const rows: ContradictionLine[] = [];
+      for (const id of ids) {
+        if (store === "person") {
+          const r = getPersonAnnotation(deps.db, id);
+          if (r) {
+            rows.push({
+              ...r,
+              subjectId: r.personId,
+              evidence: listPersonAnnotationEvidence(deps.db, id),
+            });
+          }
+        } else {
+          const r = getDocAnnotation(deps.db, id);
+          if (r) {
+            rows.push({
+              ...r,
+              subjectId: r.docId,
+              evidence: listDocAnnotationEvidence(deps.db, id),
+            });
+          }
         }
       }
+      return rows;
+    })();
+    if (!live) {
+      parts.push(
+        "",
+        "The comparison is outside the Brain's current source selection. Do nothing and finish.",
+      );
+      return parts.join("\n");
     }
     if (live.length < 2) {
       parts.push(
@@ -1563,8 +1576,13 @@ function buildVerificationRunPrompt(
     evidence: AnnotationEvidenceRow[];
     lastVerifiedAt: number | null;
   }
+  // Settings can change while this batch waits for an agent slot.
+  const hidden = (
+    store === "person" ? personAnnotationIdsOnExcludedSources : docAnnotationIdsOnExcludedSources
+  )(deps.db, payload.annotationIds, deps.cfg.excludedSources);
   const live: VerificationLine[] = [];
   for (const id of payload.annotationIds) {
+    if (hidden.has(id)) continue;
     if (store === "person") {
       const r = getPersonAnnotation(deps.db, id);
       if (r && r.invalidatedAt === null) {
@@ -1584,7 +1602,7 @@ function buildVerificationRunPrompt(
   if (live.length === 0) {
     parts.push(
       "",
-      "Re-verification check: none of the flagged annotations are still live — they were invalidated, superseded, or retracted since this run was enqueued. There is nothing to verify; do nothing and finish with a one-line note.",
+      "Re-verification check: none of the flagged annotations are still live and eligible for review. There is nothing to verify; do nothing and finish with a one-line note.",
     );
     return parts.join("\n");
   }

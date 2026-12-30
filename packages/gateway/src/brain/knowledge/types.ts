@@ -176,6 +176,7 @@ export class KnowledgeStorageError extends Error {
       | "revision_conflict"
       | "reconciliation_not_offered"
       | "reconciliation_read_required"
+      | "excluded_source"
       | "reference_invalid"
       | "claim_invalid"
       | "cycle"

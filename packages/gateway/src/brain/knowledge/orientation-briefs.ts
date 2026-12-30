@@ -5,14 +5,13 @@ import { boundedEditDistance } from "../../data/repositories/person-match.js";
 import { isRoutingReference } from "./cue-index.js";
 import {
   common,
-  comparesOptions,
   earlierContext,
   namesBooking,
   proposeOriginals,
   words,
 } from "./orientation-openings.js";
 import { bookingKey, compact } from "./orientation-booking.js";
-import { bookingDay, localDay } from "./orientation-clock.js";
+import { bookingDay, localDay, onRequestedDate } from "./orientation-clock.js";
 import type { OrientationCandidate as Item, OrientationWindow } from "./orientation-types.js";
 
 // This limit includes framing, references and both headings, in UTF-16
@@ -144,14 +143,15 @@ export function renderOrientationBriefs(
 } {
   const query = words(w.query.slice(0, 1024));
   const clock = clockFor(w.timeZone);
+  const requested = query.size ? bookingDay(w) : undefined;
   const rowsFor = (item: Item) => {
     const end = item.until ?? item.at + 1;
+    const outside = item.kind !== "fact" && (item.at >= w.weekEnd || end <= w.weekStart);
     if (
       !Number.isFinite(new Date(item.at).getTime()) ||
       !Number.isFinite(new Date(end).getTime()) ||
       end <= item.at ||
-      item.at >= w.weekEnd ||
-      (item.kind === "fact" ? end > w.weekStart : end <= w.weekStart) ||
+      (item.kind === "fact" && end > w.weekStart) ||
       !item.refs.length ||
       item.refs.some((r) => !r || r.length > 156 || /[\p{Cc}\p{Cf}\s]/u.test(r))
     )
@@ -162,6 +162,8 @@ export function renderOrientationBriefs(
       text.length > 180 ||
       /[\u202a-\u202e\u2066-\u2069]/u.test(item.text + (item.status ?? ""))
     )
+      return [];
+    if (outside && (!bookingSource(item) || !onRequestedDate(requested, item.at, end, text)))
       return [];
     const terms = words([text, item.status, item.kind].join(" "));
     const today = item.at < w.tomorrowStart && end > w.todayStart;
@@ -181,6 +183,7 @@ export function renderOrientationBriefs(
         entry,
         line,
         today,
+        outside,
         terms,
         surface,
         identifiers: 0,
@@ -201,7 +204,6 @@ export function renderOrientationBriefs(
     query.size === 0
       ? []
       : ranked.filter((row) => bookingSource(row.entry) && namesBooking(query, row.surface, true));
-  const requested = named.length > 0 && !comparesOptions(w.query.slice(0, 1024)) && bookingDay(w);
   const preferred = new Set<(typeof rows)[number]>();
   const deferred = new Set<(typeof rows)[number]>();
   if (requested) {
@@ -213,15 +215,17 @@ export function renderOrientationBriefs(
     const longest = Math.max(0, ...matches.map(length));
     const series = matches.filter((r) => length(r) === longest);
     const onDay = series.filter((r) => localDay(r.entry.at, w.timeZone) === requested.day);
-    if (
-      series.length &&
-      series.every(
-        ({ entry }) =>
-          entry.until === undefined ||
-          localDay(entry.until - 1, w.timeZone) === localDay(entry.at, w.timeZone),
-      )
-    ) {
-      for (const row of onDay) preferred.add(row);
+    const sameDay = series.every(
+      ({ entry }) =>
+        entry.until === undefined ||
+        (requested.extra &&
+          (entry.until <= requested.extra.fromMs || entry.at >= requested.extra.toExclusiveMs)) ||
+        localDay(entry.until - 1, w.timeZone) === localDay(entry.at, w.timeZone),
+    );
+    // A span could occupy the requested day without beginning there.
+    // Never open a different session in its place across a week boundary.
+    if (series.length && (sameDay || requested.extra)) {
+      if (sameDay) for (const row of onDay) preferred.add(row);
       for (const row of matches) if (!preferred.has(row)) deferred.add(row);
     }
   }
@@ -275,11 +279,14 @@ export function renderOrientationBriefs(
       zone: w.timeZone,
       date: localDay(w.now, w.timeZone),
       Today: chosen.filter((x) => x.today).map((x) => x.line),
-      "This week": chosen.filter((x) => !x.today).map((x) => x.line),
+      "This week": chosen.filter((x) => !x.today && !x.outside).map((x) => x.line),
+      ...(chosen.some((x) => x.outside)
+        ? { "Requested date": chosen.filter((x) => x.outside).map((x) => x.line) }
+        : {}),
       ...(background?.prior ? { Earlier: [background.prior.line] } : {}),
       ...(relations ? { Timing: relations } : {}),
     });
-  const remaining = new Set(ranked);
+  const remaining = new Set(ranked.filter((r) => !r.outside || preferred.has(r)));
   for (let slot = 0; slot < SLOTS; slot++) {
     for (const today of [true, false]) {
       const candidates = [];
@@ -520,7 +527,7 @@ export function renderOrientationBriefs(
   }
   const briefs = {
     today: chosen.filter((x) => x.today).map((x) => x.entry),
-    week: chosen.filter((x) => !x.today).map((x) => x.entry),
+    week: chosen.filter((x) => !x.today && !x.outside).map((x) => x.entry),
   };
   if (!chosen.length) return { briefs, text: "", proposals: [] };
   // The optional calculation must never displace even one original.

@@ -24,6 +24,7 @@ import {
 } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../../db.js";
+import { LlmJudgeEntailmentVerifier } from "../../inference/entailment-loader.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { InterestEngine } from "../interest/engine.js";
@@ -465,6 +466,33 @@ describe("recheckObservations", () => {
       },
     );
 
+    test.each(["exclusion", "correction"])(
+      "stops a verifier repair after a source %s",
+      async (change) => {
+        note("obs_a");
+        const excluded: string[] = [];
+        const complete = vi.fn(() => {
+          if (change === "exclusion") excluded.push("mail-fixture");
+          else upsertDocuments(db, [doc("a", "Rent invoice moved to Monday.")]);
+          return Promise.resolve({ text: "malformed", usage: null });
+        });
+        const judge = new LlmJudgeEntailmentVerifier({
+          completer: { modelId: "scripted", complete, dispose() {} },
+          getPromptStyle: () => "judge",
+        });
+        const result = run(
+          deps({
+            sourceFence: createBrainSourceFence(db, () => excluded),
+            getEntailmentVerifier: async () => judge,
+          }),
+        );
+        if (change === "exclusion") await expect(result).rejects.toThrow("permissions changed");
+        else expect((await result).dropped).toEqual([{ id: "obs_a", reason: "stale" }]);
+        expect(complete).toHaveBeenCalledOnce();
+        expect(listMorningBriefItems(db, DAY)).toEqual([]);
+      },
+    );
+
     test("rechecks source permissions between verifier resolution and dispatch", async () => {
       note("obs_a");
       note("obs_b");
@@ -773,6 +801,58 @@ describe("recheckObservations", () => {
       { docId: docA, quote: "rent invoice is due on Friday", verification: "unverified" as const },
     ];
 
+    test.each(["chat", "harness", "ambiguous"] as const)(
+      "drops a legacy %s citation even without a verifier",
+      async (scenario) => {
+        const quote = "Rent invoice is due on Friday";
+        const content =
+          scenario === "ambiguous" ? "Example. " + quote + " Later. " + quote.toLowerCase() : quote;
+        upsertDocuments(db, [
+          {
+            ...doc("past", content),
+            sourceId: SourceId(scenario === "chat" ? "omnesis-chat" : "mail-fixture"),
+          },
+        ]);
+        const id = docId("past");
+        if (scenario === "harness")
+          db.prepare(
+            "UPDATE documents SET metadata=json_set(metadata,'$.extra.harness','fixture') WHERE id=?",
+          ).run(id);
+        note("obs_legacy", {
+          citations: [id],
+          claims: [{ docId: id, quote, verification: "entailed" }],
+        });
+        const result = await run(deps());
+        expect(result.shipped).toEqual([]);
+        expect(result.dropped).toEqual([{ id: "obs_legacy", reason: "stale" }]);
+        expect(listMorningBriefItems(db, DAY)).toEqual([]);
+      },
+    );
+    test("sends each cited quote as a required separate premise, with its original casing and neighbors", async () => {
+      const quote = "Example only. Rent invoice is due on Friday.";
+      upsertDocuments(db, [doc("middle", "x".repeat(29000) + quote + "w".repeat(29000))]);
+      const id = docId("middle");
+      note("obs_joint", {
+        citations: [id, docB],
+        claims: [
+          { docId: id, quote: "rent invoice is due on friday", verification: "unverified" },
+          { docId: docB, quote: "venue confirmed for the 14th", verification: "unverified" },
+        ],
+      });
+      const v = verifier({ label: "entailment" });
+      await run(deps({ getEntailmentVerifier: async () => v.capability }));
+      expect(v.verify).toHaveBeenCalledOnce();
+      const parts = JSON.parse(v.verify.mock.calls[0]![0].evidence).evidenceParts as string[];
+      expect(parts).toHaveLength(2);
+      expect(JSON.parse(parts[0]!).sources[0]).toMatchObject({
+        authority: "selected_quote",
+        text: expect.stringContaining(quote),
+        selectedQuotes: ["Rent invoice is due on Friday"],
+      });
+      expect(JSON.parse(parts[1]!).sources[0].selectedQuotes).toEqual([
+        "venue confirmed for the 14th",
+      ]);
+    });
     test("an entailed observation ships with its claims marked entailed", async () => {
       note("obs_claim", { claims: claims() });
       const v = verifier({ label: "entailment" });
@@ -804,6 +884,26 @@ describe("recheckObservations", () => {
       },
     );
 
+    test("a retried note cannot carry an old positive stamp after an unavailable check", async () => {
+      note("obs_old", {
+        claims: claims().map((c) => ({ ...c, verification: "entailed" as const })),
+      });
+      const result = await run(deps({ getEntailmentVerifier: async () => null }));
+      expect(result.shipped.map((o) => o.claims)).toEqual([claims()]);
+      expect(getObservation(db, "obs_old")?.claims).toEqual(claims());
+    });
+    test("a correction while awaiting the verdict cannot refresh its old stamp", async () => {
+      note("obs_inflight", { claims: claims() });
+      const v = verifier({ label: "entailment" });
+      v.verify.mockImplementationOnce(async () => {
+        upsertDocuments(db, [doc("a", "Rent invoice is due on Friday. Update: moved to Monday.")]);
+        return { label: "entailment" } as EntailVerdict;
+      });
+      const result = await run(deps({ getEntailmentVerifier: async () => v.capability }));
+      expect(result.shipped).toEqual([]);
+      expect(result.dropped).toEqual([{ id: "obs_inflight", reason: "stale" }]);
+      expect(getObservation(db, "obs_inflight")?.claims).toEqual(claims());
+    });
     test("an unconfigured verifier ships unverified", async () => {
       note("obs_claim", { claims: claims() });
       const result = await run(deps({ getEntailmentVerifier: async () => null }));

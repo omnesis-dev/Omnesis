@@ -1,0 +1,1010 @@
+[
+  {
+    "id": "b01",
+    "language": "en",
+    "earlier": [
+      {
+        "hours": 393,
+        "title": "What went where",
+        "body": "I've put my single sheet in the big zip bag for the luggage van. The bunkhouse on the first night of the canal walk supplies a pillow and quilt, and I ticked bring my own on the sheet hire bit."
+      },
+      {
+        "hours": 301,
+        "title": "From the pottery shed",
+        "body": "Nice little surprise when we opened the kiln. Your two cereal bowls have come out speckled even on the feet. They're on the trolley by the sink."
+      },
+      {
+        "hours": 247,
+        "title": "Walk notes, first stretch",
+        "body": "That loop drawn in pencil on the old map is the bit we did last spring. This time we're following the water all the way to the flour mill."
+      },
+      {
+        "hours": 219,
+        "title": "Parcel in the porch",
+        "body": "It's the replacement pedal for the sewing machine. They sent the whole lead with it so I've got a spare now."
+      },
+      {
+        "hours": 155,
+        "title": "Auntie's windowsill",
+        "body": "She sent a photo of the basil. Three little forests coming up in those tubs the mushrooms came in."
+      },
+      {
+        "hours": 112,
+        "title": "Weekend walkers",
+        "body": "I'll bring a couple of packs of cards for the bunkhouse. Apparently there's a kitchen table the length of a boat."
+      },
+      {
+        "hours": 91,
+        "title": "Dispatch slip",
+        "body": "Your walking weekend tags are in the post. The long strips go on the handles and the little round ones are for the inside pocket."
+      },
+      {
+        "hours": 64,
+        "title": "Pottery group chat",
+        "body": "I've got a lift in on Wednesday with the new lad from glazing. There'll be room for your bag of clay in the back."
+      },
+      {
+        "hours": 36,
+        "title": "Loose change dish",
+        "body": "Tried the bottle green thread on the scalloped edge. Looks pretty good even where I had to go over it twice."
+      },
+      {
+        "hours": 11,
+        "title": "Tomorrow's start",
+        "body": "Breakfast in the boathouse from seven tomorrow, van round at half seven to pick up the bags. I'm on the early bus with the twins."
+      }
+    ],
+    "arrival": {
+      "title": "First leg of the canal walk",
+      "action": "We have a different run into the mill this weekend while the tow bridge is being painted. The van will drop the first day's bags at the bunkhouse with the breakfast delivery the following morning.",
+      "routine": "We have a different run into the mill this weekend while the tow bridge is being painted. The van will drop the first day's bags at the bunkhouse with the tea delivery that afternoon."
+    },
+    "key": 1,
+    "why": "Take the sheet out of the van bag before collection and carry it on the walk. The bag now arrives after the first night, when the bunkhouse expects the walker to supply a sheet. An afternoon drop still puts the sheet there before bed."
+  },
+  {
+    "id": "b02",
+    "language": "fr",
+    "earlier": [
+      {
+        "hours": 366,
+        "title": "Au pied du prunier",
+        "body": "J'ai retrouvé trois crocus dans l'herbe en ramassant les branches. On ne les avait même pas vus l'année dernière."
+      },
+      {
+        "hours": 321,
+        "title": "Message du relieur",
+        "body": "Le dos en toile est posé sur votre album. Il passe la nuit sous presse, je vous mets une photo demain à l'ouverture."
+      },
+      {
+        "hours": 276,
+        "title": "Mes semis pour la bourse",
+        "body": "Pas mis d'étiquettes sur les tomates pour la bourse. Les petites en forme de poire sont toutes dans les godets verts, les grosses côtelées dans les pots marron. À ce stade les feuilles sont exactement les mêmes."
+      },
+      {
+        "hours": 211,
+        "title": "La balade du mercredi",
+        "body": "On a pris le sentier au bord des gravières avec le groupe. Il y a un coin génial pour sortir les carnets et dessiner les barques."
+      },
+      {
+        "hours": 191,
+        "title": "Album de la chorale",
+        "body": "J'ai glissé un bout de chaque ruban de concert dans la pochette du fond. Il y a même le jaune à pois de la première année."
+      },
+      {
+        "hours": 146,
+        "title": "Groupe du jardin",
+        "body": "On se partage les tables de la bourse avec les anciens du verger. Ils viennent avec une caisse de greffons et le gros classeur de photos."
+      },
+      {
+        "hours": 88,
+        "title": "Essai à l'encre",
+        "body": "Le trait a bavé quand j'ai passé le pinceau humide sur le toit de la péniche. Finalement ça lui fait des tuiles assez convaincantes."
+      },
+      {
+        "hours": 52,
+        "title": "Réponse de ma voisine",
+        "body": "Les cagettes bleues sont pour toi, j'ai mis de côté celles qui ont encore leurs deux poignées pour le transport des plants."
+      },
+      {
+        "hours": 27,
+        "title": "Répétition de rentrée",
+        "body": "On reprend le canon à trois voix de cet hiver. La feuille avec les mesures au crayon est la bonne, elle est dans ma chemise rouge."
+      },
+      {
+        "hours": 8,
+        "title": "Dépôt des dons",
+        "body": "Je passe chez toi en début d'après-midi vendredi et je descends le tout au local en même temps que mes boutures de menthe."
+      }
+    ],
+    "arrival": {
+      "title": "Préparation de la bourse de samedi",
+      "action": "Vendredi soir au local, on sortira tous les plants de leurs pots pour envelopper chaque motte de papier kraft. On mettra les pots vides en vrac dans les caisses du fond pour le prochain atelier.",
+      "routine": "Vendredi soir au local, on répartira les plants en godets dans les plateaux à alvéoles pour le transport. On calera les rangées avec du papier kraft, il en reste tout un rouleau du dernier atelier."
+    },
+    "key": 3,
+    "why": "Label the individual tomato seedlings by variety before handing them over on Friday. Removing the pots and pooling them destroys the only distinction between the two varieties. Moving intact pots into trays preserves the colour key."
+  },
+  {
+    "id": "b03",
+    "language": "es",
+    "earlier": [
+      {
+        "hours": 400,
+        "title": "Taller de encuadernación",
+        "body": "Me sobró media hoja del papel de espigas. Para el lomo del cuaderno pequeño va a quedar bien con el hilo azul."
+      },
+      {
+        "hours": 344,
+        "title": "La vuelta del domingo",
+        "body": "Dice mi hermano que el camino de las huertas acaba justo al lado del molino. Desde ahí él siguió en bici hasta el embarcadero."
+      },
+      {
+        "hours": 294,
+        "title": "Primera prueba de masa",
+        "body": "Las de la bandeja de arriba se abrieron por donde había apretado con el tenedor. Con el borde doblado quedaron mucho más bonitas."
+      },
+      {
+        "hours": 229,
+        "title": "Audio de la peña",
+        "body": "Al final el torneo de dominó va a ser por parejas fijas. Yo me he apuntado con la vecina de los perros, que lleva la cuenta de cabeza."
+      },
+      {
+        "hours": 186,
+        "title": "Menaje para la cata",
+        "body": "Me prestan las dos fuentes de loza con el borde ondulado. En el centro de cada una cabe un cuenco de esos pequeños para los palillos."
+      },
+      {
+        "hours": 143,
+        "title": "Bajo la escalera",
+        "body": "He colgado las alforjas por separado y ahora se puede sacar la bici sin que se enganchen en el perchero."
+      },
+      {
+        "hours": 98,
+        "title": "Del grupo de los sábados",
+        "body": "Hemos conseguido un rodillo de imprenta para alisar el papel recién pegado. Lo probamos con las tapas del álbum y ni una burbuja."
+      },
+      {
+        "hours": 43,
+        "title": "Tanda para la cata",
+        "body": "Somos veinte para probar los rellenos en el centro vecinal. Me encargo de que cada uno pruebe una empanadilla de pera y otra de cebolla. Dejé congeladas veintiuna de cada para hornearlas el día de la cata."
+      },
+      {
+        "hours": 31,
+        "title": "Marcador de madera",
+        "body": "El abuelo encontró la cajita de las fichas del dominó. El contador que había dentro se atasca un poco al llegar al nueve."
+      },
+      {
+        "hours": 13,
+        "title": "Montaje de mañana",
+        "body": "El centro nos abre la cocina a las diez. Los del pan ya han llevado los manteles y dicen que hay sitio de sobra en la encimera."
+      }
+    ],
+    "arrival": {
+      "title": "Novedades del grupo de degustación",
+      "action": "Hoy han entrado tres personas más de la lista de espera para probar los rellenos mañana. Les he pasado el programa de la mañana y van a venir con el grupo del pan.",
+      "routine": "Hoy ha entrado una persona más de la lista de espera para probar los rellenos mañana. Le he pasado el programa de la mañana y va a venir con el grupo del pan."
+    },
+    "key": 8,
+    "why": "Make two more pear and two more onion pastries before baking tomorrow. With three additions, 23 tasters need one of each and only 21 pairs are frozen. One addition uses exactly the spare pair."
+  },
+  {
+    "id": "b04",
+    "language": "nl",
+    "earlier": [
+      {
+        "hours": 378,
+        "title": "Eerste les op de draaischijf",
+        "body": "De rand is veel dunner dan de bodem maar er past precies een bolletje wol in. Die inkeping voor de draad is goed gelukt."
+      },
+      {
+        "hours": 353,
+        "title": "Molenmiddag",
+        "body": "We hebben de oude zakken van de meelzolder gehaald. Onder de laatste lag een houten schepje met allemaal streepjes in het handvat."
+      },
+      {
+        "hours": 269,
+        "title": "Spraakbericht van mijn zus",
+        "body": "Ik heb de grote puzzel van de haven uit, op één stukje lucht na. Dat bleek onder het deksel te zitten."
+      },
+      {
+        "hours": 222,
+        "title": "Catalogus luisterclub",
+        "body": "Ze maken er dit jaar een reeks van met geluiden van oude beroepen. De smid en de mandenmaker staan al in het proefnummer."
+      },
+      {
+        "hours": 195,
+        "title": "Kleedkamer",
+        "body": "Het net met de oranje hesjes ligt bij de gevonden voorwerpen. We waren het dus vorige week gewoon zelf vergeten mee te nemen."
+      },
+      {
+        "hours": 161,
+        "title": "Opname met de molenaar",
+        "body": "Op de zaterdag van het molenfeest heb ik van tien tot elf de maalzolder voor mijn opname van alleen de houten tandwielen. Bij de proef hoorde je zelfs het bestek op de binnenplaats dwars door het zachte tikken heen."
+      },
+      {
+        "hours": 113,
+        "title": "Nieuw glazuur",
+        "body": "De pot met de grijze deksel geeft dus die kleur van een groene olijf. Op het proefplaatje lijkt het bijna geel."
+      },
+      {
+        "hours": 72,
+        "title": "Uit het clubblad",
+        "body": "De keeper heeft een stuk geschreven over zijn eerste uitwedstrijd in de hagel. Op de foto staat nog het oude clubhuis."
+      },
+      {
+        "hours": 47,
+        "title": "Kabeltje terug",
+        "body": "Ik heb de korte kabel van de recorder in het zijvak van je rugzak gestopt, samen met dat zachte hoesje van de microfoon."
+      },
+      {
+        "hours": 19,
+        "title": "Molenfeest zaterdag",
+        "body": "De kraam met de broodjes komt op het gras naast de sloot. De bakker neemt dit jaar ook wat van die platte broden met komijn mee."
+      }
+    ],
+    "arrival": {
+      "title": "Muziek op de binnenplaats van de molen",
+      "action": "De koperblazers hebben hun repetitieruimte op zaterdag aan de jeugdgroep afgestaan. Ze spelen hun hele programma nu bij ons op de binnenplaats door, van kwart voor tien tot kwart over elf.",
+      "routine": "De koperblazers hebben hun repetitieruimte op zaterdag aan de jeugdgroep afgestaan. Ze spelen hun hele programma nu bij ons op de binnenplaats door, van kwart voor één tot kwart over twee."
+    },
+    "key": 6,
+    "why": "Arrange a different hour with the miller before Saturday. The brass rehearsal now covers the entire recording slot and even cutlery from that courtyard was audible over the gears. The afternoon rehearsal leaves the original recording hour clear."
+  },
+  {
+    "id": "b05",
+    "language": "en",
+    "earlier": [
+      {
+        "hours": 399,
+        "title": "A note in the bread tin",
+        "body": "The little loaf with the slash down the middle is the one with caraway. Left the heel on so it'll keep till you get back."
+      },
+      {
+        "hours": 362,
+        "title": "Lantern walk album",
+        "body": "Someone's found a picture of the year we all made jellyfish. The ribbons on the smallest one are longer than the kid carrying it."
+      },
+      {
+        "hours": 309,
+        "title": "Over at the allotment",
+        "body": "The squash has got through the gap in the fence and made a little shelf for itself in the fork of the apple tree."
+      },
+      {
+        "hours": 237,
+        "title": "Return from the framers",
+        "body": "The pair of hare prints are wrapped together. There was just enough of the pale oak left for the narrow one too."
+      },
+      {
+        "hours": 201,
+        "title": "Sunday lantern makers",
+        "body": "The hall is getting the big rolls of tissue this time. I cut up a stack of old maps for fins and scales, help yourselves."
+      },
+      {
+        "hours": 148,
+        "title": "Recipe scribble",
+        "body": "Two spoonfuls of the rye in with the white flour made the rolls a little darker but just as soft. Froze half for next week."
+      },
+      {
+        "hours": 126,
+        "title": "My moon for the walk",
+        "body": "The bamboo ribs for my moon make a rigid ball 82 cm across. I'm gluing it into one piece in the shed the evening before the tissue session, then wheeling it into the hall next morning. It won't come apart once the glue takes."
+      },
+      {
+        "hours": 69,
+        "title": "Message from the plot next door",
+        "body": "I got a whole bowl of raspberries off the canes you gave me. The birds seem much more interested in the grapes this year."
+      },
+      {
+        "hours": 39,
+        "title": "Ink on the stairs",
+        "body": "Hung the hares as a pair on the landing. The little one looks like it's running right out of the long grass in the other print."
+      },
+      {
+        "hours": 9,
+        "title": "From the craft cupboard",
+        "body": "Found the packet of tiny silver stars under the newspaper stack. They're coming to the hall tomorrow with the paste brushes."
+      }
+    ],
+    "arrival": {
+      "title": "Hall entrance for tomorrow's workshop",
+      "action": "The floor crew are doing the lobby as well this week. Our only way into the hall tomorrow is the old kitchen door off the lane, with 76 cm of clear width between the posts.",
+      "routine": "The floor crew are doing the lobby as well this week. Our only way into the hall tomorrow is the old kitchen door off the lane, with 96 cm of clear width between the posts."
+    },
+    "key": 7,
+    "why": "Bring the ribs separately and glue the moon at the hall instead of tonight in the shed. A rigid 82 cm ball cannot pass through the only entrance at 76 cm. At 96 cm the assembled moon fits."
+  },
+  {
+    "id": "b06",
+    "language": "fr",
+    "earlier": [
+      {
+        "hours": 384,
+        "title": "Chez ma tante",
+        "body": "Elle a ressorti le jeu de palets du grand placard. On a retrouvé nos initiales sous la planche, avec des étoiles au stylo bille."
+      },
+      {
+        "hours": 297,
+        "title": "Le carré aux libellules",
+        "body": "Sur mon carré pour la nappe collective, j'ai dessiné les ailes directement au feutre qui s'efface à l'eau. J'ai brodé les corps, les ailes attendront la séance après la collecte. J'invente au fur et à mesure, je n'ai pas de modèle sur papier."
+      },
+      {
+        "hours": 248,
+        "title": "Petits pois du balcon",
+        "body": "J'ai tendu les ficelles jusqu'à la barre du haut. Il y a déjà une vrille qui fait deux tours complets autour de la sienne."
+      },
+      {
+        "hours": 206,
+        "title": "Groupe des brodeuses",
+        "body": "Il y aura bien quinze carrés au total. Celui avec les escargots arrive par la poste, sa créatrice a déménagé au printemps."
+      },
+      {
+        "hours": 172,
+        "title": "Essai du micro de poche",
+        "body": "Dans la cour on entend les petits coups de bec des merles sur la mangeoire. J'ai gardé une minute pour le générique de notre émission."
+      },
+      {
+        "hours": 121,
+        "title": "Dans le tiroir de la cuisine",
+        "body": "Je t'ai laissé deux paquets de graines dans la boîte à thé. Les pois à fleurs blanches viennent du jardin partagé."
+      },
+      {
+        "hours": 96,
+        "title": "Nappe du quartier",
+        "body": "Le tissu à carreaux a gagné pour le dessous. J'ai étalé un échantillon sur la grande table, le bleu est un peu plus clair en plein jour."
+      },
+      {
+        "hours": 73,
+        "title": "Carnet de jeux",
+        "body": "On a fini la manche à égalité et la dernière galette a servi de trophée à partager. Ma tante parle déjà de la revanche."
+      },
+      {
+        "hours": 44,
+        "title": "Au montage",
+        "body": "J'ai laissé le rire après le bruit de la porte. Ça fait une jolie fin pour le portrait du facteur à la retraite."
+      },
+      {
+        "hours": 16,
+        "title": "Collecte chez les voisins",
+        "body": "Je ramasse les ouvrages mardi à neuf heures, même ceux qui sont en cours. Je vous les rapporte chacun dans sa pochette mercredi pour la suite de la broderie."
+      }
+    ],
+    "arrival": {
+      "title": "Les carrés de la nappe au local mardi matin",
+      "action": "On profite de la matinée de demain pour donner un bain à tous les carrés, même les entamés, histoire que les cotons aient pris leur taille définitive. Le séchoir est installé dans la cour.",
+      "routine": "On profite de la matinée de demain pour relever les dimensions de tous les carrés, même les entamés, histoire de préparer les bandes de jonction. La grande table est installée dans la cour."
+    },
+    "key": 2,
+    "why": "Trace the wing shapes onto paper or secure them with running stitches before the pieces go for washing. Water would erase the only copy of the unfinished design. Measuring the squares leaves the ink in place."
+  },
+  {
+    "id": "b07",
+    "language": "es",
+    "earlier": [
+      {
+        "hours": 398,
+        "title": "Prueba del torno",
+        "body": "La jarra que parecía torcida vierte de maravilla. La he dejado con las demás piezas en la balda de arriba para el esmalte."
+      },
+      {
+        "hours": 318,
+        "title": "Los del remo",
+        "body": "Vamos a estrenar las canoas de dos plazas en la bajada del domingo. Mi prima se ha pedido la de las motas blancas."
+      },
+      {
+        "hours": 267,
+        "title": "Recado de casa",
+        "body": "Encontré el ovillo que faltaba debajo del sofá. Te lo he dejado dentro de la cesta de las revistas viejas."
+      },
+      {
+        "hours": 213,
+        "title": "Cuaderno de salidas",
+        "body": "La última vez tardamos una mañana en llegar a la curva de los chopos, contando la parada larga para ver las tortugas."
+      },
+      {
+        "hours": 164,
+        "title": "Para volver el domingo",
+        "body": "El sábado por la tarde mi primo y yo vamos a dejar mi bici en el cobertizo del embarcadero de la acequia. Cuento con salir del agua allí y pedalear a casa. La furgoneta del club solo se lleva las canoas."
+      },
+      {
+        "hours": 118,
+        "title": "Horno del taller",
+        "body": "La tanda de las jarras va con las tazas pequeñas. Hay muestras del azul mate en dos tipos de barro para comparar."
+      },
+      {
+        "hours": 85,
+        "title": "Club de punto",
+        "body": "Me ha salido la primera trenza del cuello sin perder ni un punto. Con la lana gorda se ve muy bien dónde se cruzan los hilos."
+      },
+      {
+        "hours": 56,
+        "title": "Audio del mecánico",
+        "body": "Le puse un timbre de los de toda la vida y le quité el traqueteo de la cesta. Tu bici ya está en el patio con la de tu primo."
+      },
+      {
+        "hours": 32,
+        "title": "Merienda en el río",
+        "body": "Llevo pan de nueces y el tarro de crema de aceitunas. Alguien del grupo ha conseguido una de esas bolsas que flotan."
+      },
+      {
+        "hours": 14,
+        "title": "Mensaje de mi primo",
+        "body": "El sábado salgo sobre las cinco con el remolque. Me da tiempo de pasar por tu casa después de dejar las macetas en el huerto."
+      }
+    ],
+    "arrival": {
+      "title": "Aviso del sábado sobre la bajada de mañana",
+      "action": "Los del club han cerrado el recorrido con el barquero. Mañana recogemos las canoas en la rampa de los viveros, seis kilómetros antes del embarcadero de la acequia, y comemos allí junto al río.",
+      "routine": "Los del club han cerrado el recorrido con el barquero. Mañana hacemos una parada en la rampa de los viveros para comer y recogemos las canoas seis kilómetros más abajo, en el embarcadero de la acequia."
+    },
+    "key": 5,
+    "why": "Change this afternoon's bicycle drop to the nursery ramp or arrange a ride from there. The club van takes only boats and the planned bicycle would be six kilometres beyond the new finish. A lunch stop upstream leaves the original ride home intact."
+  },
+  {
+    "id": "b08",
+    "language": "nl",
+    "earlier": [
+      {
+        "hours": 397,
+        "title": "Eerste keer weer buiten",
+        "body": "Het grasveld achter het clubhuis is weer open. Ze hebben de witte lijnen opnieuw getrokken en de doelen een stukje verplaatst."
+      },
+      {
+        "hours": 328,
+        "title": "Bakmiddag bij mijn broer",
+        "body": "Zijn nieuwe wafelijzer maakt hartjes zo groot als een onderzetter. We kregen precies vier stapeltjes uit een kom beslag."
+      },
+      {
+        "hours": 307,
+        "title": "Van de rommelmarkt",
+        "body": "Een houten kistje met wel dertig laatjes gevonden voor mijn kralen. In het onderste zat nog een bonte verzameling knopen."
+      },
+      {
+        "hours": 242,
+        "title": "Indeling buurttoernooi",
+        "body": "We staan dit jaar allebei in poule geel. De eerste ronde is op de velden aan het water, de finale achter de kantine."
+      },
+      {
+        "hours": 176,
+        "title": "Van de waslijn",
+        "body": "De opgedrukte nummers op de rode shirts zitten er nog prima op. Alleen bij de acht begint een hoekje los te laten."
+      },
+      {
+        "hours": 134,
+        "title": "Hobbyhoek",
+        "body": "Ik heb de matte kralen geregen met een dubbele draad. Nu hangt het armbandje eindelijk netjes om mijn pols."
+      },
+      {
+        "hours": 93,
+        "title": "Boodschap van de beheerder",
+        "body": "Het veld aan het water krijgt morgen twee extra hoekvlaggen. De vorige zijn met de schoolspullen mee teruggegaan."
+      },
+      {
+        "hours": 58,
+        "title": "Recept voor het familieboek",
+        "body": "Mijn broer heeft de wafels uitgeschreven op de achterkant van een oude menukaart. Ik heb er een vette vinger op laten staan."
+      },
+      {
+        "hours": 26,
+        "title": "Shirts voor het buurttoernooi",
+        "body": "Ik regel voor de twee teams van onze straat de genummerde shirts. Met één set rood komen we uit, het eerste team speelt van negen tot tien en ik geef de tas daarna meteen door aan het tweede voor hun potje van elf tot twaalf."
+      },
+      {
+        "hours": 12,
+        "title": "In de kantine",
+        "body": "Er is nog een hele doos krijt voor het scorebord. De spons lag in de keuken tussen de vaatdoekjes."
+      }
+    ],
+    "arrival": {
+      "title": "Nieuw schema buurttoernooi",
+      "action": "Na het samenvoegen van de twee kleine poules speelt het tweede team van jullie straat morgen van half tien tot half elf op veld drie. De wedstrijd van het eerste blijft op veld één op het oude tijdstip.",
+      "routine": "Na het samenvoegen van de twee kleine poules speelt het tweede team van jullie straat morgen van half twaalf tot half één op veld drie. De wedstrijd van het eerste blijft op veld één op het oude tijdstip."
+    },
+    "key": 9,
+    "why": "Arrange another numbered kit for the second team before tomorrow. The teams now play simultaneously from 9:30 to 10:00, making a handover impossible. An 11:30 start still leaves time to pass on the one bag."
+  },
+  {
+    "id": "b09",
+    "language": "en",
+    "earlier": [
+      {
+        "hours": 278,
+        "title": "Back step observations",
+        "body": "The sparrow with the white tail feather is back. It got through half the seed tray on its own while I was putting the kettle on."
+      },
+      {
+        "hours": 266,
+        "title": "Riverside ramblers",
+        "body": "We're making cloth badges this year. The sample has a tiny boot on it with a bit of real lace threaded through the tongue."
+      },
+      {
+        "hours": 243,
+        "title": "From my old flatmate",
+        "body": "I turned up your blue soup pot in the box with my mixing bowls. There's an alarming amount of dried lavender in there too."
+      },
+      {
+        "hours": 198,
+        "title": "Library sale finds",
+        "body": "Picked up a field guide with pencil sketches in the margins and a very long novel with a pressed fern halfway through."
+      },
+      {
+        "hours": 154,
+        "title": "Sunday group photos",
+        "body": "That muddy stretch by the old waterworks looks like a chocolate pudding in the pictures. We were still picking bits off our boots on the bus."
+      },
+      {
+        "hours": 151,
+        "title": "Pottery shelf",
+        "body": "The wide pot can go in the cupboard now I've taken out the stack of old seed catalogues. Its lid fits the yellow one too."
+      },
+      {
+        "hours": 147,
+        "title": "Watch notes",
+        "body": "Two starlings in the bath at once, one more on the clothesline waiting its turn. The white feather is in the hedge again."
+      },
+      {
+        "hours": 81,
+        "title": "Path report",
+        "body": "The field gates are open for the end of the month walk. They're putting out the new distance posts by the ponds this week."
+      },
+      {
+        "hours": 20,
+        "title": "Bookmarks",
+        "body": "Made one out of the little strip of embroidered linen that was round the lavender. It just fits the bird book."
+      },
+      {
+        "hours": 10,
+        "title": "Distance book, last page",
+        "body": "Finally added it up. I'm on 93 km for the walking club's monthly hundred badge. Tomorrow's group walk will take me over the mark on its own, then the book closes tomorrow evening. Solo kilometres count too."
+      }
+    ],
+    "arrival": {
+      "title": "Distance posts are in",
+      "action": "We've measured tomorrow's group walk with the new posts in place. We're taking the shorter branch at the ponds and coming back along the towpath, a total of five kilometres from the clubhouse and back.",
+      "routine": "We've measured tomorrow's group walk with the new posts in place. We're taking the longer branch at the ponds and coming back along the towpath, a total of eight kilometres from the clubhouse and back."
+    },
+    "key": 10,
+    "why": "Fit in at least two solo kilometres before the book closes tomorrow evening. The revised walk brings the total to 98 km, short of the hundred badge. The eight-kilometre route brings it to 101 without another outing."
+  },
+  {
+    "id": "b10",
+    "language": "fr",
+    "earlier": [
+      {
+        "hours": 396,
+        "title": "Carton du déménagement",
+        "body": "Il y avait encore un petit pot de plumes à dessin dans la boîte du moulin à café. La large avec le bec plat écrit toujours bien."
+      },
+      {
+        "hours": 390,
+        "title": "Association du quartier",
+        "body": "Le réparateur de vélos vient avec sa remorque pour la journée des ateliers. Il a récupéré assez de chambres à air pour faire des trousses."
+      },
+      {
+        "hours": 382,
+        "title": "Journal de bassin",
+        "body": "Première fleur du nénuphar blanc ce matin. Elle s'est refermée avant même que je sorte le carnet pour la dessiner."
+      },
+      {
+        "hours": 375,
+        "title": "Tirage en attente",
+        "body": "Je fais tourner la photocopieuse vendredi 7 juin au soir pour nos deux cents invitations à l'atelier de reliure du 16 juin. J'ai mis « entrée par la cour des tilleuls » en gros sous le dessin du livre. On les distribue au marché samedi."
+      },
+      {
+        "hours": 339,
+        "title": "Retour de ma cousine",
+        "body": "Le petit canard en bois est dans le dernier carton, entre la râpe et le panier à salade. Il n'a rien perdu de sa peinture."
+      },
+      {
+        "hours": 311,
+        "title": "Matériel de reliure",
+        "body": "J'ai récupéré un paquet entier de vieux nuanciers. Les bandes peuvent faire des couvertures de carnets en accordéon pour les débutants."
+      },
+      {
+        "hours": 194,
+        "title": "Atelier de dessin",
+        "body": "On a passé deux heures sur les reflets dans une bouilloire. À la fin on reconnaissait même la fenêtre et le haut du buffet."
+      },
+      {
+        "hours": 103,
+        "title": "En rangeant le buffet",
+        "body": "La nappe rayée va pile sur la table à rallonges, même avec les deux bouts sortis. Elle a encore l'étiquette de la brocante."
+      },
+      {
+        "hours": 86,
+        "title": "Les copains du marché",
+        "body": "On a le coin près des paniers en osier samedi matin pour présenter les ateliers. La table pliante du local tient juste entre les poteaux."
+      },
+      {
+        "hours": 7,
+        "title": "Petit mot du vendredi matin",
+        "body": "J'ai remis une rame de papier crème dans la machine du fond pour tes tirages de ce soir. Le blanc est dans le tiroir du haut."
+      }
+    ],
+    "arrival": {
+      "title": "Note du vendredi 7 juin sur l'accès aux ateliers du 16",
+      "action": "Le gardien a calé l'ouverture des grilles pour la journée du 16. Le public de la reliure passera par le jardin des roses, la cour des tilleuls sera réservée aux vélos des exposants.",
+      "routine": "Le gardien a calé l'ouverture des grilles pour la journée du 16. Le public de la reliure passera par la cour des tilleuls, le petit préau servira de garage à vélos pour les exposants."
+    },
+    "key": 4,
+    "why": "Correct the bookbinding invitations to direct visitors through the rose garden before printing 200 copies on Friday. The current artwork would send the public to the exhibitors' bicycle area. The courtyard entrance in the other arrangement matches the artwork."
+  },
+  {
+    "id": "b11",
+    "language": "es",
+    "earlier": [
+      {
+        "hours": 357,
+        "title": "En el mercadillo",
+        "body": "Me llevé una cajita de latón para las púas y una novela de aventuras con un mapa precioso en las guardas."
+      },
+      {
+        "hours": 338,
+        "title": "Cuarta ronda del juego de sonidos",
+        "body": "Para que adivinen el telar en el concurso dejé la pista cuatro con una marca de inicio en el segundo nueve. Antes de la marca se oye al artesano decir «ahora vais a oír el telar». Después queda medio minuto de golpeteo limpio."
+      },
+      {
+        "hours": 317,
+        "title": "Taller de madera",
+        "body": "El barniz del joyero ya está seco. La veta de la tapa parece un remolino por el lado donde estaba el nudo."
+      },
+      {
+        "hours": 252,
+        "title": "Mensaje de la rondalla",
+        "body": "Esta vez llevamos las guitarras pequeñas a la comida del barrio. Hay una funda libre para la tuya en el armario del local."
+      },
+      {
+        "hours": 171,
+        "title": "Una tarde en el río",
+        "body": "He grabado el ruido que hacen las piedras al moverlas con los pies bajo el agua. Parece que alguien agita un tarro de botones."
+      },
+      {
+        "hours": 162,
+        "title": "Del club de lectura",
+        "body": "El libro del mes viene con los capítulos cortitos. En la biblioteca han preparado un encuentro para hablar de los mapas inventados."
+      },
+      {
+        "hours": 145,
+        "title": "Preparativos del concurso",
+        "body": "Tenemos campanillas de tres tonos para que cada equipo avise cuando crea que ha dado con la respuesta. Mi favorita es la grave."
+      },
+      {
+        "hours": 61,
+        "title": "En el banco del taller",
+        "body": "Dejé los recortes de nogal en el bote de los lápices. Con la pieza más larga voy a probar a hacer una cejilla."
+      },
+      {
+        "hours": 53,
+        "title": "Ensayo de la comida",
+        "body": "Mi vecina se sabe la última copla entera y la canta mucho más despacio que nosotros. Nos ha quedado una versión muy graciosa."
+      },
+      {
+        "hours": 15,
+        "title": "Centro vecinal",
+        "body": "El equipo de sonido ya está montado para el concurso. Han pintado un caracol enorme en la caja donde guardan los cables."
+      }
+    ],
+    "arrival": {
+      "title": "Prueba de la mesa del concurso",
+      "action": "Al final vamos a lanzar los audios de mañana desde el reproductor de sobremesa. En la prueba ha tomado cada pista entera desde el primer segundo y ha hecho una pausa al terminar cada una.",
+      "routine": "Al final vamos a lanzar los audios de mañana desde el reproductor de sobremesa. En la prueba ha tomado cada pista desde su marca de inicio y ha hecho una pausa al terminar cada una."
+    },
+    "key": 2,
+    "why": "Trim the first nine seconds from the fourth clip before it reaches the player or cue it manually. Playing from the beginning tells the contestants the answer. Starting at the saved marker plays only the loom sound."
+  },
+  {
+    "id": "b12",
+    "language": "nl",
+    "earlier": [
+      {
+        "hours": 250,
+        "title": "Zondag op de boot",
+        "body": "We vonden een verdwaald dominosteentje in het vak met de landvasten. De dubbele vijf, die we de hele winter al misten."
+      },
+      {
+        "hours": 215,
+        "title": "Nieuws uit de buurtkas",
+        "body": "De eerste bak met radijsjes is geoogst. Er zat er eentje bij die eruitzag als een rode want met een klein duimpje."
+      },
+      {
+        "hours": 160,
+        "title": "Appje van de buren",
+        "body": "Je glazen schaal van het straatontbijt staat weer op de plank in de schuur. We hebben er een doosje eieren bij gezet."
+      },
+      {
+        "hours": 157,
+        "title": "Voor de vaartocht",
+        "body": "De picknickmand past in het vak naast de koelbox. Met het geruite kleed eromheen hoor je de bordjes ook niet meer rammelen."
+      },
+      {
+        "hours": 129,
+        "title": "Eerste proef met de mal",
+        "body": "In de afdruk zie je zelfs de rafelrand van het blad. De nerven komen er mooier uit dan op de foto die ik ervan had gemaakt."
+      },
+      {
+        "hours": 104,
+        "title": "Koffie in de kas",
+        "body": "De munt staat nu apart in een oude teil. Ik nam een bosje mee voor in het water en nu ruikt mijn hele tas ernaar."
+      },
+      {
+        "hours": 79,
+        "title": "Kaartavond",
+        "body": "We hebben voor de afwisseling aan de keukentafel gespeeld. De kat lag de hele avond in het lege deksel van de spellendoos."
+      },
+      {
+        "hours": 41,
+        "title": "Bladtegels voor de kraam",
+        "body": "Ik verzorg de zes gegoten bladtegels voor de kraam van de buurtkas. Ik zou de mallen donderdagochtend om acht uur vullen. Het mengsel heeft in de mal twee volle etmalen nodig voor ik de tegels er heel uit krijg."
+      },
+      {
+        "hours": 28,
+        "title": "Op het water",
+        "body": "Het kleine pontje vaart weer langs de rietvelden. Vanaf de aanlegsteiger hoor je de kikkers aan de overkant al."
+      },
+      {
+        "hours": 17,
+        "title": "In de keuken",
+        "body": "Ik heb de laatste eieren van de buren in het beslag voor de cake gedaan. Er zaten twee dubbeldooiers bij deze keer."
+      }
+    ],
+    "arrival": {
+      "title": "Vervoer naar de plantenmarkt, bericht van woensdagochtend",
+      "action": "De kraam van de buurtkas gaat mee met de eerste rit van de bakfiets. We halen de spullen vrijdag om vijf uur 's middags op, daarna pakt de marktploeg alles per kraam in.",
+      "routine": "De kraam van de buurtkas gaat mee met de tweede rit van de bakfiets. We halen de spullen zaterdag om elf uur 's ochtends op, daarna pakt de marktploeg alles per kraam in."
+    },
+    "key": 8,
+    "why": "Fill the moulds by Wednesday at 5 pm, preferably earlier to allow for packing. A Thursday morning pour would give the tiles just 33 of the required 48 hours before Friday collection. Saturday at 11 am gives them 51 hours."
+  },
+  {
+    "id": "b13",
+    "language": "en",
+    "earlier": [
+      {
+        "hours": 385,
+        "title": "Sunday on the shore",
+        "body": "We made a row of tiny sand houses with shell roofs. The last one looked remarkably like the old ice cream hut."
+      },
+      {
+        "hours": 281,
+        "title": "Note from the repair café",
+        "body": "Your hand mixer has a new pair of beaters. We found a match in the tray of bits people bring in after a clear-out."
+      },
+      {
+        "hours": 265,
+        "title": "Camera club walk",
+        "body": "I lost count of the different ways people photographed the ripples in one little pool. My favourite has a floating feather in the middle."
+      },
+      {
+        "hours": 239,
+        "title": "At the community orchard",
+        "body": "First bag of windfalls went home with the jam group. The tiny yellow apples taste almost exactly like pears this year."
+      },
+      {
+        "hours": 227,
+        "title": "Sand festival build",
+        "body": "The sculptor's doing a sea dragon with a tail that loops all the way round a lighthouse. She sent over a lovely charcoal sketch of it."
+      },
+      {
+        "hours": 142,
+        "title": "Recipe book insert",
+        "body": "Tried the apple sponge in the shallow tin. Five minutes less in the oven makes for a much softer crust."
+      },
+      {
+        "hours": 119,
+        "title": "Photo club loans",
+        "body": "The tripod with the rubber feet is back in the cupboard. There's a strip of green tape round one leg to tell it apart from the short one."
+      },
+      {
+        "hours": 102,
+        "title": "A message from my nephew",
+        "body": "We got a whole jar of beach glass today, even a bit of dark blue. I'm making a mosaic of a shark on the lid of my box."
+      },
+      {
+        "hours": 97,
+        "title": "Festival volunteers",
+        "body": "The sand tools are all stacked in the hut. The long metal spoons came from the kitchen at the rowing club."
+      },
+      {
+        "hours": 18,
+        "title": "Camera settings for the sand festival",
+        "body": "I'm leaving the camera running unattended for a time-lapse of the dragon from first shovel to last detail. Set it for one shot every 30 seconds. The empty card takes 460 shots at this quality, plenty for the three hours on the programme."
+      }
+    ],
+    "arrival": {
+      "title": "Sand festival timing from the sculptor",
+      "action": "We've got the beach for a bit longer tomorrow. I'll start the dragon at nine and put the finishing touches on at one, with the shell decorating running alongside me for the last hour.",
+      "routine": "We've got the beach for a bit longer tomorrow. I'll start the dragon at nine and put the finishing touches on at half past twelve, with the shell decorating running alongside me for the last hour."
+    },
+    "key": 10,
+    "why": "Increase the interval to about 35 seconds or fit a larger card before leaving the camera. Four hours at two frames a minute takes about 480 frames, so the last details would be lost. Three and a half hours takes about 420 frames and fits."
+  },
+  {
+    "id": "b14",
+    "language": "fr",
+    "earlier": [
+      {
+        "hours": 315,
+        "title": "Les copains du hand",
+        "body": "Le panneau des scores a repris sa place dans le gymnase. On a même récupéré les ballons rayés qui avaient fini au fond du local des archers."
+      },
+      {
+        "hours": 288,
+        "title": "Sur le métier",
+        "body": "J'ai essayé la laine chinée pour les franges du petit tapis. On dirait des épis de blé quand on les peigne."
+      },
+      {
+        "hours": 246,
+        "title": "Le cadeau de l'équipe",
+        "body": "J'ai caché le fanion que tout le monde a signé dans la housse des maillots de réserve, au local. C'est la surprise pour notre gardienne de hand au repas de fin de saison. Je comptais le sortir juste avant le dessert."
+      },
+      {
+        "hours": 241,
+        "title": "Un mot de ma sœur",
+        "body": "J'ai enfin trouvé des boutons en forme de poisson pour le gilet. Les bleus ont la même couleur que les bordures des manches."
+      },
+      {
+        "hours": 141,
+        "title": "Du côté des ruches",
+        "body": "À la visite du jardin on a pu voir les petites alvéoles en cire toutes neuves. Le guide avait apporté une loupe grande comme une soucoupe."
+      },
+      {
+        "hours": 131,
+        "title": "Dîner du club",
+        "body": "La salle donne sur la pelouse et on pourra ouvrir les grandes portes. Le buffet des entrées tiendra sur les deux tables du fond."
+      },
+      {
+        "hours": 106,
+        "title": "Cours de tissage",
+        "body": "Ma voisine a rapporté des chutes de drap de toutes les couleurs. On a passé la première heure à en faire des pelotes de ruban."
+      },
+      {
+        "hours": 87,
+        "title": "Retour du gymnase",
+        "body": "On a pris un temps fou à départager les deux équipes au dernier exercice de tirs. La gardienne a arrêté trois ballons de suite."
+      },
+      {
+        "hours": 46,
+        "title": "Petites nouvelles du jardin",
+        "body": "Les soucis que les enfants avaient semés le long de la clôture ont fleuri. Je leur ai fait un dessin sur le panneau d'accueil."
+      },
+      {
+        "hours": 22,
+        "title": "Pour le repas de samedi soir",
+        "body": "Le traiteur apporte les plats à dix-neuf heures et reprend ses caisses le lendemain. Le local du club restera ouvert pendant le repas."
+      }
+    ],
+    "arrival": {
+      "title": "Rangement des tenues avant le repas",
+      "action": "Notre gardienne de hand passe demain matin au local pour vider la housse des maillots de réserve et faire des piles par taille. Les chasubles d'entraînement partiront au lavage avec les serviettes.",
+      "routine": "Notre gardienne de hand passe demain matin au local pour vider le sac des chasubles d'entraînement et faire des piles par taille. Les serviettes partiront au lavage avec les bandeaux."
+    },
+    "key": 3,
+    "why": "Move the signed pennant before the goalkeeper empties the spare shirt bag tomorrow morning, or she will discover her own surprise ahead of the dinner. Sorting the training bibs takes her into a different bag."
+  },
+  {
+    "id": "b15",
+    "language": "es",
+    "earlier": [
+      {
+        "hours": 388,
+        "title": "Fiesta de las palabras",
+        "body": "Este año las mesas del encuentro van a llevar nombres de árboles. Nos ha tocado el almendro, justo al lado del puesto de marcapáginas."
+      },
+      {
+        "hours": 263,
+        "title": "Mi primer tapiz",
+        "body": "Saqué el tejido del bastidor y por fin se ve el dibujo entero. La oveja tiene las patas cortísimas pero se le reconoce bien."
+      },
+      {
+        "hours": 258,
+        "title": "Salida a la laguna",
+        "body": "Encontramos dos plumas con lunares en el camino de las cañas. En la guía hay un dibujo casi idéntico en el capítulo de las aves de agua."
+      },
+      {
+        "hours": 226,
+        "title": "Del centro de idiomas",
+        "body": "Las cajas con los libros para intercambiar ya están en la entrada. En una venía un recetario de sopas escrito a máquina y cosido a mano."
+      },
+      {
+        "hours": 190,
+        "title": "En la cocina de mi hermana",
+        "body": "Los panecillos con aceitunas duraron lo que tardamos en poner la mesa. La próxima tanda la hacemos con el doble de masa."
+      },
+      {
+        "hours": 175,
+        "title": "Aviso de la biblioteca",
+        "body": "El taller de cuentos del sábado tiene ya todos los grupos completos. Habrá una pausa larga a media mañana para intercambiar libros."
+      },
+      {
+        "hours": 117,
+        "title": "Mi mesa del almendro",
+        "body": "Dirijo el juego de inventar finales el sábado. Cada participante lee en silencio un comienzo distinto que le doy al azar y cuenta el resto en su idioma. He preparado las doce tarjetas solo en castellano y las tengo en una caja de galletas."
+      },
+      {
+        "hours": 101,
+        "title": "Paseo de la tarde",
+        "body": "En el observatorio de madera han colgado dibujos de los pájaros con las alas abiertas. La garza ocupa casi todo el panel."
+      },
+      {
+        "hours": 83,
+        "title": "En el bastidor pequeño",
+        "body": "Con los hilos que sobraron de la oveja ha salido una nube bastante maja. Voy a probar otra con tiras de algodón."
+      },
+      {
+        "hours": 21,
+        "title": "Audio de la coordinadora",
+        "body": "El sábado tendréis una caja de lápices por mesa y los relojes de arena de la sala infantil. Me han dado hasta los que duran cinco minutos."
+      }
+    ],
+    "arrival": {
+      "title": "Reparto de grupos para el sábado",
+      "action": "Con el último cambio de mesas, al almendro le toca la primera ronda con el grupo de intercambio de relatos. Todos cuentan cuentos en francés y de momento solo leen en francés. Vienen con sus propios cuadernos.",
+      "routine": "Con el último cambio de mesas, al almendro le toca la primera ronda con el grupo de intercambio de relatos. Todos cuentan cuentos en francés y leen tanto en francés como en castellano. Vienen con sus propios cuadernos."
+    },
+    "key": 7,
+    "why": "Prepare French versions of the twelve story openings before Saturday. The new group cannot read the Spanish slips during the silent part of the game. A group that reads Spanish can use the existing slips and tell the endings in French."
+  },
+  {
+    "id": "b16",
+    "language": "nl",
+    "earlier": [
+      {
+        "hours": 395,
+        "title": "Proef met citroen",
+        "body": "De rasp ging deze keer door de boter in plaats van door het meel. Je ruikt het al zodra je de koektrommel opendoet."
+      },
+      {
+        "hours": 345,
+        "title": "Nieuws van de muziekkring",
+        "body": "De blokfluiters hebben een oude dans gevonden in een bundel vol kinderliedjes. Het laatste stukje klinkt net als een hobbelige kar."
+      },
+      {
+        "hours": 336,
+        "title": "Aan de steiger",
+        "body": "Mijn vader heeft de hengels opgeborgen en de bak met dobbers uitgezocht. Er zat er nog een bij van een ganzenveer."
+      },
+      {
+        "hours": 293,
+        "title": "Afspraak met het kwartet",
+        "body": "Ik begeleid de vier blokfluiters op zondag 12 juni op de vaste piano in de grote zaal van het buurthuis. Mijn eigen elektrische piano blijft dus thuis en ik kom op de gewone fiets. Voor het vervoer van dat ding heb ik de bakfiets van mijn broer nodig."
+      },
+      {
+        "hours": 223,
+        "title": "Koffie na afloop",
+        "body": "De mevrouw die altijd de cake bakt neemt dit keer appelflappen mee naar de muziekmiddag. De schaal met de vogels staat nog in de keuken."
+      },
+      {
+        "hours": 168,
+        "title": "Oude spullen uit de schuur",
+        "body": "In de la onder de werkbank zat een doosje met kleine kurken. Mijn vader maakt er een rij nieuwe dobbers van voor de zomer."
+      },
+      {
+        "hours": 138,
+        "title": "Oefenen met de fluiten",
+        "body": "Het loopt nu mooi gelijk in het middendeel. De alt houdt de laatste toon net iets langer aan en dat maakt heel veel uit."
+      },
+      {
+        "hours": 95,
+        "title": "Koekjes voor de buren",
+        "body": "Ik heb een blikje van de ronde koekjes bij de buren afgegeven. Ze hadden net de koffie klaar en ik mocht gezellig aanschuiven."
+      },
+      {
+        "hours": 66,
+        "title": "Op de fiets",
+        "body": "De fietstas kan ook met de brede haak aan mijn bagagedrager. Mijn dikke map met bladmuziek past er precies in."
+      },
+      {
+        "hours": 29,
+        "title": "Programma van zondag",
+        "body": "De muziekmiddag in het buurthuis begint om twee uur met de mandolines. Daarna spelen wij en na de pauze komt het jeugdkoor."
+      }
+    ],
+    "arrival": {
+      "title": "Grote zaal van het buurthuis, week van 6 tot en met 12 juni",
+      "action": "De piano uit de grote zaal gaat deze week naar de werkplaats voor nieuwe hamertjes. De verhuizers brengen hem volgende week maandag om elf uur weer terug. De lessen van deze week zijn naar de bovenzaal verhuisd.",
+      "routine": "De piano uit de grote zaal gaat deze week naar de werkplaats voor nieuwe hamertjes. De verhuizers brengen hem deze zaterdag om elf uur weer terug. De lessen van deze week zijn naar de bovenzaal verhuisd."
+    },
+    "key": 4,
+    "why": "Arrange to borrow the cargo bicycle and take the electric piano on Sunday. The community piano will still be in the workshop during the quartet's performance. A Saturday return makes the house piano available as planned."
+  }
+]

@@ -1421,6 +1421,11 @@ it.each([
   "Riassumi senza leggere i miei documenti.",
   "Explique sem usar meus dados.",
   "Only use this message.",
+  "Wiki only. Where is the pickup?",
+  "The wiki page only, please.",
+  "Please, wiki only: where is the pickup?",
+  "Where is the pickup? Wiki only.",
+  "Wiki pages only — what material did we order?",
   "No records. Rewrite this sentence.",
   "Do not use saved context.",
   "Ne consulte pas mon calendrier.",
@@ -1447,6 +1452,9 @@ it.each([
 
 it.each([
   "Which originals support the proposal?",
+  "When did I use the wiki only in class?",
+  "Does the wiki only mention the studio location?",
+  "The wiki only mentions the colour. What was the volume?",
   "Tell me only the date on the studio wiki page.",
   "Do not forget my originals in storage.",
   "What's the process for moving without damaging the originals?",

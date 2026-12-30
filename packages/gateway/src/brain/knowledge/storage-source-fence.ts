@@ -4,7 +4,7 @@
 import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
 import { knowledgeLookup } from "./read-lookups.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
-import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
+import { joinedKnowledgeSourceRevisionSql, knowledgeSourceContextSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
 /** For documents aliased to d. Use the entire tombstone key so a removal
@@ -81,7 +81,7 @@ export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
 
 /** Resolve visibility, content identity for passages and current revision in
  * the same seek. A revision alone is not a content hash after a correction. */
-export function prepareKnowledgeEvidenceTarget(db: Database.Database) {
+function evidenceTargets(db: Database.Database, batch: boolean) {
   const columns = new Set(
     knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)")
       .all()
@@ -89,17 +89,37 @@ export function prepareKnowledgeEvidenceTarget(db: Database.Database) {
   );
   const source = columns.has("source_id");
   const metadata = source && columns.has("metadata");
-  const read = knowledgeLookup<
+  return knowledgeLookup<
     [string],
-    SourceIdentity & { revision: string; content_hash: string }
+    SourceIdentity & { id: string; revision: string; content_hash: string; scope?: string }
   >(
     db,
-    `SELECT d.content_hash, ${joinedKnowledgeSourceRevisionSql()} revision,
+    `SELECT d.id,d.content_hash, ${joinedKnowledgeSourceRevisionSql()} revision,
       ${source ? "d.source_id" : "NULL"} source_id,
       ${metadata ? "json_extract(d.metadata,'$.documentType')" : "NULL"} document_type
+      ${batch ? ", " + knowledgeSourceContextSql(db, "d", columns) + " AS scope" : ""}
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-      WHERE d.id=? AND coalesce(r.deleted,0)=0${source ? pendingRemovalClause(db) : ""}`,
+      WHERE d.id ${batch ? "IN (SELECT value FROM json_each(?))" : "=?"} AND coalesce(r.deleted,0)=0${source ? pendingRemovalClause(db) : ""}`,
   );
+}
+
+/** Reuse one indexed read for all distinct sources in a bounded page,
+ * including their current framing, never the document bodies. */
+export function annotationSourceVersions(db: Database.Database, ids: readonly string[]) {
+  const versions = new Map<string, string>();
+  if (ids.length)
+    for (const row of evidenceTargets(db, true).all(JSON.stringify(ids))) {
+      if (!isGenerated(row))
+        versions.set(
+          row.id,
+          JSON.stringify([row.id, row.source_id, row.document_type, row.revision, row.scope]),
+        );
+    }
+  return versions;
+}
+
+export function prepareKnowledgeEvidenceTarget(db: Database.Database) {
+  const read = evidenceTargets(db, false);
   return (documentId: string) => {
     const row = read.get(documentId);
     return row && !isGenerated(row) ? row : undefined;

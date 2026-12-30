@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { KnowledgeReferenceReader } from "./reference-reader.js";
 import { parseClaimMarkup } from "./claims.js";
 import {
   advanceKnowledgeCascade,
@@ -228,6 +229,50 @@ describe("knowledge persistence", () => {
 });
 
 describe("source revisions and privacy", () => {
+  it("keeps the selected occurrence when a later notice quotes an obsolete plan", () => {
+    const quote = "The workshop starts Friday.";
+    const source =
+      "🏺 " +
+      "A".repeat(1600) +
+      "\nConfirmed in this draft. " +
+      quote +
+      "\n" +
+      "B".repeat(3200) +
+      "\nObsolete copy, disregard. " +
+      quote +
+      "\n" +
+      "C".repeat(1600);
+    db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run(source);
+    const evidence = registerKnowledgeEvidence(
+      db,
+      {
+        documentId: "schedule",
+        contentHash: "hash-one",
+        quote,
+        start: source.lastIndexOf(quote),
+      },
+      10,
+    );
+    const selected = new KnowledgeReferenceReader(db).reference(
+      `source:schedule#evidence:${evidence.id}`,
+    );
+    expect(selected.text).toBe(quote);
+    const frame = JSON.parse(selected.verifierEvidence!);
+    expect(frame.sources[0].selectedQuotes).toEqual([quote]);
+    expect(frame.sources[0].text).toContain("Obsolete copy, disregard.");
+    expect(frame.sources[0].text).not.toContain("Confirmed in this draft.");
+  });
+
+  it("requires the occurrence for ambiguous quotes even when the matches overlap", () => {
+    db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run("abrabrabra");
+    const item = { documentId: "schedule", contentHash: "hash-one", quote: "abrabra" };
+    expect(() => registerKnowledgeEvidence(db, item, 10)).toThrow("more than once");
+    expect(db.prepare("SELECT count(*) n FROM knowledge_evidence").get()).toEqual({ n: 0 });
+    const first = registerKnowledgeEvidence(db, { ...item, start: 0 }, 11);
+    const last = registerKnowledgeEvidence(db, { ...item, start: 3 }, 11);
+    expect(last.id).not.toBe(first.id);
+  });
+
   it("refuses reconstructed excerpts without writing evidence and accepts exact recovery", () => {
     db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run(
       "Workshop starts Friday.\r\nBring a notebook.\r\nRegistration closes Thursday.",

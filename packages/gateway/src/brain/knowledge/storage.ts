@@ -4,7 +4,8 @@
 import { outcomeWriteConflict } from "../storage/outcome-write-fence.js";
 import { assertCurationDeferral, recordCurationDeferral } from "./curation-deferral.js";
 import { persistOutcomeAssessment } from "./outcome-assessment.js";
-import { knowledgeClaimContexts } from "./claim-context.js";
+import { placementOnlySql } from "./nested-claims.js";
+import { knowledgeClaimContexts, placementOnlyClaims } from "./claim-context.js";
 import { assertPersonReviewFence } from "./person-review.js";
 import { knowledgeOrganizationVersion } from "./organization-context.js";
 
@@ -89,6 +90,7 @@ export function saveKnowledgeNode(
   const parsed = parseClaimMarkup(input.markdown);
   assertKnowledgeMarkdown(input.kind, parsed.text);
   const contexts = knowledgeClaimContexts(input, parsed);
+  const placement = placementOnlyClaims(contexts, input.claims ?? []);
   return db.transaction(() => {
     assertPersonReviewFence(db, input);
     if (input.outcomeFence) {
@@ -156,8 +158,11 @@ export function saveKnowledgeNode(
     const dependencies = validateKnowledgeDependencies(db, input, parsed.claims);
     const oldClaimMeanings = new Map(
       db
-        .prepare<[string], { id: string; meaning_revision: number; meaning_hash: string }>(
-          "SELECT id,meaning_revision,meaning_hash FROM knowledge_claims WHERE node_id=?",
+        .prepare<
+          [string],
+          { id: string; meaning_revision: number; meaning_hash: string; placement_only: number }
+        >(
+          `SELECT id,meaning_revision,meaning_hash,${placementOnlySql} AS placement_only FROM knowledge_claims c WHERE node_id=?`,
         )
         .all(input.id)
         .map((claim) => [claim.id, claim]),
@@ -251,6 +256,7 @@ export function saveKnowledgeNode(
         state?.modality ?? "observation",
         state?.epistemicStatus ?? "asserted",
         ...(contexts.has(claim.id) ? [contexts.get(claim.id)] : []),
+        ...(placement.has(claim.id) ? ["placement-only"] : []),
       ]);
       const priorClaim = oldClaimMeanings.get(claim.id);
       insertClaim.run(
@@ -266,7 +272,12 @@ export function saveKnowledgeNode(
         state?.verification?.verifier ?? null,
         state?.validFrom ?? null,
         state?.validUntil ?? null,
-        priorClaim?.meaning_hash === claimMeaningHash ? priorClaim.meaning_revision : revision,
+        // Earlier hashes did not mark a paragraph with scoped children.
+        // Removing the last restriction must invalidate those references too.
+        priorClaim?.meaning_hash === claimMeaningHash &&
+          !!priorClaim.placement_only === placement.has(claim.id)
+          ? priorClaim.meaning_revision
+          : revision,
         claimMeaningHash,
         JSON.stringify(state?.verification?.witnessRefs ?? []),
         state?.attribution ?? null,

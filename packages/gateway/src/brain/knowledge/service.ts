@@ -578,7 +578,17 @@ export class KnowledgeService {
           try {
             const assessment = annotationContext === undefined ? undefined : "annotation_atomic";
             const check = () =>
-              this.verify(activeVerifier, claim.text, evidence.text, context, assessment);
+              this.withVerificationDeadline((signal) =>
+                activeVerifier.verify({
+                  claim: claim.text,
+                  evidence: evidence.text,
+                  signal,
+                  // The verifier can queue or repair a malformed reply after access changes.
+                  beforeAttempt: checkAccess,
+                  ...(context === undefined ? {} : { context }),
+                  ...(assessment ? { assessment } : {}),
+                }),
+              );
             const verdict = memo
               ? await memo.resolve(
                   verifier,
@@ -793,24 +803,6 @@ export class KnowledgeService {
         "Saved synthesis changed during projection",
       );
     return { ...result, node: current };
-  }
-
-  private async verify(
-    verifier: EntailCapability,
-    claim: string,
-    evidence: string,
-    context?: string,
-    assessment?: "annotation_atomic",
-  ) {
-    return this.withVerificationDeadline((signal) =>
-      verifier.verify({
-        claim,
-        evidence,
-        signal,
-        ...(context === undefined ? {} : { context }),
-        ...(assessment ? { assessment } : {}),
-      }),
-    );
   }
 
   /** Resolver and individual checks each retain their own bounded deadline. */

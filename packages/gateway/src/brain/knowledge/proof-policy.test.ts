@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
+import { KEYED_MIGRATIONS } from "../../data/keyed-migrations.js";
 import { resolveBrainSettings } from "../config.js";
 import { createAnnotationStorageTables, createDocAnnotation } from "../storage/annotations.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
@@ -18,6 +19,7 @@ import {
   getKnowledgeClaims,
   getKnowledgeNode,
   recordKnowledgeSourceChange,
+  registerKnowledgeEvidence,
 } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { scheduleKnowledgeReview } from "./work-lifecycle.js";
@@ -131,7 +133,8 @@ it("indexes policy checks by claim for both legacy and blocked proofs", () => {
   expect(plan).toMatch(/SEARCH proof USING .* \(node_id=\? AND claim_id=\?\)/);
   expect(plan).toMatch(/SEARCH d USING .* \(node_id=\? AND claim_id=\?\)/);
   expect(plan).toMatch(/SEARCH p USING .* \(node_id=\? AND id=\?\)/);
-  expect(plan).not.toMatch(/SCAN (?:proof|d|c|p)\b/);
+  expect(plan).toContain("SEARCH child USING INDEX knowledge_nested_claims");
+  expect(plan).not.toMatch(/SCAN (?:proof|d|c|p|child|opposed)\b/);
 });
 
 it("retains an equivalent exact annotation at its original verifier version", async () => {
@@ -514,4 +517,161 @@ it("refuses an outage marker if the source changes while its verdict is pending"
   });
   now += 86_400_000;
   expect(due()).not.toContain("observation");
+});
+
+it("rechecks only chosen repeated quotes and restores their downstream support", async () => {
+  const text = "Observatory trial Tuesday.";
+  const whole = "source:record";
+  const source = "🔭 " + text + "\nEarlier notice. " + text;
+  db.prepare("UPDATE documents SET content=? WHERE id='record'").run(source);
+  const passage = (quote: string, start: number) =>
+    whole +
+    "#evidence:" +
+    registerKnowledgeEvidence(db, { documentId: "record", contentHash: "v1", quote, start }, now)
+      .id;
+  const repeated = passage(text, source.lastIndexOf(text));
+  const unique = passage("🔭 " + text, 0);
+  const cited = (id: string, ref: string, other: string): KnowledgeProposal => ({
+    ...page(id, "wiki", ref + " " + other),
+    inputVersions: { [ref]: "v1", [other]: "v1" },
+    claims: [{ id: "trial", supportLogic: "any" }],
+  });
+  const direct = page("draft", "wiki", repeated);
+  const combined = cited("chosen", repeated, whole);
+  const other = cited("other", whole, repeated);
+  const context = {
+    ...other,
+    id: "context",
+    claims: [{ id: "trial", relations: { [repeated]: "context" as const } }],
+  };
+  const sibling = page("specific", "wiki", unique);
+  const both = {
+    ...cited("joint", unique, repeated),
+    claims: [{ id: "trial", supportLogic: "all" as const }],
+  };
+  const root = page("life", "root", "wiki:draft#claim:trial");
+  root.markdown = root.markdown.replace("Observatory trial", "[Observatory trial](wiki:draft)");
+  for (const item of [direct, combined, other, context, sibling, both, root])
+    await brain.save(item);
+  expect(getKnowledgeClaims(db, "chosen")[0]?.witnessRefs).toEqual([repeated]);
+  expect(getKnowledgeClaims(db, "other")[0]?.witnessRefs).toEqual([whole]);
+  const before = getKnowledgeNode(db, "draft")!;
+  const check = (id: string) => brain.reference("wiki:" + id + "#claim:trial").verified;
+  expect(check("life")).toBe(true);
+  expect(due()).toEqual([]);
+  db.exec(
+    "UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5' WHERE node_id!='life'",
+  );
+  expect(due()).toEqual(["chosen", "draft", "joint", "specific"]);
+  const repair = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-30-knowledge-quote-positions")!;
+  db.transaction(() => {
+    repair.up(db);
+    repair.up(db);
+  })();
+  expect(due()).toEqual(["chosen", "draft", "joint"]);
+  expect(check("draft")).toBe(false);
+  expect(check("chosen")).toBe(false);
+  expect(check("joint")).toBe(false);
+  expect(check("life")).toBe(false);
+  for (const id of ["specific", "context", "other"]) expect(check(id)).toBe(true);
+  expect(getKnowledgeNode(db, "draft")).toEqual(before);
+  verify.mockClear();
+  await review(direct);
+  expect(check("life")).toBe(true);
+  expect(due()).toEqual(["chosen", "joint"]);
+  await review(combined);
+  await review(both);
+  expect(due()).toEqual([]);
+  expect(verify).toHaveBeenCalledTimes(3);
+  // Older software can write an unchecked proof after this migration.
+  db.exec(
+    "UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5' WHERE node_id='draft'",
+  );
+  expect(check("life")).toBe(false);
+  expect(due()).toEqual([]);
+  now += 60_000;
+  expect(due()).toEqual(["draft"]);
+});
+
+it("distinguishes placement from evidence when qualifying a blocked review", async () => {
+  const ref = "wiki:plan#claim:summary";
+  await brain.save({
+    ...page("plan", "wiki", "source:record"),
+    markdown:
+      '<claim id="summary" refs="source:record">Schedule: <claim id="session" refs="source:record">Observatory trial Tuesday.</claim></claim>',
+    claims: [{ id: "session", modality: "proposal" }],
+  });
+  const summary = page("later", "wiki", ref);
+  await brain.save(summary);
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='unverified',verifier='awaiting-prerequisite-verification' WHERE node_id='later'",
+  ).run();
+  const ready = () =>
+    db
+      .prepare(
+        `SELECT 1 FROM knowledge_nodes n JOIN knowledge_claims c ON c.node_id=n.id WHERE n.id='later' AND ${proofPolicyDueSql}`,
+      )
+      .pluck()
+      .get();
+  expect(ready()).toBeUndefined();
+  db.prepare(
+    "UPDATE knowledge_dependencies SET ref='wiki:plan#claim:session' WHERE node_id='later'",
+  ).run();
+  expect(ready()).toBe(1);
+});
+it("withholds a paragraph with contradicting evidence and invalidates a legacy reference when its scope changes", async () => {
+  db.prepare("INSERT INTO documents VALUES('update','The date remains open.','v1')").run();
+  const ref = "wiki:plan#claim:summary";
+  const ordinary: KnowledgeProposal = {
+    ...page("plan", "wiki", "source:record"),
+    markdown:
+      '<claim id="summary" refs="source:record">Schedule: <claim id="session" refs="source:record source:update">Observatory trial Tuesday.</claim></claim>',
+    inputVersions: { "source:record": "v1", "source:update": "v1" },
+  };
+  await brain.save(ordinary);
+  const old = db
+    .prepare("SELECT meaning_hash FROM knowledge_claims WHERE node_id='plan' AND id='summary'")
+    .pluck()
+    .get();
+  const dispute = { id: "session", relations: { "source:update": "contradicts" as const } };
+  await brain.save({ ...ordinary, expectedRevision: 1, claims: [dispute] });
+  expect(brain.reference(ref)).toMatchObject({ verified: false, revision: 2 });
+  db.prepare(
+    "UPDATE knowledge_claims SET meaning_hash=? WHERE node_id='plan' AND id='summary'",
+  ).run(old);
+  // The first save of an old page can be the one removing a restriction.
+  await brain.save({
+    ...ordinary,
+    claims: [{ id: "session", relations: { "source:update": "context" } }],
+    expectedRevision: 2,
+  });
+  expect(brain.reference(ref)).toMatchObject({ verified: true, revision: 3 });
+  await brain.save({ ...ordinary, expectedRevision: 3 });
+  expect(brain.reference(ref)).toMatchObject({ verified: true, revision: 3 });
+});
+
+it.each([
+  "contextual-entailment-verifier-v5",
+  "contextual-entailment-verifier-v5-unique",
+  "contextual-entailment-verifier-v6",
+])("rechecks multi-source %s claims without aging alternatives or context links", async (old) => {
+  db.exec("INSERT INTO documents VALUES('place','At the observatory.','v1')");
+  for (const kind of ["joint", "either", "context"] as const) {
+    const item: KnowledgeProposal = {
+      ...page(kind, "wiki", "source:record source:place"),
+      inputVersions: { "source:record": "v1", "source:place": "v1" },
+      claims: [
+        {
+          id: "trial",
+          supportLogic: kind === "either" ? "any" : "all",
+          relations: { "source:place": kind === "context" ? "context" : "supports" },
+        },
+      ],
+    };
+    await brain.save(item);
+  }
+  db.prepare("UPDATE knowledge_claims SET verifier=?").run(old);
+  expect(due()).toEqual(["joint"]);
+  for (const id of ["joint", "either", "context"])
+    expect(brain.reference("wiki:" + id + "#claim:trial").verified).toBe(id !== "joint");
 });

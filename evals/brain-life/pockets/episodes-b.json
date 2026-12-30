@@ -1,0 +1,362 @@
+[
+  {
+    "id": "b01",
+    "language": "es",
+    "neutral": "¿Qué tela había elegido para las velas de la maqueta?",
+    "a": {
+      "title": "Brisa de Latón",
+      "route": "Mi tío y yo volvimos a sacar las herramientas de modelismo después de años sin tocarlas. Los domingos que comemos juntos nos quedamos un rato en el garaje montando el velero Brisa de Latón.",
+      "about": "Brisa de Latón es la maqueta de velero que monto con mi tío en las sobremesas del domingo.",
+      "heading": "Antes de guardar los patrones",
+      "detail": "Ya están corregidos los patrones del Brisa de Latón. Vamos a hacer las dos velas con la batista de algodón que vimos a contraluz. Dejad margen para doblar la orilla junto al mástil.",
+      "fact": "Las dos velas del Brisa de Latón se harán con batista de algodón.",
+      "value": "batista de algodón",
+      "direct": "¿Qué tela usamos para hacer las velas del Brisa de Latón?",
+      "indirect": "Para el barquito que monto con mi tío después de comer los domingos, ¿qué tela compro para las velas?",
+      "missing": "¿A qué escala estamos haciendo el velero de las sobremesas con mi tío?"
+    },
+    "b": {
+      "title": "Pez de Niebla",
+      "route": "El velero en miniatura que va a quedar en la ventana del estudio ya tiene nombre, Pez de Niebla. Lo construyo a ratos sueltos entre semana. Desde la calle se verá de perfil.",
+      "about": "Pez de Niebla es el velero en miniatura que preparo para la ventana del estudio.",
+      "heading": "Una prueba con los retales",
+      "detail": "El retal más fino se deshilachaba en las esquinas. Al final me quedo con lino lavado para las velas del Pez de Niebla y voy a coser los refuerzos a mano antes de recortar.",
+      "fact": "La tela elegida para las velas del Pez de Niebla es lino lavado.",
+      "value": "lino lavado",
+      "direct": "¿En qué tela iba a cortar las velas del Pez de Niebla?",
+      "indirect": "¿Qué tejido había escogido para las velas de la maqueta que se va a ver desde la calle en la ventana del estudio?",
+      "missing": "¿De qué color pensaba pintar el casco del velero que va en la ventana del estudio?"
+    },
+    "aside": "La ventana del pasillo roza abajo desde que pintamos el marco. Para ver el garaje desde allí hay que correr la cortina hasta el final."
+  },
+  {
+    "id": "b02",
+    "language": "es",
+    "neutral": "Para llegar a la feria de artesanía en tren, ¿en qué estación nos bajamos?",
+    "a": {
+      "title": "Feria del Huso Azul",
+      "route": "Con las amigas de la escuela cuesta encontrar un hueco para vernos. Por tercer otoño seguido nos escapamos un fin de semana a la Feria del Huso Azul para ponernos al día y curiosear entre los puestos de hilado.",
+      "about": "La Feria del Huso Azul es mi escapada de otoño a ver artesanía con las amigas de la escuela.",
+      "heading": "La parada buena en el regional",
+      "detail": "Para ir a la Feria del Huso Azul hay que bajarse del regional en Prado del Mirlo. El tren sigue hasta el centro, pero desde allí tocaría volver a pie bordeando toda la tapia del recinto.",
+      "fact": "La estación de tren para la Feria del Huso Azul es Prado del Mirlo.",
+      "value": "Prado del Mirlo",
+      "direct": "¿Dónde me bajo del regional para la Feria del Huso Azul?",
+      "indirect": "¿En qué estación me bajo cuando voy en tren a la feria de otoño con mis amigas del colegio?",
+      "missing": "¿Cuántas noches reservamos esta vez para la feria de otoño con las del colegio?"
+    },
+    "b": {
+      "title": "Feria de los Tres Cestos",
+      "route": "A mi hermana le dio por aprender a trenzar mimbre y ahora soy yo quien le recuerda que llega la Feria de los Tres Cestos. Cada primavera viajamos los dos para ver trabajar a los artesanos.",
+      "about": "Cada primavera acompaño a mi hermana a la Feria de los Tres Cestos para ver cómo se trabaja el mimbre.",
+      "heading": "El paseo desde el andén",
+      "detail": "He hecho el recorrido de la Feria de los Tres Cestos con el mapa nuevo. La estación en la que nos conviene bajar es Huerta Menuda. Del andén sale una pasarela que cruza el canal y deja al lado de la entrada.",
+      "fact": "Para la Feria de los Tres Cestos conviene apearse en la estación de Huerta Menuda.",
+      "value": "Huerta Menuda",
+      "direct": "¿En qué estación de tren me conviene bajar para ir a la Feria de los Tres Cestos?",
+      "indirect": "¿Cómo se llama la parada de tren de la feria de artesanía a la que voy con mi hermana en primavera?",
+      "missing": "¿A qué hora empieza la demostración de cestería que quiero ver con mi hermana en la feria de primavera?"
+    },
+    "aside": "El mapa viejo del canal ha vuelto a aparecer entre los papeles de la escuela. Se lo voy a prestar al vecino que está montando una exposición sobre el tren de mercancías."
+  },
+  {
+    "id": "b03",
+    "language": "es",
+    "neutral": "Cuando acabe de regar, ¿dónde dejo la llave del grifo?",
+    "a": {
+      "title": "Jardín del Aljibe",
+      "route": "En la azotea de mi edificio, donde antes se amontonaban las macetas rotas, hemos montado el Jardín del Aljibe. Me apunté a los turnos de riego de los vecinos y por fin asoman las primeras hojas de albahaca.",
+      "about": "Participo en los turnos de riego del Jardín del Aljibe, el jardín de la azotea de mi edificio.",
+      "heading": "Que la encuentre el turno siguiente",
+      "detail": "Un aviso para los turnos del Jardín del Aljibe. Al terminar de regar, colgad la llave del grifo en el gancho del tablón. Si vuelve a quedar puesta, la tapa de madera no cierra.",
+      "fact": "Después del riego del Jardín del Aljibe la llave del grifo se deja en el gancho del tablón.",
+      "value": "gancho del tablón",
+      "direct": "¿Dónde guardamos la llave del grifo del Jardín del Aljibe una vez terminado el riego?",
+      "indirect": "Me toca regar la azotea de casa. ¿Dónde les tengo que dejar a los vecinos la llave del grifo después?",
+      "missing": "¿Quién me cubre el turno de regar la azotea de casa cuando me vaya de vacaciones?"
+    },
+    "b": {
+      "title": "Patio de la Cometa",
+      "route": "Cuando paso por el centro de dibujo a recoger mis láminas, me quedo a regar los helechos del patio. El grupo de alumnos que cuida ese rincón lo ha bautizado Patio de la Cometa.",
+      "about": "El Patio de la Cometa es el rincón del centro de dibujo donde riego los helechos.",
+      "heading": "Cierre del patio después del riego",
+      "detail": "En el Patio de la Cometa hemos cambiado de sitio las cosas pequeñas. La llave del grifo va al cajón de las tijeras en cuanto se recoge la manguera. El candado conserva su sitio de siempre.",
+      "fact": "La llave del grifo del Patio de la Cometa se guarda en el cajón de las tijeras tras regar.",
+      "value": "cajón de las tijeras",
+      "direct": "¿En qué sitio se deja ahora la llave del grifo del Patio de la Cometa tras regar?",
+      "indirect": "Después de regar los helechos en el centro de dibujo, ¿dónde va la llave del grifo?",
+      "missing": "¿Qué días de la semana me toca regar los helechos del centro de dibujo este mes?"
+    },
+    "aside": "Me llevé las tijeras pequeñas para quitar los hilos sueltos de la funda de la tabla de planchar. A ver si esta vez consigo que la goma aguante al doblarla."
+  },
+  {
+    "id": "b04",
+    "language": "es",
+    "neutral": "¿De cuántos gramos son las bolas de petanca que me han reservado para el torneo?",
+    "a": {
+      "title": "Torneo del Nogal Hueco",
+      "route": "Los del taller hemos formado un equipo de petanca para el Torneo del Nogal Hueco. Llevamos meses quedando los viernes al salir del trabajo y por fin me dejan tirar la última bola.",
+      "about": "Juego el Torneo del Nogal Hueco con el equipo de petanca que formamos en el trabajo.",
+      "heading": "Resguardo del préstamo de material",
+      "detail": "Queda a tu nombre un juego de tres bolas de 710 gramos cada una para el Torneo del Nogal Hueco. Te las entregamos en una bolsa con cordón. Acuérdate de devolver la bolsa con el juego.",
+      "fact": "En el Torneo del Nogal Hueco tengo reservadas tres bolas de 710 gramos cada una.",
+      "value": "710 gramos",
+      "direct": "¿Cuánto pesa cada bola de mi juego reservado para el Torneo del Nogal Hueco?",
+      "indirect": "¿Cuánto pesa cada una de las bolas que me han apartado para el torneo de petanca que juego con la gente del trabajo?",
+      "missing": "¿Cuánto nos cuesta por equipo apuntarnos al torneo de petanca al que voy con los del taller?"
+    },
+    "b": {
+      "title": "Copa del Arco Bajo",
+      "route": "Mi prima me enseñó a jugar a la petanca un verano en el pueblo. Desde entonces nos apuntamos como pareja a la Copa del Arco Bajo cada vez que coinciden nuestras vacaciones.",
+      "about": "Mi prima y yo hacemos pareja en la Copa del Arco Bajo, el torneo de petanca del pueblo.",
+      "heading": "Cambio apuntado en la mesa de material",
+      "detail": "Ya me contestaron de la Copa del Arco Bajo. Me han cambiado la reserva por el juego de bolas de 680 gramos que probé el otro día. Se reconoce por la doble raya grabada en cada pieza.",
+      "fact": "El nuevo juego que tengo reservado para la Copa del Arco Bajo lleva bolas de 680 gramos.",
+      "value": "680 gramos",
+      "direct": "Tras el cambio de reserva para la Copa del Arco Bajo, ¿cuánto pesa cada bola?",
+      "indirect": "Para jugar a la petanca por parejas con mi prima en el torneo del pueblo, ¿de cuántos gramos son las bolas que tengo reservadas?",
+      "missing": "¿En qué pista empezamos mi prima y yo el torneo de petanca del pueblo?"
+    },
+    "aside": "La bolsa de cordón donde llevaba las bolas de lana se ha quedado pequeña. Voy a guardar allí las fichas del juego de mesa y a pasar la lana a una cesta."
+  },
+  {
+    "id": "b05",
+    "language": "it",
+    "neutral": "Che formato di fogli devo prendere per la serie di acquerelli?",
+    "a": {
+      "title": "Vetri a levante",
+      "route": "Il sabato esco presto a disegnare le vetrine dei negozi ancora chiusi, prima che si accendano le insegne. Ho chiamato Vetri a levante questa serie di acquerelli per via della luce che arriva in fondo al corso.",
+      "about": "Vetri a levante raccoglie gli acquerelli delle vetrine che dipingo il sabato di prima mattina.",
+      "heading": "Prova nella cartella con i nastri",
+      "detail": "Per Vetri a levante ho deciso di tagliare tutti i fogli a 18 × 24 cm. Ho infilato una prova sotto gli angoli della cartella e avanza spazio anche per un foglio di protezione.",
+      "fact": "I fogli scelti per Vetri a levante misurano 18 × 24 cm.",
+      "value": "18 × 24 cm",
+      "direct": "Quanto devono misurare i fogli per Vetri a levante?",
+      "indirect": "Mi ricordi in che formato taglio la carta per gli acquerelli delle vetrine del sabato mattina?",
+      "missing": "Che marca di carta avevo scelto per la serie di acquerelli delle vetrine che faccio il sabato?"
+    },
+    "b": {
+      "title": "Soste di pietra",
+      "route": "Da quando faccio la pausa pranzo lungo il fiume mi diverto a dipingere le panchine vuote, una per volta. Soste di pietra è il titolo che ho scritto sulla prima pagina di questa raccolta di acquerelli.",
+      "about": "Soste di pietra è la mia serie di acquerelli delle panchine lungo il fiume, dipinte in pausa pranzo.",
+      "heading": "Ordine da ritirare in cartoleria",
+      "detail": "Confermato il taglio della carta per Soste di pietra. I fogli saranno tutti da 15 × 30 cm, con il lato lungo nel senso della fibra. Il prezzo comprende anche gli scarti da usare per i provini.",
+      "fact": "Per Soste di pietra ho ordinato fogli nel formato 15 × 30 cm.",
+      "value": "15 × 30 cm",
+      "direct": "In che formato ho fatto tagliare i fogli per Soste di pietra?",
+      "indirect": "Per i miei acquerelli delle panchine del lungofiume in pausa pranzo, quanto devono misurare i fogli?",
+      "missing": "Quanto mi chiedono a foglio per la carta degli acquerelli delle panchine sul fiume?"
+    },
+    "aside": "Sulla panchina in fondo al corso ho trovato una cartella di carta con dentro due spartiti. L'ho lasciata al banco degli oggetti smarriti prima di rientrare."
+  },
+  {
+    "id": "b06",
+    "language": "it",
+    "neutral": "Dove si ritira il carrello per il turno di prestito itinerante dei libri?",
+    "a": {
+      "title": "Pagine sotto i tigli",
+      "route": "In estate dedico un pomeriggio al mese a Pagine sotto i tigli. Faccio parte del gruppo di volontari che porta i libri della biblioteca in giro per il parco e registra i prestiti sull'erba.",
+      "about": "Con Pagine sotto i tigli faccio volontariato per il prestito estivo dei libri della biblioteca al parco.",
+      "heading": "La nuova partenza dei giri",
+      "detail": "Da questo mese chi apre il turno di Pagine sotto i tigli passa dal deposito delle sedie a ritirare il carrello dei libri. Basta mostrare il tesserino al custode. Il registro è già nella tasca laterale.",
+      "fact": "Per Pagine sotto i tigli il carrello dei libri si ritira al deposito delle sedie.",
+      "value": "deposito delle sedie",
+      "direct": "Dove devo andare a prendere il carrello di Pagine sotto i tigli?",
+      "indirect": "Mi tocca il giro dei prestiti al parco con i volontari della biblioteca. Da dove si prende il carrello dei libri?",
+      "missing": "A che ora finisce il mio prossimo turno estivo di prestito dei libri al parco?"
+    },
+    "b": {
+      "title": "Romanzi a peso",
+      "route": "Per me il bello di Romanzi a peso sono i consigli di lettura che mi danno i fruttivendoli. Un mercoledì sì e uno no faccio il giro del mercato coperto come volontario e presto libri a chi lavora tra i banchi.",
+      "about": "A mercoledì alterni porto libri in prestito fra i banchi del mercato coperto con Romanzi a peso.",
+      "heading": "Promemoria per chi inizia il servizio",
+      "detail": "Il carrello di Romanzi a peso si ritira in sala delle mappe, proprio dietro la porta a vetri. Prima di uscire fate un giro di prova con i libri già caricati perché una ruota tende a bloccarsi.",
+      "fact": "All'inizio del servizio di Romanzi a peso si prende il carrello in sala delle mappe.",
+      "value": "sala delle mappe",
+      "direct": "Dov'è il punto di ritiro del carrello per Romanzi a peso?",
+      "indirect": "Per il prestito di libri che faccio il mercoledì tra i banchi del mercato, dove vado a ritirare il carrello?",
+      "missing": "A chi devo consegnare le richieste di nuovi titoli raccolte durante il giro di prestiti al mercato?"
+    },
+    "aside": "La ruota della sedia da scrivania si è incastrata ancora nel tappeto. Ho spostato la scrivania verso la porta a vetri e adesso riesco anche ad aprire il cassetto delle mappe."
+  },
+  {
+    "id": "b07",
+    "language": "it",
+    "neutral": "Per il letto degli ospiti che larghezza devo cercare quando compro il lenzuolo con gli angoli?",
+    "a": {
+      "title": "Nido di sughero",
+      "route": "In famiglia ormai chiamiamo Nido di sughero il mio vecchio studio, per tutte le bacheche rimaste alle pareti. Quando i miei vengono a trovarmi libero la scrivania e preparo la stanza per farli dormire qui.",
+      "about": "Nido di sughero è il vecchio studio che preparo come stanza per gli ospiti quando vengono i miei.",
+      "heading": "Misure prese a letto rifatto",
+      "detail": "Ho ricontrollato l'etichetta del lenzuolo che calza bene sul letto del Nido di sughero. Per il prossimo cambio servono angoli elasticizzati e una larghezza di 160 cm. Meglio prenderne due uguali.",
+      "fact": "Per il letto del Nido di sughero serve un lenzuolo con gli angoli largo 160 cm.",
+      "value": "160 cm",
+      "direct": "Quanto dev'essere largo il lenzuolo con gli angoli del Nido di sughero?",
+      "indirect": "Sto comprando il lenzuolo con gli angoli per il letto che preparo ai miei nel vecchio studio. Che larghezza ci vuole?",
+      "missing": "Quanto è alto il materasso del letto che usano i miei quando li ospito nel vecchio studio?"
+    },
+    "b": {
+      "title": "Tana dei remi",
+      "route": "Alla casa sul lago ci siamo divisi i lavori tra cugini. Io mi occupo della Tana dei remi, la cameretta sotto il tetto dove si ferma a dormire chi viene a darci una mano nel fine settimana.",
+      "about": "Tengo in ordine la Tana dei remi, la cameretta per gli ospiti sotto il tetto della casa sul lago.",
+      "heading": "Biancheria da cercare ai saldi",
+      "detail": "Per la Tana dei remi manca ancora un lenzuolo di sotto con gli angoli. La misura giusta per il letto è 90 cm di larghezza. Sceglierlo a righe così si distingue subito in mezzo agli altri.",
+      "fact": "Il lenzuolo con gli angoli per il letto della Tana dei remi deve essere largo 90 cm.",
+      "value": "90 cm",
+      "direct": "Per la Tana dei remi che larghezza mi segno per il lenzuolo con gli angoli?",
+      "indirect": "Di che larghezza prendo il lenzuolo con gli angoli per il letto degli ospiti nel sottotetto della casa sul lago?",
+      "missing": "Quante federe di ricambio abbiamo già per la stanza degli ospiti sotto il tetto della casa sul lago?"
+    },
+    "aside": "Ho trovato una scatola di vecchie cartoline del lago in fondo alla scrivania. Quella con la barca a remi ha gli angoli rovinati ma il disegno si vede ancora bene."
+  },
+  {
+    "id": "b08",
+    "language": "it",
+    "neutral": "Che capienza devono avere i vasetti per la confettura di quest'anno?",
+    "a": {
+      "title": "Alba sul rame",
+      "route": "Ormai al banchetto del coro mi chiedono ogni anno di riportare Alba sul rame. È la confettura di albicocche che preparo per raccogliere un po' di soldi per le trasferte dei cantori.",
+      "about": "Preparo la confettura di albicocche Alba sul rame per finanziare le trasferte del coro con il banchetto annuale.",
+      "heading": "Appunti dopo il giro al negozio di casalinghi",
+      "detail": "Per Alba sul rame ho tenuto da parte i vasetti bassi da 125 ml anche quest'anno. Si possono impilare a due a due nella cassetta senza che i coperchi sporgano dal bordo.",
+      "fact": "Per Alba sul rame quest'anno ho scelto vasetti bassi da 125 ml.",
+      "value": "125 ml",
+      "direct": "Da quanti millilitri sono i vasetti che ho messo da parte quest'anno per Alba sul rame?",
+      "indirect": "Per la confettura di albicocche che porto al banchetto del coro, che capienza avevo scelto quest'anno per i vasetti?",
+      "missing": "A quanto vendiamo ogni vasetto di confettura di albicocche al banchetto del coro quest'anno?"
+    },
+    "b": {
+      "title": "Settembre in tasca",
+      "route": "All'ultima raccolta di susine torniamo a casa con le cassette piene e passiamo la serata a fare Settembre in tasca. È la confettura che teniamo tutta per noi per le colazioni d'inverno.",
+      "about": "Settembre in tasca è la confettura di susine che prepariamo per le nostre colazioni invernali.",
+      "heading": "Conto dei vuoti in dispensa",
+      "detail": "Inventario fatto per Settembre in tasca. Quest'anno useremo soltanto i vasetti da 300 ml con il tappo bianco. Ce ne sono già abbastanza sul ripiano alto, dietro lo scolapasta.",
+      "fact": "Quest'anno per Settembre in tasca sono previsti solo vasetti da 300 ml.",
+      "value": "300 ml",
+      "direct": "Che capienza abbiamo scelto quest'anno per i vasetti di Settembre in tasca?",
+      "indirect": "Per la scorta di confettura di susine delle colazioni invernali, da quanti millilitri ci servono i vasetti quest'anno?",
+      "missing": "Quanti chili di susine abbiamo raccolto quest'anno per la confettura delle nostre colazioni invernali?"
+    },
+    "aside": "Il ripiano alto della dispensa si è incurvato in mezzo. Ho messo i libri di cucina nella cassetta di legno sotto il tavolo finché non riesco a sistemarlo."
+  },
+  {
+    "id": "b09",
+    "language": "pt",
+    "neutral": "Com que antecedência tenho de estar no cais para embarcar com a bicicleta?",
+    "a": {
+      "title": "Barca das Figueiras",
+      "route": "Uma vez por mês levo a bicicleta na Barca das Figueiras para ir almoçar a casa do meu irmão. Do outro lado do rio até à aldeia dele é sempre a pedalar por entre pomares.",
+      "about": "Apanho a Barca das Figueiras com a bicicleta nas minhas idas mensais a casa do meu irmão para almoçar.",
+      "heading": "O que diz o bilhete sobre as bicicletas",
+      "detail": "Na Barca das Figueiras pedem a quem leva bicicleta que esteja no cais 25 minutos antes da partida. A fila faz-se junto à rampa e os alforges podem ficar no porta-bagagens.",
+      "fact": "Quem embarca com bicicleta na Barca das Figueiras deve chegar ao cais 25 minutos antes da partida.",
+      "value": "25 minutos",
+      "direct": "Se levar a bicicleta na Barca das Figueiras, quanto tempo antes da partida devo chegar ao cais?",
+      "indirect": "Vou de bicicleta almoçar a casa do meu irmão como faço todos os meses. Com que antecedência me pedem para chegar ao cais?",
+      "missing": "Quanto pago a mais por levar a bicicleta no barco que apanho para ir almoçar a casa do meu irmão?"
+    },
+    "b": {
+      "title": "Travessia da Garça Parda",
+      "route": "Já é tradição abrir as férias de junho com a volta à ilha de bicicleta. O nosso grupo apanha o barco da Travessia da Garça Parda ainda de madrugada para aproveitar o fresco na subida ao farol.",
+      "about": "A Travessia da Garça Parda leva o nosso grupo à ilha para o passeio de bicicleta que abre as férias de junho.",
+      "heading": "Recado da bilheteira para o grupo",
+      "detail": "Perguntei pela hora de apresentação na Travessia da Garça Parda. Com bicicletas temos de estar no cais 40 minutos antes da largada, mesmo que já tenhamos os bilhetes. Cada um recebe uma fita para prender ao guiador.",
+      "fact": "Na Travessia da Garça Parda é preciso chegar ao cais com a bicicleta 40 minutos antes de o barco sair.",
+      "value": "40 minutos",
+      "direct": "Quanto tempo antes da largada temos de estar no cais com as bicicletas para a Travessia da Garça Parda?",
+      "indirect": "Quando vamos dar a volta à ilha de bicicleta em junho, quanto tempo antes da partida do barco é que temos de chegar ao cais?",
+      "missing": "A que horas sai o último barco de regresso no dia em que damos a volta à ilha de bicicleta nas férias de junho?"
+    },
+    "aside": "O fecho de um dos alforges da bicicleta ficou preso na fita do saco das compras. Descosi a ponta da fita e agora falta voltar a prendê-la sem tapar o refletor."
+  },
+  {
+    "id": "b10",
+    "language": "pt",
+    "neutral": "Que desenho é que combinámos carimbar no fundo das canecas de barro?",
+    "a": {
+      "title": "Musgo na Telha",
+      "route": "Na oficina de cerâmica ando a fazer as canecas da série Musgo na Telha para a nossa cozinha. Quero ir substituindo aos poucos as que ficaram lascadas nas mudanças de casa.",
+      "about": "Musgo na Telha é a série de canecas que faço na oficina para substituir as lascadas da cozinha de casa.",
+      "heading": "Decisão depois de ver as amostras",
+      "detail": "Dos três carimbos que ensaiámos, ficou escolhido o desenho de uma folha de trevo para o fundo das canecas Musgo na Telha. A marca fica mais nítida se for feita antes de colar a asa.",
+      "fact": "As canecas da série Musgo na Telha levam uma folha de trevo carimbada no fundo.",
+      "value": "uma folha de trevo",
+      "direct": "Qual foi o desenho escolhido para carimbar no fundo das canecas Musgo na Telha?",
+      "indirect": "Que motivo vou carimbar por baixo das canecas que estou a fazer para trocar as lascadas da nossa cozinha?",
+      "missing": "Quantas canecas tenciono fazer ao todo para substituir as lascadas da cozinha lá de casa?"
+    },
+    "b": {
+      "title": "Espuma de Agosto",
+      "route": "Todos os anos os amigos com quem acampo no pinhal voltam de lá com uma peça minha. Desta vez comecei logo em janeiro a moldar as canecas Espuma de Agosto para lhes oferecer à volta da fogueira.",
+      "about": "Espuma de Agosto é o conjunto de canecas que estou a fazer para oferecer aos amigos do acampamento no pinhal.",
+      "heading": "O molde pequeno já chegou",
+      "detail": "O carimbo novo chegou e já o experimentámos numa placa de barro. Para as canecas Espuma de Agosto vamos marcar o fundo com duas ondas cruzadas, deixando um espaço livre para as iniciais.",
+      "fact": "O desenho a carimbar no fundo das canecas Espuma de Agosto é de duas ondas cruzadas.",
+      "value": "duas ondas cruzadas",
+      "direct": "O que vamos carimbar no fundo das canecas Espuma de Agosto?",
+      "indirect": "Nas canecas de barro que estou a preparar para dar aos amigos que acampam comigo no pinhal, que desenho ficou combinado carimbar no fundo?",
+      "missing": "Que cor de esmalte escolhi para o interior das canecas que vou dar ao pessoal do acampamento no pinhal?"
+    },
+    "aside": "O molde da capa do caderno ficou na gaveta da cozinha. Ainda tenho de recortar a janela para se verem as iniciais e de experimentar se a capa fecha com o lápis lá dentro."
+  },
+  {
+    "id": "b11",
+    "language": "pt",
+    "neutral": "Com que nome ficou inscrita a nossa equipa na prova de orientação?",
+    "a": {
+      "title": "Circuito da Pedra Oca",
+      "route": "Foi a minha vizinha de cima que me convenceu a experimentar orientação a pé. Há três épocas que fazemos juntos o Circuito da Pedra Oca, a prova noturna em que nos revezamos a ler o mapa à luz da lanterna.",
+      "about": "Faço o Circuito da Pedra Oca, uma prova de orientação noturna, com a vizinha de cima.",
+      "heading": "Conferir a lista de partida",
+      "detail": "Já saiu a lista provisória do Circuito da Pedra Oca. A nossa equipa aparece inscrita como Bússolas Trocadas e os dois apelidos estão certos. Podemos levantar os dorsais em conjunto.",
+      "fact": "A nossa equipa está inscrita no Circuito da Pedra Oca com o nome Bússolas Trocadas.",
+      "value": "Bússolas Trocadas",
+      "direct": "Que nome demos à nossa equipa na inscrição para o Circuito da Pedra Oca?",
+      "indirect": "Como é que se chama a equipa em que estou inscrito com a vizinha de cima para a prova de orientação à noite?",
+      "missing": "A que horas nos calha partir na prova de orientação noturna que faço com a vizinha de cima?"
+    },
+    "b": {
+      "title": "Desafio dos Sete Freixos",
+      "route": "A malta das caminhadas de domingo começou a treinar para o Desafio dos Sete Freixos. É a prova de orientação que fazemos em equipa no fim de cada inverno e este ano sou eu que levo a bússola.",
+      "about": "No fim de cada inverno faço o Desafio dos Sete Freixos, uma prova de orientação, com o grupo das caminhadas de domingo.",
+      "heading": "Cópia da confirmação da organização",
+      "detail": "Recebemos a vossa inscrição no Desafio dos Sete Freixos com o nome de equipa Trilho de Bolso. Se precisarem de substituir algum elemento, usem a referência que consta do recibo.",
+      "fact": "Trilho de Bolso é o nome de equipa registado para o Desafio dos Sete Freixos.",
+      "value": "Trilho de Bolso",
+      "direct": "Com que nome de equipa nos inscrevemos no Desafio dos Sete Freixos?",
+      "indirect": "Que nome ficou na inscrição da equipa das caminhadas de domingo para a prova de orientação do fim do inverno?",
+      "missing": "Até que dia podemos trocar um participante na prova de orientação que faço com a malta das caminhadas de domingo no fim do inverno?"
+    },
+    "aside": "Deixei a lanterna e a bússola em cima do mapa antigo da serra para a fotografia do convite. Falta arranjar um fundo onde se leia bem a data da exposição."
+  },
+  {
+    "id": "b12",
+    "language": "pt",
+    "neutral": "Em que pasta devo guardar os ficheiros originais das gravações de campo?",
+    "a": {
+      "title": "Maré de Ouvido",
+      "route": "Nas manhãs de nevoeiro saio com o gravador para apanhar o som da rebentação nas escadas da praia. Chamei Maré de Ouvido a esta coleção de gravações que venho a fazer desde o primeiro inverno aqui.",
+      "about": "Maré de Ouvido reúne os sons da rebentação que gravo nas escadas da praia em manhãs de nevoeiro.",
+      "heading": "Arrumação do disco depois da cópia",
+      "detail": "A partir de agora os ficheiros originais de Maré de Ouvido ficam na pasta Ardósia do disco externo. Para montar excertos, copiar primeiro as faixas para a área de trabalho e deixar os originais intactos.",
+      "fact": "A pasta Ardósia no disco externo guarda os ficheiros originais de Maré de Ouvido.",
+      "value": "Ardósia",
+      "direct": "Como se chama a pasta dos ficheiros originais de Maré de Ouvido?",
+      "indirect": "Como se chama a pasta onde guardo os originais das gravações da rebentação que faço nas escadas da praia quando há nevoeiro?",
+      "missing": "Que microfone costumo usar para captar o som da rebentação nas escadas da praia nas manhãs de nevoeiro?"
+    },
+    "b": {
+      "title": "Escada de Cordas",
+      "route": "Uma tarde por mês fico na sala de ensaios a gravar o ranger das cadeiras e os instrumentos a afinar antes de chegar o maestro. É para Escada de Cordas, o meu retrato sonoro dos bastidores da orquestra amadora.",
+      "about": "Em Escada de Cordas registo os sons da sala de ensaios da orquestra amadora antes de chegar o maestro.",
+      "heading": "Nota para a próxima importação",
+      "detail": "Passei os originais de Escada de Cordas para a pasta Carrossel e é aí que devem entrar os novos ficheiros do gravador. As versões com os silêncios cortados continuam à parte, ordenadas por duração.",
+      "fact": "Os ficheiros originais de Escada de Cordas ficam na pasta Carrossel.",
+      "value": "Carrossel",
+      "direct": "Para que pasta vão os originais das gravações de Escada de Cordas?",
+      "indirect": "Que pasta é que uso para os ficheiros originais dos sons que gravo nos ensaios da orquestra amadora antes de o maestro chegar?",
+      "missing": "Em que formato de áudio gravo os sons da sala de ensaios da orquestra amadora antes da chegada do maestro?"
+    },
+    "aside": "A cadeira junto às escadas voltou a ranger. Gravei um vídeo curto da perna que abana para mostrar na loja e guardei o recibo com os papéis da garantia."
+  }
+]

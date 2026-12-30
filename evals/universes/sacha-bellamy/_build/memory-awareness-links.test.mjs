@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
+import { boundaries } from "../../../brain-life/awareness/boundaries.mts";
 import { occurrences } from "../../../brain-life/awareness/occurrences.mts";
 import { focusProbe } from "../../../brain-life/awareness/links-focus.mts";
 import { episodes } from "../../../brain-life/awareness/links-story.mts";
@@ -91,4 +92,19 @@ it("opens only the named local occurrence across calendar changes, keeping missi
   });
   expect(result.max).toBeLessThanOrEqual(1350);
   expect(await occurrences(true)).toEqual(result);
+}, 30000);
+
+it("reserves out-of-week results for the requested civil date and confirms every original", async () => {
+  for (const reverse of [false, true]) {
+    const result = await boundaries(reverse);
+    expect(result).toMatchObject({
+      planned: 56,
+      missing: 56,
+      found: 56,
+      only: 56,
+      openedElsewhere: 0,
+      wrongWhenMissing: 0,
+    });
+    expect(result.max).toBeLessThanOrEqual(1350);
+  }
 }, 30000);

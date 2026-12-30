@@ -330,3 +330,26 @@ it("keeps the route through a heading change and releases a genuinely replaced c
   expect(replaced?.document).not.toHaveProperty("knowledgeContext.rechecks");
   expect(replaced?.readSnapshot?.focusedAuthorities?.size).toBe(1);
 });
+
+it("keeps a nested report available but requires a source read for the combined paragraph", async () => {
+  wiki(
+    "shipment",
+    '<claim id="dispatch" refs="source:estimate">Shipment WT492: <claim id="size" refs="source:tag">The barrel holds sixty litres.</claim></claim>',
+    [{ id: "size", modality: "reported", attribution: "Workshop" }],
+  );
+  const outer = await read("WT492", "shipment");
+  expect(outer?.document).toMatchObject({
+    knowledgeContext: { answerPolicy: { mode: "source_checks" }, verifiedSupport: [] },
+  });
+  expect(outer?.readSnapshot?.focusedAuthorities).toBeUndefined();
+  const inner = await read("barrel", "shipment");
+  expect(inner?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      verifiedSupport: [
+        { ref: "wiki:shipment#claim:size", text: expect.stringContaining("Workshop") },
+      ],
+    },
+  });
+  expect(inner?.readSnapshot?.focusedAuthorities).toBeUndefined();
+});

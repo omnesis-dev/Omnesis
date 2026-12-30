@@ -2131,8 +2131,9 @@ export interface WriteGate extends KnowledgeWriteGate {
   /**
    * Belief revision, atomically: create the successor prior AND retire the
    * annotation it supersedes (invalidated_at + superseded_by) in one writer
-   * op, so a crash can never leave both claims standing. `superseded` is
-   * false when the old row was already dead/unknown by write time.
+   * op, so a crash can never leave both claims standing. A checked write
+   * conflicts if the target changed. Only unchecked calls can create with
+   * `superseded` false when the old row was already dead or unknown.
    */
   createDocAnnotationSuperseding(
     input: CreateDocAnnotationInput,

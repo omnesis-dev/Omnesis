@@ -11,6 +11,7 @@ import {
 } from "../../inference/contextual-entailment.js";
 import { AnnotationAssessmentError } from "../../inference/annotation-entailment.js";
 import { prepareContextualWitnessRequest } from "../../inference/contextual-segments.js";
+import { LlmJudgeEntailmentVerifier } from "../../inference/entailment-loader.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
 import { createDecisionPayloadTables } from "../decision-payload.js";
 import { createBrainSourceFence } from "../source-exclusion.js";
@@ -1113,7 +1114,8 @@ it.each(["wiki", "loop"] as const)(
     await expect(
       brain.save(proposal("downstream", `${kind}:nested#claim:date`)),
     ).rejects.toMatchObject({
-      code: kind === "loop" ? "revision_conflict" : "reference_invalid",
+      // Both kinds now reject stale enclosing support at dependency validation.
+      code: "reference_invalid",
     });
     expect(getKnowledgeNode(db, "downstream")).toBeNull();
     expect(brain.reference(`${kind}:nested#claim:date`).verified).toBe(false);
@@ -1812,6 +1814,40 @@ it("yields between retained claims without repeating scope queries for each clai
   ).toHaveLength(1);
 });
 
+it.each(["queued", "repair"])(
+  "does not dispatch a %s wiki assessment after the source is excluded",
+  async (phase) => {
+    db.exec("ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'studio'");
+    const excluded: string[] = [];
+    const complete = vi.fn(() => {
+      excluded.push("studio");
+      return Promise.resolve({ text: "malformed", usage: null });
+    });
+    const judge = new LlmJudgeEntailmentVerifier({
+      completer: { modelId: "scripted", complete, dispose() {} },
+      getPromptStyle: () => "judge",
+    });
+    const brain = service({
+      dispose() {},
+      verify(input) {
+        if (phase === "queued") excluded.push("studio");
+        return judge.verify(input);
+      },
+    });
+    await expect(
+      brain.save({
+        ...proposal("access-change"),
+        sourceFence: createBrainSourceFence(db, () => excluded),
+      }),
+    ).rejects.toMatchObject({
+      code: "revision_conflict",
+      message: expect.stringMatching(/access changed/i),
+    });
+    expect(complete).toHaveBeenCalledTimes(phase === "queued" ? 0 : 1);
+    expect(getKnowledgeNode(db, "access-change")).toBeNull();
+  },
+);
+
 it.each(["entailment", "contradiction", "unavailable"] as const)(
   "stops a multi-claim assessment when access changes during a %s verdict",
   async (outcome) => {
@@ -2005,4 +2041,94 @@ it("does not substitute the unchanged original for a withdrawn selected passage"
     code: "reference_invalid",
   });
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("checks the annotation surrounding a selected detail through expiry and dispute", async () => {
+  createAnnotationStorageTables(db);
+  const id = "limited-note";
+  createDocAnnotation(
+    db,
+    {
+      id,
+      docId: "evidence",
+      claimType: "workshop-note",
+      claimText: "Current schedule: Workshop Friday.",
+      evidenceDocId: "evidence",
+      evidenceQuote: "Workshop Friday.",
+      confidence: 0.8,
+      claimBasis: "quoted",
+      createdByRun: "seed",
+    },
+    1,
+  );
+  const ref = "annotation:" + id + "#claim:fact";
+  const source: KnowledgeProposal = {
+    id,
+    ownerId: id,
+    kind: "doc_annotation",
+    title: "workshop-note",
+    markdown:
+      '<claim id="schedule" refs="source:evidence">Current schedule: <claim id="fact" refs="source:evidence">Workshop Friday.</claim></claim>',
+    claims: [{ id: "schedule", validFrom: 90, validUntil: 200 }],
+    expectedRevision: 0,
+    inputVersions: { "source:evidence": "v1" },
+  };
+  const brain = service(verifier);
+  await brain.save(source);
+  const page = proposal("workshop-events", ref);
+  await brain.save(page);
+  const read = (now: number) => {
+    const until: number[] = [];
+    const result = readQualifiedKnowledgeSupport(db, page.id, {
+      now,
+      inspectDeadline: (_, end) => until.push(end),
+    });
+    return { count: result.verifiedSupport.length, until };
+  };
+  expect(read(89).count).toBe(0);
+  expect(read(90)).toEqual({ count: 1, until: [200] });
+  expect(read(199).count).toBe(1);
+  expect(read(200).count).toBe(0);
+  expect(brain.reference(ref).verified).toBe(true);
+  // Simulate an enclosing claim losing support while the selected child
+  // still carries its own positive verdict and the same meaning revision.
+  db.prepare(
+    "UPDATE knowledge_claims SET epistemic_status='disputed' WHERE node_id=? AND id='schedule'",
+  ).run(id);
+  expect(brain.reference(ref).verified).toBe(false);
+  expect(read(110).count).toBe(0);
+  expect(brain.reference("wiki:workshop-events#claim:date").verified).toBe(false);
+});
+
+it("rejects a paragraph that acquired a nested qualifier while another summary was being verified", async () => {
+  const original: KnowledgeProposal = {
+    ...proposal("notebook"),
+    markdown:
+      '<claim id="calendar" refs="source:evidence">Workshop: <claim id="day" refs="source:evidence">Friday.</claim></claim>',
+  };
+  const notes = service(verifier);
+  await notes.save(original);
+  const ref = "wiki:notebook#claim:calendar";
+  expect(notes.reference(ref)).toMatchObject({ verified: true, revision: 1 });
+  const reader = service({
+    verify: async () => {
+      await notes.save({
+        ...original,
+        expectedRevision: 1,
+        claims: [{ id: "day", modality: "proposal" }],
+      });
+      return { label: "entailment" };
+    },
+    dispose() {},
+  });
+  await expect(reader.save(proposal("conclusion", ref))).rejects.toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(getKnowledgeNode(db, "conclusion")).toBeNull();
+  expect(notes.reference(ref)).toMatchObject({ verified: false, revision: 2 });
+  expect(notes.reference("wiki:notebook#claim:day")).toMatchObject({
+    verified: true,
+    revision: 2,
+    selectedSemantics: { modality: "proposal" },
+  });
 });

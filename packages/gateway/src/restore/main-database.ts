@@ -12,6 +12,14 @@ import {
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
 import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
+import {
+  ANNOTATION_RECEIPTS_KEY,
+  MORNING_DELIVERY_KEY,
+  OBSERVATION_GENERATION_KEY,
+  OBSERVATION_PAIR_KEY,
+  qualifyLegacyPassages,
+  QUOTE_POSITIONS_KEY,
+} from "../data/keyed-migrations.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
@@ -185,6 +193,12 @@ export function reconcileRestoredMainDatabase(
                 assertNever(policy);
             }
           }
+          // The output's migrations ran on an empty database. Apply the
+          // passage check to imported legacy proofs before restoring triggers.
+          if (
+            !source.prepare("SELECT 1 FROM applied_migrations WHERE key=?").get(QUOTE_POSITIONS_KEY)
+          )
+            qualifyLegacyPassages(db);
           invalidateDiscardedRoutes(source as unknown as Db, db);
           const devices = reconcileDevices(source, target, output);
           reconcileRestoredRetirements(source, target, output);
@@ -328,25 +342,19 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
     throw new Error("The backup database is damaged");
 }
 
-/** The overview shortlist is local work. A backup can predate it independently
- * of the cue index, but a stamped database must have the table. */
+/** Source backups can predate the overview shortlist and morning
+ * ledger independently. Missing stamped tables still indicate damage.
+ * The receiving library always needs its full schema. */
 function olderBrainSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean {
-  const table = "knowledge_root_changes";
-  if (!missing.includes(table)) return olderCueSchema(db, missing);
-  if (
-    missing.includes("applied_migrations") ||
-    db
-      .prepare("SELECT 1 FROM applied_migrations WHERE key='2026-12-29-knowledge-root-changes'")
-      .get()
-  )
-    return false;
-  return (
-    missing.length === 1 ||
-    olderCueSchema(
-      db,
-      missing.filter((name) => name !== table),
-    )
-  );
+  if (missing.includes("applied_migrations")) return false;
+  const applied = db.prepare("SELECT 1 FROM applied_migrations WHERE key=?");
+  const earlier = missing.filter((table) => {
+    if (table === "knowledge_root_changes")
+      return !!applied.get("2026-12-29-knowledge-root-changes");
+    if (table === "morning_brief_deliveries") return !!applied.get(MORNING_DELIVERY_KEY);
+    return true;
+  });
+  return !earlier.length || olderCueSchema(db, earlier);
 }
 
 /** Only two older shapes are accepted. Neither contributes derived rows.
@@ -381,13 +389,28 @@ function olderCueSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean
   );
 }
 
+const priorBrainColumns = new Map([
+  ["observations", { column: "temporal_pair_json", key: OBSERVATION_PAIR_KEY }],
+  ["observation_citations", { column: "source_generation", key: OBSERVATION_GENERATION_KEY }],
+  ["doc_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+  ["person_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+]);
 function copyRows(
   source: EncryptedSqliteDatabase,
   output: EncryptedSqliteDatabase,
   table: string,
 ): void {
-  const expected = columns(output, table);
   const actual = columns(source, table);
+  // validateInput has already rejected all but the unstamped predecessor.
+  if (table === "morning_brief_deliveries" && actual.length === 0) return;
+  // Each approved predecessor lacks one nullable field. Never infer
+  // approval, original generation or paired calendar entries during restore.
+  const optional = priorBrainColumns.get(table);
+  const beforeField =
+    optional &&
+    !actual.some((c) => c.name === optional.column) &&
+    !source.prepare("SELECT 1 FROM applied_migrations WHERE key=?").get(optional.key);
+  const expected = columns(output, table).filter((c) => !beforeField || c.name !== optional.column);
   if (
     JSON.stringify(expected.map(({ name }) => name).sort()) !==
     JSON.stringify(actual.map(({ name }) => name).sort())

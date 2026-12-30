@@ -236,3 +236,50 @@ it("accepts a witness list longer than sixteen when the claim combines many fact
     { check: "content_in_context", verdict: "unsupported", reason: "Scripted support." },
   ]);
 });
+
+it("requires an actual content witness from each joint premise, including a witness supplied last", () => {
+  const plan = frame("selected_quote", "Request to install the lens.", ["A lens is proposed."]);
+  const exam = frame("whole_source", "The lens was installed.");
+  const r = prepareContextualWitnessRequest({
+    ...input,
+    claim: "The lens was proposed and installed.",
+    evidence: JSON.stringify({ evidenceParts: [plan, exam] }),
+  });
+  const all = [...r.segments];
+  const first = all[0]![0],
+    last = all.find(([, text]) => text === "The lens was installed.")![0];
+  const partial = reply(r, [first]);
+  const misplaced = {
+    ...partial,
+    placementSupport: {
+      verdict: "supported",
+      evidenceSegments: [last],
+      reason: "Only the placement.",
+    },
+  };
+  expect(parseContextualWitnessVerdict(JSON.stringify(partial), r)).toBeNull();
+  expect(parseContextualWitnessVerdict(JSON.stringify(misplaced), r)).toBeNull();
+  expect(parseContextualWitnessVerdict(JSON.stringify(reply(r, [last])), r)).toBeNull();
+  expect(parseContextualWitnessVerdict(JSON.stringify(reply(r, [last, first])), r)).toBe(
+    "entailment",
+  );
+  expect(
+    parseContextualWitnessVerdict(
+      JSON.stringify({
+        ...partial,
+        placementSupport: { verdict: "unsupported", reason: "No title", evidenceSegments: [] },
+      }),
+      r,
+    ),
+  ).toBe("neutral");
+});
+it("cannot skip an empty part or substitute two segments from the same part", () => {
+  const body = "A".repeat(2100);
+  for (const other of ["", "The stand is blue."]) {
+    const r = prepareContextualWitnessRequest({
+      ...input,
+      evidence: JSON.stringify({ evidenceParts: [body, other] }),
+    });
+    expect(parseContextualWitnessVerdict(JSON.stringify(reply(r, ["s0", "s1"])), r)).toBeNull();
+  }
+});

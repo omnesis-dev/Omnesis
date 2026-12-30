@@ -27,7 +27,7 @@ import {
 } from "../decision-payload.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
 import { observationEvidenceContext } from "../observation-evidence-context.js";
-import { containsNormalizedForContent } from "../quote-match.js";
+import { uniqueQuotePassage } from "../quote-match.js";
 import { currentMorningObservationIds } from "../storage/morning-brief-items.js";
 import { listOpenObservations } from "../storage/observations.js";
 import { cognitionSpendDay } from "../storage/spend.js";
@@ -184,9 +184,10 @@ function claimQuoteGone(
     "SELECT content, content_hash FROM documents WHERE id = ?",
   );
   return observation.claims.some((claim) => {
+    if (!observation.citations.includes(claim.docId)) return true;
     if (excluded?.has(claim.docId)) return false;
     const doc = statement.get(claim.docId);
-    return !doc || !containsNormalizedForContent(doc.content_hash, doc.content ?? "", claim.quote);
+    return !doc || !uniqueQuotePassage(doc.content ?? "", claim.quote, doc.content_hash);
   });
 }
 
@@ -229,19 +230,27 @@ async function verifyClaims(
   if (!input) return null;
   const timeout = AbortSignal.timeout(VERIFIER_FOREGROUND_DEADLINE_MS);
   const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  try {
-    const verifier = await raceAbort(deps.getEntailmentVerifier(bounded), bounded);
+  const stale = new Error("Observation evidence changed during review");
+  const beforeAttempt = () => {
     checkScope();
     // A correction or pending document removal need not advance the erasure
-    // generation. Leave a stale observation for the final freshness pass.
-    if (!verifier || !currentMorningObservationIds(deps.db, [observation.id], now).size)
-      return null;
+    // generation. Recheck after queueing and before any repair request.
+    if (!currentMorningObservationIds(deps.db, [observation.id], now).size) throw stale;
+  };
+  try {
+    const verifier = await raceAbort(deps.getEntailmentVerifier(bounded), bounded);
+    if (!verifier) return null;
+    beforeAttempt();
     bounded.throwIfAborted();
-    const verdict = await raceAbort(verifier.verify({ ...input, signal: bounded }), bounded);
+    const verdict = await raceAbort(
+      verifier.verify({ ...input, signal: bounded, beforeAttempt }),
+      bounded,
+    );
     if (verdict.label !== "entailment") return "rejected";
     return observation.claims.map((claim) => ({ ...claim, verification: "entailed" as const }));
   } catch (err) {
     checkScope();
+    if (err === stale) return null; // The final freshness pass drops stale observations.
     deps.log.warn(
       `observation ${observation.id}: verifier unavailable, shipping unverified (${err instanceof Error ? err.message : String(err)})`,
     );
@@ -394,12 +403,27 @@ export async function recheckObservations(
       ? null
       : await verifyClaims(deps, observation, now, input.signal, checkScope);
     checkScope();
+    if (
+      verified === "rejected" &&
+      !currentMorningObservationIds(deps.db, [observation.id], now).has(observation.id)
+    ) {
+      await drop(observation, "stale");
+      continue;
+    }
     if (verified === "rejected") {
       await drop(observation, "unsupported", scores ?? undefined);
       continue;
     }
-    if (verified) await deps.writes.recordObservationClaims(observation.id, verified, now);
-    candidates.push({ ...observation, scores, claims: verified ?? observation.claims });
+    // A retried ranking may have retained a positive from a prior pass.
+    // Only this pass can vouch for the evidence it actually checked.
+    const claims =
+      verified ??
+      (observation.claims.some((c) => c.verification === "entailed")
+        ? observation.claims.map((c) => ({ ...c, verification: "unverified" as const }))
+        : observation.claims);
+    if (claims !== observation.claims)
+      await deps.writes.recordObservationClaims(observation.id, claims, now);
+    candidates.push({ ...observation, scores, claims });
   }
   // Judging a later observation can take long enough for an earlier one
   // to lose its support or be withdrawn. Terminal user decisions win.

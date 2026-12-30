@@ -416,6 +416,43 @@ describe("a named occurrence of a recurring booking", () => {
       ),
     ).toEqual(["kiln29"]);
   });
+  it("separates a Monday booking from Sunday and withholds a previous session even through a shared page", () => {
+    const when = Date.parse("2026-11-01T18:00Z");
+    const query = "When is ceramics induction tomorrow?";
+    const old = series[3]!;
+    const at = Date.parse("2026-11-02T10:00Z");
+    const monday = { ...old, at, until: at + 1800000, refs: ["source:mon"] };
+    const duplicate = event({
+      at: when,
+      kind: "update",
+      text: "Ceramics induction details",
+      refs: ["wiki:note", old.refs[0]!],
+    });
+    const other = event({ at, text: "Another class" });
+    const result = show(query, [old, monday, duplicate, other], "UTC", when);
+    expect(result.proposals.map((p) => p.documentId)).toEqual(["mon"]);
+    expect(result.text).toContain('"Requested date":[["2026-11-02 10:00');
+    expect(result.text).not.toContain(other.text);
+    expect(result.briefs.week).toHaveLength(1);
+    expect(result.briefs.week[0]?.refs).toEqual(old.refs);
+    expect(show(query, [old, duplicate], "UTC", when).proposals).toEqual([]);
+    const span = { ...old, until: Date.parse("2026-10-31T00:30Z") };
+    expect(show(query, [span, monday], "UTC", when).proposals.map((p) => p.documentId)).toEqual([
+      "mon",
+    ]);
+    expect(show(query, [{ ...old, until: at + 100 }, monday], "UTC", when).proposals).toEqual([]);
+    expect(show(query, [{ ...old, until: at + 1 }, duplicate], "UTC", when).proposals).toEqual([]);
+    for (const q of [
+      "",
+      "Ceramics induction",
+      "When is ceramics induction tomorrow or next month?",
+      "Compare both rooms for ceramics induction tomorrow",
+      "What is on tomorrow?",
+    ]) {
+      expect(show(q, [old, duplicate, monday], "UTC", when).text).not.toContain("Requested date");
+    }
+  });
+
   it("preserves alternatives at the requested time and ignores a series crossing midnight", () => {
     const query = "Ceramics induction on Friday";
     const friday = series[3]!;

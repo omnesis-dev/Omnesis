@@ -70,7 +70,7 @@ export function isKnowledgeOwnerReadable(db: Database.Database, id: string): boo
 /**
  * The recursive steps from a node to the dependencies it currently reads
  * through, each with the version it observed. A claim selector narrows a node to
- * that claim's dependencies, and a wiki or root claim also reads its parent
+ * that claim's dependencies, and a selected claim also reads its enclosing
  * claim. `carried` names a leading column every step passes on unchanged.
  */
 function ancestorSteps(table: string, carried?: string, followProof = false): string {
@@ -96,7 +96,7 @@ function ancestorSteps(table: string, carried?: string, followProof = false): st
       FROM ${table} a JOIN knowledge_claims c ON c.node_id=a.id AND c.id=a.selector_id
       JOIN knowledge_nodes context_node ON context_node.id=a.id
       WHERE a.kind='node' AND a.selector_kind='claim' AND c.parent_id IS NOT NULL
-        AND context_node.kind IN ('wiki','root')`;
+        AND context_node.kind IN ('wiki','root','loop','doc_annotation','person_annotation')`;
 }
 
 /** One node's current ancestors. Binds: node id, selector kind, selector id. */
@@ -120,7 +120,7 @@ const OWNER_UPDATE_PENDING = `EXISTS(SELECT 1 FROM knowledge_owner_changes o WHE
  * mirrored.
  */
 const CHANGED_ANCESTOR_CONDITION = `(a.kind='source' AND (doc.id IS NULL OR tombstone.document_id IS NOT NULL OR ${knowledgeSourceRevisionSql("doc")} IS NOT json_extract(a.observed_version,'$')))
-          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR NOT ${proofPolicyCurrentSql("contextual")})) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
+          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR NOT ${proofPolicyCurrentSql("mixed")})) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
           OR (a.kind='node' AND a.selector_kind IS NOT 'claim' AND a.observed_version IS NOT NULL AND n.meaning_revision IS NOT json_extract(a.observed_version,'$'))
           OR (a.kind='node' AND n.id IS NULL)
           OR (a.kind='node' AND ${OWNER_UPDATE_PENDING})`;

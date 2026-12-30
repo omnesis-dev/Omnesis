@@ -9,11 +9,17 @@ import {
   type SaveKnowledgeNodeInput,
 } from "./types.js";
 
-export const CONTEXTUAL_VERIFIER = "contextual-entailment-verifier-v6";
+export const CONTEXTUAL_VERIFIER = "contextual-entailment-verifier-v7";
 
 /** These kinds require placement-aware proof, including their selected-reference reads. */
 export function requiresContextualProof(kind: string): boolean {
-  return kind === "wiki" || kind === "root" || kind === "loop";
+  return (
+    kind === "wiki" ||
+    kind === "root" ||
+    kind === "loop" ||
+    kind === "doc_annotation" ||
+    kind === "person_annotation"
+  );
 }
 
 export interface KnowledgeClaimContext {
@@ -39,6 +45,27 @@ export function hasClaimQualifiers(state: Qualifiers): boolean {
     state.validFrom != null ||
     state.validUntil != null
   );
+}
+
+/** A flattened paragraph cannot carry an inner assertion's narrower
+ * meaning. It can still establish placement for a selected descendant.
+ * Bind this same distinction to a reference's revision on save. */
+export function placementOnlyClaims(
+  contexts: ReadonlyMap<string, KnowledgeClaimContext>,
+  states: readonly (Qualifiers &
+    Pick<KnowledgeClaimState, "id" | "epistemicStatus" | "relations">)[],
+) {
+  const placement = new Set<string>();
+  for (const child of states) {
+    if (
+      !hasClaimQualifiers(child) &&
+      (child.epistemicStatus ?? "asserted") === "asserted" &&
+      !Object.values(child.relations ?? {}).includes("contradicts")
+    )
+      continue;
+    for (const parent of contexts.get(child.id)?.enclosingSemantics ?? []) placement.add(parent.id);
+  }
+  return placement;
 }
 
 /** The selected assertion's own scope belongs in both verifier inputs. Keep
@@ -102,7 +129,7 @@ export function knowledgeClaimContexts(
 ): Map<string, KnowledgeClaimContext> {
   const contexts = new Map<string, KnowledgeClaimContext>();
   const annotation = input.kind === "doc_annotation" || input.kind === "person_annotation";
-  if (!requiresContextualProof(input.kind) && !annotation) return contexts;
+  if (!requiresContextualProof(input.kind)) return contexts;
   // Marked normalizes line endings. Keep a single offset map for claim boundaries.
   const positions = new Uint32Array(parsed.text.length + 1);
   let normalized = "";

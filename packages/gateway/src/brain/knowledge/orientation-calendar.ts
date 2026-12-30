@@ -17,7 +17,13 @@ import {
   localProjectionBounds,
   MAX_SCHEDULE_ENTRIES,
 } from "./orientation-analytics.js";
-import { localDay, shiftDay } from "./orientation-clock.js";
+import {
+  bookingDay,
+  localDay,
+  onRequestedDate,
+  shiftDay,
+  type RequestedBooking,
+} from "./orientation-clock.js";
 import { activeSlot } from "./orientation-index.js";
 import { isClaimIdentifier } from "./references.js";
 import { unsuppressedOriginalSql } from "./storage-source-fence.js";
@@ -27,6 +33,8 @@ import type {
   OrientationWindow,
 } from "./orientation-types.js";
 import type Database from "better-sqlite3";
+
+type CalendarWindow = OrientationWindow & { target?: RequestedBooking };
 
 type Projection = {
   id: string;
@@ -95,7 +103,7 @@ function slots(db: Database.Database, order: "ASC" | "DESC", from: number, to: n
 
 // Batch a single range at a time. Every returned row has passed the
 // original checks. An unreturned ID still counts against the budget.
-function projections(db: Database.Database, window: OrientationWindow) {
+function projections(db: Database.Database, window: CalendarWindow) {
   const allowed = originalGuard(window);
   const rows = db.prepare<(string | number)[], Projection>(`
     SELECT d.id, d.source_id source, json_extract(d.metadata,'$.documentType') documentType,
@@ -115,7 +123,8 @@ function projections(db: Database.Database, window: OrientationWindow) {
       AND p.source_updated_at=d.source_updated_at AND p.projected_at>=d.updated_at
       AND ${allowed.sql}
   `);
-  const low = window.weekStart - MAX_TIME_ZONE_SHIFT_MS;
+  const low =
+    Math.min(window.weekStart, window.target?.extra?.fromMs ?? Infinity) - MAX_TIME_ZONE_SHIFT_MS;
   return (ids: string[]) => rows.iterate(JSON.stringify(ids), low, ...allowed.params);
 }
 
@@ -128,7 +137,7 @@ function inactiveInvitation(row: Projection) {
 }
 
 // Both callers skip declined and cancelled events before rendering.
-function candidate(row: Projection, window: OrientationWindow): OrientationCandidate | undefined {
+function candidate(row: Projection, window: CalendarWindow): OrientationCandidate | undefined {
   if (!isClaimIdentifier(row.id) || isCognitionAuthoredDocument(row.source, row.documentType))
     return;
   const label = row.label.replace(/\s+/gu, " ").trim();
@@ -138,19 +147,20 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
   if (!bounds) return;
   const { startMs, endExclusiveMs } = bounds;
   const allDay = row.precision === "day";
+  const style = display[row.kind];
+  if (!style) return;
   if (
-    !intervalOverlapsWindow(
+    (!intervalOverlapsWindow(
       { startMs, endExclusiveMs },
       {
         fromMs: window.weekStart,
         toExclusiveMs: window.weekEnd,
       },
-    ) ||
+    ) &&
+      !(style.booking && onRequestedDate(window.target, startMs, endExclusiveMs, label))) ||
     (startMs < window.weekStart && endExclusiveMs > window.weekEnd)
   )
     return;
-  const style = display[row.kind];
-  if (!style) return;
   const deadline = style.due;
   // A provider can project the same booking through either store. A
   // still-active time slot alone does not establish the owner's RSVP.
@@ -197,7 +207,7 @@ const eventMetadata = z.object({
 /** A binding has no provider or stream discriminator. Require exactly
  * one unpartitioned document before considering its permissions. Never
  * trust a calendar payload during a two-store sync or an interrupted one. */
-function readEventTwin(db: Database.Database, window: OrientationWindow) {
+function readEventTwin(db: Database.Database, window: CalendarWindow) {
   const allowed = originalGuard(window);
   const lookup = db.prepare<
     string[],
@@ -275,7 +285,7 @@ function readEventTwin(db: Database.Database, window: OrientationWindow) {
   };
 }
 
-function calendarRanges(window: OrientationWindow) {
+function calendarRanges(window: CalendarWindow) {
   const ranges: { from: number; to: number; limit: number; order: "ASC" | "DESC" }[] = [];
   const collect = (order: "ASC" | "DESC", from: number, to: number, limit = DAILY_SAMPLE) =>
     ranges.push({ order, from, to, limit });
@@ -286,6 +296,8 @@ function calendarRanges(window: OrientationWindow) {
   // In all, at most 2 × 24 + 9 × 8 index entries. A crowded Tuesday
   // cannot hide Thursday's only booking or spend today's budget.
   const { weekStart, weekEnd, todayStart, tomorrowStart, timeZone } = window;
+  const extra = window.target?.extra;
+  const nearby = extra ? NEARBY_SAMPLE / 2 : NEARBY_SAMPLE;
   const low = weekStart - MAX_TIME_ZONE_SHIFT_MS;
   collect(before, Number.MIN_SAFE_INTEGER, low);
   collect(before, low, weekStart);
@@ -296,26 +308,48 @@ function calendarRanges(window: OrientationWindow) {
       timeZone,
     });
     if (fromMs === todayStart) {
-      collect(before, todayStart, window.now, NEARBY_SAMPLE);
-      collect(after, window.now, tomorrowStart, NEARBY_SAMPLE);
+      collect(before, todayStart, window.now, nearby);
+      collect(after, window.now, tomorrowStart, nearby);
     } else collect(fromMs < todayStart ? before : after, fromMs, toExclusiveMs);
   }
   collect(after, weekEnd, weekEnd + MAX_TIME_ZONE_SHIFT_MS);
   const distance = ({ from, to }: (typeof ranges)[number]) =>
     Math.max(0, from - window.now, window.now - to);
-  return ranges.sort((a, b) => distance(a) - distance(b) || b.from - a.from);
+  ranges.sort((a, b) => distance(a) - distance(b) || b.from - a.from);
+  // Borrow half of each near-now share for this day. West of UTC
+  // reserve a few slots for the day-only key. Skip the previous
+  // evening between UTC and local midnight.
+  if (extra) {
+    const midnight = extra.firstStart < extra.fromMs ? DAILY_SAMPLE / 2 : 0;
+    ranges.unshift({
+      order: after,
+      from: extra.fromMs,
+      to: extra.toExclusiveMs,
+      limit: NEARBY_SAMPLE - midnight,
+    });
+    if (midnight)
+      ranges.unshift({
+        order: after,
+        from: extra.firstStart,
+        to: extra.firstStart + 1,
+        limit: midnight,
+      });
+  }
+  return ranges;
 }
 
 // Start every range with a protected share of the 120 index reads.
 // A current, visible decline can request one replacement. Line those
 // requests up behind every other range, nearest first within a round.
 // Neither stale nor unavailable originals can earn extra reads.
-function readSlots(db: Database.Database, window: OrientationWindow, check: () => void) {
+function readSlots(db: Database.Database, window: CalendarWindow, check: () => void) {
   const result: OrientationCandidate[] = [];
   const originals = projections(db, window);
   type Cursor = ReturnType<typeof slots>;
   const cursors: Cursor[] = [];
   const pending: { cursor: Cursor; count: number }[] = [];
+  // The date seek may share slots with a padding band. Charge both cursor steps but check each original only once.
+  const seen = window.target?.extra ? new Set<string>() : undefined;
   let remaining = MAX_SLOT_READS;
   try {
     for (const { from, to, order, limit } of calendarRanges(window)) {
@@ -336,7 +370,8 @@ function readSlots(db: Database.Database, window: OrientationWindow, check: () =
       }
       if (!ids.length) continue;
       let missed = 0;
-      for (const row of originals(ids)) {
+      const fresh = seen ? ids.filter((id) => !seen.has(id) && seen.add(id)) : ids;
+      for (const row of originals(fresh)) {
         check();
         if (inactiveInvitation(row)) {
           missed++;
@@ -363,10 +398,11 @@ export function calendarCandidates(
 ): OrientationCandidate[] {
   check();
   const read = () => {
-    const result = readSlots(db, window, check);
+    const range = { ...window, target: bookingDay(window) };
+    const result = readSlots(db, range, check);
     if (window.schedule?.length) {
       check();
-      const twin = readEventTwin(db, window);
+      const twin = readEventTwin(db, range);
       for (const item of window.schedule.slice(0, MAX_SCHEDULE_ENTRIES)) {
         check();
         const lead = twin(item);

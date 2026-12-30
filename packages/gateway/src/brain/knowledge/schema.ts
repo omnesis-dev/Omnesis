@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createNestedClaimIndex } from "./nested-claims.js";
 import { createRootChangeIndex } from "./root-changes.js";
 import { createKnowledgeCueIndex } from "./cue-index.js";
 import { migrateKnowledgeSourceRevisions } from "./source-revision.js";
@@ -185,4 +186,5 @@ export function createKnowledgeTables(db: Database.Database): void {
     END;`);
   installKnowledgeReconciliationTriggers(db);
   createRootChangeIndex(db);
+  createNestedClaimIndex(db);
 }

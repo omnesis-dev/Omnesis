@@ -647,6 +647,79 @@ describe("observation tools", () => {
       expect(result.kind === "error" && result.message).toContain("already passed");
     });
 
+    test.each([true, false])(
+      "ordinary maintenance cannot cite an agent conversation (quoted=%s)",
+      async (quoted) => {
+        const quote = "The lamp was returned.";
+        upsertDocuments(db, [
+          doc("prose", "Just an example. " + quote, "conversation", "omnesis-chat"),
+        ]);
+        const id = docId("prose");
+        expect(
+          errorCode(
+            await note({
+              summary: quote,
+              citations: [id],
+              claims: quoted ? [{ docId: id, quote }] : [],
+            }),
+          ),
+        ).toBe("evidence_not_found");
+        expect(db.prepare("SELECT COUNT(*) AS n FROM observations").get()).toEqual({ n: 0 });
+      },
+    );
+    test("keeps an ordinary conversation eligible", async () => {
+      const quote = "The green plaque is ready.";
+      upsertDocuments(db, [doc("external", quote, "conversation", "fixture-chat")]);
+      const id = docId("external");
+      expect(
+        (await note({ summary: quote, citations: [id], claims: [{ docId: id, quote }] })).kind,
+      ).toBe("structured");
+    });
+    test("requires enough quoted context to distinguish repeated passages", async () => {
+      const quote = "The green plaque is ready.";
+      upsertDocuments(db, [doc("docket", "Draft. " + quote + " Final. " + quote.toUpperCase())]);
+      const id = docId("docket");
+      const cited = (quote: string) =>
+        note({
+          summary: "The green plaque is ready.",
+          citations: [id],
+          claims: [{ docId: id, quote }],
+        });
+      expect(errorCode(await cited(quote))).toBe("evidence_not_found");
+      expect((await cited("Final. " + quote)).kind).toBe("structured");
+    });
+    test.each(["removal", "change"])(
+      "ordinary maintenance also fences unquoted citations through a queued %s",
+      async (mutation) => {
+        const gate = directWriteGate(db);
+        const first = docId("lease"),
+          second = docId("dentist");
+        tools = build({
+          writeGate: {
+            ...gate,
+            createObservation: (input, dependencies, at) => {
+              if (mutation === "removal") {
+                db.prepare(
+                  `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+                SELECT provider_id,source_id,external_id,stream_id,? FROM documents WHERE id=?`,
+                ).run(at, second);
+              } else
+                db.prepare(
+                  "UPDATE documents SET metadata=json_set(metadata,'$.extra.harness','fixture') WHERE id=?",
+                ).run(second);
+              return gate.createObservation(input, dependencies, at);
+            },
+          },
+        });
+        const result = await note({
+          summary: "Both need attention",
+          citations: [first, second],
+          claims: [{ docId: first, quote: "studio lease renewal form" }],
+        });
+        expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+        expect(db.prepare("SELECT count(*) AS n FROM observations").get()).toEqual({ n: 0 });
+      },
+    );
     test("refuses an unknown citation", async () => {
       expect(errorCode(await note({ summary: "Lease form due", citations: ["doc_missing"] }))).toBe(
         "not_found",

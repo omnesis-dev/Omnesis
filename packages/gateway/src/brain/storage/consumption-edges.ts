@@ -23,6 +23,7 @@
 
 import { randomUUID } from "node:crypto";
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { persistOutcomeAssessment } from "../knowledge/outcome-assessment.js";
 import {
@@ -159,13 +160,13 @@ export function mutateWithConsumptionDependencies<T>(
 ): ConsumptionMutationResult<T> {
   const txn = db.transaction((): ConsumptionMutationResult<T> => {
     if (context.observationSources || context.temporalPair) {
-      // At most eight claims can be quoted by an observation. Seek only the
-      // matching document, generation and source tombstone for each one.
+      // The note schema permits up to 100 citations including unquoted
+      // originals. Seek each document, generation and tombstone by key.
       const sources = context.observationSources;
       if (
         dependentKind !== "observation" ||
         !sources?.length ||
-        sources.length > 8 ||
+        sources.length > 100 ||
         (context.temporalPair &&
           !temporalObservationCurrent(db, context.temporalPair, sources, now))
       )
@@ -178,7 +179,7 @@ export function mutateWithConsumptionDependencies<T>(
             json_extract(d.metadata, '$.extra.harness') AS harness FROM documents d
           WHERE d.id=? AND d.source_id=?
           AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)
-          AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)`,
+          ${pendingRemovalClause(db)}`,
       );
       if (
         sources.some(({ id, sourceId, revision }) => {

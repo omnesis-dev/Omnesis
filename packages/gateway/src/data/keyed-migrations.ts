@@ -24,6 +24,7 @@
 
 import { createHash } from "node:crypto";
 import { createMorningDeliveryTable } from "../brain/storage/morning-delivery.js";
+import { createNestedClaimIndex } from "../brain/knowledge/nested-claims.js";
 import { createRootChangeIndex } from "../brain/knowledge/root-changes.js";
 import {
   createOrientationDeadlineIndex,
@@ -161,8 +162,47 @@ export function migrationGeneration(db: Db): string {
   return `keyed:${createHash("sha256").update(keys.join("\n")).digest("hex").slice(0, 16)}`;
 }
 
+export const OBSERVATION_GENERATION_KEY = "2026-12-30-observation-source-generation";
+export const OBSERVATION_PAIR_KEY = "2026-12-30-observation-temporal-pair";
+export const MORNING_DELIVERY_KEY = "2026-12-30-morning-delivery";
+export const ANNOTATION_RECEIPTS_KEY = "2026-12-30-annotation-receipts";
+
 /** The shape every key takes. */
 export const MIGRATION_KEY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// Only the previous verifier can reuse a selected passage after this
+// check. A prior build may still write that verifier after a downgrade,
+// so an unmarked old selection must never be enough on its own.
+export const QUOTE_POSITIONS_KEY = "2026-12-30-knowledge-quote-positions";
+export function qualifyLegacyPassages(db: Db): void {
+  if (!tableExists(db, "knowledge_evidence")) return;
+  // One document lookup per distinct chosen passage. A byte past the
+  // first match finds overlapping copies without treating the stored
+  // UTF-16 position as a SQLite character offset.
+  db.exec(`WITH chosen AS MATERIALIZED (
+    SELECT d.node_id,d.claim_id,d.target_id,
+      substr(d.ref,instr(d.ref,'#evidence:')+length('#evidence:')) AS evidence_id
+    FROM knowledge_dependencies d
+    CROSS JOIN knowledge_claims c ON c.node_id=d.node_id AND c.id=d.claim_id
+    WHERE d.target_kind='source' AND d.relation='supports'
+      AND instr(d.ref,'#evidence:')>0
+      AND c.verification='verified'
+      AND c.verifier IN ('contextual-entailment-verifier-v5','annotation-context-verifier-v3')
+      AND (c.support_logic!='any' OR d.ref IN (SELECT value FROM json_each(c.witness_refs_json)))
+  ), single AS MATERIALIZED (
+    SELECT e.id FROM (SELECT DISTINCT target_id,evidence_id FROM chosen) x
+    CROSS JOIN knowledge_evidence e ON e.id=x.evidence_id AND e.document_id=x.target_id
+    CROSS JOIN documents s ON s.id=e.document_id AND s.content_hash=e.content_hash
+    WHERE instr(CAST(s.content AS BLOB),CAST(e.quote AS BLOB))>0
+      AND instr(substr(CAST(s.content AS BLOB),
+        instr(CAST(s.content AS BLOB),CAST(e.quote AS BLOB))+1),CAST(e.quote AS BLOB))=0
+  )
+  UPDATE knowledge_claims SET verifier=verifier||'-unique'
+  WHERE (node_id,id) IN (
+    SELECT node_id,claim_id FROM chosen
+    GROUP BY node_id,claim_id HAVING MIN(evidence_id IN (SELECT id FROM single))=1
+  )`);
+}
 
 /**
  * Ordered keyed migrations. Append only; see the module comment.
@@ -596,7 +636,7 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: "2026-12-30-observation-source-generation",
+    key: OBSERVATION_GENERATION_KEY,
     description: "Remember which generation of each original an observation covered",
     invalidatesSourceCursors: false,
     up(db) {
@@ -608,19 +648,44 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: "2026-12-30-morning-delivery",
+    key: MORNING_DELIVERY_KEY,
     description:
       "Bind a published morning message to its original selection across interrupted sends",
     invalidatesSourceCursors: false,
     up: createMorningDeliveryTable,
   },
   {
-    key: "2026-12-30-observation-temporal-pair",
+    key: OBSERVATION_PAIR_KEY,
     description: "Keep the time entries and supporting links behind an overlap observation",
     invalidatesSourceCursors: false,
     up(db) {
       if (tableExists(db, "observations") && !hasColumn(db, "observations", "temporal_pair_json"))
         db.exec("ALTER TABLE observations ADD COLUMN temporal_pair_json TEXT");
+    },
+  },
+  {
+    key: QUOTE_POSITIONS_KEY,
+    description: "Preserve older proofs only when each selected passage is unique",
+    invalidatesSourceCursors: false,
+    up: qualifyLegacyPassages,
+  },
+  {
+    key: "2026-12-30-knowledge-nested-claims",
+    description: "Index enclosed claims for scoped witness checks",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (tableExists(db, "knowledge_claims")) createNestedClaimIndex(db);
+    },
+  },
+  {
+    key: ANNOTATION_RECEIPTS_KEY,
+    description: "Tie fresh annotation approvals to the checked wording and originals",
+    invalidatesSourceCursors: false,
+    up(db) {
+      for (const table of ["doc_annotations", "person_annotations"]) {
+        if (tableExists(db, table) && !hasColumn(db, table, "verification_receipt"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN verification_receipt TEXT`);
+      }
     },
   },
 ];

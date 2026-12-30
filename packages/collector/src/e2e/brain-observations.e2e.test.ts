@@ -236,7 +236,10 @@ const SOURCES: SourceInterpretation[] = [
         call("observation_note", {
           summary: `The ${S.tram.marker} expires next month.`,
           citations: [ctx.subject],
-          claims: [{ docId: ctx.subject, quote: S.tram.quote }],
+          claims: [
+            { docId: ctx.subject, quote: "Your annual tram pass" },
+            { docId: ctx.subject, quote: "expires on the first of next month." },
+          ],
           supersedes: [ref("observation_note", "id", 0)],
         }),
       ],
@@ -507,6 +510,20 @@ describe("brain bench: observations", () => {
       // The verifier passed every shipped claim.
       expect(item.observation!.claims.every((c) => c.verification === "entailed")).toBe(true);
     }
+
+    // Two quoted premises from a single source stay separate through
+    // production framing and the scripted verifier's response.
+    const proof = bench.entailmentCalls.filter(
+      (c) =>
+        c.claim?.includes("tram pass expires next month") && c.assessment === "contextual_segments",
+    );
+    expect(proof).toHaveLength(1);
+    const packet = JSON.parse(proof[0]!.evidence!) as { evidenceParts: string[] };
+    expect(packet.evidenceParts.map((part) => JSON.parse(part).sources[0].selectedQuotes)).toEqual([
+      ["Your annual tram pass"],
+      ["expires on the first of next month."],
+    ]);
+    expect(new Set(JSON.parse(proof[0]!.answer).contentInContext.evidenceSegments).size).toBe(2);
 
     expect(await byMarker(S.kiln.marker)).toMatchObject({
       state: "dropped",

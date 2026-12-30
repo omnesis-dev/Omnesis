@@ -64,6 +64,7 @@ import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-s
 import { createGatewayEntityContextPort } from "../../domain/cognitive-graph/interactive-entity-context-port.js";
 import { readCognitionNotes } from "../storage/notes.js";
 import { temporalPair } from "../reconcile/temporal-pair.js";
+import { liveContradictionMembers } from "../reconcile/collision-candidates.js";
 import { createTemporalReview, type TemporalReview } from "../reconcile/temporal-review.js";
 import { resolveSelfMemory } from "../self-memory.js";
 import { fetchSelfPersonId } from "../../domain/InteractionScoreService.js";
@@ -835,6 +836,16 @@ export async function createCognitionRuntime(
       if (concernsExcludedSource(run)) return "complete";
       const collision =
         run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
+      if (collision?.focus === "annotation-contradiction") {
+        const members = liveContradictionMembers(deps.db, collision, excludedSources());
+        // Completing a restricted run would remember it as a settled disagreement
+        // even if the original becomes eligible again.
+        if (!members) {
+          const hours = Math.max(1, deps.getSettings().collision.cadenceHours);
+          return { deferUntil: clock() + hours * 3_600_000 };
+        }
+        if (!members.length) return "complete";
+      }
       if (collision?.focus === "collision" && collision.temporalAnnotationIds?.length) {
         const now = clock();
         const pair = temporalPair(deps.db, collision, excludedSources(), tasksEnabled(), now);
@@ -896,6 +907,13 @@ export async function createCognitionRuntime(
         : "complete";
     },
     validateRun: async (run, context) => {
+      const collision =
+        run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
+      if (
+        collision?.focus === "annotation-contradiction" &&
+        !liveContradictionMembers(deps.db, collision, excludedSources())
+      )
+        return "The evidence for this comparison is no longer available to the Brain.";
       if (context?.temporalReview) {
         const review = temporalReviews.get(run);
         if (!review) return "Missing time-overlap investigation.";

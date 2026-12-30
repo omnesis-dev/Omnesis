@@ -9,14 +9,14 @@
  */
 
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
-import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
 import {
   deliveredMorningEffects,
   morningRanking,
   pendingMorningDeliveries,
   sameMorningRanking,
 } from "./morning-delivery.js";
-import { staleObservationSql, transitionObservation } from "./observations.js";
+import { currentMorningObservationIds, transitionObservation } from "./observations.js";
+export { currentMorningObservationIds } from "./observations.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -48,26 +48,6 @@ function toItem(r: ItemRow): MorningBriefItem {
     conversationId: r.conversation_id,
     messageId: r.message_id,
   };
-}
-
-/** Revisit only the bounded morning selection. A source can be marked for
- * removal before its row disappears or its revision ledger is updated. */
-export function currentMorningObservationIds(db: Db, ids: readonly string[], now: number) {
-  if (!ids.length) return new Set<string>();
-  const rows = db
-    .prepare<[string, number], { id: string }>(
-      `SELECT observations.id FROM json_each(?) selected
-       CROSS JOIN observations WHERE observations.id=selected.value
-       AND state IN ('live','held') AND (relevant_until IS NULL OR relevant_until>?)
-       AND ${knowledgeOwnerReadPredicate(db, "observations.id")}
-       AND NOT ${staleObservationSql("observations")}
-       AND NOT EXISTS (
-         SELECT 1 FROM observation_citations c WHERE c.observation_id=observations.id
-         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=c.doc_id${pendingRemovalClause(db)})
-       )`,
-    )
-    .all(JSON.stringify(ids), now);
-  return new Set(rows.map((row) => row.id));
 }
 
 /** Compare the original ranking, including any items since withdrawn or

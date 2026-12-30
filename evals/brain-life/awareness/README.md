@@ -301,3 +301,41 @@ Even the protected oracle could save only 2.9% there and nothing in
 the later direct comparison. More worryingly, the learned cut before
 the question dropped two of the 15 available parts in that week. The
 shorter policy missed the bar. The agent keeps the current brief.
+
+## Which week contains the appointment?
+
+Run `node --import tsx evals/brain-life/awareness/boundaries.mts`.
+The earlier 72 probes all fell within one week. Keep another booking
+with the identical title in this week. Ask about tomorrow on Sunday,
+yesterday on Monday, or another week using an ISO date. Eight calendars
+include both daylight saving transitions, a year boundary and local
+dates either side of UTC. Vary the booking between a single meeting,
+a date-only entry, a busy day, two times, no meeting, a cancellation,
+an excluded source and a subsequent move. Reverse insertion order as a
+separate regression check. These are correlated probes. Never use
+the expected day to select a source or to prepare a citation.
+
+Use the production reader, document port and prompt packet. Verify
+each delivered source version and the entire original in the actual
+opening section. `only` requires **all** matching bookings and no extra
+originals. A link alone is insufficient. Count every wrong opening and
+each negative query with at least one. There is no model or tool use.
+
+| Selection                                        | All and only correct / 56 | Wrong openings | Unwanted on negative queries / 56 | Largest section |
+| ------------------------------------------------ | ------------------------: | -------------: | --------------------------------: | --------------: |
+| Week only                                        |                         0 |            126 |                                56 |             576 |
+| Keep the requested day as a veto only            |                         0 |              0 |                                 0 |             438 |
+| Reserve part of the existing sample for the date |                        56 |              0 |                                 0 |             704 |
+
+The shorter prompt in the second row left every answer for the search
+tools. The final row requested 70 original checks and kept every section
+within 1,350 UTF-16 units. The first two rows were measured with the
+same inputs before changing selection. The veto row only removed the
+week boundary in `bookingDay`. The last row kept 60/60 earlier positive
+and 12/12 earlier absent queries correct. Separate scripted gateway
+coverage exercises a previously cited booking, the second calendar store,
+29 declined invitations, a new session and its stored citation.
+Busy days, partial titles and comparisons can still require a deliberate
+calendar search. Inspired by the temporal questions in
+[LongMemEval](https://arxiv.org/abs/2410.10813) and the controlled
+variations in [CheckList](https://aclanthology.org/2020.acl-main.442/).

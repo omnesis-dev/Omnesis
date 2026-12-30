@@ -272,9 +272,13 @@ it("does not promote a proposal when a page passes its summary to the owner", as
           ).run(CONTEXTUAL_VERIFIER, id);
           upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
         }
-        publish("club-plan", `<claim id="move" refs="source:${proposal}">${proposed}</claim>`, {
-          ["source:" + proposal]: readKnowledgeSourceRevision(db, proposal)!,
-        });
+        publish(
+          "club-plan",
+          `<claim id="meeting" refs="source:${proposal}">Meeting notes: <claim id="move" refs="source:${proposal}">${proposed}</claim></claim>`,
+          {
+            ["source:" + proposal]: readKnowledgeSourceRevision(db, proposal)!,
+          },
+        );
         publish(
           "club-inventory",
           `<claim id="status" refs="wiki:club-plan#claim:move">${installed}</claim>\n\n<claim id="stand" refs="source:${stand}">${fact}</claim>`,

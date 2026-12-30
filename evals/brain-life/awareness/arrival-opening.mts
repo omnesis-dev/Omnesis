@@ -28,6 +28,7 @@ const lists = z.strictObject({
   date: z.string(),
   Today: z.array(line),
   "This week": z.array(line),
+  "Requested date": z.array(line).min(1).max(3).optional(),
   Earlier: z.array(line).length(1).optional(),
   Timing: z.array(z.string()).optional(),
 });
@@ -41,7 +42,12 @@ export function openingAnnotations(system: string) {
   const json = highlights.split("\n", 2)[1];
   if (!json) throw Error("Missing highlight rows");
   const rows = lists.parse(JSON.parse(json));
-  return [...rows.Today, ...rows["This week"], ...(rows.Earlier ?? [])].flatMap((row) => {
+  return [
+    ...rows.Today,
+    ...rows["This week"],
+    ...(rows["Requested date"] ?? []),
+    ...(rows.Earlier ?? []),
+  ].flatMap((row) => {
     if (row.at(-1) !== "OPEN") return [];
     const ref = row.at(-2)!;
     if (!ref.startsWith("source:") || !row[2]) throw Error("Unbound dry citation");
@@ -98,7 +104,7 @@ export function inspectHighlights(
       throw Error("Unnecessary timing omission");
     delete before.Timing;
   }
-  for (const horizon of ["Today", "This week", "Earlier"] as const) {
+  for (const horizon of ["Today", "This week", "Requested date", "Earlier"] as const) {
     for (const [idx, row] of (after[horizon] ?? []).entries()) {
       if (row.at(-1) !== "OPEN") continue;
       const expected = before[horizon]?.[idx];
@@ -107,7 +113,12 @@ export function inspectHighlights(
       let scheduled = expected?.[1] === "scheduled";
       if (candidates) {
         const matches = candidates.filter((candidate) => candidate.documentId === id);
-        const positions = [...before.Today, ...before["This week"], ...(before.Earlier ?? [])];
+        const positions = [
+          ...before.Today,
+          ...before["This week"],
+          ...(before["Requested date"] ?? []),
+          ...(before.Earlier ?? []),
+        ];
         if (
           !expected ||
           matches.length !== 1 ||

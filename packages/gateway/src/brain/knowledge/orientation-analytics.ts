@@ -9,7 +9,13 @@ import { isBrainExcludedSource } from "../source-exclusion.js";
 import { bookingKey, compact } from "./orientation-booking.js";
 import { isRoutingReference } from "./routing-terms.js";
 import { common, namesBooking, words } from "./orientation-openings.js";
-import { bookingDay, localDay, orientationWindow } from "./orientation-clock.js";
+import {
+  bookingDay,
+  localDay,
+  onRequestedDate,
+  orientationWindow,
+  type RequestedBooking,
+} from "./orientation-clock.js";
 import type { AnalyticsDb } from "../../analytics-db.js";
 import type { AnalyticsTemporalProjectionRow } from "../../analytics/temporal-projection-store.js";
 import type { OrientationScheduleEntry, OwnerOrientationRequest } from "./orientation-types.js";
@@ -65,7 +71,11 @@ interface Scheduled {
 // together. Then cover distinct days, sides of now and start times before
 // spending the transfer budget on still more simultaneous invitations.
 // Only the worker with the live document can check the owner's RSVP.
-function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof orientationWindow>) {
+function transfer(
+  unique: Map<string, Scheduled | null>,
+  w: ReturnType<typeof orientationWindow>,
+  requested: RequestedBooking,
+) {
   const query = words(w.query.slice(0, 1024));
   const references = new Set([...query].filter(isRoutingReference));
   const days = new Set<string>();
@@ -74,7 +84,6 @@ function transfer(unique: Map<string, Scheduled | null>, w: ReturnType<typeof or
     string,
     { identifiers: number; specificDay: number; items: OrientationScheduleEntry[] }
   >();
-  const requested = query.size ? bookingDay(w) : undefined;
   const bands: OrientationScheduleEntry[][] = [[], [], []];
   const closest = [...unique.values()]
     .filter((row): row is Scheduled => !!row)
@@ -215,6 +224,7 @@ export async function readAnalyticsSchedule(
         fromMs,
         toMs,
         statuses: ["active"],
+        excludedSources: request.excludedSources,
         modalities: ["scheduled"],
         kinds: ["appointment", "event"],
         limit: MAX_SCHEDULE_ENTRIES,
@@ -232,11 +242,21 @@ export async function readAnalyticsSchedule(
       return [];
     }
   };
+  // For a named session outside this week use one of the three
+  // reads on its local day. Keep a second page available when ordinary
+  // events at the start of the day occupy the entire first page.
+  const requested = bookingDay(w);
+  const extra = requested?.extra;
+  const named = extra ? await read(extra.fromMs, extra.toExclusiveMs, extra.firstStart) : [];
+  const rest =
+    extra && named.length === MAX_SCHEDULE_ENTRIES
+      ? await read(extra.fromMs, extra.toExclusiveMs, extra.fromMs, named)
+      : [];
   const week = await read(w.weekStart, w.weekEnd);
   // An all-day start uses the UTC key for the date, while a timed event
   // uses its absolute instant. Include the earlier of the two boundaries.
   const remaining =
-    week.length < MAX_SCHEDULE_ENTRIES
+    (extra && named.length === MAX_SCHEDULE_ENTRIES) || week.length < MAX_SCHEDULE_ENTRIES
       ? []
       : await read(
           w.todayStart,
@@ -245,17 +265,25 @@ export async function readAnalyticsSchedule(
           week,
         );
   const upcoming =
-    remaining.length < MAX_SCHEDULE_ENTRIES ? [] : await read(w.now, w.weekEnd, w.now, remaining);
+    extra || remaining.length < MAX_SCHEDULE_ENTRIES
+      ? []
+      : await read(w.now, w.weekEnd, w.now, remaining);
   if (signal.aborted) return [];
   const unique = new Map<string, Scheduled | null>();
-  for (const [rows, from] of [
-    [week, w.weekStart],
-    [remaining, w.todayStart],
-    [upcoming, w.now],
+  for (const [rows, from, to, targeted] of [
+    [week, w.weekStart, w.weekEnd, false],
+    [remaining, w.todayStart, w.weekEnd, false],
+    [upcoming, w.now, w.weekEnd, false],
+    [[...named, ...rest], extra?.fromMs, extra?.toExclusiveMs, true],
   ] as const) {
+    if (from === undefined || to === undefined) continue;
     for (const row of rows) {
-      const scheduled = entry(row, request, from, w.weekEnd);
-      if (!scheduled) continue;
+      const scheduled = entry(row, request, from, to);
+      if (
+        !scheduled ||
+        (targeted && !onRequestedDate(requested, scheduled.at, scheduled.until, scheduled.text))
+      )
+        continue;
       const { item } = scheduled;
       const key = JSON.stringify([item.sourceId, item.externalId]);
       const prior = unique.get(key);
@@ -269,5 +297,5 @@ export async function readAnalyticsSchedule(
         unique.set(key, null);
     }
   }
-  return transfer(unique, w);
+  return transfer(unique, w, requested);
 }

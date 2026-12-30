@@ -732,6 +732,52 @@ it("does not cite around a proposal by selecting its entire enclosing paragraph"
   expect(readQualifiedKnowledgeSupport(db, "orientation").verifiedSupport).toEqual([]);
 });
 
+it.each([
+  { modality: "proposal" as const },
+  { attribution: "Workshop minutes" },
+  { validFrom: 11, validUntil: 28 },
+])(
+  "keeps nested scope on a focused read without losing placement or unrelated facts (%o)",
+  (scope) => {
+    const id = "detail";
+    const mark = (name: string) => "wiki:detail#claim:" + name;
+    const outer = mark("log"),
+      middle = mark("panel"),
+      leaf = mark("glass");
+    const markdown =
+      '<claim id="log" refs="source:record">Workshop thread. <claim id="panel" refs="source:record">Prism: <claim id="glass" refs="source:record">the glass is blue.</claim></claim></claim>\n\n<claim id="stand" refs="source:other">The stand is blue.</claim>';
+    const fields = {
+      ...detail,
+      id,
+      markdown,
+      inputVersions: { "source:record": "v1", "source:other": "v1" },
+    };
+    save(fields);
+    const select = (refs: string[], now = 20) =>
+      readQualifiedKnowledgeSupport(db, id, { now, capturedRefs: refs, captureAuthority: true })
+        .verifiedSupport;
+    expect(select([outer, middle, leaf])).toHaveLength(3);
+    save({ ...fields, claims: [{ id: "glass", ...scope }] });
+    expect(select([middle])).toEqual([]);
+    expect(select([outer])).toEqual([]);
+    expect(select([middle, outer, leaf, mark("stand")]).map((v) => v.ref)).toEqual([
+      leaf,
+      mark("stand"),
+    ]);
+    const [kept] = select([leaf]);
+    expect(JSON.parse(kept!.text).semantics).toMatchObject(scope);
+    // Publication uses the same rule, even though it can verify historical statements.
+    const reader = new KnowledgeReferenceReader(db);
+    expect(reader.reference(outer)).toMatchObject({ verified: false, stale: false });
+    expect(reader.reference(middle).verifierEvidence).toBeUndefined();
+    expect(reader.reference(leaf).verified).toBe(true);
+    if ("validUntil" in scope) {
+      expect(select([outer, leaf], 28)).toEqual([]);
+      expect(select([outer, leaf], 10)).toEqual([]);
+    }
+  },
+);
+
 it("checks enclosing plans, even through a second page", () => {
   planningNote("proposal", true);
   save({

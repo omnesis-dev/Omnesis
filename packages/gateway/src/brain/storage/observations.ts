@@ -12,6 +12,11 @@
  */
 
 import {
+  cognitionAuthoredSqlExclusion,
+  cognitionAuthoredDocumentTypes,
+} from "../cognition-authored.js";
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
+import {
   isKnowledgeOwnerReadable,
   knowledgeOwnerReadPredicate,
 } from "../knowledge/storage-fence.js";
@@ -339,6 +344,33 @@ export function recordObservationScores(
   );
 }
 
+/** Revisit only the bounded morning selection. A source can be marked for
+ * removal before its row disappears or its revision ledger is updated. */
+export function currentMorningObservationIds(db: Db, ids: readonly string[], now: number) {
+  if (!ids.length) return new Set<string>();
+  // Includes old notes written before maintenance checked conversational
+  // provenance. Repeat this guard before delivery, even without a verifier.
+  const authored = cognitionAuthoredSqlExclusion("d.source_id");
+  const generated = cognitionAuthoredDocumentTypes();
+  const rows = db
+    .prepare<[string, number, ...string[]], { id: string }>(
+      `SELECT observations.id FROM json_each(?) selected
+       CROSS JOIN observations WHERE observations.id=selected.value
+       AND state IN ('live','held') AND (relevant_until IS NULL OR relevant_until>?)
+       AND ${knowledgeOwnerReadPredicate(db, "observations.id")}
+       AND NOT ${staleObservationSql("observations")}
+       AND NOT EXISTS (
+         SELECT 1 FROM observation_citations c WHERE c.observation_id=observations.id
+         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=c.doc_id${pendingRemovalClause(db)}
+          AND ${authored.sql}
+          AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (${generated.map(() => "?").join(",")})
+          AND COALESCE(json_extract(d.metadata,'$.extra.harness'),'') IN ('',0))
+       )`,
+    )
+    .all(JSON.stringify(ids), now, ...authored.params, ...generated);
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Record entailment verdicts for an open observation's claims. */
 export function recordObservationClaims(
   db: Db,
@@ -346,14 +378,19 @@ export function recordObservationClaims(
   claims: readonly ObservationClaim[],
   now: number,
 ): boolean {
-  return (
-    db
-      .prepare<[string, number, string]>(
-        `UPDATE observations SET claims_json = ?, updated_at = ?
+  return db.transaction(() => {
+    // A correction can commit while the verifier is running, or after
+    // the reader submits this write. Check inside the same transaction.
+    if (!currentMorningObservationIds(db, [id], now).has(id)) return false;
+    return (
+      db
+        .prepare<[string, number, string]>(
+          `UPDATE observations SET claims_json = ?, updated_at = ?
           WHERE id = ? AND state IN ('live','held')`,
-      )
-      .run(JSON.stringify(claims), now, id).changes > 0
-  );
+        )
+        .run(JSON.stringify(claims), now, id).changes > 0
+    );
+  })();
 }
 
 export interface ObservationTransition {

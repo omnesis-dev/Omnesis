@@ -6,6 +6,8 @@ The [first-turn awareness experiments](awareness/README.md) measure what the own
 
 The [repeat search benchmark](companions/README.md) compares first reads, later lookups and the final citations. A saved follow-up helped scripted searches on two indexes. It missed the first search in 100 owner chats, so only the benchmark keeps that experiment.
 
+The [route study](pockets/README.md) and [passage study](sections/README.md) measure which original evidence actually arrives. The [drafting study](stages/README.md) checks both the state of an event and the detail that makes the answer useful. The [proactive comparison](noticing/README.md) tests whether a new arrival makes an earlier record important, including similar situations where the right response is silence. These are additional diagnostics. None changes the original score denominator.
+
 ## Reproduce
 
 Run from the repository root with the workspace dependencies installed. Use a new private scratch directory outside the repository. The dry command performs the full simulation, storage and scripted rubric checks. It does not start Codex.
@@ -766,3 +768,9 @@ tests when several possibilities need only one answer.
 [Learning procedures](procedures/) tests whether an assistant can learn
 which reference to follow from earlier pairs of cited records. It changes
 what the labels mean and tests the procedure on fresh activities.
+
+[Learning a route](pockets/) compares starting from the life overview
+with direct search and opening a named wiki page. [Longer pages](sections/)
+tests choosing a small set of originals within one subject. [Changes of
+plan](stages/) checks whether a wiki stores the correct stage of an action,
+an earlier useful detail and sufficient evidence when one source changes.

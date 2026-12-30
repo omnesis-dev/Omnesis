@@ -105,6 +105,7 @@ export async function openLibrary(rows: Rows) {
       active: boolean,
       extend?: Extend,
       includeLeads = false,
+      subjects?: string[],
     ) {
       const queries: string[] = [];
       const hits = new Set<string>();
@@ -182,7 +183,7 @@ export async function openLibrary(rows: Rows) {
         timeZone: "UTC",
       };
       const start = performance.now();
-      const result = await tool.invoke({ question, limit, includeLeads }, ctx);
+      const result = await tool.invoke({ question, limit, includeLeads, subjects }, ctx);
       if (publication.check?.()) throw Error("Recall failed at publication");
       const elapsed = performance.now() - start;
       if (failure) throw failure;
@@ -227,6 +228,7 @@ export async function openLibrary(rows: Rows) {
         measure,
         probes,
         veto,
+        serialized,
         bytes: Buffer.byteLength(serialized),
         leads: result.unopened ?? [],
       };

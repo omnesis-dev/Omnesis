@@ -458,6 +458,7 @@ export function createCognitionRhythmTasks(
             getTimeHorizonDays: opts.getCollisionTimeHorizonDays ?? (() => 60),
             getLoopCollisionsEnabled: () => opts.getCollisionEnabled?.() ?? false,
             tasksEnabled: opts.tasksEnabled ?? (() => true),
+            ...(opts.getExcludedSources ? { getExcludedSources: opts.getExcludedSources } : {}),
             getAnnotationContradictionsEnabled: () =>
               opts.getAnnotationContradictionsEnabled?.() ?? false,
             getAnnotationContradictionsMaxPerSweep:

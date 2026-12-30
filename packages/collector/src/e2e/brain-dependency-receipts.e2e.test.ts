@@ -26,6 +26,8 @@ afterAll(async () => {
 }, 60_000);
 const pageId = "archive-cabinet-reference";
 const inventoryTitle = "Archive cabinet inventory";
+const label = "Blue labels mark the upper shelf.";
+const guide = `The cabinet has three shelves. 🗂 Previous draft. ${label} Current inventory. ${label}`;
 
 it("inherits unchanged dependency versions from a real editing read, reads new evidence, and refuses explicit stale overrides", async () => {
   let sourceId = "";
@@ -40,6 +42,8 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
     `<claim id="shelves" refs="source:${sourceId}">The cabinet has three shelves.</claim>` +
     supportMarkup;
   const maintain = knowledgePuppet({
+    expectedRefusals: (item) =>
+      item.id === pageId ? [{ tool: "knowledge_evidence", code: "reference_invalid" }] : [],
     plan(item, ctx, steps) {
       if (item.source) {
         if (
@@ -102,7 +106,7 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
         };
       }
       if (item.id === pageId) {
-        const registered = steps.find((step) => step.name === "knowledge_evidence");
+        const registered = steps.findLast((step) => step.name === "knowledge_evidence");
         const evidence = registered
           ? (structuredData(registered.result) as { ref?: string } | null)
           : null;
@@ -113,7 +117,13 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
             call("knowledge_evidence", {
               documentId: sourceId,
               contentHash: sourceContentHash,
-              quote: "Blue labels mark the upper shelf.",
+              quote: label,
+            }),
+            call("knowledge_evidence", {
+              documentId: sourceId,
+              contentHash: sourceContentHash,
+              quote: label,
+              start: guide.lastIndexOf(label),
             }),
             call("knowledge_reference", {
               refs: [supportRef, supportRef, "source:missing-fixture"],
@@ -180,7 +190,7 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
           (step) =>
             step.name === "knowledge_save" &&
             (step.args?.node as { markdown?: string } | undefined)?.markdown?.includes(
-              `<claim id="labels" refs="source:${sourceId}">`,
+              `<claim id="labels" refs="source:${sourceId} ${inventoryRef}">`,
             ),
         );
         const next = maintain(
@@ -272,7 +282,7 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
     email({
       externalId: "archive-cabinet-note",
       title: "Archive cabinet guide",
-      content: "The cabinet has three shelves. Blue labels mark the upper shelf.",
+      content: guide,
     }),
   );
   await expect
@@ -325,8 +335,21 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
     }),
   ).toBe(true);
   const registrations = executed.filter((step) => step.tool === "knowledge_evidence");
-  expect(registrations.length).toBeGreaterThan(0);
-  for (const registration of registrations) {
+  const refused = registrations.filter((step) => step.result?.kind === "error");
+  expect(refused.length).toBeGreaterThan(0);
+  for (const step of refused)
+    expect(step.result).toMatchObject({
+      code: "reference_invalid",
+      message: expect.stringContaining("more than once"),
+    });
+  const accepted = registrations.filter((step) => step.result?.kind === "structured");
+  expect(accepted.length).toBeGreaterThan(0);
+  expect(
+    bench.sql
+      .prepare("SELECT span_start FROM knowledge_evidence WHERE document_id=? AND quote=?")
+      .all(sourceId, label),
+  ).toEqual([{ span_start: guide.lastIndexOf(label) }]);
+  for (const registration of accepted) {
     const selected = registration.result?.data as { ref: string; revision: string };
     expect(selected.ref).toContain("#evidence:");
     expect(selected.revision).toBeTruthy();

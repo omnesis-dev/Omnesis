@@ -596,6 +596,68 @@ test("re-seeds the evidence route counter when restoring a backup from before th
   }
 });
 
+test.each(["older", "current", "downgraded"])(
+  "checks passage positions when restoring a %s proof",
+  (age) => {
+    const before = source as unknown as Db;
+    const quote = "Open on Sunday.";
+    const text = "First draft. " + quote + "\nFinal version. " + quote;
+    source.prepare("UPDATE documents SET content=? WHERE id='doc-invented'").run(text);
+    const passage = registerKnowledgeEvidence(
+      before,
+      { documentId: "doc-invented", contentHash: "fixture", quote, start: text.lastIndexOf(quote) },
+      100,
+    );
+    const ref = "source:doc-invented#evidence:" + passage.id;
+    const distinct = registerKnowledgeEvidence(
+      before,
+      { documentId: "doc-invented", contentHash: "fixture", quote: "Final version. " + quote },
+      100,
+    );
+    const exact = "source:doc-invented#evidence:" + distinct.id;
+    saveKnowledgeNode(
+      before,
+      {
+        id: "times",
+        kind: "wiki",
+        title: "Exhibition hours",
+        markdown: `<claim id="hours" refs="${ref}">${quote}</claim>\n<claim id="label" refs="${exact}">Final version.</claim>`,
+        expectedRevision: 0,
+        inputVersions: { [ref]: passage.revision, [exact]: distinct.revision },
+      },
+      100,
+    );
+    source
+      .prepare(
+        "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='times'",
+      )
+      .run(age === "current" ? CONTEXTUAL_VERIFIER : "contextual-entailment-verifier-v5");
+    if (age === "older")
+      source.exec(
+        "DELETE FROM applied_migrations WHERE key='2026-12-30-knowledge-quote-positions'",
+      );
+    reconcile();
+    const restored = result();
+    try {
+      const db = restored as unknown as Db;
+      expect(readQualifiedKnowledgeSupport(db, "times").verifiedSupport).toHaveLength(
+        age === "older" ? 1 : age === "current" ? 2 : 0,
+      );
+      if (age === "older")
+        expect(
+          restored
+            .prepare("SELECT verifier FROM knowledge_claims WHERE node_id='times' AND id='label'")
+            .get(),
+        ).toEqual({ verifier: "contextual-entailment-verifier-v5-unique" });
+      expect(
+        restored.prepare("SELECT revision FROM knowledge_nodes WHERE id='times'").get(),
+      ).toEqual({ revision: 1 });
+    } finally {
+      restored.close();
+    }
+  },
+);
+
 const removeCueTables = `
   DROP TRIGGER knowledge_cues_new;
   DROP TRIGGER knowledge_cues_changed;
@@ -1720,4 +1782,100 @@ test("late foreign-key validation discards every staging file and preserves both
   expect(readFileSync(targetPath)).toEqual(beforeTarget);
   for (const suffix of ["", "-wal", "-shm", "-journal"])
     expect(existsSync(destinationPath + suffix)).toBe(false);
+});
+
+test.each(["older", "missing-stamped-column", "unknown-column"])(
+  "restores only the known prior annotation schema (%s)",
+  (mode) => {
+    source.exec(
+      "INSERT INTO doc_annotations(id,doc_id,claim_type,claim_text,evidence_doc_id,evidence_quote,confidence,created_by_run,created_at,verification_state) VALUES('old-note','doc-invented','topic','Lanterns','doc-invented','Lanterns',0.5,'test',1,'verified')",
+    );
+    if (mode !== "missing-stamped-column")
+      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-30-annotation-receipts'");
+    for (const table of ["doc_annotations", "person_annotations"])
+      source.exec(`ALTER TABLE ${table} DROP COLUMN verification_receipt`);
+    if (mode === "unknown-column")
+      source.exec("ALTER TABLE doc_annotations ADD COLUMN unexpected TEXT");
+    if (mode !== "older") {
+      expect(() => reconcile()).toThrow();
+      expect(existsSync(join(dir, "destination.db"))).toBe(false);
+      return;
+    }
+    reconcile();
+    const restored = result();
+    try {
+      expect(
+        restored
+          .prepare(
+            "SELECT claim_text,verification_receipt FROM doc_annotations WHERE id='old-note'",
+          )
+          .get(),
+      ).toEqual({ claim_text: "Lanterns", verification_receipt: null });
+    } finally {
+      restored.close();
+    }
+  },
+);
+
+test("a backup before the Brain indexes and delivery ledger keeps history without manufacturing proof", () => {
+  source.exec(`
+   ${removeCueTables}
+   ${removeRootChanges}
+   DROP TABLE morning_brief_deliveries;
+   ALTER TABLE doc_annotations DROP COLUMN verification_receipt;
+   ALTER TABLE person_annotations DROP COLUMN verification_receipt;
+   ALTER TABLE observation_citations DROP COLUMN source_generation;
+   ALTER TABLE observations DROP COLUMN temporal_pair_json;
+   DELETE FROM applied_migrations WHERE key IN (
+     '2026-12-28-knowledge-source-support','2026-12-28-knowledge-active-deadlines',
+     '2026-12-29-knowledge-brief-pages','2026-12-29-knowledge-brief-slots','2026-12-29-knowledge-root-changes',
+     '2026-12-30-knowledge-pending-owner','2026-12-30-observation-source-generation',
+     '2026-12-30-morning-delivery','2026-12-30-observation-temporal-pair',
+     '2026-12-30-knowledge-quote-positions','2026-12-30-knowledge-nested-claims',
+     '2026-12-30-annotation-receipts'
+   );
+   INSERT INTO observations(id,created_by_run,summary,why,user_authored,claims_json,state,created_at,updated_at)
+     VALUES('seen','study','Materials for the booth','',0,'[]','live',1,1);
+   INSERT INTO observation_citations (observation_id,position,doc_id) VALUES ('seen',0,'doc-invented');
+ `);
+  removeCueMigrationStamps();
+  const options = closeFixtureInputs();
+  expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 1 });
+  reconcileFixture(options);
+  const db = result();
+  try {
+    expect(db.prepare("SELECT * FROM morning_brief_deliveries").all()).toEqual([]);
+    expect(
+      db
+        .prepare(
+          `SELECT o.summary, o.temporal_pair_json, c.doc_id, c.source_generation FROM
+    observations o JOIN observation_citations c ON o.id=c.observation_id WHERE o.id='seen'`,
+        )
+        .get(),
+    ).toEqual({
+      summary: "Materials for the booth",
+      temporal_pair_json: null,
+      doc_id: "doc-invented",
+      source_generation: null,
+    });
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+test.each([
+  ["ledger", "DROP TABLE morning_brief_deliveries"],
+  ["citation", "ALTER TABLE observation_citations DROP COLUMN source_generation"],
+  ["timing", "ALTER TABLE observations DROP COLUMN temporal_pair_json"],
+])("rejects a stamped backup missing the %s extension", (_, sql) => {
+  source.exec(sql);
+  expect(() => reconcile()).toThrow();
+  expect(existsSync(join(dir, "destination.db"))).toBe(false);
+});
+test("the receiving library must have the delivery ledger", () => {
+  target.exec(
+    "DELETE FROM applied_migrations WHERE key='2026-12-30-morning-delivery'; DROP TABLE morning_brief_deliveries",
+  );
+  expect(() => reconcile()).toThrow();
+  expect(existsSync(join(dir, "destination.db"))).toBe(false);
 });

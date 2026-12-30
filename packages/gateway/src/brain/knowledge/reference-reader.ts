@@ -5,6 +5,7 @@ import { labFeatureEnabled } from "../../lab/store.js";
 import { answerRouteGuard } from "./answer-routes.js";
 import { claimWindow } from "./evidence-chronology.js";
 import {
+  placementOnlyClaims,
   requiresContextualProof,
   contextualKnowledgeClaim,
   knowledgeClaimContexts,
@@ -181,6 +182,7 @@ export class KnowledgeReferenceReader {
     depth: number,
     evaluation: Evaluation,
     selected?: SelectedClaim,
+    purpose: "witness" | "placement" = "witness",
   ): VerificationReferenceView {
     if (depth > 32 || seen.has(value))
       throw new KnowledgeStorageError(
@@ -188,7 +190,7 @@ export class KnowledgeReferenceReader {
         "Cyclic or excessively deep claim support",
       );
     // Depth participates in the key: reuse must never bypass the path depth limit.
-    const key = `${depth}:${value}`;
+    const key = `${purpose}:${depth}:${value}`;
     const cached = evaluation.memo.get(key);
     if (cached) return cached;
     if (--evaluation.remaining < 0)
@@ -196,7 +198,7 @@ export class KnowledgeReferenceReader {
         "reference_invalid",
         "Claim support exceeds the bounded read budget",
       );
-    const result = this.evaluateReference(value, seen, depth, evaluation, selected);
+    const result = this.evaluateReference(value, seen, depth, evaluation, selected, purpose);
     evaluation.memo.set(key, result);
     return result;
   }
@@ -226,29 +228,18 @@ export class KnowledgeReferenceReader {
       known[dependency.ref] = dependency.relation;
       relations.set(dependency.claimId, known);
     }
-    read.contexts = knowledgeClaimContexts({
-      ...read.node,
-      claims: read.claims.map((claim) => ({
-        id: claim.id,
-        supportLogic: claim.supportLogic,
-        validFrom: claim.validFrom,
-        validUntil: claim.validUntil,
-        attribution: claim.attribution,
-        modality: claim.modality,
-        epistemicStatus: claim.epistemicStatus,
-        relations: relations.get(claim.id) ?? {},
-      })),
-    });
-    // A paragraph includes its nested assertions. Keep the paragraph's
-    // own proof for placement, but do not let another page bypass a
-    // qualification by citing the entire paragraph instead of the child.
-    if (this.at !== undefined) {
-      for (const child of read.claims) {
-        if (!child.parentId || !needsQualification(child)) continue;
-        for (const parent of read.contexts.get(child.id)?.enclosingSemantics ?? [])
-          (read.enclosesQualification ??= new Set()).add(parent.id);
-      }
-    }
+    const states = read.claims.map((claim) => ({
+      id: claim.id,
+      supportLogic: claim.supportLogic,
+      validFrom: claim.validFrom,
+      validUntil: claim.validUntil,
+      attribution: claim.attribution,
+      modality: claim.modality,
+      epistemicStatus: claim.epistemicStatus,
+      relations: relations.get(claim.id) ?? {},
+    }));
+    read.contexts = knowledgeClaimContexts({ ...read.node, claims: states });
+    read.enclosesQualification = placementOnlyClaims(read.contexts, states);
     return read.contexts;
   }
 
@@ -258,6 +249,7 @@ export class KnowledgeReferenceReader {
     depth: number,
     evaluation: Evaluation,
     selected?: SelectedClaim,
+    purpose: "witness" | "placement" = "witness",
   ): VerificationReferenceView {
     const path = new Set(seen);
     path.add(value);
@@ -269,7 +261,7 @@ export class KnowledgeReferenceReader {
     const target = selected ?? resolveKnowledgeReference(this.db, ref);
     if (ref.kind === "source") {
       const evidence = ref.selector ? getKnowledgeEvidence(this.db, ref.selector.id) : null;
-      const doc = readKnowledgeSourceEvidence(this.db, ref.id, evidence?.quote);
+      const doc = readKnowledgeSourceEvidence(this.db, ref.id, evidence ?? undefined);
       if (!doc || (ref.selector && !evidence)) throw unavailableKnowledgeReference(ref);
       return {
         ...(this.captureAuthority
@@ -356,6 +348,7 @@ export class KnowledgeReferenceReader {
       context &&
       !target.stale &&
       claim?.verification === "verified" &&
+      (purpose === "placement" || !read.enclosesQualification?.has(claim.id)) &&
       claim?.epistemicStatus === "asserted" &&
       (this.at === undefined ||
         (claim.modality !== "question" &&
@@ -426,10 +419,12 @@ export class KnowledgeReferenceReader {
       if (verified && claim.parentId && requiresContextualProof(node.kind)) {
         try {
           const parent = this.readReference(
-            `${node.kind === "loop" ? "loop" : "wiki"}:${node.id}#claim:${claim.parentId}`,
+            `${ref.kind}:${node.id}#claim:${claim.parentId}`,
             path,
             depth + 1,
             evaluation,
+            undefined,
+            "placement",
           );
           deadline = Math.min(deadline, parent[proofDeadline] ?? Infinity);
           verified = parent.verified && !parent.stale;
@@ -525,8 +520,7 @@ export class KnowledgeReferenceReader {
       stale: target.stale,
       verified,
     };
-    if (verified && claim && (qualified || read.enclosesQualification?.has(claim.id)))
-      (evaluation.qualified ??= new WeakSet()).add(view);
+    if (verified && qualified) (evaluation.qualified ??= new WeakSet()).add(view);
     if (checks && claim && !verified && !target.stale) {
       if (
         (timeline === "expired" || timeline === "future") &&

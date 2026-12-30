@@ -270,6 +270,9 @@ export interface EntailCapability {
     context?: string;
     /** Internal proof protocols; omitted uses the default contextual or scalar verifier. */
     assessment?: "annotation_atomic" | "answer_segments";
+    /** Local guard after queueing and before each transport attempt, including repairs.
+     * A throw cancels the attempted dispatch. Never serialize this callback. */
+    beforeAttempt?: () => void;
     /** Prevent release and further attempts after cancellation; transport may finish in flight. */
     signal?: AbortSignal;
     /**

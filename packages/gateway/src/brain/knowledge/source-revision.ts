@@ -57,13 +57,19 @@ export function readKnowledgeSourceRevision(db: Database.Database, id: string): 
 }
 
 /** Stable metadata framing; title/date fields may be absent in isolated stores. */
-export function knowledgeSourceContextSql(db: Database.Database, alias: string): string {
-  const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-      .all()
-      .map((row) => row.name),
-  );
+export function knowledgeSourceContextSql(
+  db: Database.Database,
+  alias: string,
+  available?: ReadonlySet<string>,
+): string {
+  const columns =
+    available ??
+    new Set(
+      db
+        .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+        .all()
+        .map((row) => row.name),
+    );
   const base = ["title", "source_created_at", "source_updated_at"].map((name) =>
     columns.has(name) ? `${alias}.${name}` : "NULL",
   );
