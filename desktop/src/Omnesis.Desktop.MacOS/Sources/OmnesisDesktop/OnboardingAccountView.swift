@@ -209,7 +209,7 @@ struct DesktopAccountProgressView: View {
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .textSelection(.enabled)
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                Text(code).font(.title2.monospaced()).textSelection(.enabled)
+                Text(code).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
                     .accessibilityIdentifier("account-step-code")
                 Button {
                     NSPasteboard.general.clearContents()

@@ -347,7 +347,13 @@ struct DesktopConnectAssistantView: View {
             if let failure = authorization.failure {
                 DesktopInlineFailure(message: failure)
             } else if let failure = connections.failure, !connections.waitingForAddress {
-                DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { retry += 1 })
+                DesktopStatusCard(kind: .failed, title: failure) {
+                    Button("Try again") { retry += 1 }.buttonStyle(DesktopButtonStyle())
+                    if store.state.mode == "home", connections.readiness?.needsRepair == true {
+                        Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
+                            .accessibilityIdentifier("assistant-address-setup")
+                    }
+                }
             }
         }
         .task(id: AddressRequest(contextID: context?.id, retry: retry)) {

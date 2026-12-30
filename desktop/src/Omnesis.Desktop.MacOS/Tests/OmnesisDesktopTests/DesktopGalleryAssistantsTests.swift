@@ -84,7 +84,7 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
     func testAnAddressThatIsNotThere() async throws {
         try await photograph("address-missing", ["GET /admin/cloud-relay": Access.notConnected]) { page, _ in
             try await self.openSteps(.claude, on: page)
-            try await page.shows("Try again")
+            try await page.shows(id: "assistant-address-setup")
         }
         try await photograph("address-unreachable", ["GET /admin/cloud-relay": Access.unreachable]) { page, _ in
             try await self.openSteps(.claude, on: page)
