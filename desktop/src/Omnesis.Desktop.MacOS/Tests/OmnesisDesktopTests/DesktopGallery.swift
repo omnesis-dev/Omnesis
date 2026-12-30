@@ -174,6 +174,38 @@ final class DesktopGalleryPage {
         }
     }
 
+    /// Scrolls the page until the element is in the middle of the window, or as near to it as the page goes.
+    func reveal(_ id: String) async throws {
+        try await shows(id: id)
+        try await reveal(XCTUnwrap(elements().first { $0.accessibilityIdentifier() == id }))
+    }
+
+    func reveal(text: String) async throws {
+        try await shows(text)
+        try await reveal(XCTUnwrap(elements().first {
+            ($0.accessibilityLabel() ?? "").contains(text) || ($0.accessibilityTextValue() ?? "").contains(text)
+        }))
+    }
+
+    private func reveal(_ element: DesktopAccessibilityDriver.Element) async throws {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        let target = window.convertFromScreen(element.accessibilityFrame())
+        // The page scrolls beside the sidebar: the one over whose width the element stands, and the widest of those.
+        let scroll = try scrollViews(XCTUnwrap(window.contentView))
+            .filter { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height }
+            .filter { $0.convert($0.bounds, to: nil).minX <= target.midX && $0.convert($0.bounds, to: nil).maxX >= target.midX }
+            .max { $0.bounds.width < $1.bounds.width }
+        guard let scroll, let document = scroll.documentView else { return }
+        let place = document.convert(target, from: nil)
+        let height = scroll.contentView.bounds.height
+        let y = min(max(place.midY - height / 2, 0), document.frame.height - height)
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle()
+    }
+
     /// Lets a change reach the screen.
     func settle() async throws {
         for _ in 0 ..< 2 {

@@ -26,6 +26,7 @@ final class DesktopGalleryLibrary {
     ///   - power: what the check of this Mac's sleep settings sees.
     ///   - startup: whether Omnesis opens at sign-in.
     ///   - storage, route: the state of free space and of the way in from outside.
+    ///   - bridge: what the background service would say through it.
     init(
         _ extra: Answers = [:],
         mode: String = "home",
@@ -33,7 +34,8 @@ final class DesktopGalleryLibrary {
         power: DesktopMacServerPowerObservation = .init(status: .ready, restart: .automatic),
         startup: DesktopAutomaticStartup.Status = .enabled,
         storage: String = "ready",
-        route: String = "ready"
+        route: String = "ready",
+        bridge: RuntimeBridge = RuntimeBridge()
     ) async throws {
         let answers = Locked(Self.usual.merging(extra) { $1 })
         self.answers = answers
@@ -44,6 +46,7 @@ final class DesktopGalleryLibrary {
         }
         store = DesktopStore(
             startRuntime: false,
+            runtimeBridge: bridge,
             automaticStartup: DesktopAutomaticStartup(read: { startup }, register: {}, unregister: {}),
             serverPower: DesktopMacServerPowerFlow(probe: { power }),
             nativeOwnerVerified: true,
