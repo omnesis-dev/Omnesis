@@ -103,6 +103,9 @@ internal sealed class TrailItemView : WinView<TrailItemProps>
         button.Click += (_, _) => events.Activate();
 
         actions.Panel.VerticalAlignment = VerticalAlignment.Top;
+        // Its buttons are taller than a line, and the title stays beside its icon.
+        actions.Panel.Margin = new Thickness(0, -7, 0, -7);
+        button.VerticalAlignment = VerticalAlignment.Top;
         Grid first = new() { ColumnSpacing = 4 };
         first.ColumnDefinitions.Add(new ColumnDefinition());
         first.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -286,7 +289,7 @@ internal sealed class RemarkLine
         words = new SpanLabel(openLink, selectable: false);
         TextView.Dress(words.Element, TextStyle.Caption, TextTone.Tertiary);
         if (italic) words.Element.FontStyle = Windows.UI.Text.FontStyle.Italic;
-        FontIcon star = Symbols.NewIcon(SymbolName.Sparkle, 9);
+        FontIcon star = new() { Glyph = "\u2726", FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 9 };
         star.Wear(null, ("Foreground", "TextFillColorTertiaryBrush"));
         star.VerticalAlignment = VerticalAlignment.Top;
         star.Margin = new Thickness(0, 4, 0, 0);
