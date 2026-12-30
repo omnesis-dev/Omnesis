@@ -147,7 +147,7 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
   // budget is the sum of the step limits, so a slow step fails naming itself before the test times out.
   it(
     "accepts the top folder of a drive that every account may modify, and no folder below it",
-    { timeout: SETUP_LIMIT_MS + DETACH_LIMIT_MS + RELEASE_LIMIT_MS + 10_000, repeats: 7 },
+    { timeout: SETUP_LIMIT_MS + DETACH_LIMIT_MS + RELEASE_LIMIT_MS + 10_000, repeats: 23 },
     async () => {
       const t0 = performance.now();
       // Apart from the other files: the disk is a file of its own folder. Its long path, because
