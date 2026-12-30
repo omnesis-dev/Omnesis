@@ -72,9 +72,11 @@ struct SourceProblemSection: View {
                     GroupedActionRow(
                         title: all.count > 1 ? SourceDetailCopy.showNotices(all.count) : SourceDetailCopy.showSteps
                     ) { presentation = SourceNoticesPresentation(sections: sections) }
+                        // On the section it would belong to each of its rows, and
+                        // rows presenting the same sheet close it as it opens.
+                        .sheet(item: $presentation) { SourceNoticesSheet(sections: $0.sections) }
                 }
             }
-            .sheet(item: $presentation) { SourceNoticesSheet(sections: $0.sections) }
         }
     }
 
