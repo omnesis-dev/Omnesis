@@ -104,6 +104,7 @@ struct DesktopSearchView: View {
         }
         .toolbar {
             Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
+                .buttonStyle(.automatic)
         }
     }
 

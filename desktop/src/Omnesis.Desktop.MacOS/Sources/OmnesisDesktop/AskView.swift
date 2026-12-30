@@ -132,14 +132,15 @@ private struct DesktopAskContent: View {
             .onChange(of: layout.showsReading, initial: true) { composerFocused = layout.showsReading }
             .onChange(of: layout.docked, initial: true) { navigation.sourcesDocked = layout.docked }
             .toolbar {
+                // The system draws these, not the look a page gives its own buttons.
                 ToolbarItemGroup(placement: .primaryAction) {
                     if chat.sidebarRequest == nil, !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
                         Button("Sources", systemImage: "doc.text.magnifyingglass") { navigation.showsSources.toggle() }
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
-                            .disabled(chat.opening)
+                            .disabled(chat.opening).buttonStyle(.automatic)
                     }
                     Button("New conversation", systemImage: "square.and.pencil") { startConversation() }
-                        .accessibilityIdentifier("chat-new").help("New conversation")
+                        .accessibilityIdentifier("chat-new").help("New conversation").buttonStyle(.automatic)
                 }
             }
             .onChange(of: DesktopDraftObservation(

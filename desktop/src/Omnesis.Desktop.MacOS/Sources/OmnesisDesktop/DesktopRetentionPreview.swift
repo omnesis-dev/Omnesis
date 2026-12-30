@@ -47,6 +47,7 @@ struct DesktopRetentionPreview: View {
     private static let sizes: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
+        formatter.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
         formatter.allowsNonnumericFormatting = false
         return formatter
     }()

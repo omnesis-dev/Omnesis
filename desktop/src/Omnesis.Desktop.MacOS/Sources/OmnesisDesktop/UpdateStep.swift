@@ -59,18 +59,22 @@ struct DesktopUpdateProgressRow: View {
     }
 }
 
-/// The whole window while an update leaves nothing else to do: the mark, a title, and what is next.
+/// The whole window while an update leaves nothing else to do, laid out as the setup screens are: the
+/// mark, a title, and what is next.
 struct DesktopUpdateStanding<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(spacing: DesktopDesignTokens.Space.large) {
-            DesktopBrandMark(size: 64)
-            Text(title).font(DesktopDesignTokens.Typography.pageTitle).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            content().frame(maxWidth: 360)
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                DesktopBrandMark(size: 56).padding(.bottom, DesktopDesignTokens.Space.small)
+                Text(title).font(DesktopDesignTokens.Typography.display).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) { content() }
         }
+        .frame(maxWidth: DesktopOnboardingView.width, alignment: .leading)
         .padding(DesktopDesignTokens.Layout.wideMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesktopTheme.canvas)
