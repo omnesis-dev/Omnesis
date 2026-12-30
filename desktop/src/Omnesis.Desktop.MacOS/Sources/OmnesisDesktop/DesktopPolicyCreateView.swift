@@ -43,7 +43,7 @@ struct DesktopPolicyCreateView: View {
             } else {
                 DesktopSection(title: "Name") {
                     TextField("Name", text: $name, prompt: Text("For example, Family assistants"))
-                        .textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                        .desktopField().frame(maxWidth: 360)
                         .accessibilityIdentifier("policy-create-name")
                 }
                 DesktopSection(title: "Start from", footnote: "Each template is a full policy you can edit after creating it.") {

@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import {
+  classifyPairingHost,
   judgePairingAddress,
   pairingPlatformForKind,
   pairingReachRank,
@@ -24,6 +25,7 @@ describe("judgePairingAddress", () => {
     ["https://172.20.0.5:7600", "172.16/12"],
     ["https://studio-northstar.local:7600", ".local name"],
     ["https://omnesis:7600", "single-label name"],
+    ["https://169.254.10.20:7600", "link-local IPv4"],
   ])("%s (%s) works on the local network for both phones", (url) => {
     for (const platform of ["ios", "android"] as const) {
       const verdict = judgePairingAddress(url, context(platform));
@@ -243,5 +245,36 @@ describe("pairingPlatformForKind", () => {
     expect(pairingPlatformForKind("ios")).toBe("ios");
     expect(pairingPlatformForKind("android")).toBe("android");
     expect(pairingPlatformForKind("collector")).toBeNull();
+  });
+});
+
+describe("classifyPairingHost", () => {
+  test.each([
+    ["::1", "loopback"],
+    ["fe80::1", "local-address"],
+    ["febf::1", "local-address"],
+    ["fd7a:115c:a1e0::7", "tailnet-address"],
+    ["2001:db8::7", "public-address"],
+    ["127.0.0.1", "loopback"],
+    ["169.254.1.1", "local-address"],
+    ["169.253.1.1", "public-address"],
+    ["172.15.0.1", "public-address"],
+    ["172.16.0.1", "local-address"],
+    ["172.31.0.1", "local-address"],
+    ["172.32.0.1", "public-address"],
+    ["192.168.0.1", "local-address"],
+    ["192.169.0.1", "public-address"],
+    ["100.63.0.1", "public-address"],
+    ["100.64.0.1", "tailnet-address"],
+    ["100.127.0.1", "tailnet-address"],
+    ["100.128.0.1", "public-address"],
+    ["localhost", "loopback"],
+    ["app.localhost", "loopback"],
+    ["studio.local", "local-name"],
+    ["studio", "local-name"],
+    ["studio.example-net.ts.net", "tailnet-name"],
+    ["omnesis.example.org", "public-name"],
+  ])("%s is a %s", (host, expected) => {
+    expect(classifyPairingHost(host)).toBe(expected);
   });
 });

@@ -150,7 +150,7 @@ final class DesktopStartingScreenTests: XCTestCase {
         store.state = DesktopState(phase: .waiting, mode: "home")
         XCTAssertTrue(store.showsStartingScreen)
         try await DesktopSnapshotRenderer.render(
-            DesktopStartingView(helpDelay: .zero).environment(store),
+            DesktopStartingView().environment(\.desktopHelpDelay, .zero).environment(store),
             name: "starting-home-delayed",
             size: CGSize(width: 1080, height: 740)
         ) { host in

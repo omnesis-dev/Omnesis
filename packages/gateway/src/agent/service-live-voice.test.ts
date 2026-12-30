@@ -782,9 +782,13 @@ describe("configured agent voice lease", () => {
     const f = await fixture();
     const voice = await f.service.openVoiceSession("token:fixture");
     const gate = deferred();
+    const held = deferred();
     const saved = f.store.save.bind(f.store);
     vi.spyOn(f.store, "save").mockImplementation(async (record) => {
-      if (record.controls?.submissions.some((item) => item.result)) await gate.promise;
+      if (record.controls?.submissions.some((item) => item.result)) {
+        held.resolve();
+        await gate.promise;
+      }
       await saved(record);
     });
     let resolved = false;
@@ -792,9 +796,13 @@ describe("configured agent voice lease", () => {
       resolved = true;
       return value;
     });
-    await vi.waitFor(() =>
-      expect(f.events.some((event) => event.type === "agent.message.end")).toBe(true),
-    );
+    // Wait for the receipt's save itself rather than polling against a clock:
+    // every earlier save is a real file write, and the turn has finished once
+    // the outcome reaches the store.
+    await held.promise;
+    expect(f.events.some((event) => event.type === "agent.message.end")).toBe(true);
+    // Give an early resolution every chance to land before asserting it did not.
+    await new Promise((settle) => setImmediate(settle));
     expect(resolved).toBe(false);
     gate.resolve();
     expect(await result).toMatchObject({ text: "Fictional verified answer" });

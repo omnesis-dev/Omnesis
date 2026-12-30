@@ -259,7 +259,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
             for text in expect {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), "\(name) shows \(text)")
             }
-            for text in absent + ["Check again", "Refresh", "gateway", "token", "extension identifier"] {
+            for text in absent + ["Check Again", "Refresh", "gateway", "token", "extension identifier"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(text, in: hosting), "\(name) must not show \(text)")
             }
         }

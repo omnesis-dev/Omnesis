@@ -64,7 +64,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
 
     func testLongHomeWaitOffersBackgroundPermissionCheckWithoutRestartingSetup() async throws {
         let store = try store(#"{"phase":"waiting","mode":"home"}"#)
-        try await render(DesktopWaitingStep(helpDelay: .zero).environment(store), "waiting-home-delayed") { view in
+        try await render(DesktopWaitingStep().environment(\.desktopHelpDelay, .zero).environment(store), "waiting-home-delayed") { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("keeps checking automatically", in: view))
             let button = try DesktopAccessibilityDriver.element("waiting-local-login-items", in: view)
             XCTAssertTrue(button.isAccessibilityEnabled())
@@ -80,7 +80,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for the computer that keeps your library", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
             let names = try self.buttons(in: view)
-            for refresh in ["Look again", "Check again", "Retry", "Refresh"] {
+            for refresh in ["Look again", "Check Again", "Retry", "Refresh"] {
                 XCTAssertFalse(names.contains(refresh), "Waiting updates by itself")
             }
         }
@@ -290,7 +290,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             let ids = try DesktopAccessibilityDriver.elements(in: view).compactMap { $0.accessibilityIdentifier() }
             XCTAssertFalse(ids.contains("invitation-code"))
             XCTAssertFalse(ids.contains("account-intent-switch"), "Nothing offers to create an account while accounts are closed")
-            for forbidden in ["Create Account", "Try again", "waitlist", "Notify me"] {
+            for forbidden in ["Create Account", "Try Again", "waitlist", "Notify me"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: view), forbidden)
             }
         }

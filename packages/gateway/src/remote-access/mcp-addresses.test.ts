@@ -9,16 +9,22 @@ import { HostAccess, marksFunnelRequests, TAILSCALE_TOO_OLD } from "./host-acces
 import {
   addressHostname,
   isMcpClientPath,
+  MCP_ADDRESS_IDS,
   McpAddresses,
-  relayStateFrom,
   type McpAddressesOptions,
+  type McpAddressId,
+  type McpAddressPatch,
 } from "./mcp-addresses.js";
+import { relayAddress } from "./relay-address.js";
 import { RemoteAccessSettingsStore } from "./settings.js";
 
 const RELAY = "https://gw-fictional.relay.example.net";
 const TAILNET = "https://omnesis-gw.example-net.ts.net";
 const HOST = "https://studio.example-net.ts.net";
 const DOMAIN = "https://omnesis.example.org:8443";
+
+/** The list of addresses, with room for one no rule covers. */
+const MCP_ADDRESS_IDS_MUTABLE = MCP_ADDRESS_IDS as unknown as McpAddressId[];
 
 let dir: string;
 beforeEach(() => {
@@ -257,11 +263,13 @@ describe("MCP per address", () => {
     const LIVE = "https://g-fictional-2.relay.example.net";
     let status = {
       publicOrigin: LIVE as string | undefined,
+      certificate: { state: "valid" },
+      publicMcp: { ready: true },
       enabled: true,
       enrollment: { state: "pending" },
     };
     const { policy } = addresses({
-      relayState: relayStateFrom({ status: async () => status as never }),
+      relayState: async () => relayAddress(status as never),
     });
     const relayRow = async () => (await policy.list()).find((row) => row.id === "relay");
     // Saved but not enrolled: the portal shows the relay as not connected.
@@ -272,7 +280,12 @@ describe("MCP per address", () => {
     status = { ...status, enabled: false };
     expect(await relayRow()).toMatchObject({ available: false });
     // Never configured.
-    status = { publicOrigin: undefined, enabled: false, enrollment: { state: "unconfigured" } };
+    status = {
+      ...status,
+      publicOrigin: undefined,
+      enabled: false,
+      enrollment: { state: "unconfigured" },
+    };
     expect(await relayRow()).toMatchObject({ url: null, available: false });
   });
 
@@ -939,5 +952,208 @@ describe("the gateway's addresses away from home", () => {
     await policy.awayFromHome();
     host.state.served = false;
     expect(await policy.awayFromHome()).toEqual([{ origin: own, reach: "private" }]);
+  });
+});
+
+describe("a gateway with few of its addresses", () => {
+  const bare = (over: Partial<McpAddressesOptions> = {}) =>
+    new McpAddresses({
+      settings: new RemoteAccessSettingsStore(dir),
+      publicBaseUrl: () => undefined,
+      ...over,
+    });
+
+  test("offers the relay and the owner's domain, neither available, and answers everywhere", async () => {
+    const policy = bare();
+    expect(await policy.list()).toEqual([
+      { id: "relay", url: null, reach: "public", choices: ["off", "public"], available: false },
+      { id: "domain", url: null, reach: "on", choices: ["off", "on"], available: false },
+    ]);
+    expect(await policy.awayFromHome()).toEqual([]);
+    expect(await policy.publicAddressWay()).toBeNull();
+    expect(await policy.publicAddressWay("https://studio.example-net.ts.net")).toBeNull();
+    expect(await policy.homeNetwork()).toBeNull();
+    expect(policy.homeResource("https://omnesis.local:7600/mcp")).toBe(false);
+    expect(
+      await policy.homeSignIn({
+        url: "https://omnesis.local:7600/oauth/authorize",
+        via: null,
+        relayed: false,
+        funnel: false,
+        fromHomeNetwork: true,
+      }),
+    ).toBe(false);
+    expect(policy.hostReach(HOST)).toBeNull();
+    expect(policy.hostIssuer()).toEqual([]);
+    expect(policy.answersAt(`${DOMAIN}/mcp`)).toBe(true);
+    expect(await policy.refusal(request(`${HOST}/mcp`, { funnel: true }))).toBeNull();
+    for (const id of ["home", "relay", "tailnet", "host", "domain"] as const)
+      expect(policy.resourceAt(id), id).toBeNull();
+  });
+
+  test("a public address that is not one is no address", async () => {
+    const policy = bare({ publicBaseUrl: () => "not an address" });
+    expect(await policy.awayFromHome()).toEqual([]);
+    expect(policy.resourceAt("domain")).toBeNull();
+  });
+
+  test("a relay whose state nobody reads has its address, and is not serving", async () => {
+    const policy = bare({ relayOrigin: () => RELAY });
+    expect((await policy.list())[0]).toMatchObject({ url: RELAY, available: false });
+    expect(await policy.awayFromHome()).toEqual([]);
+  });
+
+  test.each([
+    ["an Error", new Error("relay database closed")],
+    ["something else", "relay database closed"],
+  ])("a relay whose state cannot be read (%s) is not serving", async (_what, failure) => {
+    const policy = bare({ relayOrigin: () => RELAY, relayState: () => Promise.reject(failure) });
+    expect((await policy.list())[0]).toMatchObject({ url: RELAY, available: false });
+  });
+
+  test("a relay with nothing to say about itself is not serving", async () => {
+    const policy = bare({ relayOrigin: () => RELAY, relayState: async () => null });
+    expect((await policy.list())[0]).toMatchObject({ url: null, available: false });
+  });
+
+  test("a value that names no host is no host name", () => {
+    expect(addressHostname("file:///etc/hosts")).toBeNull();
+  });
+});
+
+describe("when Tailscale on this computer cannot be asked", () => {
+  test.each([
+    ["an Error", new Error("tailscale failed")],
+    ["something else", "tailscale failed"],
+  ])("nothing is known before the first answer (%s)", async (_what, failure) => {
+    const host = {
+      status: () => Promise.reject(failure),
+      setMcp: vi.fn(),
+      mcpReach: () => "private" as const,
+      mcpAnswersTailnet: () => true,
+      mcpAnswersInternet: () => true,
+      apiAnswersInternet: () => true,
+    };
+    const { policy } = addresses({ host });
+    expect((await policy.list()).find(({ id }) => id === "host")).toMatchObject({
+      url: null,
+      reach: "private",
+      available: false,
+    });
+    expect(policy.hostReach(HOST)).toBeNull();
+    expect(policy.hostIssuer()).toEqual([]);
+    expect(await policy.refusal(request(`${HOST}/mcp`))).toBeNull();
+  });
+
+  test("home addresses that cannot be listed leave the last ones, or none", async () => {
+    const origins = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValueOnce("no interfaces")
+      .mockResolvedValueOnce(["https://omnesis.local:7600"])
+      .mockRejectedValue(new Error("no interfaces"));
+    const { policy, advance } = addresses({ home: { origins } });
+    expect(await policy.homeNetwork()).toEqual({ allowed: false, origins: [] });
+    advance(30_000);
+    expect((await policy.homeNetwork())!.origins).toEqual(["https://omnesis.local:7600"]);
+    advance(30_000);
+    expect((await policy.homeNetwork())!.origins).toEqual(["https://omnesis.local:7600"]);
+  });
+
+  test("a home resource is unknown until the home network has been looked up", async () => {
+    const { policy } = addresses({
+      home: { origins: async () => ["https://omnesis.local:7600"] },
+    });
+    await policy.update({ home: "on" });
+    expect(policy.homeResource("https://omnesis.local:7600/mcp")).toBe(false);
+    await policy.homeNetwork();
+    expect(policy.homeResource("https://omnesis.local:7600/mcp")).toBe(true);
+    expect(policy.homeResource("not an address")).toBe(false);
+  });
+});
+
+describe("each address's row and reach follow its own choice", () => {
+  test("turned off, or on at home", async () => {
+    const { policy } = addresses({
+      home: { origins: async () => ["https://omnesis.local:7600"] },
+    });
+    await policy.update({ home: "on", relay: "off", domain: "off" });
+    expect(await reaches(policy)).toMatchObject({ home: "on", relay: "off", domain: "off" });
+    expect(policy.loosens({ relay: "public" })).toBe(true);
+    expect(policy.loosens({ domain: "on" })).toBe(true);
+    expect(policy.loosens({ relay: "off", domain: "off", home: "off" })).toBe(false);
+  });
+
+  test.each([
+    ["public", "public", "public"],
+    ["public", "private", "public"],
+    ["private", "public", "public"],
+    ["private", "private", "private"],
+  ] as const)(
+    "through Funnel, pages %s and MCP %s make this computer's address %s",
+    async (hostApi, mcp, reach) => {
+      const { policy, host, settings } = addresses();
+      // The look taken at start finds Funnel off.
+      await policy.awayFromHome();
+      host.state.funnel = true;
+      settings.update({ hostApi, mcp: { host: mcp } });
+      expect((await policy.awayFromHome()).find(({ origin }) => origin === HOST)?.reach).toBe(
+        reach,
+      );
+    },
+  );
+
+  test("a way in this gateway lacks never answers for it", async () => {
+    const policy = new McpAddresses({
+      settings: new RemoteAccessSettingsStore(dir),
+      publicBaseUrl: () => DOMAIN,
+    });
+    // No path asks about these; the answer is the one that refuses nothing.
+    expect(policy["answers"]("host")).toBe(true);
+    expect(policy["publicWanted"]()).toBe(false);
+    const { policy: hosted } = addresses();
+    vi.spyOn(hosted as unknown as { lookUpHost(): Promise<null> }, "lookUpHost").mockResolvedValue(
+      null,
+    );
+    expect((await hosted.list()).find(({ id }) => id === "host")).toMatchObject({
+      url: null,
+      reach: "private",
+      available: false,
+    });
+  });
+});
+
+describe("a choice or an address nothing here knows", () => {
+  const unknown = "carrier" as McpAddressId;
+
+  test("is refused when it is set", async () => {
+    const { policy } = addresses();
+    await expect(policy.update({ [unknown]: "on" } as McpAddressPatch)).rejects.toThrow(
+      "No such address: carrier",
+    );
+    await expect(policy.update({ relay: "private" })).rejects.toThrow(
+      "The relay address can't be private",
+    );
+  });
+
+  test("never counts as opening anything up", () => {
+    const { policy } = addresses();
+    expect(policy.loosens(null)).toBe(false);
+    expect(policy.loosens("public")).toBe(false);
+    expect(policy.loosens({ relay: 7 })).toBe(false);
+    expect(policy.loosens({ relay: "sideways" })).toBe(false);
+  });
+
+  test("is an error wherever a rule would be needed for it, never silently left out", async () => {
+    const { policy } = addresses();
+    expect(() => policy.resourceAt(unknown)).toThrow();
+    MCP_ADDRESS_IDS_MUTABLE.push(unknown);
+    try {
+      expect(() => policy.offered()).toThrow();
+    } finally {
+      MCP_ADDRESS_IDS_MUTABLE.pop();
+    }
+    vi.spyOn(policy, "offered").mockReturnValue([unknown]);
+    await expect(policy.list()).rejects.toThrow();
+    expect(() => policy.loosens({ [unknown]: "on" })).toThrow();
   });
 });

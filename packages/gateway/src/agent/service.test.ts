@@ -297,11 +297,15 @@ describe("AgentService", () => {
       const dir = mkdtempSync(join(tmpdir(), "omnesis-svc-unsaved-"));
       tempDirs.push(dir);
       const base = new FsConversationStore(dir);
-      const disk = { full: true };
+      const disk = { full: true, refusals: 0, onStored: () => {} };
       const store: ConversationStore = {
         save: async (record) => {
-          if (disk.full) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+          if (disk.full) {
+            disk.refusals += 1;
+            throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+          }
           await base.save(record);
+          disk.onStored();
         },
         load: (id) => base.load(id),
         list: () => base.list(),
@@ -323,15 +327,19 @@ describe("AgentService", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const { sessionId, base, disk } = await askWithoutSpace();
       await vi.advanceTimersByTimeAsync(15_000);
+      await vi.waitFor(() => expect(disk.refusals).toBe(2));
+      // The next try is scheduled once the refusal has been handled.
+      await new Promise((r) => setImmediate(r));
       expect(await base.load(sessionId)).toBeNull();
+      // Windows writes through a helper process, so wait for the write itself, not for a time.
+      const stored = new Promise<void>((resolve) => {
+        disk.onStored = resolve;
+      });
       disk.full = false;
       vi.advanceTimersByTime(15_000);
       vi.useRealTimers();
-      await vi.waitFor(async () =>
-        expect(JSON.stringify(await base.load(sessionId))).toContain(
-          "The boathouse opens at nine.",
-        ),
-      );
+      await stored;
+      expect(JSON.stringify(await base.load(sessionId))).toContain("The boathouse opens at nine.");
     });
 
     it.each([

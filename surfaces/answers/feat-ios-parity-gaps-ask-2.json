@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "android": "It already explains a failed answer by its reason, says when a conversation is gone and offers a new one, and names link types in words."
+  }
+}

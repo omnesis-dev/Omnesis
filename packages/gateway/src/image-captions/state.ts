@@ -328,7 +328,7 @@ export class CaptionState {
    * earlier request, that request goes on and nothing it did is done twice.
    */
   askAgain(model: string): void {
-    this.db.transaction(() => {
+    const request = this.db.transaction(() => {
       const underWay =
         this.read(AGAIN_MARKING) === "1" ||
         this.db.prepare("SELECT 1 FROM image_descriptions WHERE state = 'again' LIMIT 1").get() !==
@@ -337,7 +337,9 @@ export class CaptionState {
       this.write(AGAIN_BY, model);
       this.write(AGAIN_SINCE, new Date().toISOString());
       this.write(AGAIN_MARKING, "1");
-    })();
+    });
+    // See #2527 — take the write lock before a picture comparison can invalidate the queue read.
+    request.immediate();
   }
 
   /** Ask again only for the pictures the model could not describe. */

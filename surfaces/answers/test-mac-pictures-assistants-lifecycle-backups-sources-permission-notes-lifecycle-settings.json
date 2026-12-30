@@ -1,0 +1,15 @@
+{
+  "journeys": [
+    "lifecycle/backups",
+    "sources/permission",
+    "notes",
+    "lifecycle",
+    "settings/instructions",
+    "sources/history",
+    "sources/settings",
+    "sources"
+  ],
+  "notNeeded": {
+    "all": "Only the capitals of a button changed (Try Again, Check Again, Copy Code), which is how the Mac writes them."
+  }
+}

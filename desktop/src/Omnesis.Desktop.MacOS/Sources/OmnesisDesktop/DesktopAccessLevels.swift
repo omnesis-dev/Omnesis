@@ -102,6 +102,11 @@ struct DesktopAccessLevels<Row: View>: View {
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("access-level-create")
             }
+            if entries.isEmpty {
+                Text("No assistants connected yet. Connect one, such as ChatGPT or Claude, and choose what it may use from your library.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(grouped.groups) { group in card(group) }
             if !grouped.others.isEmpty {
                 Text("Other connections").font(DesktopDesignTokens.Typography.section)
@@ -208,6 +213,7 @@ struct DesktopLevelEditor: View {
     @State private var name: String
     @State private var models = DesktopAnswerModelProbe()
     @State private var saving = false
+    @State private var failure: String?
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
@@ -234,7 +240,7 @@ struct DesktopLevelEditor: View {
             subtitle: "Choose what assistants and integrations can use.",
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            TextField("Access level name", text: $name).textFieldStyle(.roundedBorder)
+            TextField("Access level name", text: $name).desktopField()
                 .accessibilityIdentifier("access-level-name")
             DesktopAssistantPermissionsEditor(
                 model: model, watchesAvailable: store.approvals.features.watches || model.original.answer.map { $0.watches != .off } == true,
@@ -256,7 +262,7 @@ struct DesktopLevelEditor: View {
                     .foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let problem, !name.isEmpty || model.hasChanges {
+            if let problem = failure ?? problem, !name.isEmpty || model.hasChanges {
                 Text(problem).foregroundStyle(DesktopTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -267,12 +273,18 @@ struct DesktopLevelEditor: View {
                     .accessibilityIdentifier("access-level-cancel")
                 DesktopActionButton(
                     title: "Save Access Level", workingTitle: "Saving…", doneTitle: "Saved",
-                    primary: true, identifier: "access-level-save"
+                    primary: true, showsFailure: false, identifier: "access-level-save"
                 ) {
-                    guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
+                    failure = nil
                     saving = true
                     defer { saving = false }
-                    try await model.saveLevel(name: name, context: context)
+                    do {
+                        guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
+                        try await model.saveLevel(name: name, context: context)
+                    } catch {
+                        if !(error is CancellationError) { failure = error.localizedDescription }
+                        throw error
+                    }
                     await reload()
                     dismiss()
                 }

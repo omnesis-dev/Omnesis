@@ -180,8 +180,8 @@ final class ResumedTurnFailureTests: XCTestCase {
             "The model provider does not have the assigned model."
         )
         XCTAssertEqual(
-            assistant?.failure?.detailLine,
-            "http_api_error · HTTP 404 · NOT_FOUND · param=model"
+            assistant?.failure.map { AgentAnswerFailure($0).details },
+            "The model provider does not have the assigned model. · http_api_error · HTTP 404 · NOT_FOUND · param=model"
         )
         XCTAssertNil(assistant?.stopReason, "only a truncation ended mid-answer")
     }
@@ -202,7 +202,10 @@ final class ResumedTurnFailureTests: XCTestCase {
 
         XCTAssertEqual(texts(assistant), ["I found two invoices in the quarterly folder."])
         XCTAssertEqual(assistant?.failure?.code, "backend_unavailable")
-        XCTAssertEqual(assistant?.failure?.detailLine, "backend_unavailable")
+        XCTAssertEqual(
+            assistant?.failure.map { AgentAnswerFailure($0).details },
+            "The model backend closed the stream. · backend_unavailable"
+        )
     }
 
     /// An answer that merely quotes the phrase is an answer; nothing about it
@@ -253,7 +256,10 @@ final class ResumedTurnFailureTests: XCTestCase {
             assistant?.failure?.message,
             "The model reached its output limit before completing this response."
         )
-        XCTAssertEqual(assistant?.failure?.detailLine, "output_truncated · HTTP 200 · length")
+        XCTAssertEqual(
+            assistant?.failure.map { AgentAnswerFailure($0).details },
+            "The model reached its output limit before completing this response. · output_truncated · HTTP 200 · length"
+        )
     }
 
     /// A record with no sentence still has to say something — an error bubble

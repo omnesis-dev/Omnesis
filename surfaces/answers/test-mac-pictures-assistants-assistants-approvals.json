@@ -1,0 +1,6 @@
+{
+  "journeys": ["assistants/approvals"],
+  "notNeeded": {
+    "linux-windows": "Approvals waiting already says that some requests could not be checked."
+  }
+}

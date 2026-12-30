@@ -32,6 +32,10 @@ it("is found as a bare `tailscale` on the search path and answers what the gatew
     TCP: { "63600": { HTTPS: true } },
   });
 
+  fake.stopServing();
+  expect(ask("status", "--json")).toEqual({ BackendState: "Stopped" });
+  expect(ask("serve", "status", "--json")).toEqual({});
+
   const refused = spawnSync("tailscale", ["up"], { env, encoding: "utf8" });
   expect(refused.status, refused.stderr).toBe(1);
 });

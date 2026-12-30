@@ -62,16 +62,44 @@ test("the application is driven in every role on a network of its own", () => {
   const { steps } = jobs.roles;
   const order = [
     "production-network.sh isolate",
-    "playwright-chromium.sh",
+    "apt-install.sh",
+    "playwright install chromium",
     "-p:OmnesisAutomation=true",
     "own-network.sh scripts/desktop/linux/session.sh",
     "production-network.sh verify",
   ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
-  expect(steps[order[3]].run).toContain("--starts account");
+  expect(steps[order[4]].run).toContain("--starts account");
   for (const { uses } of steps)
     if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+});
+
+// A slow mirror must fail the package step by name, not leave the job to be
+// cancelled at its limit during the journeys (#2492). The job's limit covers
+// the package deadline, the journeys' watch with time to record a hang, and
+// the measured rest: setup, build and upload (4 minutes), the browser
+// download (2) and the post steps (1).
+test("the roles job's limit covers its packages' deadline and its journeys' watch", () => {
+  const { steps } = jobs.roles;
+  const packages = steps.find((step) => step.run?.includes("apt-install.sh"));
+  const journeys = steps.find((step) => step.run?.includes("hang-watch.sh"));
+  const deadline = Number(packages.env.APT_DEADLINE_SECONDS) / 60;
+  const watch = Number(journeys.run.match(/hang-watch\.sh (\d+)/u)[1]) / 60;
+  expect(deadline).toBeGreaterThan(0);
+  expect(packages["timeout-minutes"]).toBeGreaterThanOrEqual(deadline + 2);
+  expect(journeys["timeout-minutes"]).toBeGreaterThanOrEqual(watch + 5);
+  expect(4 + deadline + 2 + journeys["timeout-minutes"] + 1).toBeLessThanOrEqual(
+    jobs.roles["timeout-minutes"],
+  );
+  // The kept packages are restored before the install and saved after it.
+  const cache = packages.env.APT_ARCHIVE_CACHE;
+  const restore = steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/restore@"));
+  const save = steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/save@"));
+  expect(steps[restore].with.path).toBe(cache);
+  expect(steps[save].with.path).toBe(cache);
+  expect(restore).toBeLessThan(steps.indexOf(packages));
+  expect(save).toBeGreaterThan(steps.indexOf(packages));
 });
 
 test("the full validation run waits for the package, and no release builds it", () => {

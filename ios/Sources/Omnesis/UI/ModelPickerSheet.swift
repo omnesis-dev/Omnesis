@@ -47,6 +47,8 @@ struct ModelPickerSheet: View {
     /// A model outside the gateway's machine, waiting for the owner to agree
     /// to send it the small copies.
     @State private var remoteImageOption: ModelManagement.PickerOption?
+    /// A search model waiting for the owner to agree to what it brings.
+    @State private var searchOption: ModelManagement.PickerOption?
     /// A model waiting for the owner to say which pictures it describes.
     @State private var describerOption: ModelManagement.PickerOption?
     private var initialSearch = ""
@@ -107,7 +109,8 @@ struct ModelPickerSheet: View {
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
         previewSearch: String = "",
-        previewRecent: [RecentModelEntry] = []
+        previewRecent: [RecentModelEntry] = [],
+        previewSearchOption: ModelManagement.PickerOption? = nil
     ) {
         self.init(
             cap: cap,
@@ -123,6 +126,7 @@ struct ModelPickerSheet: View {
         _path = State(initialValue: previewSelectedBackend.map { [$0] } ?? [])
         _recent = State(initialValue: previewRecent)
         initialSearch = previewSearch
+        _searchOption = State(initialValue: previewSearchOption)
     }
     #endif
 
@@ -140,9 +144,9 @@ struct ModelPickerSheet: View {
                 Section { Text(cap.localizedDescription).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
-                if PictureModelSections.shows(role: cap.role, imageSearch: imageSearch, descriptions: describing) {
+                if PictureModelSections.shows(role: cap.role, imageSearch: searching, descriptions: describing) {
                     PictureModelSections(
-                        role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork, pending: pending
+                        role: cap.role, imageSearch: searching, descriptions: imageDescriptions, work: pictureWork, pending: pending
                     )
                 } else if let pending, pending.headline != nil {
                     Section { ModelPendingRows(pending: pending) }.groupedRows()
@@ -150,6 +154,7 @@ struct ModelPickerSheet: View {
                 recentlyUsed
                 providers
                 clear
+                if cap.role == ImageSearchProgressRows.role, let pictureWork { PictureCopiesSection(work: pictureWork) }
                 olderPictures
             }
             .groupedPage()
@@ -186,6 +191,7 @@ struct ModelPickerSheet: View {
             recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
             onConfirm: { apply($0) }
         ))
+        .modifier(SearchModelConfirmation(option: $searchOption, question: searchQuestion, onConfirm: { apply($0) }))
         .tint(Theme.accent)
         .presentationDragIndicator(.visible)
     }
@@ -228,6 +234,11 @@ struct ModelPickerSheet: View {
         }
     }
 
+    /// What was read for this page is newer than what the list was given.
+    private var searching: ImageSearchStatus? {
+        imageSearch.map { pictureWork?.search ?? $0 }
+    }
+
     private var describing: ImageCaptionsStatus? {
         pictureWork?.descriptions ?? imageDescriptions
     }
@@ -246,7 +257,17 @@ struct ModelPickerSheet: View {
             remoteImageOption = option
             return
         }
+        if searchQuestion(option) != nil {
+            searchOption = option
+            return
+        }
         apply(option)
+    }
+
+    private func searchQuestion(_ option: ModelManagement.PickerOption) -> ModelManagement.SearchModelQuestion? {
+        ModelManagement.searchModelQuestion(
+            option, capabilityRole: cap.role, currentlyConfigured: currentlyConfigured, overview: overview
+        )
     }
 
     private func apply(_ option: ModelManagement.PickerOption) {
@@ -378,7 +399,7 @@ struct ModelPickerSheet: View {
     private var olderPictures: some View {
         if let work = pictureWork, let older = work.older,
            PictureModelSections.offersOlderPictures(role: cap.role, descriptions: describing) {
-            OlderPicturesSection(older: older, work: work, imageSearch: imageSearch)
+            OlderPicturesSection(older: older, work: work, imageSearch: searching)
         }
     }
 }

@@ -9,6 +9,9 @@ import { afterEach, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
 import { createDatabase } from "../db.js";
+import { CaptionState } from "../image-captions/state.js";
+import { SamePictureIndex } from "../same-picture/same-picture-index.js";
+import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import {
   DocumentPreviewStore,
   PREVIEW_DELETE_BATCH,
@@ -113,6 +116,48 @@ describe("DocumentPreviewStore", () => {
     expect(await deleting).toBe(total);
     expect(store.count()).toBe(0);
     store.close();
+  });
+
+  test("asking for descriptions again survives a concurrent picture comparison", async () => {
+    const path = tempPath(".db");
+    const store = DocumentPreviewStore.open(path, null);
+    const db = openEncryptedSqlite(path);
+    const worker = openEncryptedSqlite(path);
+    try {
+      const { etag } = put(store, "photo");
+      store.captionState().mark("photo", etag, "described");
+      const captions = new CaptionState(db);
+      const index = new SamePictureIndex(worker, async () => null);
+      const { compared } = await index.compare(["photo"], ["photo"]);
+
+      // Both connections run on this thread. Try the worker's commit after
+      // the owner reads the queue and just before the first write.
+      worker.pragma("busy_timeout = 0");
+      let outcome: unknown = "not attempted";
+      const prepare = db.prepare.bind(db);
+      db.prepare = ((sql: string) => {
+        if (sql.startsWith("INSERT INTO image_index_state") && outcome === "not attempted") {
+          try {
+            index.settle(compared);
+            outcome = "committed";
+          } catch (error) {
+            outcome = error;
+          }
+        }
+        return prepare(sql);
+      }) as typeof db.prepare;
+
+      captions.askAgain("vision");
+      expect(outcome).toEqual(expect.objectContaining({ code: "SQLITE_BUSY" }));
+      // The worker can finish before any descriptions are processed.
+      index.settle(compared);
+      expect(captions.markAgain(1)).toBe(true);
+      expect(captions.next(1, null)).toMatchObject([{ documentId: "photo", again: true }]);
+    } finally {
+      worker.close();
+      db.close();
+      store.close();
+    }
   });
 
   test("stamps its schema and refuses a file from a newer build", () => {

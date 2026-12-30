@@ -100,7 +100,7 @@ public enum CloudRelayPresentation {
         case .registering:
             Hero(
                 title: "Registering this gateway…",
-                lede: "Getting its address and certificate. This usually takes less than a minute."
+                lede: "Getting its address and certificate. This can take a few minutes."
             )
         case .linking:
             Hero(title: "Connecting to your Omnesis account…", lede: "Almost done.")

@@ -11,6 +11,10 @@ before changing the desktop application or its runtime boundary.
 - Render affected SwiftUI states, inspect the images and fix the render before
   handoff. Include populated, loading, empty, offline and error states; a
   missing-runtime screen does not validate the functional application.
+- Photograph a page in its whole window with `DesktopGallery` in
+  `Tests/OmnesisDesktopTests`, one test file per journey: it hosts the real root
+  view, and `DesktopGalleryLibrary` answers for an invented library. A component
+  drawn alone does not show how its page places it.
 - Tests use isolated invented data, named local services and scripted chat
   backends. They must never start a production account connection.
 - Manage only the application's owned state and child processes. A headless

@@ -130,84 +130,14 @@ final class DesktopAskStateTests: XCTestCase {
     /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
     private static let stateDeadline: Duration = .seconds(15)
 
-    func testAFailedAnswerReadsPlainlyWhateverTheLibraryOrProviderSaid() {
-        func shown(_ code: String?, _ message: String = "Fictional detail", status: Int? = nil) -> DesktopAnswerFailure {
-            DesktopAnswerFailure(code: code, message: message, provider: status.map { AgentProviderFailureDetail(status: $0) })
-        }
-        XCTAssertEqual(shown("model_unavailable").message, "Your AI model can’t answer this conversation.")
-        XCTAssertEqual(shown("model_unavailable").remedy, .model)
-        XCTAssertEqual(
-            shown("context_window_exceeded").message,
-            "This conversation is too long for your AI model. Start a new conversation to continue."
-        )
-        XCTAssertEqual(shown("http_api_error").message, "Your AI model’s service didn’t answer. Try again, or choose another model.")
-        XCTAssertNil(shown("http_api_error").remedy)
-        for code in [nil, "", "invented_failure"] {
-            XCTAssertEqual(shown(code).message, "Omnesis couldn’t finish this answer. Try asking again.")
-        }
-    }
-
-    func testAServicesOwnRefusalSaysWhatPutsItRight() {
-        func shown(_ status: Int) -> DesktopAnswerFailure {
-            DesktopAnswerFailure(
-                code: "http_api_error", message: "The service refused (HTTP \(status)).",
-                provider: AgentProviderFailureDetail(status: status, code: "INVENTED", param: "model", requestId: "req-1")
-            )
-        }
-        XCTAssertEqual(shown(401).remedy, .service)
-        XCTAssertEqual(shown(401).message, shown(403).message)
-        XCTAssertTrue(shown(402).message.contains("out of credit"))
-        XCTAssertEqual(shown(404).remedy, .model)
-        XCTAssertTrue(shown(429).message.contains("too many requests"))
-        XCTAssertNil(shown(429).remedy)
-        XCTAssertEqual(
-            shown(404).details,
-            "The service refused (HTTP 404). · http_api_error · HTTP 404 · INVENTED · param=model · request req-1"
-        )
-        // An answer read back from history has only its message.
-        let past = DesktopAnswerFailure(code: nil, message: "The service refused (HTTP 402).", provider: nil)
-        XCTAssertEqual(past.message, shown(402).message)
-    }
-
-    func testAUsedUpOrSignedOutAccountIsNamedWhateverStatusItCameWith() {
-        func shown(_ code: String, status: Int? = nil, provider: String? = nil, type: String? = nil) -> DesktopAnswerFailure {
-            DesktopAnswerFailure(
-                code: code, message: "Fictional detail",
-                provider: AgentProviderFailureDetail(status: status, type: type, code: provider)
-            )
-        }
-        for spent in [shown("http_api_error", status: 429, provider: "insufficient_quota"),
-                      shown("http_api_error", status: 429, type: "insufficient_quota")] {
-            XCTAssertTrue(spent.message.contains("out of credit"), spent.message)
-            XCTAssertEqual(spent.remedy, .service)
-        }
-        for code in ["anthropic_usage_limited", "codex_usage_limited", "claude_code_usage_limited"] {
-            for status in [nil, 404, 429] {
-                let limited = shown(code, status: status)
-                XCTAssertEqual(
-                    limited.message, "Your AI service has reached its usage limit. Try again later, or choose another model."
-                )
-                XCTAssertNil(limited.remedy)
-            }
-        }
-        for code in ["codex_not_authenticated", "claude_code_not_authenticated"] {
-            XCTAssertTrue(shown(code).message.contains("didn’t accept its key or sign-in"))
-            XCTAssertEqual(shown(code).remedy, .service)
-        }
-        XCTAssertEqual(
-            shown("http_request_error").message,
-            "Omnesis couldn’t reach your AI model. Check your internet connection, or the computer it runs on, then ask again."
-        )
-    }
-
     func testAFailedAnswerShowsWhatHappenedAndWhatPutsItRight() async throws {
         let chat = DesktopChat()
         let failures = [
-            DesktopAnswerFailure(code: "model_unavailable", message: "Fictional detail", provider: nil),
-            DesktopAnswerFailure(
+            AgentAnswerFailure(code: "model_unavailable", message: "Fictional detail", provider: nil),
+            AgentAnswerFailure(
                 code: "http_api_error", message: "The service refused.", provider: AgentProviderFailureDetail(status: 401)
             ),
-            DesktopAnswerFailure(code: "http_request_timeout", message: "Fictional detail", provider: nil),
+            AgentAnswerFailure(code: "http_request_timeout", message: "Fictional detail", provider: nil),
         ]
         try await DesktopSnapshotRenderer.render(
             VStack(spacing: 24) {
@@ -739,7 +669,7 @@ final class DesktopAskStateTests: XCTestCase {
             XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).accessibilityLabel(), "Choose a model")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).isAccessibilityEnabled())
             XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: view).isAccessibilityEnabled())
-            for retired in ["Set up answers", "Check model connection", "Check connection", "Check again"] {
+            for retired in ["Set up answers", "Check model connection", "Check connection", "Check Again"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
             }
         }
@@ -809,7 +739,7 @@ final class DesktopAskStateTests: XCTestCase {
                 size: CGSize(width: 860, height: 600)
             ) { view in
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reconnecting", in: view))
-                for retired in ["Check connection", "Reopen conversation", "Check again", "Choose a model"] {
+                for retired in ["Check connection", "Reopen conversation", "Check Again", "Choose a model"] {
                     XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
                 }
             }

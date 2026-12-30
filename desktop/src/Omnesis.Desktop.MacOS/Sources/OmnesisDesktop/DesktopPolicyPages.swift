@@ -28,7 +28,7 @@ struct DesktopPolicyReviewView: View {
                     DesktopPolicyAffectedList(affected: affected)
                 } else {
                     DesktopInlineFailure(message: "Omnesis couldn’t read which assistants use this policy, so it can’t be saved yet.",
-                                         retryTitle: "Try again") { readUsage() }
+                                         retryTitle: "Try Again") { readUsage() }
                 }
             }
             if usageRead, !model.accessFailed, model.canSave, let context = store.apiContext {

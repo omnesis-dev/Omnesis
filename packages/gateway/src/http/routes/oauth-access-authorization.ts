@@ -7,18 +7,8 @@ import { createLogger } from "@omnesis/core";
 import { buildPage, clampLimit, scopeSatisfies, SCOPE_ADMIN, tryDeviceId } from "@omnesis/types";
 import { resolveRequestOAuthUrls } from "../oauth-request.js";
 
-import {
-  createServedByGatewayCheck,
-  type CertificateProbe,
-  type ServedResource,
-} from "../../access/served-by-gateway.js";
-import {
-  isLoopbackUrl,
-  narrowOAuthOverviewUrls,
-  resolveLocalOAuthUrls,
-  resolveOAuthOverviewUrls,
-  resolveOAuthResourceUrls,
-} from "../../access/oauth-urls.js";
+import { createAgentAddresses } from "../../access/agent-addresses.js";
+import { resolveOAuthOverviewUrls, resolveOAuthResourceUrls } from "../../access/oauth-urls.js";
 import {
   normalizeHostAudience,
   probeHostKeys,
@@ -82,6 +72,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv, RouteApp } from "./types.js";
 import type { AgentCertificateTrust } from "../../tls-lifecycle/agent-trust.js";
 import type { LocalMcpState } from "../../local-mcp-listener.js";
+import type { GatewayAddresses } from "../../remote-access/gateway-addresses.js";
 import type { McpAddresses } from "../../remote-access/mcp-addresses.js";
 import type { AccessService } from "../../access/service.js";
 import type { AccessAuthorizationNotifier } from "../../access/authorization-notifier.js";
@@ -117,10 +108,6 @@ export function mountOAuthAuthorizationRoutes(
     onDeviceLevelChanged?: () => void;
     /** SHA-256 fingerprint of the certificate this gateway serves right now. */
     tlsFingerprintSha256?: string | (() => string);
-    /** The port the gateway listens on, which tells its own listener from a proxy. */
-    listenPort?: number;
-    /** Replaces the TLS connection that checks which certificate a resource presents (tests). */
-    probeCertificate?: CertificateProbe;
     /** Who minted the served certificate and the file an agent on this machine trusts it by. */
     agentCertificateTrust?: () => AgentCertificateTrust;
     /**
@@ -135,11 +122,8 @@ export function mountOAuthAuthorizationRoutes(
     localMcp?: () => LocalMcpState;
     /** Replaces the fetch of an agent host's published keys (tests). */
     probeHostKeys?: (issuer: string) => Promise<HostKeysProbe>;
-    /**
-     * The origins whose publicly trusted certificate is still being issued,
-     * so the portal can say to wait rather than to set up another one.
-     */
-    pendingCertificateOrigins?: () => Promise<ReadonlySet<string>>;
+    /** What the gateway's addresses present to a client (`GatewayAddresses`). */
+    gatewayAddresses?: Pick<GatewayAddresses, "presented" | "awaitingCertificate">;
   } = {},
 ): void {
   const authorizationLimiter = oauthAuthorizationRateLimiter();
@@ -414,111 +398,10 @@ export function mountOAuthAuthorizationRoutes(
     reconnect: null,
     connection: access.getConnectionProposal(request),
   });
-  // Every MCP resource the gateway accepts, marked with whether a client there
-  // meets the gateway's own certificate: only then can it check the
-  // fingerprint returned beside it.
-  const fingerprint = () =>
-    typeof options.tlsFingerprintSha256 === "function"
-      ? options.tlsFingerprintSha256()
-      : options.tlsFingerprintSha256;
-  const servedByGateway = createServedByGatewayCheck({
-    fingerprint,
-    ...(options.listenPort !== undefined ? { listenPort: options.listenPort } : {}),
-    ...(options.probeCertificate ? { probe: options.probeCertificate } : {}),
-  });
-  // The overview lists only addresses that answer MCP. Tokens and every OAuth
-  // route keep resolving from the full configuration.
-  const answers = (resource: string) => options.mcpAddresses?.answersAt(resource) ?? true;
-  const overviewUrls = (requestUrl: string, publicBaseUrl: string | undefined) => {
-    const mcpResourceUrls = options.publicAddress?.mcpResourceUrls();
-    return narrowOAuthOverviewUrls(
-      resolveOAuthOverviewUrls(
-        requestUrl,
-        publicBaseUrl,
-        mcpResourceUrls,
-        options.loopbackBaseUrl,
-        options.additionalOAuthIssuerUrls,
-      ),
-      answers,
-      // No address away from home answers MCP: the gateway's own machine still does.
-      () =>
-        resolveLocalOAuthUrls(
-          options.loopbackBaseUrl,
-          publicBaseUrl,
-          mcpResourceUrls,
-          options.additionalOAuthIssuerUrls,
-        ),
-    );
-  };
-  /**
-   * Where agents on this computer connect: the plain-HTTP loopback address while it
-   * answers, with what stands in its way otherwise, and the gateway's HTTPS loopback
-   * address, which a managed integration pairs against and which serves MCP whatever
-   * becomes of the other.
-   */
-  const thisComputer = () => {
-    const local = options.localMcp?.() ?? { state: "off" as const };
-    return {
-      state: local.state,
-      resource: local.state === "listening" ? `${local.url}/mcp` : null,
-      ...("port" in local ? { port: local.port } : {}),
-      gatewayUrl: options.loopbackBaseUrl ?? null,
-    };
-  };
+  const agentAddresses = createAgentAddresses(options);
   const accessOverview = async (requestUrl: string) => {
-    await options.mcpAddresses?.settle();
-    const publicBaseUrl = options.publicAddress?.baseUrl();
-    const urls = overviewUrls(requestUrl, publicBaseUrl);
-    const home = (await options.mcpAddresses?.homeNetwork()) ?? null;
-    const homeResources = home?.origins.map((origin) => `${origin}/mcp`) ?? [];
-    const [served, pending] = await Promise.all([
-      urls
-        ? servedByGateway([...urls.supportedResources, ...homeResources])
-        : new Map<string, ServedResource>(),
-      urls && options.pendingCertificateOrigins
-        ? options.pendingCertificateOrigins()
-        : new Set<string>(),
-    ]);
-    return {
-      ...(await access.overviewForRequest()),
-      oauth: urls
-        ? {
-            resource: urls.resource,
-            // Only software on the gateway's own machine can use the address it leads with.
-            ...(isLoopbackUrl(urls.resource) ? { loopbackOnly: true } : {}),
-            resources: urls.supportedResources.map((resource) => ({
-              resource,
-              servedByGateway: served.get(resource)?.servedByGateway ?? false,
-              direct: served.get(resource)?.direct ?? false,
-              publiclyTrusted: served.get(resource)?.publiclyTrusted ?? false,
-              ...(pending.has(new URL(resource).origin) ? { certificatePending: true } : {}),
-              // This computer's Tailscale address, with whether MCP there is on the Internet.
-              ...(() => {
-                const reach = options.mcpAddresses?.hostReach(resource);
-                return reach ? { tailscaleHost: reach } : {};
-              })(),
-            })),
-            tlsFingerprintSha256: fingerprint() ?? null,
-            certificate: options.agentCertificateTrust?.() ?? null,
-            thisComputer: thisComputer(),
-            // The gateway's addresses on the home network, whether agents there may sign in,
-            // and the certificate each presents, which decides what an agent must trust.
-            ...(home
-              ? {
-                  homeNetwork: {
-                    allowed: home.allowed,
-                    resources: homeResources.map((resource) => ({
-                      resource,
-                      servedByGateway: served.get(resource)?.servedByGateway ?? false,
-                      direct: served.get(resource)?.direct ?? false,
-                      publiclyTrusted: served.get(resource)?.publiclyTrusted ?? false,
-                    })),
-                  },
-                }
-              : {}),
-          }
-        : null,
-    };
+    const oauth = await agentAddresses(requestUrl);
+    return { ...(await access.overviewForRequest()), oauth };
   };
   app.get("/portal/api/access", noStore, scope.admin(), async (c) =>
     c.json(await accessOverview(c.req.url)),

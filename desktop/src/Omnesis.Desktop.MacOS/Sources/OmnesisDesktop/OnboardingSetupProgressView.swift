@@ -8,7 +8,7 @@ import SwiftUI
 /// moment, and what is left. The runtime moves it on by itself.
 struct DesktopSetupProgressView: View {
     let progress: DesktopSetupProgress
-    var helpDelay: Duration = .seconds(30)
+    @Environment(\.desktopHelpDelay) private var helpDelay
     @State private var prolonged: DesktopSetupProgress?
 
     var body: some View {

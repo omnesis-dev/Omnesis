@@ -399,11 +399,6 @@ describe("a source's settings when several real collectors host it", () => {
     for (const collector of [alpha, beta].filter(Boolean)) {
       collector.ws.disconnect();
       await collector.engine.stopSyncLoopAndDrain();
-      for (const sourceId of [THINGS_ID, FILES_ID]) {
-        for (const registered of collector.engine.getSourcesById(sourceId)) {
-          await registered.instance.dispose?.();
-        }
-      }
     }
     await harness?.destroy();
     if (scratch) rmSync(scratch, { recursive: true, force: true });

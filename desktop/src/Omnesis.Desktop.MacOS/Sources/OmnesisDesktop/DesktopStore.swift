@@ -128,7 +128,7 @@ final class DesktopStore {
     /// Answers, assistants, watches and devices waiting for the owner's decision.
     let approvals = DesktopApprovalCenter()
     /// Safari capture: the extension's state and the credential this Mac's background service holds.
-    let safariCapture = DesktopSafariCapture()
+    let safariCapture: DesktopSafariCapture
     /// How every page names and draws a source, for the current library.
     let sourceArtwork = DesktopSourceArtwork()
     /// The Ask conversation for one library connection. The store owns it rather than the page: SwiftUI can build
@@ -502,7 +502,8 @@ final class DesktopStore {
         monitorPrerequisites: Bool? = nil,
         monitoringIntervals: DesktopPrerequisiteMonitor.Intervals = .init(),
         monitoringNotifications: NotificationCenter = .default,
-        setupMemory: DesktopSetupMemory? = nil
+        setupMemory: DesktopSetupMemory? = nil,
+        safariCapture: DesktopSafariCapture? = nil
     ) {
         // Only the app's own store remembers setup across launches; tests and previews start clean.
         allowsScheduledUpdates = startRuntime && runtimeBridge == nil && !nativeOwnerVerified && DesktopUpdateSchedule.enabled
@@ -512,6 +513,7 @@ final class DesktopStore {
         recoversRuntime = startRuntime
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
         self.serverPower = serverPower ?? DesktopMacServerPowerFlow()
+        self.safariCapture = safariCapture ?? DesktopSafariCapture()
         runtime = runtimeBridge ?? RuntimeBridge()
         nativeOwnerReady = nativeOwnerVerified
         injectedNativeOwner = nativeOwnerVerified
@@ -559,7 +561,7 @@ final class DesktopStore {
         }
         approvals.pollsAutomatically = startRuntime
         approvals.showDestination = { [weak self] in self?.destination = $0 }
-        safariCapture.isLive = startRuntime
+        self.safariCapture.isLive = startRuntime
         if startRuntime { start() }
     }
 
@@ -617,6 +619,17 @@ final class DesktopStore {
             failure = nil
             start()
         } else { command("status") }
+    }
+
+    /// Asks which folder holds a new library, starting at the current choice; nil when cancelled.
+    @ObservationIgnored var chooseLibraryParent: @MainActor (URL?) -> URL? = { current in
+        let panel = NSOpenPanel()
+        panel.message = "Choose a folder on a local APFS disk. Keep the disk connected while Omnesis is running."
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = current
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     // MARK: A library whose disk is gone

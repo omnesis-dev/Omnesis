@@ -448,6 +448,8 @@ describe("the relay row", () => {
         publicOrigin: live,
         enabled: relay.enabled,
         enrollment: { state: relay.enrollment },
+        certificate: { state: "unconfigured" },
+        publicMcp: { ready: false },
       }),
     } as unknown as CloudRelayManagement;
     const { adminRequest } = gateway({ cloudRelayManagement: management });

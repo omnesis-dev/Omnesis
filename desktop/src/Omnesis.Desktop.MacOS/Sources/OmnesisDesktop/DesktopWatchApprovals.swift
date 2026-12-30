@@ -57,7 +57,9 @@ enum DesktopWatchRequestCopy {
         let byOwner = detail.resolvedBy == .owner || detail.resolvedBy == .operator
         let byPolicy = detail.resolvedBy == .policy
         switch detail.status {
-        case "pending": return (.attention, reviewed ? "Your privacy policy asks you" : "Waiting for you")
+        case "pending":
+            let asked = reviewed && !privacyWatchCheckWasInconclusive(detail.privacyReview)
+            return (.attention, asked ? "Your privacy policy asks you" : "Waiting for you")
         case "approved": return (.ready, byPolicy ? "Allowed by your privacy policy" : byOwner ? "You approved" : "Approved")
         case "denied": return (.off, byPolicy ? "Refused by your privacy policy" : byOwner ? "You declined" : "Not allowed")
         case "expired": return (.off, "Expired without a decision")
@@ -302,6 +304,9 @@ struct DesktopWatchRequestView: View {
         }
         DesktopSection(title: "Why") {
             DesktopWatchText(text: detail.workflow.purpose, identifier: "watch-request-purpose")
+        }
+        if let conclusion = privacyWatchCheckSentence(detail), let review = detail.privacyReview {
+            DesktopWatchCheckSection(conclusion: conclusion, review: review)
         }
         DesktopSection(title: "Request") {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {

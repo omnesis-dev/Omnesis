@@ -90,7 +90,7 @@ final class GatewayLiveE2EPicturesTests: GatewayLiveE2ECase {
     // MARK: - Older pictures
 
     private func olderPictures(of sourceId: String) async throws -> OlderPictures? {
-        try await admin.olderPictures()?.first { $0.sourceId == sourceId }
+        try await admin.imageSearchDetail().olderPictures?.first { $0.sourceId == sourceId }
     }
 
     func testOlderPicturesAreFetchedOnTheirOwnPausedAndStopped() async throws {

@@ -288,9 +288,8 @@ struct DesktopAuditTimelineContent: View {
 
     private var failures: some View {
         ForEach(timeline.activeSources(for: kind).filter { timeline.stream($0).error != nil }, id: \.self) { source in
-            HStack {
-                DesktopInlineFailure(message: "Your \(Self.label(source)) could not be read.")
-                DesktopActionButton(title: "Retry", workingTitle: "Retrying…") {
+            DesktopStatusCard(kind: .failed, title: "Your \(Self.label(source)) could not be read.") {
+                DesktopActionButton(title: "Try Again", workingTitle: "Trying…") {
                     await timeline.refresh(source)
                 }
             }

@@ -11,15 +11,15 @@ struct DesktopChatGPTInstructions: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             DesktopAssistantStep(number: 1) {
                 Text("Open ChatGPT plugins, select +, then Add custom MCP server.")
-                Link("Open ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins")!).desktopTextLink()
+                Link("Open ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins")!).desktopButtonLink()
                     .accessibilityIdentifier("assistant-plugins-link")
             }
             DesktopAssistantStep(number: 2) {
                 Text("Name it Omnesis, paste this address into Server URL and choose OAuth.")
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(mcpURL.absoluteString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                        .lineLimit(1).truncationMode(.middle)
-                    DesktopCopyButton(title: "Copy address", value: mcpURL.absoluteString).accessibilityIdentifier("copy-mcp-address")
+                        .fixedSize(horizontal: false, vertical: true)
+                    DesktopCopyButton(title: "Copy Address", value: mcpURL.absoluteString).accessibilityIdentifier("copy-mcp-address")
                 }
             }
             DesktopAssistantStep(number: 3) {
@@ -47,7 +47,7 @@ struct DesktopChatGPTFinishInstructions: View {
             Text("Install and use Omnesis in ChatGPT").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
             Text("In your personal plugins, select + on Omnesis, then start a new chat and mention @Omnesis.")
                 .fixedSize(horizontal: false, vertical: true)
-            Link("Open my ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins?view=personal")!).desktopTextLink()
+            Link("Open my ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins?view=personal")!).desktopButtonLink()
                 .accessibilityIdentifier("assistant-personal-plugins-link")
         }
         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)

@@ -246,7 +246,7 @@ struct DesktopOwnerChooserView: View {
             DesktopSection(title: "Your email address or phone number") {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     TextField("you@example.com or +1 555 010 0100", text: $typed)
-                        .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                        .desktopField().frame(maxWidth: 320)
                         .onSubmit(useTyped)
                         .onChange(of: typed) { _, _ in question.failure = nil }
                         .accessibilityIdentifier("owner-typed")

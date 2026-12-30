@@ -97,7 +97,9 @@ final class DesktopMacServerPowerFlow {
             }
             return
         }
-        guard !Task.isCancelled else { status = .needed
+        // The page that asked may have closed: the last answer stands until the next check.
+        guard !Task.isCancelled else {
+            if status == .checking { status = .needed }
             return
         }
         if observation != result { observation = result }

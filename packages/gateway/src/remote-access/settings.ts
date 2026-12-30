@@ -105,7 +105,7 @@ export class RemoteAccessSettingsStore {
         JSON.parse(readFileSync(this.path, "utf8")),
       );
       if (parsed.success) return parsed.data;
-      log.warn(`Ignoring unreadable ${this.path}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+      log.warn(`Ignoring unreadable ${this.path}: ${parsed.error.issues[0]!.message}`);
     } catch (error) {
       log.warn(
         `Ignoring unreadable ${this.path}: ${error instanceof Error ? error.message : String(error)}`,

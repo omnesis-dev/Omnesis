@@ -726,7 +726,9 @@ public struct AgentView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let fatal = store.agent.fatalError {
+        if store.agent.conversationIsGone {
+            ConversationGoneView { Task { await store.agent.replaceGoneConversation() } }
+        } else if let fatal = store.agent.fatalError {
             GatewayErrorView(
                 context: "start the agent",
                 error: fatal,

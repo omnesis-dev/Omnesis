@@ -236,6 +236,10 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         XCTAssertEqual(editor.banner, .error(SourceSettingsCopy.changedElsewhere))
         XCTAssertEqual(editor.view?.shared["syncInterval"]?.value, .string("6h"))
         XCTAssertTrue(editor.hasDrafts)
+        editor.edit(.shared, "maxAge", .edit(.text("90d")))
+        XCTAssertNotNil(editor.banner, "a field that writes the same text again is no edit")
+        editor.edit(.shared, "maxAge", .edit(.text("91d")))
+        XCTAssertNil(editor.banner)
     }
 
     // MARK: - Rendering

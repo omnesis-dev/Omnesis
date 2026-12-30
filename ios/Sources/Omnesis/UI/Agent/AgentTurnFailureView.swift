@@ -4,36 +4,63 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The same terminal failure surface in text and voice conversations.
+/// The same terminal failure surface in text and voice conversations: what
+/// happened, the settings that put it right, and the technical reason folded
+/// away for whoever has to look into it.
 struct AgentTurnFailureView: View {
-    let failure: AgentTurnFailure
+    private let failure: AgentAnswerFailure
+    @State private var showsDetails: Bool
+    @State private var showsSettings = false
+
+    init(failure: AgentTurnFailure, showsDetails: Bool = false) {
+        self.failure = AgentAnswerFailure(failure)
+        _showsDetails = State(initialValue: showsDetails)
+    }
 
     var body: some View {
-        // Two registers, deliberately: the sentence says what went
-        // wrong in the reader's language, the line beneath carries
-        // the code and the provider's own disposition for whoever
-        // has to go and fix the model assignment.
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.danger)
+                    .accessibilityHidden(true)
                 Text(failure.message)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.danger)
+                    .scaledFont(size: 13)
+                    .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("agent-failure-message")
             }
-            if let detail = failure.detailLine {
-                Text(detail)
-                    .scaledFont(size: 10, design: .monospaced)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+            if let remedy = failure.remedy {
+                Button(remedy == .model ? String(localized: "Choose a model") : String(localized: "Open AI settings")) {
+                    showsSettings = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Theme.accent)
+                .accessibilityIdentifier("agent-failure-remedy")
+            }
+            if !failure.details.isEmpty {
+                DisclosureGroup(isExpanded: $showsDetails) {
+                    Text(verbatim: failure.details)
+                        .scaledFont(size: 11, design: .monospaced)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text(String(localized: "Details")).scaledFont(size: 12).foregroundStyle(Theme.textSecondary)
+                }
+                .tint(Theme.textSecondary)
+                .accessibilityIdentifier("agent-failure-details")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
+        .padding(10)
         .background(Theme.danger.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .sheet(isPresented: $showsSettings) {
+            SettingsView(initialDestination: .models(initialRole: failure.remedy == .model ? "agent" : nil))
+                .omnesisColorScheme()
+        }
     }
 }
 #endif

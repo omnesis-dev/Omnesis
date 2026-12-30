@@ -1,0 +1,7 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "Both already show how strongly a picture matched and the time rank, and name a link's type in words.",
+    "linux-windows": "Both already show how strongly a picture matched and the time rank, and name a link's type in words."
+  }
+}

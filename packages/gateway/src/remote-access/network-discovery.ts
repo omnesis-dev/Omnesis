@@ -30,7 +30,7 @@ export function discoverGatewayNetworkIdentities(): Promise<NetworkIdentity[]> {
   pending = result;
   void result
     .finally(() => {
-      if (pending === result) pending = undefined;
+      pending = undefined;
     })
     .catch(() => undefined);
   return result;

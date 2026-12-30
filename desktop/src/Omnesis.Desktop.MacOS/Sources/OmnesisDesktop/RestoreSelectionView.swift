@@ -93,7 +93,7 @@ struct DesktopRestoreRecoveryInput: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 Text("Backup recovery code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     .accessibilityIdentifier("restore-backup-code-label")
-                SecureField("Backup recovery code", text: $code).privacySensitive()
+                SecureField("Backup recovery code", text: $code).desktopField().privacySensitive()
                     .accessibilityIdentifier("restore-backup-code")
             }
             if code

@@ -1,0 +1,6 @@
+{
+  "journeys": ["models"],
+  "owed": {
+    "android": "In the small copies by source on the image search model's page, add Delete copies: PictureCopiesSection.kt only lists them. DELETE /admin/image-search/copies deletes them from any of the owner's devices; GET /admin/image-search says deletesCopies when the gateway has it."
+  }
+}

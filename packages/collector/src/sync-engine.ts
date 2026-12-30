@@ -891,14 +891,27 @@ export class SyncEngine {
    * gateway's `sync_state` un-advanced after a successful page commit
    * and caused duplicate work on the next startup.
    *
-   * Then close every source's picture record, whether or not the drain hit
-   * its cap: an open one cannot be deleted on Windows. An engine drained this
-   * way keeps no more pictures.
+   * Once the syncs have settled, dispose every registered source within the
+   * same cap, so each closes what it holds open (a SQLite index, a socket, a
+   * pending credential write) before the process exits — an open file also
+   * cannot be deleted on Windows. A drain that hit its cap disposes nothing,
+   * since a sync still running would lose its files under it; `undisposed`
+   * then names every source, as it names one whose dispose threw or ran past
+   * the cap. Every source's picture record is closed whether or not the drain
+   * hit its cap. An engine drained this way is finished: its sources and
+   * pictures are not used again.
    */
-  async stopSyncLoopAndDrain(timeoutMs = 30_000): Promise<{ inflight: number; timedOut: boolean }> {
+  async stopSyncLoopAndDrain(
+    timeoutMs = 30_000,
+  ): Promise<{ inflight: number; timedOut: boolean; undisposed: string[] }> {
+    const deadline = Date.now() + timeoutMs;
     this.stopSyncLoop();
     try {
-      return await this.drainInflight(timeoutMs);
+      const drained = await this.drainInflight(timeoutMs);
+      const undisposed = drained.timedOut
+        ? [...this.registry.allSources()].map(({ source }) => source.id)
+        : await this.registry.disposeAll(deadline);
+      return { ...drained, undisposed };
     } finally {
       this.previews.close();
     }

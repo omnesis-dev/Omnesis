@@ -1,6 +1,0 @@
-{
-  "journeys": ["desktop-controls"],
-  "notNeeded": {
-    "gtk": "The Linux trail already puts the open button right after the title, as macOS does; only Windows had it at the edge of the card."
-  }
-}

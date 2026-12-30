@@ -66,6 +66,7 @@ let package = Package(
                 "SourceAdminSnapshotTests.swift",
                 "DeviceCareSnapshotTests.swift",
                 "AddSourceSnapshotTests.swift",
+                "ParitySnapshotTests.swift",
                 "DocumentItemsSnapshotTests.swift",
                 "ImageSearchSnapshotTests.swift",
                 "PictureSnapshotTests.swift",

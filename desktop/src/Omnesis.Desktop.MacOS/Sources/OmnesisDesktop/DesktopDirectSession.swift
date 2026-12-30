@@ -182,7 +182,7 @@ struct DesktopDirectSessionView: View {
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             Button(open ? "Hide Record" : "Show Record") { toggle(event) }
-                .buttonStyle(.link).accessibilityIdentifier("direct-raw-\(event.id)")
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).accessibilityIdentifier("direct-raw-\(event.id)")
             if open { record(event) }
         }
         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)

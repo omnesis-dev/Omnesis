@@ -279,6 +279,7 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
         let kind: String
         let separator: String?
         let of: Element?
+        let maxLength: Int?
 
         struct Element: Decodable, Equatable {
             let kind: String
@@ -290,6 +291,11 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
         guard param.type == "string", let matches = settings?.filter({ $0.name == param.name }),
               matches.count == 1, let field = matches.first, field.kind == "list", field.of != nil else { return nil }
         return field
+    }
+
+    /// Whether the collector's setting of the same name holds a number or a few characters. Parameters say only `string`.
+    func takesShortValue(_ param: Param) -> Bool {
+        settings?.first { $0.name == param.name }.map { SourceFieldLength.isShort(kind: $0.kind, maxLength: $0.maxLength) } == true
     }
 
     let devices: [Host]?

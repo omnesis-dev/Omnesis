@@ -271,7 +271,7 @@ private struct DesktopFilterIdentifierEntry: View {
                     TextField(placeholder, text: $value)
                         .accessibilityLabel(scopeIdentifierTypeName(kind))
                         .accessibilityIdentifier("filter-picker-identifier")
-                        .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                        .desktopField().autocorrectionDisabled()
                         .disabled(pending != nil)
                         .onSubmit(submit)
                     if let problem { DesktopInlineNotice(tone: .error, text: problem) }

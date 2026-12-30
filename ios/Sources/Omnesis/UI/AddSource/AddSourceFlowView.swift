@@ -48,7 +48,11 @@ struct AddSourceFlowView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: flow.stage) { stage, _ in
             if case .working = stage { return }
+            if stage == .noComputer { return }
             isUnderWay = true
+        }
+        .task(id: flow.stage == .noComputer) {
+            await ComputerWatch.run(while: { flow.stage == .noComputer }, look: { await flow.lookForComputer() })
         }
         .onAppear { flow.start() }
         .onDisappear {
@@ -96,6 +100,8 @@ struct AddSourceFlowView: View {
         case .guide(let guide): SourceSetupGuideView(guide: guide) { showsPairing = true }
         case .join, .configure, .enable, .exclusive, .paused, .pickComputer: AddSourceChoiceStage(flow: flow, moveFrom: moveFrom)
         case .form: AddSourceFormView(flow: flow)
+        case .noComputer:
+            closing(AddSourceNote(tone: .info, text: AddSourceCopy.noHost(flow.offer.name)))
         case .choose(let offer): AccountChoiceView(flow: flow, offer: offer).id(offer.fresh)
         case .credentials(let ask):
             CredentialsWizardView(ask: ask, isSaving: flow.isSavingCredentials, problem: flow.credentialsProblem) {

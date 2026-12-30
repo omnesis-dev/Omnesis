@@ -2,6 +2,24 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
+import Omnesis
+
+/// How much room the value of a setting needs, told by its declaration.
+enum SourceFieldLength {
+    /// The most characters a value holds to count as short: a duration such as `12h` declares fewer, a name or an
+    /// address declares more or nothing.
+    private static let short = 16
+
+    static func isShort(kind: String, maxLength: Int?) -> Bool {
+        kind == "number" || (kind == "string" && maxLength.map { $0 <= short } == true)
+    }
+}
+
+extension SourceSettingField {
+    var takesShortValue: Bool {
+        SourceFieldLength.isShort(kind: kind, maxLength: maxLength)
+    }
+}
 
 /// The serialized ConfigSchema is keyed by parameter name; challenge values retain
 /// their declared JSON types when sent to the collector.
@@ -25,6 +43,10 @@ final class SourceConfigField: Decodable {
     let maxItems: Int?
     let separator: String?
     let mustExist: String?
+
+    var takesShortValue: Bool {
+        SourceFieldLength.isShort(kind: kind, maxLength: maxLength)
+    }
 
     func value(_ text: String) throws -> Any {
         if required == true, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

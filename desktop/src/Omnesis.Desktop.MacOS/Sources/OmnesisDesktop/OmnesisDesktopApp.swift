@@ -260,12 +260,14 @@ struct DesktopSidebarLabel: View {
             Image(systemName: symbol).frame(width: 18)
                 .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.tertiary)
                 .accessibilityHidden(true)
+            // "Approvals waiting" with its count only just fits the sidebar's usual width.
             Text(title).fontWeight(selected ? .semibold : .regular)
+                .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9)
                 .foregroundStyle(selected ? DesktopTheme.ink : DesktopTheme.secondary)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(DesktopDesignTokens.Typography.body)
-        .padding(.horizontal, 11)
+        .padding(.leading, 11).padding(.trailing, 2)
     }
 }
 

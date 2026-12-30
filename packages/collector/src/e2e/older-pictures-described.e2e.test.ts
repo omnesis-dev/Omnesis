@@ -290,8 +290,6 @@ describe("older pictures", () => {
   afterAll(async () => {
     ws?.disconnect();
     await engine?.stopSyncLoopAndDrain();
-    for (const { source: registered } of engine?.registeredSources() ?? [])
-      await registered.instance.dispose?.();
     await harness?.destroy();
     await vision?.close();
     if (scratch) rmSync(scratch, { recursive: true, force: true });

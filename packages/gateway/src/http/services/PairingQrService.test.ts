@@ -3,12 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 import { hostNetworkFromText, type HostNetwork, type NetworkIdentity } from "@omnesis/core";
-import {
-  PairingQrService,
-  relayPairingAddress,
-  type RelayPairingAddress,
-  type TailnetPairingAddress,
-} from "./PairingQrService.js";
+import { GatewayNetwork } from "../../remote-access/gateway-network.js";
+import { PairingQrService, type RelayPairingAddress } from "./PairingQrService.js";
+import type { TailnetAddress } from "../../remote-access/gateway-addresses.js";
 import type { DeviceKind } from "@omnesis/types";
 
 const IDENTITIES: NetworkIdentity[] = [
@@ -41,32 +38,38 @@ function qr(
     tlsSpkiFingerprint?: string | (() => string);
     strictPinSpkiFingerprint?: () => string | undefined;
     relayAddress?: () => Promise<RelayPairingAddress | null>;
-    tailnetAddress?: () => TailnetPairingAddress | null;
+    tailnetAddress?: () => TailnetAddress | null;
     preferRelay?: () => boolean;
     serveOrigin?: () => Promise<string | null>;
   } = {},
 ): PairingQrService {
+  const { relayAddress, tailnetAddress, serveOrigin } = extra;
   return new PairingQrService({
+    addresses: {
+      network: new GatewayNetwork({
+        discoverIdentities: async () => extra.identities ?? IDENTITIES,
+        listenPort: extra.listenPort,
+        advertisedLocalName: () => extra.advertisedLocalName ?? null,
+        hostNames: extra.hostNames ? () => extra.hostNames! : undefined,
+        inContainer: extra.inContainer,
+        hostNetwork: () => extra.hostNetwork ?? null,
+      }),
+      relay: relayAddress ?? (async () => null),
+      tailnet: tailnetAddress ?? (() => null),
+      published: serveOrigin ?? (async () => null),
+      declared: () =>
+        typeof systemTrustOrigins === "function"
+          ? systemTrustOrigins()
+          : (systemTrustOrigins ?? []),
+      certifiedHosts: () => extra.publiclyTrustedHosts ?? [],
+    },
     tlsFingerprint,
     strictPinOrigins: extra.strictPinOrigins && (() => extra.strictPinOrigins ?? []),
     tlsSpkiFingerprint: extra.tlsSpkiFingerprint,
     strictPinSpkiFingerprint: extra.strictPinSpkiFingerprint,
-    relayAddress: extra.relayAddress,
-    tailnetAddress: extra.tailnetAddress,
     preferRelay: extra.preferRelay,
-    serveOrigin: extra.serveOrigin,
-    systemTrustOrigins,
     pairingKind: () => kind,
-    discoverIdentities: async () => extra.identities ?? IDENTITIES,
-    publiclyTrustedHosts: extra.publiclyTrustedHosts
-      ? () => extra.publiclyTrustedHosts!
-      : undefined,
-    listenPort: extra.listenPort,
-    advertisedLocalName: () => extra.advertisedLocalName ?? null,
     certificateRenewsAt: () => extra.certificateRenewsAt ?? null,
-    hostNames: extra.hostNames ? () => extra.hostNames! : undefined,
-    inContainer: extra.inContainer,
-    hostNetwork: () => extra.hostNetwork ?? null,
   });
 }
 
@@ -988,30 +991,6 @@ describe("the gateway's Omnesis address", () => {
       ...extra,
     });
   }
-  const status = (over: Record<string, unknown> = {}) => ({
-    enabled: true,
-    publicOrigin: relayOrigin,
-    enrollment: { state: "enrolled" },
-    certificate: { state: "valid" },
-    publicMcp: { ready: true },
-    ...over,
-  });
-
-  it("is ready only while connected, with remote access on, reachable and publicly certified", () => {
-    expect(relayPairingAddress(status())).toEqual({ origin: relayOrigin, ready: true });
-    expect(relayPairingAddress(status({ certificate: { state: "expiring" } }))?.ready).toBe(true);
-    for (const off of [
-      { enabled: false },
-      { enrollment: { state: "pending" } },
-      { publicMcp: { ready: false } },
-      { certificate: { state: "bootstrap" } },
-      { certificate: { state: "expired" } },
-    ]) {
-      expect(relayPairingAddress(status(off))).toEqual({ origin: relayOrigin, ready: false });
-    }
-    expect(relayPairingAddress(status({ publicOrigin: undefined }))).toBeNull();
-  });
-
   for (const kind of ["ios", "android"] as const) {
     it(`is offered to an ${kind} phone and recommended when nothing else reaches beyond home`, async () => {
       const plan = await connected(kind, {
@@ -1221,7 +1200,7 @@ describe("the gateway's own tailnet device", () => {
     { address: "192.168.1.20", label: "LAN (en0)", kind: "lan", offLan: false },
   ];
   const input = { pairingCode: "fictional", requestHost: "192.168.1.20", requestPort: "7600" };
-  const withTailnet = (address: TailnetPairingAddress | null, kind: DeviceKind = "ios") =>
+  const withTailnet = (address: TailnetAddress | null, kind: DeviceKind = "ios") =>
     qr(fingerprint, [], kind, {
       identities: lanOnly,
       listenPort: 7600,
@@ -1277,7 +1256,7 @@ describe("the gateway's own tailnet device", () => {
     it("moves the relay ahead of the tailnet address only, never ahead of the owner's public address", async () => {
       const relayOrigin = "https://g-fictional.relay.example.test";
       const publicOrigin = "https://omnesis.example.org";
-      const service = (tailnet: TailnetPairingAddress | null, preferRelay: boolean) =>
+      const service = (tailnet: TailnetAddress | null, preferRelay: boolean) =>
         qr(fingerprint, [], "ios", {
           identities: lanOnly,
           listenPort: 7600,
@@ -1330,39 +1309,6 @@ describe("the gateway's own tailnet device", () => {
         expect(encoded(service, "https://192.168.1.20:7600")).not.toHaveProperty("tailnet");
       }
     });
-  });
-});
-
-describe("the home network's addresses for MCP agents", () => {
-  it("lists the advertised .local name first, then the LAN addresses, and nothing on Tailscale", async () => {
-    const service = qr(undefined, undefined, null, {
-      listenPort: 7600,
-      advertisedLocalName: "omnesis.local",
-    });
-    expect(await service.homeNetworkOrigins()).toEqual([
-      "https://omnesis.local:7600",
-      "https://192.168.1.20:7600",
-    ]);
-  });
-
-  it("without the gateway's port it offers none, rather than guess the standard one", async () => {
-    const service = qr(undefined, undefined, null, { advertisedLocalName: "omnesis.local" });
-    expect(await service.homeNetworkOrigins()).toEqual([]);
-  });
-
-  it("behind a Docker bridge lists the host's addresses at the port Docker publishes", async () => {
-    const service = qr(undefined, undefined, null, {
-      listenPort: 7600,
-      inContainer: true,
-      identities: [{ address: "172.18.0.2", label: "LAN (eth0)", kind: "lan", offLan: false }],
-      hostNetwork: hostNetworkFromText(
-        "port 8443\nlocal-name studio-northstar.local\ninterface en0 192.168.1.81",
-      ),
-    });
-    expect(await service.homeNetworkOrigins()).toEqual([
-      "https://studio-northstar.local:8443",
-      "https://192.168.1.81:8443",
-    ]);
   });
 });
 

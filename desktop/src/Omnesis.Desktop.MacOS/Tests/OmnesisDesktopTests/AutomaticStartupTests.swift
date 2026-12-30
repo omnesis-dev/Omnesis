@@ -350,7 +350,7 @@ final class AutomaticStartupTests: XCTestCase {
         flow.refresh()
         try await Task.sleep(for: .milliseconds(100))
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check again", in: hosting))
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check Again", in: hosting))
         try DesktopAccessibilityDriver.press("startup-approve", in: hosting)
         XCTAssertEqual(settingsOpened, 1)
         XCTAssertFalse(flow.ready, "Opening Login Items is not approval")
@@ -371,7 +371,7 @@ final class AutomaticStartupTests: XCTestCase {
                     "startup-required-disabled" : "startup-enabled",
                 size: CGSize(width: 640, height: 200)
             ) { view in
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check again", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check Again", in: view))
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("Required", in: view))
             }
         }

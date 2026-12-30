@@ -271,7 +271,14 @@ final class DesktopSourceSettingsFlow {
             try check(current)
             let fields = local ? localParams : sharedParams
             let values = local ? localValues : sharedValues
-            try await validate(fields, values: values, member: memberSnapshot, current: current)
+            do {
+                try await checkValues(fields, values: values, current: current)
+            } catch where current == generation {
+                // Nothing was saved, so the form stays open for the value to be put right.
+                self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
+                return
+            }
+            try await checkIdentity(fields, values: values, member: memberSnapshot, current: current)
             try await api.requireSourceRepair(sourceId, deviceId: selectedDeviceId)
             try check(current)
             if local {
@@ -313,12 +320,8 @@ final class DesktopSourceSettingsFlow {
         }
     }
 
-    private func validate(
-        _ fields: [DesktopDescriptor.Param],
-        values: [String: String],
-        member: DesktopSourceSettingsSnapshot,
-        current: Int
-    ) async throws {
+    /// Whether the collecting computer accepts each value.
+    private func checkValues(_ fields: [DesktopDescriptor.Param], values: [String: String], current: Int) async throws {
         guard let descriptor = selectedDescriptor, descriptorReady, descriptorDeviceId == selectedDeviceId else {
             throw DesktopAPIError.message("This computer’s settings for the source aren’t loaded yet. Omnesis keeps trying.")
         }
@@ -344,20 +347,28 @@ final class DesktopSourceSettingsFlow {
             try check(current)
             if !result.valid { throw DesktopAPIError.message(result.error ?? "Check \(field.label.lowercased()).") }
         }
-        if selectedDescriptor?.hasResolveAccountId == true {
-            var params = try parameters(member.source.config).mapValues(\.text)
-            for field in fields {
-                params[field.name] = values[field.name] ?? ""
-            }
-            struct Resolved: Decodable { let accountId: String }
-            let resolved: Resolved = try await api.request("POST", "admin/sources/resolve-account", body: [
-                "descriptorId": descriptor.id, "deviceId": selectedDeviceId, "params": params,
-            ])
-            try check(current)
-            guard resolved.accountId == member.source.accountId else {
-                throw DesktopAPIError
-                    .message("Those settings identify a different account. Add it separately to keep this source's information intact.")
-            }
+    }
+
+    /// The values must still mean the account this source already collects.
+    private func checkIdentity(
+        _ fields: [DesktopDescriptor.Param],
+        values: [String: String],
+        member: DesktopSourceSettingsSnapshot,
+        current: Int
+    ) async throws {
+        guard let descriptor = selectedDescriptor, descriptor.hasResolveAccountId == true else { return }
+        var params = try parameters(member.source.config).mapValues(\.text)
+        for field in fields {
+            params[field.name] = values[field.name] ?? ""
+        }
+        struct Resolved: Decodable { let accountId: String }
+        let resolved: Resolved = try await api.request("POST", "admin/sources/resolve-account", body: [
+            "descriptorId": descriptor.id, "deviceId": selectedDeviceId, "params": params,
+        ])
+        try check(current)
+        guard resolved.accountId == member.source.accountId else {
+            throw DesktopAPIError
+                .message("Those settings identify a different account. Add it separately to keep this source's information intact.")
         }
     }
 
