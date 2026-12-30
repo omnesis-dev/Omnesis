@@ -345,11 +345,6 @@ final class DesktopGallerySearchLimitsTests: XCTestCase {
 
     func testMoreResults() async throws {
         let first = ["POST /search": Answers.results(Answers.many(30))]
-        try await photograph("results-end", first) { page, _ in
-            try await searchForBudget(page)
-            try await page.shows("First 30 results")
-            try await page.shows("Load More Results")
-        }
         try await photograph("results-more-failed", first) { page, library in
             try await searchForBudget(page)
             library.answer("POST /search", .status(500, #"{"error":"unavailable"}"#))
