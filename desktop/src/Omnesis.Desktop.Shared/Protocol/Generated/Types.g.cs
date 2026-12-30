@@ -750,6 +750,21 @@ public sealed record Attachment
     public string? Error { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ActivityKind>))]
+public enum ActivityKind
+{
+    [JsonStringEnumMemberName("look")]
+    Look,
+    [JsonStringEnumMemberName("thought")]
+    Thought,
+    [JsonStringEnumMemberName("citing")]
+    Citing,
+    [JsonStringEnumMemberName("step")]
+    Step,
+    [JsonStringEnumMemberName("researcher")]
+    Researcher,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<ActivityState>))]
 public enum ActivityState
 {

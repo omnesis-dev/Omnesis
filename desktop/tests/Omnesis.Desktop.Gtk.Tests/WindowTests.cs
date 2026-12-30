@@ -176,7 +176,7 @@ public sealed class WindowTests
         string[] words = [.. Words(page.Widget)];
         Assert.Contains("Omnesis is starting…", words);
         Assert.Contains("Opening Omnesis…", words);
-        Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
+        Assert.Contains("title = \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
         Assert.Contains("#starting(\"Opening Omnesis…\")", setup, StringComparison.Ordinal);
         kit.Window.Destroy();
     }
@@ -819,6 +819,46 @@ public sealed class WindowTests
             Assert.True(part.ComputeBounds(tile!, out Graphene.Rect area));
             return (area.GetX(), area.GetX() + (area.GetWidth() / 2));
         }
+    }
+
+    /// <remarks>The line in the first column carries through; a gap between two items would cut it.</remarks>
+    [Fact]
+    public void ATrailSaysTheDayWhereItChangesAndHasNoGaps()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"trail","parent":0,"slot":"children","index":0,"props":{"label":"Sources"}},
+              {"op":"create","node":2,"kind":"trailItem","parent":1,"slot":"children","index":0,
+               "props":{"title":"Doors","group":"Monday","icon":{"symbol":"mail","color":"#C45A5A"}}},
+              {"op":"create","node":3,"kind":"trailItem","parent":1,"slot":"children","index":1,
+               "props":{"title":"Tickets","group":"Monday","icon":{"symbol":"mail","color":"#7AAFCB"}}},
+              {"op":"create","node":4,"kind":"trailItem","parent":1,"slot":"children","index":2,
+               "props":{"title":"Seats","group":"Tuesday","icon":{"symbol":"mail","color":"#7AAFCB"}}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Assert.Equal(["Monday", "Tuesday"], Days());
+
+        Gtk.Widget trail = kit.Toasts.GetChild()!;
+        double end = 0;
+        for (Gtk.Widget? item = trail.GetFirstChild(); item is not null; item = item.GetNextSibling())
+        {
+            Assert.True(item.ComputeBounds(trail, out Graphene.Rect bounds));
+            Assert.Equal(end, bounds.GetY(), 0.5);
+            end = bounds.GetY() + bounds.GetHeight();
+        }
+
+        // The day moves to the item that is now its first.
+        tree.Apply(JsonNode.Parse("""[{"op":"remove","node":2},{"op":"remove","node":4}]""")!.AsArray(), 0);
+        Run();
+        Assert.Equal(["Monday"], Days());
+        kit.Window.Destroy();
+
+        string[] Days() => [.. All(kit.Toasts.GetChild()!).OfType<Gtk.Label>().Where(label => label.GetMapped()).Select(label => label.GetText()).Where(text => text.EndsWith("day", StringComparison.Ordinal))];
     }
 
     internal static (Kit Kit, GtkViewFactory Factory) Open()

@@ -20,6 +20,9 @@
             <StaticResource x:Key="OmnesisDestructiveBorderBrushDisabled" ResourceKey="ButtonBorderBrushDisabled" />
             <SolidColorBrush x:Key="OmnesisBrandBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="OmnesisOwnWordsBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisOwnBubbleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisActivityBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisActivityEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="OmnesisWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisSidebarBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="OmnesisRowBrush" Color="{ThemeResource SystemColorWindowColor}" />

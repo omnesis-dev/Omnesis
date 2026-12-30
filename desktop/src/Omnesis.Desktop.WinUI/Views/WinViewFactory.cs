@@ -104,6 +104,12 @@ internal sealed class WinViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<QuotationProps> Quotation(QuotationEvents events) => new QuotationView(events);
 
+    public INodeView<TrailProps> Trail() => new TrailView(kit);
+
+    public INodeView<TrailItemProps> TrailItem(TrailItemEvents events) => new TrailItemView(events, kit);
+
+    public INodeView<RemarkProps> Remark(RemarkEvents events) => new RemarkView(events);
+
     public INodeView<LandingProps> Landing() => new LandingView();
 
     public INodeView<DiffProps> Diff() => new DiffView();

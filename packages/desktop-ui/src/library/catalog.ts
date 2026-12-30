@@ -101,6 +101,13 @@ function badgeOf(accent: string | undefined, declared: string | undefined): Part
   return { background: pale, darkBackground: dark };
 }
 
+/** A logo on its own, without its square, unless it needs that square to be seen on some page. */
+export function bareIcon(icon: Icon): Icon {
+  if (!icon.darkBackground) return icon;
+  const { background: _light, darkBackground: _dark, ...bare } = icon;
+  return bare;
+}
+
 function imageOf(uri: string | null | undefined): CatalogImage | undefined {
   const match = DATA_URI.exec(uri ?? "");
   if (!match) return undefined;

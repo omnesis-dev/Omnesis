@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml.Automation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
@@ -353,39 +354,41 @@ internal sealed class AnswerView : WinView<AnswerProps>
 
 internal sealed class ToolActivityView : WinView<ToolActivityProps>
 {
+    /// <summary>What passes by while an answer is prepared is small beside it.</summary>
+    private const double SmallText = 12;
+    private readonly Kit kit;
+    private readonly Border edge = new();
     private readonly StackPanel panel = new();
-    private readonly Button button = new() { Padding = new Thickness(8, 5, 8, 6), Margin = new Thickness(-8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly IconImage icon;
-    private readonly BusyMark busy = new();
+    private readonly Button button = new();
+    private readonly StackingPanel line = new() { Horizontal = true, Gap = 8 };
+    private readonly BusyMark busy = new(12);
     private readonly TextBlock title = Look.NewText("BodyTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly TextBlock detail = Look.NewText("BodyTextBlockStyle", TextTone.Tertiary, wrap: false);
+    private readonly TextBlock thought = Look.NewText("CaptionTextBlockStyle", TextTone.Tertiary, maxLines: 2);
     private readonly IconImage scope;
+    private readonly StackPanel sources = new() { Orientation = Orientation.Horizontal };
     private readonly IconImage currentIcon;
-    private readonly StackingPanel current = new() { Horizontal = true, Gap = 8, Margin = new Thickness(24, 0, 0, 4) };
+    private readonly StackingPanel current = new() { Horizontal = true, Gap = 6 };
     private readonly Border currentHolder = new() { MinHeight = 16 };
     private readonly FontIcon failed = Symbols.NewIcon(SymbolName.Error, 14);
     private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronDown, 10);
     private readonly Border frame = new() { Margin = new Thickness(24, 2, 0, 6) };
     private readonly PanelSlot children = PanelSlot.Column(6);
+    private IconImage? icon;
+    private SwingMark? swing;
     private string? currentShown;
     private bool expanded;
 
     public ToolActivityView(ToolActivityEvents events, Kit kit)
     {
-        icon = new IconImage(kit.Assets, 16, 16);
-        scope = new IconImage(kit.Assets, 14, 16);
-        currentIcon = new IconImage(kit.Assets, 14, 16);
-        failed.Wear(null, ("Foreground", "SystemFillColorCriticalBrush"));
+        this.kit = kit;
+        scope = new IconImage(kit.Assets, 14, 14);
+        currentIcon = new IconImage(kit.Assets, 12, 14);
+        AtEnd(() => swing?.Dispose());
         AutomationProperties.SetName(failed, "Failed");
-        StackingPanel line = new() { Horizontal = true, Gap = 8 };
-        foreach (FrameworkElement part in new FrameworkElement[] { busy.Element, icon.Element, title, scope.Element, detail, failed, arrow })
-        {
-            part.VerticalAlignment = VerticalAlignment.Center;
-            line.Children.Add(part);
-        }
+        foreach (FrameworkElement part in new FrameworkElement[] { failed, title, scope.Element, detail, sources, busy.Element, arrow }) Put(part, line.Children.Count);
 
         button.Content = line;
-        button.Wear("OmnesisLineButtonStyle");
         button.HorizontalAlignment = HorizontalAlignment.Left;
         button.Click += (_, _) =>
         {
@@ -397,27 +400,34 @@ internal sealed class ToolActivityView : WinView<ToolActivityProps>
         frame.Child = children.Panel;
         children.Changed += () => Expand(expanded);
         panel.Children.Add(button);
+        panel.Children.Add(thought);
         panel.Children.Add(current);
         panel.Children.Add(frame);
+        edge.Child = panel;
     }
 
-    public override FrameworkElement Element => panel;
+    public override FrameworkElement Element => edge;
 
     public override bool Grows => true;
 
     public override void Update(ToolActivityProps props, PropertyChanges changes)
     {
-        title.Text = props.Title;
-        detail.Show(props.Detail);
         bool running = props.State == ActivityState.Running;
-        busy.Show(running);
-        icon.Show(running ? null : props.Icon);
+        bool broken = props.State == ActivityState.Failed;
+        Dress(props.Kind, broken);
+        title.Text = props.Title;
+        bool thinks = props.Kind == ActivityKind.Thought;
+        detail.Show(thinks ? null : props.Detail);
+        thought.Show(thinks ? props.Detail : null);
+        ShowWork(running, props.Kind);
+        ShowIcon(props, broken);
         if (changes.Has(nameof(ToolActivityProps.Scope))) scope.Show(props.Scope);
         if (changes.Has(nameof(ToolActivityProps.CurrentIcon))) currentIcon.Show(props.CurrentIcon);
+        if (changes.Has(nameof(ToolActivityProps.Sources))) ShowSources(props.Sources);
         ShowCurrent(props.Current);
-        failed.Show(props.State == ActivityState.Failed);
-        panel.OpacityTransition ??= new ScalarTransition();
-        panel.Opacity = props.Fading == true ? 0.55 : 1;
+        failed.Show(broken);
+        edge.OpacityTransition ??= new ScalarTransition();
+        edge.Opacity = props.Fading == true ? 0.55 : 1;
         bool opens = props.Expanded is not null;
         button.IsHitTestVisible = button.IsTabStop = opens;
         arrow.Show(opens);
@@ -427,15 +437,89 @@ internal sealed class ToolActivityView : WinView<ToolActivityProps>
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
+    private void Put(FrameworkElement part, int index)
+    {
+        part.VerticalAlignment = VerticalAlignment.Center;
+        line.Children.Insert(index, part);
+    }
+
+    /// <summary>What is looked at has a bar in the accent colour, what is cited stands in a capsule, and a step on a surface.</summary>
+    private void Dress(ActivityKind? kind, bool broken)
+    {
+        bool looks = kind == ActivityKind.Look;
+        bool step = kind == ActivityKind.Step;
+        string ground = kind == ActivityKind.Citing ? "OmnesisActivityBrush" : step && !broken ? "OmnesisChoiceBrush" : "SubtleFillColorTransparentBrush";
+        button.Wear("OmnesisLineButtonStyle", ("Background", ground));
+        button.CornerRadius = new CornerRadius(kind == ActivityKind.Citing ? 13 : 8);
+        (button.Padding, button.Margin) = kind switch
+        {
+            null => (new Thickness(8, 5, 8, 6), new Thickness(-8, 0, 0, 0)),
+            ActivityKind.Citing => (new Thickness(8, 4, 10, 5), default),
+            ActivityKind.Step when !broken => (new Thickness(10, 6, 10, 7), default),
+            _ => (default, default),
+        };
+        edge.Wear(null, ("BorderBrush", "OmnesisActivityEdgeBrush"));
+        edge.BorderThickness = new Thickness(looks ? 2 : 0, 0, 0, 0);
+        edge.Padding = looks ? new Thickness(10, 4, 0, 5) : default;
+        line.Gap = kind is null ? 8 : 6;
+        current.Margin = kind is null ? new Thickness(24, 0, 0, 4) : new Thickness(0, 3, 0, 0);
+        title.Type("BodyTextBlockStyle", step && broken ? TextTone.Warning : step || kind == ActivityKind.Researcher ? null : TextTone.Secondary);
+        failed.Wear(null, ("Foreground", step ? "SystemFillColorCautionBrush" : "SystemFillColorCriticalBrush"));
+        if (kind is null) return;
+        title.FontSize = detail.FontSize = SmallText;
+        title.FontWeight = looks || kind == ActivityKind.Thought ? FontWeights.SemiBold : FontWeights.Normal;
+        if (looks) detail.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
+    }
+
+    private void ShowIcon(ToolActivityProps props, bool broken)
+    {
+        if (icon is null)
+        {
+            bool small = props.Kind is not null;
+            icon = new IconImage(kit.Assets, small ? 13 : 16, small ? 13 : 16, accent: props.Kind is ActivityKind.Look or ActivityKind.Step or ActivityKind.Researcher);
+            Put(icon.Element, line.Children.IndexOf(title));
+        }
+
+        // A step that failed has the sign of that in place of its own.
+        icon.Show(broken && props.Kind == ActivityKind.Step ? null : props.Icon);
+    }
+
+    /// <summary>The mark that moves with an answer also moves where it cites or leaves something behind.</summary>
+    private void ShowWork(bool running, ActivityKind? kind)
+    {
+        bool swings = running && kind is ActivityKind.Citing or ActivityKind.Step;
+        busy.Show(running && !swings && kind is not (ActivityKind.Thought or ActivityKind.Researcher));
+        if (swings && swing is null)
+        {
+            swing = new SwingMark(18);
+            Put(swing.Element, kind == ActivityKind.Citing ? 0 : line.Children.Count);
+        }
+
+        swing?.Show(swings);
+    }
+
+    private void ShowSources(IReadOnlyList<Icon>? icons)
+    {
+        sources.Children.Clear();
+        sources.Show(icons is { Count: > 0 });
+        foreach (Icon source in icons ?? [])
+        {
+            IconImage image = new(kit.Assets, 14, 14);
+            image.Show(source);
+            image.Element.Margin = new Thickness(0, 0, -4, 0);
+            sources.Children.Add(image.Element);
+        }
+    }
+
     private void ShowCurrent(string? text)
     {
         Look.Show(current, text is not null);
         if (text is null || text == currentShown) return;
         currentShown = text;
-        TextBlock line = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
-        line.Text = text;
-        currentHolder.Child = line;
-        Motion.Enter(line, y: 10);
+        TextBlock words = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
+        words.Text = text;
+        currentHolder.Child = words;
+        Motion.Enter(words, y: 10);
     }
 
     private void Expand(bool open)

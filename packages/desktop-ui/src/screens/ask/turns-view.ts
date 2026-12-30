@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isSecureUrl } from "../../app/lifecycle.js";
-import { sourceIdentity } from "../../library/catalog.js";
+import { bareIcon, sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, showSettings } from "../links.js";
 import { AnswerText } from "./answer-text.js";
@@ -16,6 +16,9 @@ import type { Icon } from "../../protocol/shapes.js";
 import type { ActivityCard, ResearcherPart, TextPart, ToolPart, Turn } from "./history.js";
 
 const COPIED_MS = 1_500;
+
+/** How many of the sources a researcher reached stand beside its name. */
+const MOST_SOURCES = 5;
 
 /** A symbol beside secondary text, readable on light and dark. */
 export const SECONDARY_ICON = "#7C8794";
@@ -182,6 +185,7 @@ export class TurnsView {
           case "thinking":
             return ui.toolActivity({
               key: `part-${index}`,
+              kind: "thought",
               title: "Thinking",
               detail: latestThought(part.text) || undefined,
               icon: { symbol: "sparkle" },
@@ -190,7 +194,8 @@ export class TurnsView {
           case "tool":
             return this.#tool(part);
           case "researcher":
-            return !inWorkspace && this.#researcher(part);
+            // A finished answer reads clean: the researchers' work is in its citations.
+            return !inWorkspace && !turn.done && this.#researcher(part);
         }
       }),
       this.#ending(key, turn, again),
@@ -225,8 +230,8 @@ export class TurnsView {
         !part.result &&
         ui.toolActivity({
           key: `tool-${part.id}`,
+          kind: "citing",
           title: `Citing ${documents(citationsOf(part.tool, part.args))}`,
-          icon: { symbol: "source" },
           state: "running",
         })
       );
@@ -236,6 +241,7 @@ export class TurnsView {
     if (!result) {
       return ui.toolActivity({
         key,
+        kind: "step",
         title: label ?? "Setting up a watch…",
         icon: { symbol },
         state: "running",
@@ -246,6 +252,7 @@ export class TurnsView {
     if (result.kind === "error") {
       return ui.toolActivity({
         key,
+        kind: "step",
         title: `${label ?? "Setting up a watch"} couldn’t finish. Omnesis carried on without it.`,
         icon: { symbol: "warning" },
         state: "failed",
@@ -264,6 +271,7 @@ export class TurnsView {
     if (!verb) {
       return ui.toolActivity({
         key,
+        kind: "step",
         title: label ?? toolArgument(part.args, part.summary),
         detail: label && toolArgument(part.args, part.summary),
         icon: { symbol },
@@ -296,14 +304,15 @@ export class TurnsView {
     const failed = card.result?.kind === "error";
     const line = card.result && !failed ? toolLines(card.result)[card.line] : undefined;
     const icon: Icon | undefined = line?.sourceId
-      ? sourceIdentity(this.#app, line.sourceId).icon
+      ? bareIcon(sourceIdentity(this.#app, line.sourceId).icon)
       : line?.symbol && { symbol: line.symbol };
     return ui.toolActivity({
       name: `ask-tool-activity-${card.key}`,
+      kind: "look",
       title: label,
       detail: toolArgument(card.args, card.summary) || undefined,
       icon: { symbol },
-      scope: scope === undefined ? undefined : sourceIdentity(this.#app, scope).icon,
+      scope: scope === undefined ? undefined : bareIcon(sourceIdentity(this.#app, scope).icon),
       state: card.phase === "running" ? "running" : failed ? "failed" : "done",
       fading: card.phase === "fading" || undefined,
       current: line?.text,
@@ -315,16 +324,18 @@ export class TurnsView {
   }
 
   #researcher(part: ResearcherPart): UiNode {
-    return ui.toolActivity(
-      {
-        key: `researcher-${part.id}`,
-        title: part.title,
-        detail: researcherStatus(part),
-        icon: { symbol: "search" },
-        state: part.status === undefined ? "running" : part.status === "failed" ? "failed" : "done",
-      },
-      readDocuments(this.#app, part, this.#pictures),
-    );
+    const sources = [...new Set(part.documents.flatMap(({ sourceId }) => sourceId ?? []))];
+    return ui.toolActivity({
+      key: `researcher-${part.id}`,
+      kind: "researcher",
+      title: part.title,
+      detail: researcherStatus(part),
+      icon: { symbol: "search" },
+      sources: sources
+        .slice(0, MOST_SOURCES)
+        .map((id) => bareIcon(sourceIdentity(this.#app, id).icon)),
+      state: part.status === undefined ? "running" : part.status === "failed" ? "failed" : "done",
+    });
   }
 
   #ending(key: string, { ending, failure, parts }: Turn, again: string | undefined): Children {

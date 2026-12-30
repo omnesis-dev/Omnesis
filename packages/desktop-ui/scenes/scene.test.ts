@@ -28,6 +28,15 @@ describe("a scene", () => {
     expect(sceneId(copyOf(again.root!))).toBe(sceneId(window));
   });
 
+  it("has the same identifier whatever the run made up or read from the clock", async () => {
+    const said = (words: string): string => sceneId({ ...window, props: { title: words } });
+    const window = copyOf((await drawn()).root!);
+    expect(said("Backup, 07:38 4d9b96c2-33c3-4a56-8b7c-0123456789ab")).toBe(
+      said("Backup, 07:59 5c97a7b1-b6f4-4a56-8b7c-ba9876543210"),
+    );
+    expect(said("Backup, 07:38")).not.toBe(said("Copy, 07:38"));
+  });
+
   it("is a copy that later changes leave alone", async () => {
     const application = await drawn();
     const window = copyOf(application.root!);

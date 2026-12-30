@@ -219,6 +219,7 @@ internal sealed class SidePane
     private readonly Grid reading = new();
     private readonly Action<bool> toggled;
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", wrap: false);
+    private readonly Grid header = new() { Padding = new Thickness(16, 8, 8, 8), MinHeight = 48 };
     private readonly Button close = new() { Content = Symbols.NewIcon(SymbolName.Close, 12), Width = 32, Height = 32, Padding = new Thickness(0) };
     private readonly Button open = new() { VerticalAlignment = VerticalAlignment.Center };
     private PageView? page;
@@ -236,11 +237,10 @@ internal sealed class SidePane
         open.Click += (_, _) => Open();
         title.VerticalAlignment = VerticalAlignment.Center;
 
-        Grid header = new() { Padding = new Thickness(16, 8, 8, 8), MinHeight = 48 };
         header.Children.Add(title);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         header.Children.Add(close);
-        Border inner = new() { Child = side, Padding = new Thickness(16, 0, 16, 24) };
+        Border inner = new() { Child = side, Padding = new Thickness(8, 0, 16, 24) };
         ScrollViewer scroller = new() { Content = inner };
         Grid.SetRow(scroller, 1);
         Grid grid = new();
@@ -288,7 +288,8 @@ internal sealed class SidePane
         title.Text = props.SecondaryTitle ?? "";
         open.Content = title.Text;
         Share = Math.Clamp(1 - (props.Ratio ?? 0.5), 0.1, 0.9);
-        close.Show(isNarrow);
+        // Beside the page, what the pane holds speaks for itself.
+        header.Show(isNarrow);
         open.Show(isNarrow && filled);
         updating = true;
         // On a page that scrolls, the content can be lower than the pane over it needs. The room is there before

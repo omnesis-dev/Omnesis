@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { ui, type Children } from "../runtime/element.js";
 import { isAbort } from "./api.js";
-import { captionNote, pictureCaption, type PictureCaption } from "./picture-caption.js";
+import { pictureCaption, smallCaptionNote, type PictureCaption } from "./picture-caption.js";
 import { previewRef, RowPictures, type PreviewRef } from "./pictures.js";
 import type { App } from "../app/app.js";
 import type { Icon } from "../protocol/shapes.js";
@@ -84,7 +84,7 @@ export class DocumentPictures extends Model {
         maxHeight,
         rounded: true,
       }),
-      captionNote(this.#captions.get(documentId)),
+      smallCaptionNote(this.#captions.get(documentId)),
     ];
   }
 

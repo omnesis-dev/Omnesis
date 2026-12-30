@@ -178,8 +178,7 @@ describe("the steps to connect an assistant", () => {
     library.on("POST", PAIR, { pairingCode: "AB-12", expiresAt: soon });
     library.on("DELETE", PAIR, {});
     await openGuide("hermes");
-    expect(library.to("POST", PAIR)).toHaveLength(0);
-    await ui.act("connect-make-command");
+    expect(library.to("POST", PAIR)).toHaveLength(1);
     expect(library.to("POST", PAIR)[0]?.body).toEqual({ kind: "agent" });
     expect(ui.get("assistant-copy-connect").props.text).toBe(
       "omnesis connect hermes --gateway-url https://library.example.com --code AB-12",
@@ -189,12 +188,37 @@ describe("the steps to connect an assistant", () => {
     expect(library.to("DELETE", PAIR)[0]?.body).toEqual({ pairingCode: "AB-12" });
   });
 
+  it("replaces a code that has expired while the page is open", async () => {
+    library.on("POST", PAIR, { pairingCode: "AB-12", expiresAt: Date.now() - 1 });
+    library.on("DELETE", PAIR, {});
+    await openGuide("hermes");
+    library.on("POST", PAIR, { pairingCode: "CD-34", expiresAt: soon });
+    await vi.waitFor(
+      async () => {
+        await ui.settle();
+        expect(ui.get("assistant-copy-connect").props.text).toContain("--code CD-34");
+      },
+      { timeout: 8_000 },
+    );
+    expect(library.to("DELETE", PAIR)[0]?.body).toEqual({ pairingCode: "AB-12" });
+  }, 10_000);
+
+  it("offers to try again when no code could be made, and does not ask by itself", async () => {
+    library.on("POST", PAIR, () => Promise.reject(refusal(500)));
+    await openGuide("hermes");
+    expect(ui.get("connect-failure").props.title).toContain("could not be made");
+    expect(library.to("POST", PAIR)).toHaveLength(1);
+    library.on("POST", PAIR, { pairingCode: "AB-12", expiresAt: soon });
+    await ui.act("connect-make-command");
+    expect(ui.get("assistant-copy-connect").props.text).toContain("--code AB-12");
+    expect(ui.find("connect-failure")).toBeUndefined();
+  });
+
   it("says so once an agent joined with that code, and not for one that had joined before", async () => {
     const agent = (id: string, name: string): object => ({ id, name, kind: "agent" });
     library.on("GET", "/admin/devices", { items: [agent("a1", "Old agent")] });
     library.on("POST", PAIR, { pairingCode: "AB-12", expiresAt: soon });
     await openGuide("hermes");
-    await ui.act("connect-make-command");
     library.on("GET", "/admin/devices", {
       items: [agent("a1", "Old agent"), agent("a2", "New agent")],
     });
