@@ -60,7 +60,7 @@ internal sealed class CodeCard
         Copy = new CopyButton(() => copy(text.Text));
         text.Type("BodyTextBlockStyle");
         text.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
-        text.FontSize = 13;
+        text.FontSize = 14;
         scroller.Content = text;
         StackPanel words = new() { Spacing = 4, Padding = new Thickness(0, 6, 0, 6), VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(language);
@@ -82,7 +82,7 @@ internal sealed class CodeCard
     /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
     public void Compare(bool compares)
     {
-        text.FontSize = compares ? 40 : 13;
+        text.FontSize = compares ? 40 : 14;
         Element.CornerRadius = compares ? Corners.Of() : new CornerRadius(8);
         Element.Padding = compares ? new Thickness(16) : Copy.IsNamed ? new Thickness(12, 8, 8, 8) : new Thickness(12, 4, 4, 4);
         Element.Wear(null, ("Background", compares ? "CardBackgroundFillColorDefaultBrush" : "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));

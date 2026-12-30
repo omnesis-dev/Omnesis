@@ -186,7 +186,7 @@ internal sealed class MainWindow
         {
             TextBlock text = Look.NewText("CaptionTextBlockStyle");
             text.Text = details.Trim();
-            text.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            text.FontFamily = new FontFamily("Consolas, Cascadia Mono");
             text.IsTextSelectionEnabled = true;
             text.TextWrapping = TextWrapping.Wrap;
             page.Children.Add(new Expander { Header = "Details", Content = new ScrollViewer { Content = text, MaxHeight = 240 }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left });
