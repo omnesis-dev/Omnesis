@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Omnesis.Desktop.Gnome.Application;
 using Omnesis.Desktop.Gnome.Controls;
 using Omnesis.Desktop.Gnome.Host;
 using Omnesis.Desktop.Gnome.Views;
@@ -859,6 +860,50 @@ public sealed class WindowTests
         kit.Window.Destroy();
 
         string[] Days() => [.. All(kit.Toasts.GetChild()!).OfType<Gtk.Label>().Where(label => label.GetMapped()).Select(label => label.GetText()).Where(text => text.EndsWith("day", StringComparison.Ordinal))];
+    }
+
+    [Fact]
+    public void AQuotedNameChangesItsColorWithTheAppearance()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        // The bubble takes its colour from the style sheet.
+        Gtk.CssProvider look = Gtk.CssProvider.New();
+        look.LoadFromString(Look.StyleSheet(dark: false, highContrast: false, variables: false));
+        Gtk.StyleContext.AddProviderForDisplay(kit.Window.GetDisplay(), look, 600);
+        kit.Appearance.Follow(Theme.Light);
+        try
+        {
+            tree.Apply(JsonNode.Parse("""
+                [
+                  {"op":"create","node":1,"kind":"quotation","parent":0,"slot":"children","index":0,
+                   "props":{"text":"Doors open at seven.","author":"Maya Reeves","spoken":true,"authorColor":"#2A627F","authorDarkColor":"#7AAFCB"}}
+                ]
+                """)!.AsArray(), 0);
+            Run();
+            Gtk.Label name = Assert.Single(All(kit.Window).OfType<Gtk.Label>(), label => label.GetText() == "Maya Reeves");
+            Assert.Equal("#2a627f", Ink(name));
+
+            kit.Appearance.Follow(Theme.Dark);
+            Run();
+            Assert.Equal("#7aafcb", Ink(name));
+        }
+        finally
+        {
+            kit.Appearance.Follow(Theme.System);
+            Gtk.StyleContext.RemoveProviderForDisplay(kit.Window.GetDisplay(), look);
+            kit.Window.Destroy();
+        }
+
+        static string Ink(Gtk.Label label)
+        {
+            label.GetColor(out Gdk.RGBA color);
+            return $"#{Part(color.Red)}{Part(color.Green)}{Part(color.Blue)}";
+        }
+
+        static string Part(float channel) => ((int)Math.Round(channel * 255)).ToString("x2");
     }
 
     internal static (Kit Kit, GtkViewFactory Factory) Open()

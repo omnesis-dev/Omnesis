@@ -714,6 +714,7 @@ export const nodes = {
       spans: optional(list(span), "Replaces text."),
       author: optional(string),
       authorColor: optional(string, "Tells the authors of one trail apart, as #RRGGBB."),
+      authorDarkColor: optional(string, "Replaces authorColor on a dark surface."),
       own: optional(boolean, "The owner wrote it."),
       spoken: optional(boolean, "Said in a conversation: drawn as a chat bubble."),
       note: optional(string, "Why the assistant quoted it, drawn as a remark."),

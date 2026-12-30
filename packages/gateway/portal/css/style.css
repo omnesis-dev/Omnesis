@@ -16816,7 +16816,7 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
 }
 
 /* Author name prepended inside chat-bubble quotes. Color set inline
-   from the QUOTE_AUTHOR_COLORS palette in timeline.js. */
+   from the QUOTE_AUTHOR_COLORS tokens in timeline.js. */
 .graph-debug-chat-bubble-author {
   font-size: 11px;
   font-weight: 600;

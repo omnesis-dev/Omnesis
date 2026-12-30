@@ -476,16 +476,10 @@ private struct AskChatBubble: Shape {
 /// Day headings, times and quote-author colours, formatted as the portal and the phone apps format them.
 enum AskTimelineFormat {
     /// The same author colours, in the same order, as the portal and the phone apps.
-    private static let palette: [Color] = [
-        0x7AAFCB, 0xC4A46C, 0xCB8A72, 0x8BB47A, 0xA78BBF, 0x6BBFAE, 0xBF8BA7, 0xA0A85C,
-    ].map(color(hex:))
-
-    private static func color(hex: Int) -> Color {
-        let red = Double((hex >> 16) & 255) / 255
-        let green = Double((hex >> 8) & 255) / 255
-        let blue = Double(hex & 255) / 255
-        return Color(.sRGB, red: red, green: green, blue: blue)
-    }
+    static let palette: [Color] = [
+        (0x2A627F, 0x7AAFCB), (0x725727, 0xC4A46C), (0x8F472C, 0xCB8A72), (0x426433, 0x8BB47A),
+        (0x724A94, 0xA78BBF), (0x266659, 0x6BBFAE), (0x8A456A, 0xBF8BA7), (0x5B602E, 0xA0A85C),
+    ].map { (light: UInt32, dark: UInt32) in Color(nsColor: DesktopTheme.Palette.native(light, dark)) }
 
     /// Gives each quoted author a colour in the order they first appear.
     static func authorColors(_ annotations: AgentTrailAnnotations) -> [String: Color] {

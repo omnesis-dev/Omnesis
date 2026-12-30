@@ -327,6 +327,8 @@ internal sealed class QuotationView : GtkView<QuotationProps>
     private readonly Gtk.Label writer = NewName();
     private readonly SpanLabel text;
     private readonly RemarkLine note;
+    private string? color;
+    private string? darkColor;
     private string? colorClass;
     private bool own;
     private bool spoken;
@@ -370,9 +372,9 @@ internal sealed class QuotationView : GtkView<QuotationProps>
         text.Show(props.Spans ?? [new Span { Text = props.Text }]);
         note.Widget.SetVisible(props.Note is not null);
         note.Show(props.NoteSpans ?? [new Span { Text = props.Note ?? "" }]);
-        if (colorClass is not null) speaker.RemoveCssClass(colorClass);
-        colorClass = props.AuthorColor is { } color ? kit.Appearance.ClassFor("color", color) : null;
-        if (colorClass is not null) speaker.AddCssClass(colorClass);
+        color = props.AuthorColor;
+        darkColor = props.AuthorDarkColor;
+        PaintSpeaker();
         bubble.QueueDraw();
     }
 
@@ -387,6 +389,13 @@ internal sealed class QuotationView : GtkView<QuotationProps>
         label.SetWrap(true);
         label.SetWrapMode(Pango.WrapMode.WordChar);
         return label;
+    }
+
+    private void PaintSpeaker()
+    {
+        if (colorClass is not null) speaker.RemoveCssClass(colorClass);
+        colorClass = (kit.Appearance.Dark ? darkColor ?? color : color) is { } ink ? kit.Appearance.ClassFor("color", ink) : null;
+        if (colorClass is not null) speaker.AddCssClass(colorClass);
     }
 
     private void DrawBubble(Cairo.Context cairo, int width, int height)
@@ -410,6 +419,7 @@ internal sealed class QuotationView : GtkView<QuotationProps>
     {
         text.Refresh();
         note.Refresh();
+        PaintSpeaker();
         bubble.QueueDraw();
     }
 }
