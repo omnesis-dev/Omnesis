@@ -46,6 +46,16 @@ const NODE_TAR_8_ONLY = [
   // that is when create() or delete() packs or re-packs an archive. cmake-js
   // calls only tar.extract() and never creates or rewrites an archive.
   "GHSA-5vw7-xqq4-x9hg",
+  // How the parser frames and names entries of a hostile archive, which only
+  // reading one reaches: list(), extract() or a Parser.
+  "GHSA-5mp5-f8vr-fwgg",
+  "GHSA-qm2x-gh7j-rqqf",
+  "GHSA-8282-h5g3-523j",
+  "GHSA-844h-fxvq-x544",
+  "GHSA-p4w4-63wp-74wq",
+  // Quadratic stripping of repeated drive roots runs only on the path of an
+  // entry being extracted.
+  "GHSA-fv35-hr65-fh5c",
 ];
 const NODE_TAR_8_ONLY_REASON =
   "node-tar mis-handles a hostile archive (symlink and linkpath escapes, PAX " +
