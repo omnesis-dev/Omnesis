@@ -11,14 +11,19 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.cancelContentPass
+import dev.omnesis.android.transport.client.deletePictureCopies
 import dev.omnesis.android.transport.client.imageCaptions
-import dev.omnesis.android.transport.client.olderPictures
+import dev.omnesis.android.transport.client.imageSearch
+import dev.omnesis.android.transport.client.readPicturesAgain
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.retryFailedDescriptions
 import dev.omnesis.android.transport.client.setDescribeExisting
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ImageSearchAdmin
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.OlderPictures
+import dev.omnesis.android.transport.dto.PictureCopies
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.ui.common.gatewayActionError
 import javax.inject.Inject
@@ -45,7 +50,26 @@ data class PictureModelsUi(
     val captionsError: String? = null,
     /** Why the last thing asked of a source did not happen. */
     val olderError: OlderError? = null,
+    /** The small copies kept, by source; null on a gateway that does not say. */
+    val copies: List<PictureCopies>? = null,
+    /** The gateway can delete them when asked from here. */
+    val deletesCopies: Boolean = false,
+    /** Sources a phone or browser sends, which decides there whether new copies are made. */
+    val sentByDevice: Set<String> = emptySet(),
+    /** A change to the small copies is awaiting its answer. */
+    val changingCopies: Boolean = false,
+    /** What came of the last thing asked about the small copies. */
+    val copiesOutcome: CopiesOutcome? = null,
 ) {
+    sealed interface CopiesOutcome {
+        /** The model is reading every copy again. */
+        data object ReadingAgain : CopiesOutcome
+        data class Deleted(val count: Int) : CopiesOutcome
+
+        /** Why they were not deleted ([deleting]), or not read again. */
+        data class Failed(val text: String, val deleting: Boolean) : CopiesOutcome
+    }
+
     data class OlderError(val sourceId: String, val text: String)
 
     /** A model is chosen for the descriptions, whether or not it can be reached. */
@@ -54,10 +78,11 @@ data class PictureModelsUi(
 
     /** Something here changes by itself, soon. */
     val underWay: Boolean
-        get() = older.orEmpty().any { it.passState?.underWay == true } || captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING
+        get() = older.orEmpty().any { it.passState?.underWay == true } || captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING ||
+            copiesOutcome == CopiesOutcome.ReadingAgain
 }
 
-/** Follows the descriptions and the fetching of older pictures, while a page showing them is open. */
+/** Follows the descriptions, the small copies and the fetching of older pictures, while a page showing them is open. */
 @HiltViewModel
 class PictureModelsViewModel internal constructor(
     /** The paired gateway, or null while there is none. */
@@ -89,8 +114,20 @@ class PictureModelsViewModel internal constructor(
     private suspend fun read() {
         val admin = gateway() ?: return
         val captions = readOr(_state.value.captions, null) { admin.imageCaptions() }
-        val older = readOr(_state.value.older, null) { admin.olderPictures() }
-        if (gateway() === admin) _state.update { it.copy(captions = captions, older = older) }
+        val known = _state.value
+        val search = readOr(known.copies?.let { ImageSearchAdmin(sources = it, olderPictures = known.older, deletesCopies = known.deletesCopies) }, null) {
+            admin.imageSearch()
+        }
+        // Said of the sources only where there are copies to delete.
+        val sent = if (search?.deletesCopies != true || search.sources.isEmpty()) emptySet() else {
+            readOr(known.sentByDevice, emptySet()) { admin.sources().filter { it.pushBased }.mapTo(mutableSetOf()) { it.id } }
+        }
+        if (gateway() === admin) {
+            _state.update {
+                it.copy(captions = captions, older = search?.olderPictures, copies = search?.sources, deletesCopies = search?.deletesCopies == true, sentByDevice = sent)
+                    .let { now -> if (search?.state in SETTLED) now.withoutReadingAgain() else now }
+            }
+        }
     }
 
     private suspend fun <T> readOr(last: T, unsupported: T, fetch: suspend () -> T): T = try {
@@ -112,6 +149,26 @@ class PictureModelsViewModel internal constructor(
         _state.update { it.copy(asking = sourceId, olderError = null) }
         change(request, { state, text -> state.copy(olderError = PictureModelsUi.OlderError(sourceId, text)) }) { it.copy(asking = null) }
     }
+
+    /** Has the image search model read every small copy again. */
+    fun readAgain() = changeCopies(deleting = false) {
+        it.readPicturesAgain()
+        PictureModelsUi.CopiesOutcome.ReadingAgain
+    }
+
+    fun deleteCopies(sourceId: String) = changeCopies(deleting = true) { PictureModelsUi.CopiesOutcome.Deleted(it.deletePictureCopies(sourceId)) }
+
+    private fun changeCopies(deleting: Boolean, request: suspend (AdminClient) -> PictureModelsUi.CopiesOutcome) {
+        if (_state.value.changingCopies) return
+        _state.update { it.copy(changingCopies = true, copiesOutcome = null) }
+        change(
+            { admin -> request(admin).let { outcome -> _state.update { it.copy(copiesOutcome = outcome) } } },
+            { state, text -> state.copy(copiesOutcome = PictureModelsUi.CopiesOutcome.Failed(text, deleting)) },
+        ) { it.copy(changingCopies = false) }
+    }
+
+    private fun PictureModelsUi.withoutReadingAgain() =
+        if (copiesOutcome == PictureModelsUi.CopiesOutcome.ReadingAgain) copy(copiesOutcome = null) else this
 
     fun redescribeAll() = changeCaptions { it.redescribeImages() }
 
@@ -146,6 +203,8 @@ class PictureModelsViewModel internal constructor(
     }
 
     private companion object {
+        /** The states of image search in which nothing is being read. */
+        val SETTLED = setOf("ready", "off", "unavailable")
         const val BUSY_POLL_MS = 3_000L
         const val IDLE_POLL_MS = 15_000L
     }

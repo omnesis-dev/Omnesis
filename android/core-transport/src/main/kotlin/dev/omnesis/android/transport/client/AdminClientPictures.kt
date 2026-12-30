@@ -4,17 +4,18 @@
 package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.ResyncNotOffered
+import dev.omnesis.android.transport.dto.DeletedCopies
 import dev.omnesis.android.transport.dto.ImageCaptionsConfigBody
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchAdmin
 import dev.omnesis.android.transport.dto.OkResponse
-import dev.omnesis.android.transport.dto.OlderPictures
 import dev.omnesis.android.transport.dto.Page
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResyncBody
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
+import dev.omnesis.android.transport.http.deleteJson
 import dev.omnesis.android.transport.http.getPrivateJson
 import dev.omnesis.android.transport.http.patchJson
 import dev.omnesis.android.transport.http.postEmpty
@@ -22,7 +23,7 @@ import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.memberResyncModes
 
-// Describing the pictures the gateway keeps, and fetching the ones from before it kept any.
+// Searching and describing the pictures the gateway keeps, and fetching the ones from before it kept any.
 
 /** The model role that writes a description of each picture. */
 const val IMAGE_CAPTIONER_ROLE = "image-captioner"
@@ -56,9 +57,25 @@ suspend fun AdminClient.describeImagesWith(assignment: String, describeExisting:
     )
 }
 
-/** The sources whose older pictures can be fetched, from `GET /admin/image-search`; null on a gateway that cannot fetch them. */
-suspend fun AdminClient.olderPictures(): List<OlderPictures>? =
-    http.getPrivateJson<ImageSearchAdmin>(listOf("admin", "image-search")).olderPictures?.filter { it.sourceId.isNotBlank() }
+/** `GET /admin/image-search`, without entries that name no source. A gateway with Image Understanding off has no such route. */
+suspend fun AdminClient.imageSearch(): ImageSearchAdmin =
+    http.getPrivateJson<ImageSearchAdmin>(listOf("admin", "image-search")).let { read ->
+        read.copy(
+            sources = read.sources.filter { it.sourceId.isNotBlank() },
+            olderPictures = read.olderPictures?.filter { it.sourceId.isNotBlank() },
+        )
+    }
+
+/** `POST /admin/image-search/reembed` — have the model read every small copy again. */
+suspend fun AdminClient.readPicturesAgain() =
+    http.postJsonSegmentsDiscarding(listOf("admin", "image-search", "reembed"), emptyMap<String, String>())
+
+/**
+ * `DELETE /admin/image-search/copies` — forget the small copies of one source's pictures. Answers how many
+ * there were. Only a gateway that says [ImageSearchAdmin.deletesCopies] has it.
+ */
+suspend fun AdminClient.deletePictureCopies(sourceId: String): Int =
+    http.deleteJson<DeletedCopies>("admin/image-search/copies", mapOf("sourceId" to sourceId)).deleted
 
 /**
  * `POST /admin/sources/:id/resync` for one kind of content, always in place. An older gateway

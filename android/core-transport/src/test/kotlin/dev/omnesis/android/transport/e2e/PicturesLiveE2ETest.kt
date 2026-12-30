@@ -53,7 +53,7 @@ class PicturesLiveE2ETest {
         admin.setLabFeature("imageUnderstanding", true)
     }
 
-    private suspend fun older(sourceId: String): OlderPictures? = admin.olderPictures()?.singleOrNull { it.sourceId == sourceId }
+    private suspend fun older(sourceId: String): OlderPictures? = admin.imageSearch().olderPictures?.singleOrNull { it.sourceId == sourceId }
 
     private suspend fun olderOnce(sourceId: String, ready: (OlderPictures) -> Boolean): OlderPictures =
         eventually("$sourceId's older pictures", { older(sourceId) }) { it != null && ready(it) }!!

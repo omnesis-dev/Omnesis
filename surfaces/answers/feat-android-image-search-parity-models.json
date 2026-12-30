@@ -1,0 +1,11 @@
+{
+  "journeys": ["models"],
+  "notNeeded": {
+    "portal": "All three already have it: the steps with Show me how, Read all pictures again, and Delete copies by source (image-search.js, ModelImageSearch.swift, ai-images.ts).",
+    "macos": "All three already have it: the steps with Show me how, Read all pictures again, and Delete copies by source (image-search.js, ModelImageSearch.swift, ai-images.ts).",
+    "linux-windows": "All three already have it: the steps with Show me how, Read all pictures again, and Delete copies by source (image-search.js, ModelImageSearch.swift, ai-images.ts)."
+  },
+  "owed": {
+    "ios": "On the image search model's page, add Read all pictures again, the small copies by source with Delete copies, and the setup steps with Show me how, as PictureCopiesSection.kt and ImageSearchProgress.kt do."
+  }
+}

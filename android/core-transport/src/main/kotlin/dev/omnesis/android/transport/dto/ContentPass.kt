@@ -121,6 +121,22 @@ data class OlderPictures(
         }
 }
 
-/** `GET /admin/image-search`, of which the app reads the sources whose older pictures can be fetched. */
+/** The small copies kept of one source's pictures, in `sources` on `GET /admin/image-search`. */
 @Serializable
-data class ImageSearchAdmin(val olderPictures: List<OlderPictures>? = null)
+data class PictureCopies(val sourceId: String = "", val images: Int = 0, val bytes: Long = 0)
+
+/** `GET /admin/image-search`: the small copies by source, and the sources whose older pictures can be fetched. */
+@Serializable
+data class ImageSearchAdmin(
+    /** As in [ImageSearchStatus.state]. */
+    val state: String = "",
+    val sources: List<PictureCopies> = emptyList(),
+    /** Null on a gateway that cannot fetch them. */
+    val olderPictures: List<OlderPictures>? = null,
+    /** The gateway lets the owner delete a source's copies from any device. */
+    val deletesCopies: Boolean = false,
+)
+
+/** What `DELETE /admin/image-search/copies` answers. */
+@Serializable
+data class DeletedCopies(val deleted: Int = 0)

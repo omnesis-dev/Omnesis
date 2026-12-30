@@ -6,11 +6,16 @@ package dev.omnesis.android.ui.models
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -22,8 +27,11 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelPending
 import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.settings.gateway.ShareBar
 import java.net.URI
 import java.text.NumberFormat
@@ -43,7 +51,13 @@ internal fun ImageSearchProgress(
     offersOlder: Boolean = false,
     modifier: Modifier = Modifier,
     pending: ModelPending? = null,
+    /** Has the model read every small copy again; null where the gateway cannot. */
+    onReadAgain: (() -> Unit)? = null,
+    /** An answer about the small copies is awaited. */
+    changing: Boolean = false,
+    outcome: PictureModelsUi.CopiesOutcome? = null,
 ) {
+    var asking by remember { mutableStateOf(false) }
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val headline = when {
@@ -57,33 +71,62 @@ internal fun ImageSearchProgress(
             pluralStringResource(R.plurals.image_search_indexing, status.images, number.format(status.embedded), number.format(status.images))
         else -> pluralStringResource(R.plurals.image_search_ready, status.embedded, number.format(status.embedded))
     }
-    GroupedSection { GroupedContent(modifier.testTag("models.imageSearch")) {
-        val stopped = status.phase == ImageSearchStatus.Phase.UNAVAILABLE
-        val counted = pending?.waits == true
-        if (stopped || !counted) {
-            Text(headline, style = MaterialTheme.typography.bodyLarge, color = if (stopped) c.warning else c.textPrimary)
+    val reads = status.phase == ImageSearchStatus.Phase.INDEXING || status.phase == ImageSearchStatus.Phase.READY
+    GroupedSection {
+        GroupedContent(modifier.testTag("models.imageSearch")) {
+            val stopped = status.phase == ImageSearchStatus.Phase.UNAVAILABLE
+            val counted = pending?.waits == true
+            if (stopped || !counted) {
+                Text(headline, style = MaterialTheme.typography.bodyLarge, color = if (stopped) c.warning else c.textPrimary)
+            }
+            if (pending != null) ModelPendingLines(pending, stringResource(R.string.model_role_image_search), explained = stopped || !counted)
+            if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0 && !counted) {
+                ShareBar(status.embedded.toFloat() / status.images)
+            }
+            if (status.servingPrevious) Detail(stringResource(R.string.image_search_previous_model))
+            if (status.failed > 0) {
+                Detail(pluralStringResource(R.plurals.image_search_failed, status.failed, number.format(status.failed)))
+            }
+            val model = status.model
+            if (status.remote && model != null) {
+                val recipient = status.recipient
+                Detail(
+                    if (recipient != null) stringResource(R.string.image_search_remote_recipient, recipient, model)
+                    else stringResource(R.string.image_search_remote, model),
+                )
+            }
+            if (status.bytes > 0) {
+                Detail(stringResource(R.string.image_search_bytes, Formatter.formatShortFileSize(LocalContext.current, status.bytes)))
+            }
         }
-        if (pending != null) ModelPendingLines(pending, stringResource(R.string.model_role_image_search), explained = stopped || !counted)
-        if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0 && !counted) {
-            ShareBar(status.embedded.toFloat() / status.images)
+        if (onReadAgain != null && reads && status.images > 0) {
+            ActionRow(stringResource(R.string.image_search_again), enabled = !changing, modifier = Modifier.testTag("models.imageSearch.again")) { asking = true }
         }
-        if (status.servingPrevious) Detail(stringResource(R.string.image_search_previous_model))
-        if (status.failed > 0) {
-            Detail(pluralStringResource(R.plurals.image_search_failed, status.failed, number.format(status.failed)))
+        val said = when (outcome) {
+            PictureModelsUi.CopiesOutcome.ReadingAgain -> stringResource(R.string.image_search_again_started)
+            is PictureModelsUi.CopiesOutcome.Failed -> outcome.text.takeIf { !outcome.deleting }
+            else -> null
         }
-        val model = status.model
-        if (status.remote && model != null) {
-            val recipient = status.recipient
-            Detail(
-                if (recipient != null) stringResource(R.string.image_search_remote_recipient, recipient, model)
-                else stringResource(R.string.image_search_remote, model),
-            )
-        }
-        if (status.bytes > 0) {
-            Detail(stringResource(R.string.image_search_bytes, Formatter.formatShortFileSize(LocalContext.current, status.bytes)))
-        }
-    } }
+        said?.let { CopiesOutcomeRow(it, failed = outcome is PictureModelsUi.CopiesOutcome.Failed) }
+    }
+    if (asking && onReadAgain != null) {
+        Confirm(
+            title = stringResource(R.string.image_search_again_title),
+            text = listOfNotNull(
+                stringResource(R.string.image_search_again_body),
+                stringResource(R.string.image_captions_paid).takeIf { status.remote },
+            ).joinToString("\n\n"),
+            action = stringResource(R.string.image_search_again_confirm),
+            danger = false,
+            onDismiss = { asking = false },
+            onConfirm = onReadAgain,
+        )
+    }
 }
+
+@Composable
+internal fun CopiesOutcomeRow(text: String, failed: Boolean) =
+    GroupedOutcome(text, failed, Modifier.padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md))
 
 @Composable
 internal fun Detail(text: String) {

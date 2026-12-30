@@ -142,7 +142,19 @@ fun ModelPickerContent(
                 val captions = pictures.captions?.takeIf { cap.role == IMAGE_CAPTIONER_ROLE && it.phase != ImageCaptionsStatus.Phase.UNKNOWN }
                 // The pages about pictures say what waits among the rest of their status.
                 if (pending != null && search == null && captions == null) ModelPendingSection(pending, modelRoleTitle(cap))
-                search?.let { ImageSearchProgress(it, offersOlder = !pictures.older.isNullOrEmpty(), pending = pending) }
+                search?.let {
+                    ImageSearchProgress(
+                        it, offersOlder = !pictures.older.isNullOrEmpty(), pending = pending,
+                        // Asked of a gateway that says what it keeps; an older one has no such route.
+                        onReadAgain = pictureActions.readAgain.takeIf { pictures.copies != null },
+                        changing = pictures.changingCopies,
+                        outcome = pictures.copiesOutcome,
+                    )
+                }
+                if (cap.role == IMAGE_EMBEDDER_ROLE) {
+                    if (!currentlyConfigured) ImageModelSteps()
+                    PictureCopiesSection(pictures, pictureActions.catalog, pictureActions.deleteCopies)
+                }
                 captions?.let {
                     ImageCaptionsProgress(
                         it, pictures.changingCaptions,
@@ -223,6 +235,9 @@ class PictureModelActions(
     val describeExisting: () -> Unit = {},
     val includeOlder: (sourceId: String) -> Unit = {},
     val stopOlder: (sourceId: String) -> Unit = {},
+    /** Have the image search model read every small copy again. */
+    val readAgain: () -> Unit = {},
+    val deleteCopies: (sourceId: String) -> Unit = {},
 )
 
 /** The model that does this now, whether it answers, and what can be set about it. */
