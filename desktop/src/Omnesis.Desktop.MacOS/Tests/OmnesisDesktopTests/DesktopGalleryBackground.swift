@@ -15,7 +15,8 @@ final class DesktopGalleryBackground {
     /// - Parameters:
     ///   - state: the service's state as it sends it; nil when it has not said anything yet.
     ///   - setUp: whether setup has finished on this Mac before.
-    init(_ state: String? = nil, setUp: Bool = false, bridge: RuntimeBridge = RuntimeBridge()) throws {
+    init(_ state: String? = nil, setUp: Bool = false, bridge: RuntimeBridge? = nil) throws {
+        let bridge = bridge ?? RuntimeBridge()
         self.bridge = bridge
         let memory = DesktopSetupMemory(defaults: nil)
         if setUp { memory.markCompleted() }

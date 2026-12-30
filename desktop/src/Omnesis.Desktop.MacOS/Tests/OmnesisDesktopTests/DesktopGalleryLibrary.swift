@@ -35,7 +35,7 @@ final class DesktopGalleryLibrary {
         startup: DesktopAutomaticStartup.Status = .enabled,
         storage: String = "ready",
         route: String = "ready",
-        bridge: RuntimeBridge = RuntimeBridge()
+        bridge: RuntimeBridge? = nil
     ) async throws {
         let answers = Locked(Self.usual.merging(extra) { $1 })
         self.answers = answers
@@ -46,7 +46,7 @@ final class DesktopGalleryLibrary {
         }
         store = DesktopStore(
             startRuntime: false,
-            runtimeBridge: bridge,
+            runtimeBridge: bridge ?? RuntimeBridge(),
             automaticStartup: DesktopAutomaticStartup(read: { startup }, register: {}, unregister: {}),
             serverPower: DesktopMacServerPowerFlow(probe: { power }),
             nativeOwnerVerified: true,
