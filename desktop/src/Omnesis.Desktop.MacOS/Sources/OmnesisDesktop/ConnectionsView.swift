@@ -179,7 +179,7 @@ struct DesktopAssistantsView: View {
     @ViewBuilder
     private var connected: some View {
         if connections.overview == nil, let failure = connections.failure {
-            DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: reload)
+            DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: reload)
         } else if connections.overview == nil {
             DesktopLoadingRows(count: 2)
         } else if let overview = connections.overview {
@@ -348,7 +348,7 @@ struct DesktopConnectAssistantView: View {
                 DesktopInlineFailure(message: failure)
             } else if let failure = connections.failure, !connections.waitingForAddress {
                 DesktopStatusCard(kind: .failed, title: failure) {
-                    Button("Try again") { retry += 1 }.buttonStyle(DesktopButtonStyle())
+                    Button("Try Again") { retry += 1 }.buttonStyle(DesktopButtonStyle())
                     if store.state.mode == "home", connections.readiness?.needsRepair == true {
                         Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
                             .accessibilityIdentifier("assistant-address-setup")
@@ -390,7 +390,7 @@ struct DesktopConnectAssistantView: View {
                 DesktopChatGPTInstructions(mcpURL: mcp)
             } else if kind.pairs, pairing.code == nil {
                 if let failure = pairing.failure {
-                    DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { retry += 1 })
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { retry += 1 })
                 } else { DesktopLoadingRows(count: 2) }
             } else {
                 DesktopAssistantSteps(
@@ -483,7 +483,7 @@ struct DesktopAssistantSteps: View {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(address.absoluteString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                    DesktopCopyButton(title: "Copy address", value: address.absoluteString)
+                    DesktopCopyButton(title: "Copy Address", value: address.absoluteString)
                 }
             }
             ForEach(commands) { command in
@@ -493,7 +493,7 @@ struct DesktopAssistantSteps: View {
                         Text(command.value).font(.system(.callout, design: command.kind == .command ? .monospaced : .default))
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        DesktopCopyButton(title: command.kind == .command ? "Copy command" : "Copy message", value: command.value)
+                        DesktopCopyButton(title: command.kind == .command ? "Copy Command" : "Copy Message", value: command.value)
                             .accessibilityIdentifier("assistant-copy-" + command.id)
                     }
                 }

@@ -48,7 +48,7 @@ struct DesktopChatGPTSignInPage: View {
             } else {
                 DesktopStatusCard(kind: problem == nil ? .off : .attention, title: problem == nil ? "Not signed in" : "Sign-in didn’t finish",
                                   message: problem ?? "Sign in once; Omnesis keeps you signed in.") {
-                    Button(problem == nil ? "Sign in with ChatGPT" : "Try again") {
+                    Button(problem == nil ? "Sign in with ChatGPT" : "Try Again") {
                         beginSignIn()
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(starting)
@@ -101,7 +101,7 @@ struct DesktopChatGPTSignInPage: View {
                     HStack(spacing: DesktopDesignTokens.Space.regular) {
                         Text(code).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
                             .accessibilityIdentifier("chatgpt-code")
-                        Button("Copy code", systemImage: "doc.on.doc") {
+                        Button("Copy Code", systemImage: "doc.on.doc") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(code, forType: .string)
                         }

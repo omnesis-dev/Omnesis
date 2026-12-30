@@ -32,7 +32,7 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
             try await page.shows("Signed out")
         }
         try await photograph("failed", ["GET /admin/access": .status(500)]) { page, _ in
-            try await page.shows("Try again")
+            try await page.shows("Try Again")
         }
     }
 

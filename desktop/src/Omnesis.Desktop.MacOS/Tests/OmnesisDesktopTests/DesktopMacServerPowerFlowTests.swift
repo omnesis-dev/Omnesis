@@ -92,6 +92,22 @@ final class DesktopMacServerPowerFlowTests: XCTestCase {
         XCTAssertFalse(flow.ready, "Fresh evidence must replace the previous ready answer")
     }
 
+    func testAPageThatClosesDuringACheckKeepsTheLastAnswer() async {
+        let gate = PowerProbeGate()
+        let flow = DesktopMacServerPowerFlow(probe: { await gate.probe() })
+        let first = Task { await flow.refresh() }
+        await gate.waitForCount(1)
+        await gate.finish(0, .ready)
+        await first.value
+        let closed = Task { await flow.refresh() }
+        await gate.waitForCount(2)
+        closed.cancel()
+        await gate.finish(1, .unavailable)
+        await closed.value
+        XCTAssertEqual(flow.status, .ready)
+        XCTAssertTrue(flow.satisfied)
+    }
+
     func testChecksCoalesceAndAnInvalidatedOldSuccessCannotCompleteNewSetup() async {
         let gate = PowerProbeGate()
         let flow = DesktopMacServerPowerFlow(probe: { await gate.probe() })

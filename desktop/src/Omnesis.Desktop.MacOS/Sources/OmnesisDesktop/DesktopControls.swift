@@ -68,13 +68,20 @@ private struct DesktopTextLinkModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .buttonStyle(.link)
             .foregroundStyle(enabled ? DesktopTheme.accent : DesktopTheme.muted)
             .underline(enabled)
     }
 }
 
 extension Link {
+    /// For a link in or beside a sentence.
     func desktopTextLink() -> some View {
         modifier(DesktopTextLinkModifier())
+    }
+
+    /// For a link on a line of its own: a button like the others.
+    func desktopButtonLink() -> some View {
+        buttonStyle(DesktopButtonStyle())
     }
 }

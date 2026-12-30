@@ -181,7 +181,7 @@ struct DesktopBackupsView: View {
                 .accessibilityIdentifier("backup-status")
         } else if let result = backupStatus?.lastResult, !result.ok {
             DesktopStatusCard(kind: .failed, title: "The last backup didn’t finish", message: "Check the free space on your library’s computer, then try again.") {
-                backUpButton("Try again")
+                backUpButton("Try Again")
             }
             .accessibilityIdentifier("backup-status")
         } else if let latest, !latest.valid {

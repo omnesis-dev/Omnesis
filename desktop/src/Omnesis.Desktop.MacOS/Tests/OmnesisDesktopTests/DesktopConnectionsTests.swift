@@ -1060,7 +1060,7 @@ extension DesktopConnectionsTests {
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invented assistant wants to use your library", in: host))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Try again", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Try Again", in: host))
         }
         XCTAssertFalse(script.requests.contains { $0.url?.path == "/admin/cloud-relay" })
     }

@@ -38,6 +38,8 @@ final class DesktopGalleryCollectingTests: XCTestCase {
                 installationId: "desktop-0000000000000001", collecting: collecting
             )
             library.store.api = library.fixture.api
+            // A library that refuses this Mac refuses it again when the app asks a moment later.
+            await library.store.refreshPrerequisiteMetadata()
             library.store.openURL = { _ in true }
             library.store.openAccountPage = { _ in }
             library.store.closeAccountPage = {}
@@ -137,8 +139,8 @@ final class DesktopGalleryCollectingTests: XCTestCase {
             """#)]
         }
         for (name, tunnel, route, text) in [
-            ("ready", "online", "ready", "Remote access is ready"), ("blocked", "offline", "blocked", "Check remote access"),
-            ("reconnecting", "connecting", "blocked", "Reconnecting…"),
+            ("ready", "online", "ready", "Remote access is ready"), ("blocked", "offline", "unavailable", "Check remote access"),
+            ("reconnecting", "connecting", "checking", "Reconnecting…"),
         ] {
             try await DesktopGallery.photograph("gallery-away-" + name) {
                 try await DesktopGalleryLibrary(relay(tunnel), route: route).at(.settings)

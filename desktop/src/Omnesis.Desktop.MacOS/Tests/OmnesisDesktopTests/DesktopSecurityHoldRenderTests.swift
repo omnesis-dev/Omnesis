@@ -36,7 +36,7 @@ final class DesktopSecurityHoldRenderTests: XCTestCase {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(hold.summary, in: hosting))
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy details", in: hosting))
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Go back to automatic approval", in: hosting))
-                for forbidden in ["gateway", "CAA", "relay", "Check again", "Refresh"] {
+                for forbidden in ["gateway", "CAA", "relay", "Check Again", "Refresh"] {
                     XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: hosting), "\(forbidden) must not reach the page")
                 }
             }

@@ -130,10 +130,9 @@ struct DesktopAuditExchangeView: View {
                 Label(firing, systemImage: "eye").foregroundStyle(DesktopTheme.secondary)
             }
             if failed {
-                HStack {
-                    DesktopInlineFailure(message: "The full history could not be refreshed. Showing the last available record.")
-                    Button("Retry") { reload += 1 }.buttonStyle(DesktopButtonStyle())
-                }
+                DesktopInlineFailure(
+                    message: "The full history could not be refreshed. Showing the last available record.", retryTitle: "Try Again"
+                ) { reload += 1 }
             }
             if context != nil, record == nil, !failed {
                 DesktopLoadingRows(count: 3, style: .cards).accessibilityIdentifier("audit-detail-loading")

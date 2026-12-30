@@ -134,7 +134,7 @@ struct DesktopHistoryImportPage: View {
                 }.accessibilityIdentifier("history-import-finished")
             case .failed:
                 DesktopStatusCard(kind: .failed, title: "The import stopped", message: run.failure) {
-                    Button("Try again") { run.reset() }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Try Again") { run.reset() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }.accessibilityIdentifier("history-import-failed")
             }
         }

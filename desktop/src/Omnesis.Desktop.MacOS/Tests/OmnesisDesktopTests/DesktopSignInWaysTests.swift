@@ -203,7 +203,7 @@ final class DesktopSignInWaysTests: XCTestCase {
         XCTAssertEqual(flow.error, "Nothing was connected.")
         let recovery = SourceSetupRecovery(flow: flow)
         XCTAssertEqual(recovery.title, "Sign-in cancelled")
-        XCTAssertEqual(recovery.primary?.label, "Try again")
+        XCTAssertEqual(recovery.primary?.label, "Try Again")
         XCTAssertNil(recovery.secondary)
         script.ending = nil
         script.challenges = [Self.challenge("gateway", otherWay: nil)]
