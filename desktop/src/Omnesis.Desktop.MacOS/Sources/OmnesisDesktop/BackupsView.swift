@@ -358,11 +358,10 @@ struct DesktopBackupsView: View {
 
     private func chooseDestination(_ artifact: DesktopArtifact, readableExport: Bool = false) {
         guard let context, context.isCurrent, artifact.valid, saving == nil else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = readableExport ? artifact.suggestedFilename
+        let name = readableExport ? artifact.suggestedFilename
             .replacingOccurrences(of: ".tar", with: "-readable.tar") : artifact.suggestedFilename
-        panel.allowedContentTypes = [UTType(filenameExtension: "tar") ?? .data]
-        guard panel.runModal() == .OK, let destination = panel.url, context.isCurrent else { return }
+        guard let destination = DesktopFilePanel.save(name: name, type: UTType(filenameExtension: "tar") ?? .data),
+              context.isCurrent else { return }
         let operationID = UUID()
         downloadID = operationID
         saving = artifact

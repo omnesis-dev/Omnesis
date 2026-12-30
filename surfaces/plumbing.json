@@ -43,6 +43,7 @@
         "OmnesisDesktop/DesktopControls.swift",
         "OmnesisDesktop/DesktopFactsCard.swift",
         "OmnesisDesktop/DesktopDesign*.swift",
+        "OmnesisDesktop/DesktopFilePanel.swift",
         "OmnesisDesktop/DesktopIconBadge.swift",
         "OmnesisDesktop/DesktopLibraryKit.swift",
         "OmnesisDesktop/DesktopLoading.swift",

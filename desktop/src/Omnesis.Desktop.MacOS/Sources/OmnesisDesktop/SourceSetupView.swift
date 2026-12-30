@@ -772,12 +772,11 @@ struct SourceParameterField: View {
     }
 
     private func choose(_ selection: SourcePathSelection) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = selection.mustExist != "file"
-        panel.canChooseFiles = selection.mustExist != "directory"
-        panel.allowsMultipleSelection = selection.multiple
-        guard panel.runModal() == .OK else { return }
-        guard let updated = selection.applying(panel.urls.map(\.path), to: value) else {
+        let chosen = DesktopFilePanel.choose(DesktopFilePanel(purpose: .open(
+            files: selection.mustExist != "directory", folders: selection.mustExist != "file", multiple: selection.multiple
+        )))
+        guard !chosen.isEmpty else { return }
+        guard let updated = selection.applying(chosen.map(\.path), to: value) else {
             rejectedSelection = true
             return
         }

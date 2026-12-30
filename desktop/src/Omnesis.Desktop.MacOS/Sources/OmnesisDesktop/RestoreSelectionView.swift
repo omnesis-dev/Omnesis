@@ -49,13 +49,10 @@ struct DesktopRestoreSelectionView: View {
     }
 
     private func chooseArchive() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [UTType(filenameExtension: "tar") ?? .data]
-        panel.message = "Choose the TAR archive saved from Omnesis Backups."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = DesktopFilePanel.open(
+            type: UTType(filenameExtension: "tar") ?? .data,
+            message: "Choose the TAR archive saved from Omnesis Backups."
+        ) else { return }
         let id = UUID()
         generation = id
         reading = true
@@ -129,11 +126,7 @@ struct DesktopRestoreRecoveryInput: View {
     }
 
     private func chooseRecoveryFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = DesktopFilePanel.open(type: .json) else { return }
         let id = UUID()
         generation = id
         reading = true

@@ -148,37 +148,16 @@ extension DesktopGalleryPage {
 }
 
 /// Answers the panels in which a person chooses a file, so that a picture needs nobody at the Mac: while `during` runs,
-/// every panel closes at once with the file that `next` gives.
+/// no panel opens and every choice is the file that `next` gives.
 @MainActor
 enum DesktopGalleryPanel {
     static func choosing<T>(
         _ next: @escaping @MainActor () -> URL, during work: @MainActor () async throws -> T
     ) async throws
         -> T {
-        let chosen = Locked<URL?>(nil)
-        let runs: @convention(block) (NSSavePanel) -> Int = { _ in
-            let file = MainActor.assumeIsolated { next() }
-            chosen.withLock { $0 = file }
-            return NSApplication.ModalResponse.OK.rawValue
-        }
-        let chooses: @convention(block) (NSSavePanel) -> NSURL? = { _ in chosen.withLock { $0 } as NSURL? }
-        var own: [(Method, IMP)] = []
-        defer {
-            for (method, implementation) in own.reversed() {
-                method_setImplementation(method, implementation)
-            }
-        }
-        // An open panel has some of these itself and inherits the others from the save panel.
-        for panel in [NSSavePanel(), NSOpenPanel()] {
-            for (selector, block) in [
-                (#selector(NSSavePanel.runModal), unsafeBitCast(runs, to: AnyObject.self)),
-                (#selector(getter: NSSavePanel.url), unsafeBitCast(chooses, to: AnyObject.self)),
-            ] {
-                let method = try XCTUnwrap(class_getInstanceMethod(type(of: panel), selector))
-                guard !own.contains(where: { $0.0 == method }) else { continue }
-                own.append((method, method_setImplementation(method, imp_implementationWithBlock(block))))
-            }
-        }
+        let own = DesktopFilePanel.choose
+        defer { DesktopFilePanel.choose = own }
+        DesktopFilePanel.choose = { _ in [next()] }
         return try await work()
     }
 

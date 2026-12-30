@@ -264,11 +264,7 @@ struct DesktopRecoveryView: View {
     }
 
     private func chooseRecoveryFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = DesktopFilePanel.open(type: .json) else { return }
         do {
             importFile = try DesktopRecoveryFile.read(url)
             importFileName = url.lastPathComponent
@@ -306,10 +302,7 @@ struct DesktopRecoveryView: View {
 
     /// Create only a new owner-readable file; never follow or overwrite another file.
     private func save(_ data: Data, name: String, type: UTType) throws -> Bool {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [type]
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard let url = DesktopFilePanel.save(name: name, type: type) else { return false }
         let file = try PrivateSaveFile(url: url)
         do {
             try file.append(data)
