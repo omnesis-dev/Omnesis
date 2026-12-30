@@ -39,6 +39,7 @@ import { dirname, join, resolve } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { afterAll, expect } from "vitest";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -108,12 +109,110 @@ export function fixtureRemote() {
  * checkout).
  */
 const releaseRemotes = new Map();
+
+/**
+ * Deletes fixture trees on a worker thread, in the order they were handed
+ * over. A fixture is a hundred-odd small files, but on a starved macOS runner
+ * deleting them has blocked for more than the 10 s an `afterEach` gets, and
+ * a synchronous delete in the hook failed a test that had passed. The delete
+ * is not part of what any test checks: each fixture is its own temp directory
+ * that nothing reads again. On this thread the hook only posts the path, and
+ * the delete runs while the next test does, unaffected by that test blocking
+ * this thread in `spawnSync`.
+ */
+const REMOVER_SOURCE = `
+const { parentPort } = require("node:worker_threads");
+const { rmSync } = require("node:fs");
+parentPort.on("message", ({ id, path, hold }) => {
+  if (hold) {
+    Atomics.wait(new Int32Array(hold), 0, 0);
+    return;
+  }
+  let error;
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (caught) {
+    error = String(caught?.stack ?? caught);
+  }
+  parentPort.postMessage({ id, error });
+});
+`;
+let remover = null;
+let nextRemoval = 0;
+const removals = new Map();
+
+function removerThread() {
+  if (!remover) {
+    remover = new Worker(REMOVER_SOURCE, { eval: true });
+    remover.unref();
+    remover.on("message", ({ id, error }) => {
+      const removal = removals.get(id);
+      removals.delete(id);
+      if (error) removal.reject(new Error(`Could not delete ${removal.path}: ${error}`));
+      else removal.resolve();
+    });
+    remover.on("error", (error) => {
+      for (const removal of removals.values()) removal.reject(error);
+      removals.clear();
+      remover = null;
+    });
+  }
+  return remover;
+}
+
+const pendingRemovals = new Set();
+
+/** Queues `path` for deletion and returns at once; `settleRemovals` waits for it. */
+function removeInBackground(path) {
+  const id = nextRemoval++;
+  const done = new Promise((resolve, reject) => removals.set(id, { path, resolve, reject }));
+  pendingRemovals.add(done);
+  // A failed delete is reported by `settleRemovals`, not as an unhandled rejection.
+  done.then(
+    () => pendingRemovals.delete(done),
+    () => {},
+  );
+  removerThread().postMessage({ id, path });
+}
+
+/**
+ * Waits until every fixture handed to `destroyFixture` so far is deleted, and
+ * fails if one could not be.
+ */
+export async function settleRemovals() {
+  await Promise.all([...pendingRemovals]);
+}
+
+/**
+ * Holds the remover before its next delete until the returned function is
+ * called, so a test can observe a fixture that teardown has not deleted yet.
+ */
+export function holdRemovals() {
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  removerThread().postMessage({ hold: gate.buffer });
+  return () => {
+    Atomics.store(gate, 0, 1);
+    Atomics.notify(gate, 0);
+  };
+}
+
 // Registered while the importing test file is collected, so it runs after that
 // file's last test; a forked Vitest worker is stopped without an `exit` event.
-afterAll(() => {
-  for (const shared of releaseRemotes.values()) rmSync(shared, { recursive: true, force: true });
+// By then the fixtures handed over during earlier tests are long deleted, so
+// this waits on the last one and the shared remotes: less file work than one
+// installer run makes, and this file's suites give each run 30 s for the macOS
+// runner's slow tail. The 60 s budget covers both at that rate and still stops
+// a delete that never ends from holding the worker until the job's own limit.
+afterAll(async () => {
+  for (const shared of releaseRemotes.values()) removeInBackground(shared);
   releaseRemotes.clear();
-});
+  try {
+    await settleRemovals();
+  } finally {
+    await remover?.terminate();
+    remover = null;
+  }
+}, 60_000);
 
 function releaseRemote(versions) {
   const key = JSON.stringify(versions);
@@ -301,8 +400,9 @@ printf '192.0.2.250\\t%s\\n' "$2"
   );
 }
 
+/** Ends the current fixture; its directory is deleted in the background. */
 export function destroyFixture() {
-  if (fixture) rmSync(fixture, { recursive: true, force: true });
+  if (fixture) removeInBackground(fixture);
   fixture = "";
   remote = "";
 }

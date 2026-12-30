@@ -4,7 +4,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
-import { createFixture, destroyFixture, fixtureRemote, fixturePath } from "./installer-harness.mjs";
+import {
+  createFixture,
+  destroyFixture,
+  fixtureRemote,
+  fixturePath,
+  holdRemovals,
+  settleRemovals,
+} from "./installer-harness.mjs";
 
 const SHIM = "#!/bin/sh\nexit 0\n";
 
@@ -54,5 +61,23 @@ describe("installer harness fixtures", () => {
   test("a different list of versions gets its own remote", () => {
     createFixture({ name: "harness-tags", versions: ["0.10.0"], cliShim: SHIM });
     expect(tags()).toEqual(["v0.10.0"]);
+  });
+
+  test("teardown leaves the delete to the background, and settling waits for it", async () => {
+    createFixture({ name: "harness-teardown", versions: ["0.10.0"], cliShim: SHIM });
+    const dir = fixturePath();
+    // A delete that blocks, as on a starved runner, holds up neither the
+    // hook nor the next test's fixture.
+    const release = holdRemovals();
+    try {
+      destroyFixture();
+      expect(existsSync(dir)).toBe(true);
+      createFixture({ name: "harness-teardown", versions: ["0.10.0"], cliShim: SHIM });
+      expect(fixturePath()).not.toBe(dir);
+    } finally {
+      release();
+    }
+    await settleRemovals();
+    expect(existsSync(dir)).toBe(false);
   });
 });
