@@ -39,6 +39,23 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNil(model.failure)
     }
 
+    func testAReadThePageCancelledDoesNotHoldUpTheNextOne() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            request.url?.path == "/admin/access" ? Self.overviewJSON
+                : #"{"enabled":true,"publicMcp":{"ready":true,"url":"https://library.example.com/mcp"}}"#
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopConnections(), context = DesktopAPIContext(api: fixture.api, id: 1)
+        let shownBefore = Task { await model.load(context: context) }
+        await Task.yield()
+        shownBefore.cancel()
+        await model.load(context: context)
+        XCTAssertNotNil(model.overview)
+        XCTAssertNil(model.failure)
+        await shownBefore.value
+    }
+
     func testAssistantWaitsForAddressThenContinuesWithoutReopeningOrIssuingACode() async throws {
         let lock = NSLock()
         var reads = 0

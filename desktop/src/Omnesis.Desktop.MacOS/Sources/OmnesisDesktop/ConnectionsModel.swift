@@ -50,7 +50,6 @@ final class DesktopConnections {
     var gatewayOrigin: URL?
     var overview: AccessOverview?
     var failure: String?
-    var loading = false
     /// Whether the secure address can be handed to a new device, as last read.
     var readiness: DesktopRelayReadiness?
     /// Set while every new device waits for the owner's approval after a security incident.
@@ -58,6 +57,9 @@ final class DesktopConnections {
     /// What the hold names as its reason: certificate fingerprints or the changed record's digest.
     var holdEvidence: [String] = []
     private var scope: DesktopAPIContext?
+    /// Reads may overlap, as when a page is shown again before the read it cancelled has ended: the newest answer counts.
+    private var started = 0
+    private var answered = 0
 
     func load(context: DesktopAPIContext) async {
         if scope !== context {
@@ -68,17 +70,17 @@ final class DesktopConnections {
             readiness = nil
             hold = nil
             holdEvidence = []
-            loading = false
         }
-        guard context.isCurrent, !loading else { return }
-        loading = true
+        guard context.isCurrent else { return }
+        started += 1
+        let read = started
         failure = nil
-        defer { if scope === context { loading = false } }
         do {
             async let cloudRequest = context.perform { try await $0.admin.cloudRelayStatus() }
             async let accessRequest: DesktopAccessEnvelope = context.request("GET", "admin/access")
             let (cloud, access) = try await (cloudRequest, accessRequest)
-            guard scope === context, context.isCurrent, !Task.isCancelled else { return }
+            guard scope === context, context.isCurrent, !Task.isCancelled, read > answered else { return }
+            answered = read
             overview = access.overview
             readiness = DesktopRelayReadiness(cloud)
             holdEvidence = cloud.incidentHold?.certificates ?? []
@@ -98,7 +100,8 @@ final class DesktopConnections {
             mcpURL = url
             gatewayOrigin = try DesktopRelayAddress.gatewayOrigin(mcp: url)
         } catch {
-            guard scope === context, context.isCurrent, !Task.isCancelled else { return }
+            guard scope === context, context.isCurrent, !Task.isCancelled, read >= answered else { return }
+            answered = read
             mcpURL = nil
             gatewayOrigin = nil
             if error is DesktopRelayAddress.Failure, let readiness, readiness != .ready { failure = readiness.message }
