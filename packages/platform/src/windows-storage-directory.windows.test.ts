@@ -143,13 +143,13 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
     );
     expect(outcome).toMatch(/^"wait forever" did not finish within 1000 ms/);
   });
-  // Making, formatting, mounting and detaching the disk took 4–7 s in all on hosted Windows. The
-  // budget is the sum of the step limits, so a slow step fails naming itself before the test times out.
+  // On hosted Windows, making and mounting the disk took 2.3–4.8 s and detaching it 1.3–1.7 s, and its
+  // file was free at once. The budget is the sum of the step limits, so a step that hangs fails naming
+  // itself before the test times out.
   it(
     "accepts the top folder of a drive that every account may modify, and no folder below it",
-    { timeout: 600_000, repeats: 23 },
+    { timeout: SETUP_LIMIT_MS + DETACH_LIMIT_MS + RELEASE_LIMIT_MS + 10_000 },
     async () => {
-      const t0 = performance.now();
       // Apart from the other files: the disk is a file of its own folder. Its long path, because
       // Windows knows an attached disk by that path: selected through an 8.3 short name, such as the
       // hosted runner's `RUNNER~1` temporary folder, the same file reads as already detached.
@@ -159,13 +159,7 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
       const letter = [..."PQRTUVWXY"].find((name) => !existsSync(`${name}:\\`))!;
       const diskpart = (step: string, limitMs: number, ...lines: string[]) => {
         writeFileSync(script, lines.join("\r\n"));
-        const started = performance.now();
-        return runStep(step, "diskpart", ["/s", script], limitMs).then((outcome) => {
-          console.error(
-            `[vhd-timing] ${step}: ${Math.round(performance.now() - started)}ms ${outcome ?? "ok"}`,
-          );
-          return outcome;
-        });
+        return runStep(step, "diskpart", ["/s", script], limitMs);
       };
       const attached = await diskpart(
         "make and mount the disk",
@@ -211,18 +205,10 @@ describe.runIf(process.platform === "win32")("private Windows storage directorie
       if (failure !== undefined) throw failure;
       expect(detached).toBeUndefined();
       // Windows may still be looking at the volume it just lost; the file is free once it lets go.
-      const t1 = performance.now();
-      let tries = 0;
-      await vi.waitFor(
-        () => {
-          tries++;
-          rmSync(folder, { recursive: true });
-        },
-        { timeout: RELEASE_LIMIT_MS, interval: 250 },
-      );
-      console.error(
-        `[vhd-timing] free: ${Math.round(performance.now() - t1)}ms (${tries} tries); total ${Math.round(performance.now() - t0)}ms`,
-      );
+      await vi.waitFor(() => rmSync(folder, { recursive: true }), {
+        timeout: RELEASE_LIMIT_MS,
+        interval: 250,
+      });
     },
   );
   it("never creates a missing suffix through an intermediate junction", () => {
