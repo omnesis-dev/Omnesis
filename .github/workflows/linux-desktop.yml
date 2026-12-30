@@ -209,7 +209,9 @@ jobs:
           # Lets the journeys have a network of their own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Keep the packages for the next run
-        if: steps.apt-restore.outputs.cache-hit != 'true'
+        # Only main saves, so other refs never evict main's entries; they
+        # restore main's.
+        if: github.ref == 'refs/heads/main' && steps.apt-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
