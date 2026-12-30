@@ -130,6 +130,73 @@ describe("the page of a source", () => {
     expect(ui.find("source-settings-reading-pdfs")).toBeUndefined();
   });
 
+  it("uses the current choices when Image Understanding changes on another computer", async () => {
+    const withPictures = source("notes", {
+      resyncContents: [
+        { content: "pictures", narrow: true },
+        { content: "pdfs", narrow: true },
+      ],
+    });
+    library.imageUnderstanding = true;
+    library.sources = [withPictures];
+    await open();
+    // Neither the regular sources poll nor the Lab poll has run again.
+    library.imageUnderstanding = false;
+    library.sources = [source("notes")];
+    await ui.act("source-settings-read-again");
+    expect(ui.find("source-read-again-choice")).toBeUndefined();
+    await ui.act("source-read-again", "choose", "cancel");
+    library.imageUnderstanding = true;
+    library.sources = [withPictures];
+    await ui.act("source-settings-read-again");
+    expect(ui.get("source-read-again-choice").props.options).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ value: "pictures" }),
+        expect.objectContaining({ value: "pdfs" }),
+      ]),
+    );
+    await ui.act("source-read-again-cancel");
+    expect(library.to("POST", `${PATH}/resync`)).toHaveLength(0);
+  });
+
+  it("does not offer an old choice when the library cannot be reached", async () => {
+    library.sources = [
+      source("notes", { resyncContents: [{ content: "pictures", narrow: true }] }),
+    ];
+    await open();
+    library.on("GET", "/admin/sources", () => {
+      throw refusal(503);
+    });
+    await ui.act("source-settings-read-again");
+    expect(ui.find("source-read-again")).toBeUndefined();
+    expect(ui.text()).toContain("could not be checked");
+    expect(library.to("POST", `${PATH}/resync`)).toHaveLength(0);
+  });
+
+  it("does not ask about a source after the owner has left it", async () => {
+    await open();
+    const { promise, resolve } = Promise.withResolvers<{ items: typeof library.sources }>();
+    library.on("GET", "/admin/sources", () => promise);
+    await ui.act("source-settings-read-again");
+    expect(ui.get("source-settings-read-again").props.busy).toBe(true);
+    app.show("sources");
+    resolve({ items: library.sources });
+    await ui.settle();
+    expect(ui.find("source-read-again")).toBeUndefined();
+    expect(library.to("POST", `${PATH}/resync`)).toHaveLength(0);
+  });
+
+  it.each(["removed", "no longer supported"])(
+    "does not ask when reading again is %s",
+    async (change) => {
+      await open();
+      library.sources = change === "removed" ? [] : [source("notes", { resyncModes: [] })];
+      await ui.act("source-settings-read-again");
+      expect(ui.find("source-read-again")).toBeUndefined();
+      expect(library.to("POST", `${PATH}/resync`)).toHaveLength(0);
+    },
+  );
+
   it("offers no Stop for a whole reading, and tries one that stopped early again", async () => {
     Object.assign(library.sources[0]!, {
       contentPasses: [
