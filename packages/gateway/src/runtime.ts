@@ -3945,8 +3945,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     category: "briefs",
     tracker: new StatelessTracker(),
   });
-  // A brief that quoted a since-deleted source loses its text. Cheap when there
-  // is nothing to do; briefs exist only once the Brain has sent one.
+  // A brief that may quote an erased observation loses its text, even
+  // if publication stopped before the observation ledger caught up.
   scheduler.schedule({
     name: "morningBrief.redact",
     runner: "main",

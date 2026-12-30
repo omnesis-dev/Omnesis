@@ -600,6 +600,7 @@ export function createAgentService(
     // conversation is debounce-upserted as a corpus document. No-ops
     // cleanly when the runtime is absent.
     onTurnComplete: omnesisChatRuntime?.onTurnEnd,
+    refreshAfterRedaction: omnesisChatRuntime?.refreshAfterRedaction,
     ensureConversationEvidence: omnesisChatRuntime
       ? (sessionId) => omnesisChatRuntime.ensureConversationEvidence(sessionId)
       : undefined,

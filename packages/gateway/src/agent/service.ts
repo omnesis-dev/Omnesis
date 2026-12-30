@@ -38,6 +38,7 @@ import {
   type ConversationSummary,
 } from "./conversation-store.js";
 import { ownerTurnReceipt, type OwnerTurnReceipt } from "./conversation-owner-turn.js";
+import { allDailyBriefs, archiveDailyBrief, replaceDailyBrief } from "./daily-brief-history.js";
 import {
   createVoiceSession,
   voiceTranscriptModelNote,
@@ -364,6 +365,8 @@ export interface AgentServiceDeps extends TurnContextReads {
    * conversation.
    */
   onTurnComplete?: (sessionId: string) => void;
+  /** A removal must reach any searchable copy before the receipt is cleared. */
+  refreshAfterRedaction?: (record: ConversationRecord) => Promise<void>;
   /** Index a persisted conversation and return only its user-authored evidence. */
   ensureConversationEvidence?: (sessionId: string) => Promise<ConversationMemoryEvidence | null>;
   /**
@@ -842,9 +845,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 /** The fixed title of the standing Morning brief conversation. */
 export const MORNING_BRIEF_TITLE = "Morning brief";
 
-/** What a morning brief reads after a source it drew on was deleted. */
+/** What a morning brief reads after an observation was erased. */
 export const MORNING_BRIEF_REDACTED_TEXT =
-  "This morning brief was removed because a source it drew on was deleted.";
+  "This morning brief was removed because an observation used to prepare it was erased.";
 
 /** Caller the Morning brief conversation is created under; any operator caller resumes it. */
 export const MORNING_BRIEF_CALLER_ID = "brain:morning-brief";
@@ -946,6 +949,7 @@ export class AgentService {
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
   private readonly onTurnComplete: ((sessionId: string) => void) | undefined;
+  private readonly refreshAfterRedaction: AgentServiceDeps["refreshAfterRedaction"];
   private readonly onSessionClose: ((sessionId: string) => void | Promise<void>) | undefined;
   private readonly onConversationDeleted: ((sessionId: string) => Promise<unknown>) | undefined;
   private readonly onConversationRetained: ((sessionId: string) => Promise<boolean>) | undefined;
@@ -1227,6 +1231,7 @@ export class AgentService {
     this.store = deps.store;
     this.recordSpend = deps.recordSpend;
     this.onTurnComplete = deps.onTurnComplete;
+    this.refreshAfterRedaction = deps.refreshAfterRedaction;
     this.ensureConversationEvidence = deps.ensureConversationEvidence;
     this.onSessionClose = deps.onSessionClose;
     this.onConversationDeleted = deps.onConversationDeleted;
@@ -2546,7 +2551,7 @@ export class AgentService {
     const record = await this.store?.load(conversationId, { requireReadable: true });
     const published = new Map<string, string>();
     if (record?.origin?.kind === "daily_brief") {
-      for (const ref of record.origin.briefs) {
+      for (const ref of allDailyBriefs(record)) {
         if (record.messages[ref.messageIndex]?.role === "assistant")
           published.set(ref.day, ref.messageId);
       }
@@ -2610,7 +2615,7 @@ export class AgentService {
           "The Morning brief conversation could not be loaded.",
         );
       const priorBriefs = record?.origin?.kind === "daily_brief" ? record.origin.briefs : [];
-      const already = priorBriefs.find((ref) => ref.day === input.day);
+      const already = record && allDailyBriefs(record).find((ref) => ref.day === input.day);
       if (already) {
         if (record?.messages[already.messageIndex]?.role !== "assistant")
           throw new AgentError("agent_unavailable", "The stored Morning brief is incomplete.");
@@ -2632,13 +2637,16 @@ export class AgentService {
         ...(record?.messages ?? []),
         { role: "assistant", parts: [{ kind: "text", text: input.text }] },
       ];
+      const briefs = [
+        ...priorBriefs,
+        { day: input.day, messageIndex: messages.length - 1, messageId, sentAt: now },
+      ];
+      for (const ref of briefs.slice(0, -DAILY_BRIEF_REF_LIMIT))
+        archiveDailyBrief(messages[ref.messageIndex], ref);
       const origin: DailyBriefConversationOrigin = {
         kind: "daily_brief",
         runId: input.runId,
-        briefs: [
-          ...priorBriefs,
-          { day: input.day, messageIndex: messages.length - 1, messageId, sentAt: now },
-        ].slice(-DAILY_BRIEF_REF_LIMIT),
+        briefs: briefs.slice(-DAILY_BRIEF_REF_LIMIT),
       };
       const backend = record ? null : this.backendFactory("agent");
       await input.prepare?.({ conversationId: id, messageId });
@@ -2666,9 +2674,9 @@ export class AgentService {
   }
 
   /**
-   * Replace one morning brief's text with a notice, because a source it drew
-   * on was deleted. The stored transcript and the conversation's searchable
-   * copy both lose the text; the thread and the brief's place in it stay.
+   * Replace one morning brief's text with a notice after an observation
+   * is erased. Refresh the searchable copy after saving the transcript.
+   * Keep the thread and the brief's place in it.
    * Returns false when the brief is not in the thread.
    */
   async redactMorningBrief(conversationId: string, messageId: string): Promise<boolean> {
@@ -2680,28 +2688,20 @@ export class AgentService {
       return this.enqueueConversationMutation(conversationId, async () => {
         const record = await store.load(conversationId, { requireReadable: true });
         if (record?.origin?.kind !== "daily_brief") return false;
-        const ref = record.origin.briefs.find((brief) => brief.messageId === messageId);
+        const ref = allDailyBriefs(record).find((brief) => brief.messageId === messageId);
         const message = ref ? record.messages[ref.messageIndex] : undefined;
         if (!ref || !message || message.role !== "assistant") return false;
         const messages = [...record.messages];
-        messages[ref.messageIndex] = {
-          role: "assistant",
-          parts: [{ kind: "text", text: MORNING_BRIEF_REDACTED_TEXT }],
-        };
-        await store.save({ ...record, messages, updatedAt: new Date().toISOString() });
+        messages[ref.messageIndex] = replaceDailyBrief(message, MORNING_BRIEF_REDACTED_TEXT);
+        const edited = { ...record, messages, updatedAt: new Date().toISOString() };
+        await store.save(edited);
+        // Keep the retry record if indexing failed. A later pass must check
+        // the projection even if the notice was already saved on disk.
+        await this.refreshAfterRedaction?.(edited);
         return true;
       });
     });
-    if (redacted) {
-      try {
-        this.onTurnComplete?.(conversationId);
-      } catch (err) {
-        log.warn(
-          `re-indexing ${conversationId} after a redaction failed: ${(err as Error).message ?? err}`,
-        );
-      }
-      log.info(`morning brief ${messageId} redacted after a source it cited was deleted`);
-    }
+    if (redacted) log.info(`morning brief ${messageId} redacted after an observation was erased`);
     return redacted;
   }
 

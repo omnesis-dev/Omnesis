@@ -12,6 +12,8 @@ import {
   produceEncryptedArtifact,
   sealSecretFileValueAsync,
 } from "@omnesis/core";
+import { parseConversationRecord } from "../agent/conversation-store.js";
+import { allDailyBriefs } from "../agent/daily-brief-history.js";
 import {
   restoreConversationHistory,
   restoreConversationHistoryEntry,
@@ -85,6 +87,25 @@ test("validates and rekeys history without importing queued actions, provider st
       fixed: false,
     });
   else expect((await stat(f.targetPath)).mode & 0o077).toBe(0);
+});
+
+test("a restored Morning brief can withdraw an older day without exposing stored metadata", async () => {
+  const f = await fixture();
+  const archivedBrief = { day: "2026-01-01", messageId: "mb_first" };
+  const data = {
+    ...record(),
+    origin: { kind: "daily_brief", runId: "fixture-run", briefs: [] },
+    messages: record().messages.map((message) => ({ ...message, archivedBrief })),
+  };
+  await restoreConversationHistory({ ...f, serialized: JSON.stringify(data) });
+  const restored = await openSecretFileValueAsync(await readFile(f.targetPath, "utf8"), {
+    rootKey: f.targetRootKey,
+    scope: `config:${f.logicalName}`,
+  });
+  expect(JSON.parse(restored).messages[0]).not.toHaveProperty("archivedBrief");
+  const conversation = parseConversationRecord(data.id, restored)!;
+  expect(allDailyBriefs(conversation)).toEqual([{ ...archivedBrief, messageIndex: 1 }]);
+  expect(conversation.messages).toEqual(record().messages);
 });
 
 test("supported origin anchors retain hidden seed boundaries; unknown anchors never become ordinary chats", async () => {

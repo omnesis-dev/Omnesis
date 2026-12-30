@@ -458,9 +458,10 @@ describe("seeded-state artifacts", () => {
     }
   });
 
-  it("omits source-filter authority and Answer readsets even from explicit export requests", () => {
+  it("omits pending brief deliveries, source-filter authority and Answer readsets even on request", () => {
     const paths = fixture();
     const forbidden = [
+      "morning_brief_deliveries",
       "access_scope_capabilities",
       "access_scope_legacy_denials",
       "access_scope_policy_sources",

@@ -593,7 +593,12 @@ describe("bootBriefs — the run-queue drainer follows the live model gate", () 
     await bootBriefs({
       ...deps,
       writeGate: directWriteGate(db),
-      morningBrief: { getConversationPort: () => ({ appendMorningBrief: vi.fn() }) },
+      morningBrief: {
+        getConversationPort: () => ({
+          appendMorningBrief: vi.fn(),
+          publishedMorningBriefs: async () => new Map(),
+        }),
+      },
       runQueue: {
         ...deps.runQueue,
         clock: () => now,

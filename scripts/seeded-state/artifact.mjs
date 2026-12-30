@@ -102,6 +102,8 @@ const FORBIDDEN_TABLES = new Set([
   "storage_cleanup_jobs",
   // A queued conversation handoff is active delivery work, not seed data.
   "note_agent_handoffs",
+  // A pending Morning brief can only settle against its original conversation.
+  "morning_brief_deliveries",
   // Exact unfinished source output is live write authority, never a seed.
   "pending_source_pages",
   "pending_source_page_observations",

@@ -3075,6 +3075,23 @@ stays available for review across a change of day. Calendar projections
 are compared after staging the file. Push must be enabled both when
 submitting and when notifying.
 
+The standing conversation lists the most recent 60 brief references. When
+a reference leaves that list, the stored assistant message retains its day
+and message ID privately, including through an ordinary history restore.
+The original send time continues to date replies when present.
+This marker stays out of replies, search text and model prompts. Old files
+that already lost a reference cannot recover it from wording or position.
+A seeded library starts without pending deliveries.
+
+A periodic check replaces a brief with a notice if an observation in its
+ranking has been erased outright. Even a reported omission can appear in
+the prose. This check also covers an interrupted delivery if it can verify
+and edit the exact message. The gateway waits for earlier indexing work and
+verifies any searchable copy before clearing the retry record. A busy thread
+or failed update waits for the next check. Ordinary
+retention leaves an outcome and does not trigger removal. Deleting a source
+removes its link and keeps the observation for review.
+
 ### Resuming joint organization
 
 A joint organization run can resume after all source repairs have settled: its

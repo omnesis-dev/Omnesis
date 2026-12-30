@@ -8,7 +8,7 @@
  * brief, with that brief's items in the system prompt.
  */
 
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,6 +38,7 @@ import {
   MORNING_BRIEF_REDACTED_TEXT,
   MORNING_BRIEF_TITLE,
 } from "./service.js";
+import { StoredConversationReader } from "./conversation-reader.js";
 import { FsConversationStore, DAILY_BRIEF_REF_LIMIT } from "./conversation-store.js";
 import type { ChatBackend, ChatMessage, DocumentPort, SearchPort, TurnInput } from "@omnesis/agent";
 import type { AgentEvent } from "@omnesis/core";
@@ -69,9 +70,15 @@ function capturingBackend(seen: TurnInput[]): ChatBackend {
   };
 }
 
-function makeService(options: Pick<AgentServiceDeps, "readState" | "notifyConversation"> = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "omnesis-daily-brief-test-"));
-  tempDirs.push(dir);
+function makeService(
+  options: Pick<
+    AgentServiceDeps,
+    "readState" | "notifyConversation" | "refreshAfterRedaction"
+  > = {},
+  existingDir?: string,
+) {
+  const dir = existingDir ?? mkdtempSync(join(tmpdir(), "omnesis-daily-brief-test-"));
+  if (!existingDir) tempDirs.push(dir);
   const store = new FsConversationStore(dir);
   const seen: TurnInput[] = [];
   let n = 0;
@@ -366,12 +373,92 @@ describe("Morning brief conversation", () => {
     );
   });
 
+  it("can withdraw a brief beyond the recent references after a reply and restart", async () => {
+    const { service, store, dir, seen } = makeService();
+    const firstDay = "2026-01-01";
+    const first = await service.appendMorningBrief(brief(firstDay));
+    const { conversationId } = first;
+    // An older transcript has an assistant message with no remaining reference.
+    // Even identical text cannot establish which message it was.
+    const original = (await store.load(conversationId))!;
+    if (original.origin?.kind !== "daily_brief") throw new Error("Missing brief origin");
+    original.messages.unshift(structuredClone(original.messages[0]!));
+    original.origin.briefs[0]!.messageIndex = 1;
+    await store.save(original);
+    for (let i = 1; i <= DAILY_BRIEF_REF_LIMIT; i++) {
+      const day = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+      await service.appendMorningBrief(brief(day));
+    }
+
+    const visible = await new StoredConversationReader(store).loadConversation(conversationId);
+    expect(JSON.stringify(visible)).not.toContain(first.messageId);
+    const session = await service.createSession("token:t1", { resumeFromId: conversationId });
+    expect(JSON.stringify(session)).not.toContain(first.messageId);
+    service.sendMessage("token:t1", conversationId, "What is next?");
+    await waitFor(
+      () => Promise.resolve(service.conversationControls(conversationId).busy),
+      (busy) => !busy,
+    );
+    expect(seen.at(-1)?.history).toHaveLength(2);
+    expect(JSON.stringify(seen.at(-1)?.history)).not.toContain(firstDay);
+    await service.dispose();
+    await store.close();
+
+    const restarted = makeService({}, dir);
+    expect(await restarted.service.redactMorningBrief(conversationId, first.messageId)).toBe(true);
+    const record = (await restarted.store.load(conversationId))!;
+    expect(record.messages[0]).toEqual(original.messages[0]);
+    expect(record.messages[1]?.parts).toEqual([
+      { kind: "text", text: MORNING_BRIEF_REDACTED_TEXT },
+    ]);
+    expect(record.messages.slice(2, -2)).toEqual(visible!.messages.slice(2));
+    expect(record.messages.slice(-2).map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(record.origin).toEqual(visible!.origin);
+    expect((await restarted.service.publishedMorningBriefs(conversationId)).get(firstDay)).toBe(
+      first.messageId,
+    );
+    expect(await restarted.service.appendMorningBrief(brief(firstDay))).toEqual(first);
+    expect(await restarted.service.redactMorningBrief(conversationId, "mb_missing")).toBe(false);
+
+    // A replacement at the archived index must never inherit the old identity.
+    record.messages[1] = structuredClone(original.messages[0]!);
+    await restarted.store.save(record);
+    expect(await restarted.service.redactMorningBrief(conversationId, first.messageId)).toBe(false);
+    expect((await restarted.store.load(conversationId))?.messages[1]).toEqual(original.messages[0]);
+  });
+
   it("appends a day once, even when asked again", async () => {
     const { service, store } = makeService();
     const first = await service.appendMorningBrief(brief("2026-03-10"));
     const again = await service.appendMorningBrief(brief("2026-03-10"));
     expect(again).toEqual(first);
     expect((await store.load(first.conversationId))!.messages).toHaveLength(1);
+  });
+
+  it("preserves a known thread through a broken file, an ordinary list and a restart", async () => {
+    const { service, store, dir } = makeService();
+    const first = await service.appendMorningBrief(brief("2026-03-10"));
+    const path = join(dir, first.conversationId + ".json");
+    const good = readFileSync(path, "utf8");
+    for (const broken of [
+      "{incomplete",
+      JSON.stringify({ ...JSON.parse(good), id: "s_other" }),
+      JSON.stringify({ ...JSON.parse(good), origin: undefined }),
+    ]) {
+      writeFileSync(path, broken);
+      await store.list();
+      await expect(store.list({ requireReadable: true })).rejects.toThrow();
+    }
+    writeFileSync(path, "{incomplete");
+    await store.list();
+    const resumed = makeService({}, dir);
+    await expect(resumed.service.publishedMorningBriefs(first.conversationId)).rejects.toThrow();
+    await expect(resumed.service.appendMorningBrief(brief("2026-03-11"))).rejects.toThrow();
+    expect(readFileSync(path, "utf8")).toBe("{incomplete");
+    writeFileSync(path, good);
+    const next = await resumed.service.appendMorningBrief(brief("2026-03-11"));
+    expect(next.conversationId).toBe(first.conversationId);
+    expect((await resumed.store.load(first.conversationId))?.messages).toHaveLength(2);
   });
 
   it("refuses the append when the listed thread cannot be loaded and retries the same day safely", async () => {
@@ -440,6 +527,33 @@ describe("Morning brief conversation", () => {
       { id: saved.id, text: saved.text, status: "failed", error: expect.any(String) },
     ]);
     expect(seen).toHaveLength(0);
+  });
+
+  it("retries the searchable copy after an interrupted withdrawal, even across restart", async () => {
+    const { service, dir, store } = makeService({
+      refreshAfterRedaction: async () => {
+        throw new Error("index not ready");
+      },
+    });
+    const { conversationId, messageId } = await service.appendMorningBrief(brief("2026-03-10"));
+    await expect(service.redactMorningBrief(conversationId, messageId)).rejects.toThrow(
+      "index not ready",
+    );
+    const edited = await store.load(conversationId);
+    expect(JSON.stringify(edited?.messages)).toContain(MORNING_BRIEF_REDACTED_TEXT);
+    let observed = false;
+    const resumed = makeService(
+      {
+        refreshAfterRedaction: async (record) => {
+          expect(record.messages).toEqual(edited?.messages);
+          expect(await store.load(conversationId)).toEqual(record);
+          observed = true;
+        },
+      },
+      dir,
+    );
+    await expect(resumed.service.redactMorningBrief(conversationId, messageId)).resolves.toBe(true);
+    expect(observed).toBe(true);
   });
 
   it("redacts one brief and keeps the others", async () => {

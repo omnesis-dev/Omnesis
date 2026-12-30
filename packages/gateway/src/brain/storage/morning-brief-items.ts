@@ -10,7 +10,12 @@
 
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
-import { deliveredMorningEffects, morningRanking, sameMorningRanking } from "./morning-delivery.js";
+import {
+  deliveredMorningEffects,
+  morningRanking,
+  pendingMorningDeliveries,
+  sameMorningRanking,
+} from "./morning-delivery.js";
 import { staleObservationSql, transitionObservation } from "./observations.js";
 import type Database from "better-sqlite3";
 
@@ -271,23 +276,46 @@ export function latestSentMorningBrief(db: Db): SentMorningBrief | null {
   return row ? getSentMorningBrief(db, row.day) : null;
 }
 
-/**
- * Sent briefs that showed an observation since erased outright: its row is
- * gone and, unlike one retired by age, it left no outcome record. Such a
- * brief's text may quote what was erased.
- */
-export function listTaintedMorningBriefs(
-  db: Db,
-): Array<{ conversationId: string; messageId: string }> {
-  return db
-    .prepare<[], { conversation_id: string; message_id: string }>(
-      `SELECT DISTINCT i.conversation_id, i.message_id FROM morning_brief_items i
-        WHERE i.message_id IS NOT NULL AND i.conversation_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.id = i.observation_id)
-          AND NOT EXISTS (SELECT 1 FROM observation_outcomes x WHERE x.id = i.observation_id)`,
+/** An aged-out observation leaves an outcome. An outright erasure leaves neither row. */
+function erasedObservationSql(id: "i.observation_id" | "i.value") {
+  return `NOT EXISTS (SELECT 1 FROM observations o WHERE o.id = ${id})
+    AND NOT EXISTS (SELECT 1 FROM observation_outcomes x WHERE x.id = ${id})`;
+}
+
+/** Page by day before checking the ranked items, even if no message needs
+ * redacting. A deletion behind the cursor is picked up on the next sweep. */
+export function listTaintedMorningBriefs(db: Db, afterDay: string) {
+  const pageSize = 8;
+  const page = db
+    .prepare<
+      [string, number],
+      { day: string; conversationId: string; messageId: string; tainted: number }
+    >(
+      `SELECT b.day, b.conversation_id AS conversationId, b.message_id AS messageId,
+        EXISTS (SELECT 1 FROM morning_brief_items i
+          WHERE i.day = b.day AND i.message_id = b.message_id AND i.conversation_id = b.conversation_id
+          AND ${erasedObservationSql("i.observation_id")}) AS tainted
+       FROM morning_briefs b WHERE b.day > ? ORDER BY b.day LIMIT ?`,
     )
-    .all()
-    .map((r) => ({ conversationId: r.conversation_id, messageId: r.message_id }));
+    .all(afterDay, pageSize);
+  return {
+    briefs: page.filter((row) => row.tainted),
+    nextDay: page.length === pageSize ? page[page.length - 1]!.day : null,
+  };
+}
+
+/** An interrupted append can leave a published message with only a receipt.
+ * Check its original selection, including reported omissions: the prose is
+ * free text and the composer may still have mentioned an omitted item. */
+export function taintedMorningDeliveries(db: Db) {
+  const erased = db.prepare<[string, string, string]>(
+    `SELECT 1 FROM morning_brief_deliveries d CROSS JOIN json_each(d.effects_json, '$.ranked') i
+       WHERE d.day = ? AND d.conversation_id = ? AND d.message_id = ?
+       AND ${erasedObservationSql("i.value")} LIMIT 1`,
+  );
+  return pendingMorningDeliveries(db).filter(({ day, conversationId, messageId }) =>
+    erased.get(day, conversationId, messageId),
+  );
 }
 
 /** Forget a redacted brief's observations and references, so it lists nothing. */

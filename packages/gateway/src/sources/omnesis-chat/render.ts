@@ -34,6 +34,7 @@ import {
   type ToolResult,
 } from "@omnesis/core";
 import { ItemizedText } from "@omnesis/types";
+import { allDailyBriefs } from "../../agent/daily-brief-history.js";
 import { completedOwnerTurnAt } from "../../agent/conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
@@ -405,22 +406,18 @@ export function conversationItemId(conversationId: string, index: number): strin
  * instant the latest brief at or before the message was sent.
  */
 function messageInstant(record: ConversationRecord): (index: number) => string {
-  const sent =
-    record.origin?.kind === "daily_brief"
-      ? record.origin.briefs.filter(
-          (brief): brief is typeof brief & { sentAt: string } =>
-            brief.sentAt !== undefined && !Number.isNaN(Date.parse(brief.sentAt)),
-        )
-      : [];
+  const sent = allDailyBriefs(record)
+    .filter(
+      (brief): brief is typeof brief & { sentAt: string } =>
+        brief.sentAt !== undefined && !Number.isNaN(Date.parse(brief.sentAt)),
+    )
+    .sort((a, b) => a.messageIndex - b.messageIndex);
+  // renderConversation visits messages in ascending order. Walk even a
+  // multi-year history once, regardless of the number of stored briefs.
+  let at = record.createdAt;
+  let next = 0;
   return (index) => {
-    let at = record.createdAt;
-    let from = -1;
-    for (const brief of sent) {
-      if (brief.messageIndex <= index && brief.messageIndex > from) {
-        from = brief.messageIndex;
-        at = brief.sentAt;
-      }
-    }
+    while (next < sent.length && sent[next]!.messageIndex <= index) at = sent[next++]!.sentAt;
     return at;
   };
 }

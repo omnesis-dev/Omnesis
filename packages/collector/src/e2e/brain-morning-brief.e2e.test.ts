@@ -848,4 +848,76 @@ describe("brain bench: the morning brief", () => {
     expect(await bench.obs.runsForSource(parkedId)).toEqual([]);
     expect(await bench.obs.observationsMatching(PARKED.marker)).toEqual([]);
   }, 300_000);
+
+  test("a restart withdraws a published brief whose observation disappeared before settlement", async () => {
+    const before = await assistantTexts();
+    const { sent, items } = await bench.obs.morningBrief(DAYS.spent);
+    expect(items).toHaveLength(1);
+    const { day, messageId } = sent!;
+    const id = items[0]!.observationId;
+    expect(before.at(-1)).toContain(OVERNIGHT.marker);
+    const older = await byMarker(RETRIED.marker);
+    const previous = before.findIndex((text) => text.includes(RETRIED.marker));
+    expect(previous).toBeGreaterThanOrEqual(0);
+    const indexed =
+      "SELECT content FROM documents WHERE source_id='omnesis-chat' AND external_id=?";
+
+    // Recreate the gap after a successful transcript rename but before the
+    // ledger commit. Erase the observation completely, without a retained
+    // outcome. No later morning or model turn is needed for the repair.
+    await bench.restartGateway({
+      whileStopped: () =>
+        bench.withWriteHandle((db) => {
+          const effects = JSON.stringify({
+            ranked: [id],
+            omittedObservationIds: [],
+            referenceDocumentIds: [],
+          });
+          expect(
+            db
+              .prepare(
+                `INSERT INTO morning_brief_deliveries
+          (day,run_id,conversation_id,message_id,effects_json,prepared_at)
+          SELECT day,run_id,conversation_id,message_id,?,sent_at FROM morning_briefs
+          WHERE day=? AND message_id=?`,
+              )
+              .run(effects, day, messageId).changes,
+          ).toBe(1);
+          db.prepare("DELETE FROM morning_briefs WHERE day=?").run(day);
+          db.prepare(
+            "UPDATE morning_brief_items SET message_id=NULL, conversation_id=NULL WHERE day=?",
+          ).run(day);
+          db.prepare("DELETE FROM morning_brief_references WHERE message_id=?").run(messageId);
+          // The owner's earlier reply indexed the standing chat. Erase a
+          // settled item too, so the test sees a real old copy change.
+          expect(db.prepare(indexed).pluck().get(briefConversationId)).toContain(RETRIED.marker);
+          expect(
+            db.prepare("DELETE FROM observations WHERE id IN (?,?)").run(id, older.id).changes,
+          ).toBe(2);
+        }),
+    });
+    await waitFor(
+      "the scheduled observation check to withdraw the interrupted brief",
+      async () => {
+        const after = await bench.obs.morningBrief(day);
+        return after.sent?.messageId === messageId && after.items.length === 0 ? true : null;
+      },
+      100_000,
+    );
+    const after = await assistantTexts();
+    expect(after).toHaveLength(before.length);
+    const unchanged = before.slice(0, -1);
+    unchanged[previous] = after[previous]!;
+    expect(after.slice(0, -1)).toEqual(unchanged);
+    expect(after[previous]).toContain("This morning brief was removed");
+    const copy = bench.sql.prepare(indexed).pluck().get(briefConversationId);
+    expect(copy).toContain("This morning brief was removed");
+    expect(copy).not.toContain(RETRIED.marker);
+    expect(copy).not.toContain(OVERNIGHT.marker);
+    expect(after.at(-1)).toContain("This morning brief was removed");
+    expect(after.at(-1)).not.toContain(OVERNIGHT.marker);
+    expect(
+      bench.sql.prepare("SELECT 1 FROM morning_brief_deliveries WHERE day=?").get(day),
+    ).toBeUndefined();
+  }, 180_000);
 });

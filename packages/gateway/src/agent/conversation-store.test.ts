@@ -784,6 +784,25 @@ describe("FsConversationStore summary index", () => {
     expect(reads).toEqual(["s_broken"]);
   });
 
+  it("distinguishes an absent file, invalid content, and an incomplete scan on strict reads", async () => {
+    const dir = dirFor();
+    const s = new FsConversationStore(dir);
+    const strict = { requireReadable: true };
+    await expect(s.load("s_missing", strict)).resolves.toBeNull();
+    await s.save(record("s_ok"));
+    const file = join(dir, "s_other.json");
+    await writeFile(file, "{bad", "utf8");
+    await expect(s.load("s_other")).resolves.toBeNull();
+    await expect(s.load("s_other", strict)).rejects.toThrow("Invalid conversation record");
+    await writeFile(file, JSON.stringify(record("s_ok")), "utf8");
+    await expect(s.load("s_other", strict)).rejects.toThrow("Invalid conversation record");
+    await writeFile(file, JSON.stringify(record("s_other")), "utf8");
+    const target = s as unknown as { readForIndex(id: string): Promise<unknown> };
+    vi.spyOn(target, "readForIndex").mockResolvedValueOnce({ kind: "unreadable" });
+    await expect(s.list(strict)).rejects.toThrow("Incomplete conversation list");
+    expect((await s.list(strict)).map((row) => row.id).sort()).toEqual(["s_ok", "s_other"]);
+  });
+
   it("rereads a transcript replaced while the listing was reading it", async () => {
     const dir = dirFor();
     const s = new FsConversationStore(dir);

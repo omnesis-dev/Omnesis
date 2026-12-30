@@ -50,6 +50,7 @@ import {
   pMap,
 } from "@omnesis/core";
 import { ManagedTextFiles } from "../managed-text-files.js";
+import { readBriefMessage, serializedConversation } from "./daily-brief-history.js";
 import { readConversationCleanupCandidates } from "./conversation-retention.js";
 import {
   ConversationCleanupScanner,
@@ -456,7 +457,7 @@ export class FsConversationStore implements ConversationStore {
     assertCurrent?: () => void,
     checkStaged?: () => Promise<void>,
   ): Promise<void> {
-    const body = JSON.stringify(rec, null, 2);
+    const body = serializedConversation(rec);
     const summary = summaryForRecord(rec);
     await this.withIndexLock(async () => {
       const index = await this.loadedIndex();
@@ -493,7 +494,8 @@ export class FsConversationStore implements ConversationStore {
       return null;
     }
     const record = parseConversationRecord(id, body);
-    if (!record && options?.requireReadable) throw new Error("Invalid conversation record");
+    if (options?.requireReadable && record?.id !== id)
+      throw new Error("Invalid conversation record");
     return record;
   }
 
@@ -514,7 +516,16 @@ export class FsConversationStore implements ConversationStore {
         stale,
         async ([id, identity]) => {
           const read = await this.readForIndex(id);
-          if (read.kind === "unreadable") {
+          // Retain a known standing thread's last identity if a broken file
+          // would otherwise erase it from discovery, even in a routine list.
+          // Its changed identity will continue to trigger a read on retry.
+          if (
+            read.kind === "unreadable" ||
+            (index.get(id)?.summary?.origin?.kind === "daily_brief" &&
+              (read.kind !== "record" ||
+                read.record.id !== id ||
+                read.record.origin?.kind !== "daily_brief"))
+          ) {
             // Discovery of a unique thread must not create a second one
             // because a transient read omitted it from the summary index.
             unreadable = true;
@@ -1199,6 +1210,8 @@ export function parseConversationRecord(id: string, body: string): ConversationR
   // transcript exposed (and re-ingested as an omnesis-chat document by
   // the first turn's corpus upsert).
   const origin = parseOrigin(parsed.origin);
+  // A private marker must not travel in a response even if the origin is malformed.
+  parsed.messages.forEach(readBriefMessage);
   if (origin) parsed.origin = origin;
   else {
     if (isUnknownAnchorShape(parsed.origin)) {
