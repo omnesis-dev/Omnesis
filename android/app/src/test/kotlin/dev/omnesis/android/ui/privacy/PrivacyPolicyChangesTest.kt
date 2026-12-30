@@ -9,7 +9,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+/** Runs on Android's own classes: the line comparison takes its words from Android's text rules. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PrivacyPolicyChangesTest {
     private val before = """
         What an assistant may learn.

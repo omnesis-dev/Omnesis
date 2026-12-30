@@ -1411,7 +1411,7 @@ export const access = {
   "access.policy.discardChanges": "변경 사항 버리기",
   "access.policy.reviewAndSave": "검토 후 저장",
   "access.policy.reviewChangesTitle": "개인정보 보호 정책 변경 사항 검토",
-  "access.policy.diffLegend": "빨간 줄은 삭제되고 초록 줄은 추가됩니다. 변경된 글자는 강조 표시됩니다.",
+  "access.policy.diffLegend": "빨간 줄은 삭제되고 초록 줄은 추가됩니다. 변경된 단어는 강조 표시됩니다.",
   "access.policy.saving": "저장 중…",
   "access.policy.savePolicy": "정책 저장",
   "access.policy.restoreTitle": "버전 {version}을(를) 복원하시겠습니까?",

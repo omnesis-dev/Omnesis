@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/policies"],
-  "owed": {
-    "portal": "Compare the words of a replaced line, not its letters, as policy-diff.ts does: two different words otherwise share stray unmarked letters (characterDiff in the portal, characters in PrivacyPolicyDiff.swift and PrivacyPolicyDiff.kt).",
-    "phones": "Compare the words of a replaced line, not its letters, as policy-diff.ts does: two different words otherwise share stray unmarked letters (characterDiff in the portal, characters in PrivacyPolicyDiff.swift and PrivacyPolicyDiff.kt)."
-  }
-}

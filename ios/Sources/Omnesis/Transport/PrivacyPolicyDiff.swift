@@ -4,7 +4,7 @@
 import Foundation
 
 /// A line-by-line comparison of two privacy policy texts, the same one the web portal shows before
-/// a policy is saved: removed lines, added lines and unchanged context, with the changed characters
+/// a policy is saved: removed lines, added lines and unchanged context, with the changed words
 /// of a replaced line marked, unchanged runs collapsed to a count and long results split into pages.
 ///
 /// The comparison is a longest-common-subsequence diff bounded in size, so a whole 64 000-character
@@ -15,7 +15,7 @@ enum PrivacyPolicyDiff {
         case same, add, remove
     }
 
-    /// A run of characters inside a changed line.
+    /// A run of text inside a changed line.
     struct Span: Equatable, Sendable {
         let kind: Kind
         let value: String
@@ -32,7 +32,7 @@ enum PrivacyPolicyDiff {
         let newLine: Int?
         let text: String
         /// Set on a removed line paired with the added line that replaced it, and on that added line:
-        /// the character comparison of the pair. A view shows the spans of its own kind and the
+        /// the word comparison of the pair. A view shows the spans of its own kind and the
         /// unchanged ones.
         let spans: [Span]?
 
@@ -44,7 +44,7 @@ enum PrivacyPolicyDiff {
             self.spans = spans
         }
 
-        /// The spans a row of this line shows: its own changes and the unchanged characters.
+        /// The spans a row of this line shows: its own changes and the unchanged words.
         var visibleSpans: [Span]? {
             spans?.filter { $0.kind == .same || $0.kind == kind }
         }
@@ -66,7 +66,7 @@ enum PrivacyPolicyDiff {
     }
 
     static let maxLineCells = 250_000
-    static let maxCharacterCells = 40000
+    static let maxWordCells = 40000
     static let contextLines = 2
     static let pageSize = 1000
 
@@ -98,7 +98,7 @@ enum PrivacyPolicyDiff {
             }
             let paired = min(removed.count, added.count)
             for pair in 0 ..< paired {
-                let spans = characters(before: removed[pair], after: added[pair])
+                let spans = words(before: removed[pair], after: added[pair])
                 rows.append(Line(kind: .remove, oldLine: oldLine, newLine: nil, text: removed[pair], spans: spans))
                 oldLine += 1
                 rows.append(Line(kind: .add, oldLine: nil, newLine: newLine, text: added[pair], spans: spans))
@@ -157,20 +157,21 @@ enum PrivacyPolicyDiff {
         return Page(rows: slice, page: current, totalPages: totalPages, totalRows: rows.count, added: added, removed: removed)
     }
 
-    /// The character comparison of one replaced line.
-    static func characters(before: String, after: String) -> [Span] {
-        let old = Array(before)
-        let new = Array(after)
-        if let precise = lcs(old, new, maxCells: maxCharacterCells) {
-            return merged(precise.map { Span(kind: $0.kind, value: String($0.value)) })
+    /// One replaced line compared word by word, so that two different words never share a stray letter.
+    static func words(before: String, after: String) -> [Span] {
+        merged(sequence(tokens(before), tokens(after), maxCells: maxWordCells).map { Span(kind: $0.kind, value: $0.value) })
+    }
+
+    /// The words of a text, and each space and sign between them.
+    static func tokens(_ text: String) -> [String] {
+        var tokens: [String] = []
+        var end = text.startIndex
+        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, word, _, _ in
+            tokens += text[end ..< word.lowerBound].map(String.init)
+            tokens.append(String(text[word]))
+            end = word.upperBound
         }
-        let (prefix, suffix) = commonEdges(old, new)
-        var spans: [Span] = []
-        if prefix > 0 { spans.append(Span(kind: .same, value: String(old[..<prefix]))) }
-        if old.count > prefix + suffix { spans.append(Span(kind: .remove, value: String(old[prefix ..< old.count - suffix]))) }
-        if new.count > prefix + suffix { spans.append(Span(kind: .add, value: String(new[prefix ..< new.count - suffix]))) }
-        if suffix > 0 { spans.append(Span(kind: .same, value: String(old[(old.count - suffix)...]))) }
-        return spans
+        return tokens + text[end...].map(String.init)
     }
 
     // MARK: - Sequence comparison
@@ -248,7 +249,7 @@ enum PrivacyPolicyDiff {
         return changes
     }
 
-    /// Adjacent character spans of one kind joined, so a changed word is one highlighted run.
+    /// Adjacent spans of one kind joined, so changed words side by side are one highlighted run.
     static func merged(_ spans: [Span]) -> [Span] {
         var result: [Span] = []
         for span in spans {

@@ -1415,7 +1415,7 @@ export const access = {
   "access.policy.discardChanges": "Descartar alterações",
   "access.policy.reviewAndSave": "Revisar e salvar",
   "access.policy.reviewChangesTitle": "Revisar alterações na política de privacidade",
-  "access.policy.diffLegend": "Linhas vermelhas serão removidas. Linhas verdes serão adicionadas. Os caracteres alterados são destacados.",
+  "access.policy.diffLegend": "Linhas vermelhas serão removidas. Linhas verdes serão adicionadas. As palavras alteradas são destacadas.",
   "access.policy.saving": "Salvando…",
   "access.policy.savePolicy": "Salvar política",
   "access.policy.restoreTitle": "Restaurar a versão {version}?",

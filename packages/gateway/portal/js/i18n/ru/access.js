@@ -1423,7 +1423,7 @@ export const access = {
   "access.policy.discardChanges": "Отменить изменения",
   "access.policy.reviewAndSave": "Проверить и сохранить",
   "access.policy.reviewChangesTitle": "Проверка изменений политики конфиденциальности",
-  "access.policy.diffLegend": "Красные строки будут удалены. Зелёные строки будут добавлены. Изменённые символы выделены.",
+  "access.policy.diffLegend": "Красные строки будут удалены. Зелёные строки будут добавлены. Изменённые слова выделены.",
   "access.policy.saving": "Сохранение…",
   "access.policy.savePolicy": "Сохранить политику",
   "access.policy.restoreTitle": "Восстановить версию {version}?",
