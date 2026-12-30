@@ -890,9 +890,21 @@ export class SyncEngine {
    * cursor write or status emit is in flight — that race left the
    * gateway's `sync_state` un-advanced after a successful page commit
    * and caused duplicate work on the next startup.
+   *
+   * Then close every source's picture record, whether or not the drain hit
+   * its cap: an open one cannot be deleted on Windows. An engine drained this
+   * way keeps no more pictures.
    */
   async stopSyncLoopAndDrain(timeoutMs = 30_000): Promise<{ inflight: number; timedOut: boolean }> {
     this.stopSyncLoop();
+    try {
+      return await this.drainInflight(timeoutMs);
+    } finally {
+      this.previews.close();
+    }
+  }
+
+  private async drainInflight(timeoutMs: number): Promise<{ inflight: number; timedOut: boolean }> {
     const inflight = this.inflightSyncs.size;
     if (inflight === 0) {
       await this.runner.releaseLeases();

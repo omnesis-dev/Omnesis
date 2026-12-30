@@ -18,8 +18,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
+/** The model that turns documents into what search compares. */
+internal const val EMBEDDER_ROLE = "embedder"
+
 /** The roles whose waiting work is shown. */
-internal val ENRICHING_ROLES = setOf("embedder", IMAGE_EMBEDDER_ROLE, IMAGE_CAPTIONER_ROLE, "transcriber", "ocr")
+internal val ENRICHING_ROLES = setOf(EMBEDDER_ROLE, IMAGE_EMBEDDER_ROLE, IMAGE_CAPTIONER_ROLE, "transcriber", "ocr")
 
 /** Follows how much waits for each model that enriches data, while a page about models is open. */
 @HiltViewModel

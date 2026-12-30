@@ -2025,6 +2025,31 @@ describe("SyncEngine stopSyncLoopAndDrain", () => {
     expect(r.timedOut).toBe(false);
   });
 
+  test("closes every source's picture record, also when the drain hits its cap", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-drain-pictures-"));
+    const source = {
+      sourceId: "acme-chat:maya@example.com",
+      providerId: "acme:maya@example.com",
+      ledgerPath: join(dir, "pictures.db"),
+      saving: true,
+    };
+    for (const stuck of [false, true]) {
+      if (stuck) {
+        const hung = makeSource("hung", "test", () => new Promise<SyncResult>(() => {}));
+        engine.registerProvider(makeProvider("test", true, [hung]));
+        void engine.syncSource(hung);
+      }
+      const pictures = engine.previews.picturesFor(source);
+      pictures.isDescribed("chat/1/att/a");
+      expect((await engine.stopSyncLoopAndDrain(50)).timedOut).toBe(stuck);
+      // A closed desk is let go of, so the source would be given another.
+      expect(engine.previews.picturesFor(source)).not.toBe(pictures);
+      engine.previews.close();
+    }
+    // Windows refuses this while a record is open.
+    rmSync(dir, { recursive: true });
+  });
+
   test("waits for an in-flight sync to settle", async () => {
     let resolveSync!: () => void;
     const syncDone = new Promise<void>((resolve) => {

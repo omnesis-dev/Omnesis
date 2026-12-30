@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.access
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -18,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.*
 import android.view.View
@@ -412,6 +415,20 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Private body", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Archive one").assertDoesNotExist()
         compose.onNodeWithText("Gateway pairing changed. Close this inspector and reopen Access.").assertExists()
+    }
+    @Test fun aVeryLongTitleTakesTwoLinesInTheListOfUncheckedItems() {
+        val long = "Workshop follow-up and every open question ".repeat(12).trim()
+        val gateway = FakeFilterGateway(uncheckedFor = { draft, _ ->
+            FilterUncheckedRecords(draft.sourceId, listOf(FilterUncheckedRecord("record-1", "Archive one", "older"), FilterUncheckedRecord("record-2", long, "older")))
+        })
+        compose.setContent { OmnesisTheme { FilterUncheckedSheet(remember { gateway.editorSession() }, policy) {} } }
+        compose.waitForIdle()
+        // The text engine of these tests does not break lines, so what it was asked for is read instead.
+        val layout = mutableListOf<TextLayoutResult>().also { found ->
+            compose.onNodeWithText(long, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
+        }.single().layoutInput
+        assertEquals(2, layout.maxLines)
+        assertEquals(TextOverflow.Ellipsis, layout.overflow)
     }
     @Test fun filterFooterActionsRemainInsideTheVisibleViewport() {
         show(true)

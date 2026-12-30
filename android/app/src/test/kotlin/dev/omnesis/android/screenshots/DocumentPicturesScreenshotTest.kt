@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -44,6 +46,7 @@ import dev.omnesis.android.ui.models.RemoteImageModelDialog
 import dev.omnesis.android.ui.models.sampleModelsOverview
 import dev.omnesis.android.ui.search.SearchContent
 import dev.omnesis.android.ui.search.SearchViewModel
+import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.sources.SourceRecentContent
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -224,6 +227,16 @@ class DocumentPicturesScreenshotTest {
     }
 
     @Test fun model_none_without_copies() = capture("model_none_without_copies", dark = true) { Picker(ImageSearchStatus("off")) }
+
+    @Composable
+    private fun SearchModelQuestion() = Confirm(
+        stringResource(R.string.models_search_confirm_title, "Example Embed 3"), stringResource(R.string.models_search_confirm_body),
+        stringResource(R.string.models_search_confirm_action), danger = false, onDismiss = {},
+    ) {}
+
+    @Test fun model_search_confirm() = capture("model_search_confirm", dark = false) { SearchModelQuestion() }
+
+    @Test fun model_search_confirm_dark() = capture("model_search_confirm_dark", dark = true) { SearchModelQuestion() }
 
     @Test fun model_remote_confirm() = capture("model_remote_confirm", dark = false) {
         RemoteImageModelDialog("api.northstar.example", onConfirm = {}, onDismiss = {})

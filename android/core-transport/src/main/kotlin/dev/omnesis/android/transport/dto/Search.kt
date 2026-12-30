@@ -122,7 +122,11 @@ data class SearchResultItem(
 data class SearchScoreBreakdown(
     val bm25Rank: Int? = null,
     val vectorRank: Int? = null,
+    /** Where the document's own date placed it, for a query about a time. */
+    val temporalRank: Int? = null,
     val imageRank: Int? = null,
+    /** How closely its picture matches the words, from 0 to 1. */
+    val imageStrength: Double? = null,
     val rrfScore: Double? = null,
     val rankBonus: Double? = null,
     val typeBoost: Double? = null,

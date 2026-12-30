@@ -136,6 +136,8 @@ class CloudAccountScreenshotTest {
         ),
     )
 
+    @Test fun registering_can_take_a_few_minutes() = capture("registering", shown(fresh.copy(enabled = true, enrollment = CloudRelayEnrollment("enrolling"))))
+
     @Test fun closed_offers_only_an_existing_account() = capture("closed", shown(signup("closed")))
 
     @Test

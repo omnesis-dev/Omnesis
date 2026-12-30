@@ -25,11 +25,13 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.AgentConversationTerminalFailure
 import dev.omnesis.android.transport.dto.AgentDocLoopRef
 import dev.omnesis.android.transport.dto.AgentDocRef
+import dev.omnesis.android.transport.dto.AgentEvent
 import dev.omnesis.android.transport.dto.AgentLoopDetail
 import dev.omnesis.android.transport.dto.AgentLoopLedgerEntry
 import dev.omnesis.android.transport.dto.AgentLoopSummary
 import dev.omnesis.android.transport.dto.AgentPersonSummary
 import dev.omnesis.android.transport.dto.AgentPlanItem
+import dev.omnesis.android.transport.dto.AgentProviderFailureDetail
 import dev.omnesis.android.transport.dto.AgentSqlSource
 import dev.omnesis.android.transport.dto.AgentToolResult
 import dev.omnesis.android.transport.dto.AgentTrailEvent
@@ -68,6 +70,7 @@ import dev.omnesis.android.ui.agent.AgentEventTrailSummary
 import dev.omnesis.android.ui.agent.AgentPart
 import dev.omnesis.android.ui.agent.AgentPlanPanel
 import dev.omnesis.android.ui.agent.AgentQuoteEntry
+import dev.omnesis.android.ui.agent.AgentReducer
 import dev.omnesis.android.ui.agent.AgentReportArtifact
 import dev.omnesis.android.ui.agent.AgentResearchDoc
 import dev.omnesis.android.ui.agent.AgentResearchPanel
@@ -552,6 +555,46 @@ class AgentParityScreenshotTest {
             agentContent(providerFailureState())()
         }
 
+    /** The question failed before anything was written, below an answer that had finished. */
+    private fun failedBeforeAnsweringState() = providerFailureState().let { failed ->
+        failed.copy(
+            chat = AgentReducer.reduce(
+                AgentChatState(
+                    turns = listOf(
+                        AgentTurn.User("u-first", "When does the quarterly review start?"),
+                        AgentTurn.Assistant("a-first", parts = listOf(AgentPart.Text("It starts on **Thursday at 10:00**.")), stopReason = "end_turn"),
+                        AgentTurn.User("u-second", "Draft the agenda for it."),
+                    ),
+                    busy = true,
+                ),
+                AgentEvent.ErrorEvent(
+                    sessionId = "s-provider-failure", messageId = "a-second", code = "http_api_error", message = "The provider refused the key.",
+                    provider = AgentProviderFailureDetail(status = 401),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun agent_failed_before_answering_dark() =
+        capture("agent_parity_failed_before_answering_dark", dark = true) { agentContent(failedBeforeAnsweringState())() }
+
+    @Test
+    fun agent_failed_before_answering_light() =
+        capture("agent_parity_failed_before_answering_light", dark = false) { agentContent(failedBeforeAnsweringState())() }
+
+    private val missingConversation = AgentCoordinator.UiState(
+        sessionId = "s-gone", hasClient = true, fatalError = dev.omnesis.android.transport.GatewayException.NotFound(),
+    )
+
+    @Test
+    fun agent_missing_conversation_dark() =
+        capture("agent_parity_missing_conversation_dark", dark = true) { agentContent(missingConversation)() }
+
+    @Test
+    fun agent_missing_conversation_light() =
+        capture("agent_parity_missing_conversation_light", dark = false) { agentContent(missingConversation)() }
+
     @Test
     fun agent_reopened_stopped_dark() =
         capture("agent_parity_reopened_stopped_dark", dark = true) {
@@ -660,7 +703,7 @@ class AgentParityScreenshotTest {
                             message = "The model provider does not have the assigned model — " +
                                 "check the model assignment (HTTP 404).",
                             code = "http_api_error",
-                            providerDetail = "HTTP 404 · NOT_FOUND · param=model",
+                            provider = AgentProviderFailureDetail(status = 404, code = "NOT_FOUND", param = "model"),
                         ),
                     ),
                 ),

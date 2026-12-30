@@ -1,6 +1,0 @@
-{
-  "journeys": ["library"],
-  "owed": {
-    "android": "Show the match strength and time rank in a result's search details."
-  }
-}
