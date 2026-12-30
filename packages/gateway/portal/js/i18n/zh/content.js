@@ -1433,6 +1433,7 @@ export const content = {
   "content.document.item.bot": "机器人",
   "content.document.item.agent": "代理",
   "content.document.item.edited": "已编辑",
+  "content.document.item.voiceNote": "语音笔记",
   "content.document.item.mentionsYou": "提及了你",
   "content.document.item.copyLink.message": "复制此消息的链接",
   "content.document.item.copyLink.call": "复制此通话的链接",

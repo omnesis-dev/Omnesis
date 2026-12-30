@@ -1433,6 +1433,7 @@ export const content = {
   "content.document.item.bot": "봇",
   "content.document.item.agent": "에이전트",
   "content.document.item.edited": "편집됨",
+  "content.document.item.voiceNote": "음성 메모",
   "content.document.item.mentionsYou": "나를 언급함",
   "content.document.item.copyLink.message": "이 메시지 링크 복사",
   "content.document.item.copyLink.call": "이 통화 링크 복사",

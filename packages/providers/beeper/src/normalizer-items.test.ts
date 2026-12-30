@@ -358,6 +358,15 @@ describe("the items of a Beeper chat day", () => {
       expect(words(doc!, spoken!)).toBe("running ten minutes late");
       expect(spoken!.fingerprint).toBe(itemFingerprint("running ten minutes late"));
 
+      // The mark says the item's words were spoken, so typed words never carry it.
+      expect(itemsOf(doc!).map((item) => item.transcribed)).toEqual([
+        true,
+        undefined,
+        undefined,
+        true,
+        undefined,
+      ]);
+
       // With text, the text is the range; the transcript still decides the fingerprint.
       expect(shown(doc!, both!)).toBe(
         "**09:01** Maya: listen to this [voice note 0:12] the gate code is four two",

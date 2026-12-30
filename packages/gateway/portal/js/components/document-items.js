@@ -111,6 +111,16 @@ function CopyItemLink({ path, nounKey }) {
   </button>`;
 }
 
+/** A small microphone: the words below were spoken and transcribed. */
+function VoiceNoteMark() {
+  const label = t("content.document.item.voiceNote");
+  return html`<span class="doc-item-voice" role="img" aria-label=${label} title=${label}>
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5.75" y="1.75" width="4.5" height="7.5" rx="2.25" /><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0" /><path d="M8 12v2.25" />
+    </svg>
+  </span>`;
+}
+
 /** Whom an item answers, as a sentence: a name, "you", or "an earlier <noun>". */
 function replyLabel(item, parent, nounKey) {
   const toSelf = (item.flags ?? []).includes("repliesToSelf");
@@ -160,9 +170,9 @@ function ItemReply({ item, context }) {
   </div>`;
 }
 
-/** What a screen reader says when focus lands on an item: author, time, words. */
-function itemLabel(name, time, text) {
-  return [name, time, excerptOf(text, 280)].filter((part) => part !== "").join(", ");
+/** What a screen reader says when focus lands on an item: author, time, how it was said, words. */
+function itemLabel(name, time, mark, text) {
+  return [name, time, mark, excerptOf(text, 280)].filter((part) => part !== "").join(", ");
 }
 
 function DocumentItem({ item, context, active }) {
@@ -171,7 +181,8 @@ function DocumentItem({ item, context, active }) {
   const anchor = itemAnchorId(item.id);
   const path = documentPath(context.documentId, item.id);
   const timed = isValidTime(item.at);
-  const spoken = (name, text) => itemLabel(name, timed ? itemTimeText(item.at, context.sameDay) : "", text);
+  const spoken = (name, text, transcribed = false) =>
+    itemLabel(name, timed ? itemTimeText(item.at, context.sameDay) : "", transcribed ? t("content.document.item.voiceNote") : "", text);
   const time = timed && html`<${ItemTime} at=${item.at} sameDay=${context.sameDay} href=${path} onOpen=${context.openItem(item.id)} />`;
   const copy = html`<${CopyItemLink} path=${path} nounKey=${context.nounKey} />`;
   const classes = ["doc-item"];
@@ -195,10 +206,11 @@ function DocumentItem({ item, context, active }) {
   // The trail is where a source writes its own edit marker; the block adds
   // one only when the source wrote nothing after the words.
   const showsEdited = flags.includes("edited") && parts.trail === "";
-  return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined} aria-label=${spoken(authorName(item.author), itemWords(context.content, item))}>
+  return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined} aria-label=${spoken(authorName(item.author), itemWords(context.content, item), item.transcribed === true)}>
     <div class="doc-item-head">
       <${ItemAuthor} author=${item.author} automated=${flags.includes("automated")} />
       ${time}
+      ${item.transcribed === true && html`<${VoiceNoteMark} />`}
       ${showsEdited && html`<span class="doc-item-marker">${t("content.document.item.edited")}</span>`}
       ${flags.includes("mentionsSelf") && html`<span class="doc-item-marker doc-item-mention">${t("content.document.item.mentionsYou")}</span>`}
       ${copy}

@@ -1457,6 +1457,7 @@ export const content = {
   "content.document.item.bot": "бот",
   "content.document.item.agent": "агент",
   "content.document.item.edited": "изменено",
+  "content.document.item.voiceNote": "Голосовая заметка",
   "content.document.item.mentionsYou": "упоминает вас",
   "content.document.item.copyLink.message": "Копировать ссылку на это сообщение",
   "content.document.item.copyLink.call": "Копировать ссылку на этот звонок",

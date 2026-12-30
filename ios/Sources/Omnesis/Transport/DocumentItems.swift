@@ -101,12 +101,14 @@ public struct DocumentItem: Decodable, Identifiable, Hashable, Sendable {
     /// The author's own words inside `start ..< end`. Nil for an item without
     /// words, and when the served pair is incomplete or reversed.
     public let textRange: Range<Int>?
+    /// The words are the transcript of a recording, such as a voice note.
+    public let isTranscribed: Bool
     public let flags: Set<DocumentItemFlag>
     public let author: DocumentItemAuthor?
     public let parent: DocumentItemParent?
 
     enum CodingKeys: String, CodingKey {
-        case id, at, start, end, textStart, textEnd, flags, author, parent
+        case id, at, start, end, textStart, textEnd, transcribed, flags, author, parent
     }
 
     public init(
@@ -115,6 +117,7 @@ public struct DocumentItem: Decodable, Identifiable, Hashable, Sendable {
         start: Int,
         end: Int,
         textRange: Range<Int>? = nil,
+        isTranscribed: Bool = false,
         flags: Set<DocumentItemFlag> = [],
         author: DocumentItemAuthor? = nil,
         parent: DocumentItemParent? = nil
@@ -124,6 +127,7 @@ public struct DocumentItem: Decodable, Identifiable, Hashable, Sendable {
         self.start = start
         self.end = end
         self.textRange = textRange
+        self.isTranscribed = isTranscribed
         self.flags = flags
         self.author = author
         self.parent = parent
@@ -148,6 +152,7 @@ public struct DocumentItem: Decodable, Identifiable, Hashable, Sendable {
         } else {
             textRange = nil
         }
+        isTranscribed = container.lenient(Bool.self, forKey: .transcribed) ?? false
         let names = container.lenient([LenientElement<String>].self, forKey: .flags) ?? []
         flags = Set(names.compactMap { $0.value.flatMap(DocumentItemFlag.init(rawValue:)) })
         author = container.lenient(DocumentItemAuthor.self, forKey: .author)

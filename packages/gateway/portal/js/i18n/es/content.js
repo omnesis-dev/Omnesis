@@ -1441,6 +1441,7 @@ export const content = {
   "content.document.item.bot": "bot",
   "content.document.item.agent": "agente",
   "content.document.item.edited": "editado",
+  "content.document.item.voiceNote": "Nota de voz",
   "content.document.item.mentionsYou": "te menciona",
   "content.document.item.copyLink.message": "Copiar enlace a este mensaje",
   "content.document.item.copyLink.call": "Copiar enlace a esta llamada",

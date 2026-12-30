@@ -82,7 +82,7 @@ class DocumentItemsScreenshotTest {
             title = title, content = body.content, contentHash = "invented",
             metadata = sampleMetadata(documentType = documentType),
             // Far enough back that the header shows a date, which does not move with the day the goldens are recorded.
-            sourceCreatedAt = "2026-03-14T08:02:00Z",
+            sourceCreatedAt = "2026-03-14T17:40:00Z",
             items = body.items, itemNoun = itemNoun, continuation = continuation,
         ),
         itemized = body.itemize(),
@@ -103,7 +103,7 @@ class DocumentItemsScreenshotTest {
         title = "Workshop planning", externalId = "workshop:2026-03-14", people = 4, itemNoun = "message",
         body = ItemBodyBuilder()
             .outside("# Workshop planning — 2026-03-14\n")
-            .outside("\n").item("w:1", at = "2026-03-14T08:02:00Z", leadIn = "**08:02** _Sarah Mendez joined the group_", flags = listOf("system"))
+            .outside("\n").item("w:1", at = "2026-03-14T17:40:00Z", leadIn = "**17:40** _Sarah Mendez joined the group_", flags = listOf("system"))
             .outside("\n").item("w:2", at = "2026-03-14T08:16:00Z", leadIn = "**08:16** Maya Reeves: ", words = "Shall we book the room for Thursday?", author = maya)
             .outside("\n").item(
                 "w:3", at = "2026-03-14T08:19:00Z",
@@ -140,6 +140,31 @@ class DocumentItemsScreenshotTest {
     @Test fun document_items_chat_opened_at_item_dark() = capture("document_items_chat_opened_at_item_dark", dark = true) {
         Screen(chatDay(), focusItemId = "w:5")
     }
+
+    // MARK: - A chat day with a transcribed voice note
+
+    private fun voiceNoteDay() = bundle(
+        sourceId = "chat:demo", sourceName = "Chat", documentType = "conversation",
+        title = "Maya Reeves", externalId = "maya:2026-03-14", people = 2, itemNoun = "message",
+        body = ItemBodyBuilder()
+            .outside("# Maya Reeves — 2026-03-14\n")
+            .outside("\n").item("v:1", at = "2026-03-14T17:40:00Z", leadIn = "**17:40** Maya Reeves: ", words = "The marathon entry form is open until Friday.", author = maya)
+            .outside("\n").item(
+                "v:2", at = "2026-03-14T17:46:00Z", leadIn = "**17:46** Maya Reeves: [Voice note, 0:21]: ",
+                words = "I read the rules twice. We each need a photo, a start time and the club name, so could you pick a start time for both of us?",
+                author = maya, transcribed = true,
+            )
+            .outside("\n").item(
+                "v:3", at = "2026-03-14T17:51:00Z", leadIn = "**17:51** You: [Voice note, 0:04]: ",
+                words = "Let us take the second wave, it starts at nine.", author = self, flags = listOf("fromSelf"), transcribed = true,
+            )
+            .outside("\n").item("v:4", at = "2026-03-14T17:52:00Z", leadIn = "**17:52** Maya Reeves: ", words = "Second wave it is.", author = maya)
+            .outside("\n"),
+    )
+
+    @Test fun document_items_voice_note_light() = capture("document_items_voice_note_light", dark = false) { Screen(voiceNoteDay()) }
+
+    @Test fun document_items_voice_note_dark() = capture("document_items_voice_note_dark", dark = true) { Screen(voiceNoteDay()) }
 
     // MARK: - A notes day
 
@@ -213,15 +238,15 @@ class DocumentItemsScreenshotTest {
                 ),
             )
             .outside("\n").item(
-                "w:21", at = "2026-03-15T08:05:00Z", leadIn = "**08:05** Jamie Lopez: ", words = "Still on for the dry run?",
+                "w:21", at = "2026-03-15T17:46:00Z", leadIn = "**17:46** Jamie Lopez: ", words = "Still on for the dry run?",
                 author = jamie, parent = DocumentItemParentView(id = "w:0", at = "2026-02-27T16:40:00Z"),
             )
             .outside("\n").item(
                 "w:22", at = "2026-03-15T08:06:00Z", leadIn = "**08:06** David Lin: ", words = "1. Yes, 14:00 in Room B.",
-                author = david, parent = DocumentItemParentView(id = "w:21", at = "2026-03-15T08:05:00Z", authorName = "Jamie Lopez"),
+                author = david, parent = DocumentItemParentView(id = "w:21", at = "2026-03-15T17:46:00Z", authorName = "Jamie Lopez"),
             )
             .outside("\n").item(
-                "w:23", at = "2026-03-15T08:09:00Z", leadIn = "> _a message in another chat_\n**08:09** Maya Reeves: ", words = "Booked. See the room list.",
+                "w:23", at = "2026-03-15T17:52:00Z", leadIn = "> _a message in another chat_\n**17:52** Maya Reeves: ", words = "Booked. See the room list.",
                 author = maya, parent = DocumentItemParentView(id = "r:7", documentId = "doc-rooms", title = "Room bookings"),
             ),
     )
@@ -249,7 +274,7 @@ class DocumentItemsScreenshotTest {
             )
             .outside("\n\n")
             .item(
-                "c:4", at = "2026-03-14T08:02:00Z", leadIn = "**You commented** (2026-03-14 08:02)\n",
+                "c:4", at = "2026-03-14T17:40:00Z", leadIn = "**You commented** (2026-03-14 17:40)\n",
                 words = "Merged. Thanks both.", author = self, flags = listOf("fromSelf"),
                 parent = DocumentItemParentView(id = "c:0"),
             ),

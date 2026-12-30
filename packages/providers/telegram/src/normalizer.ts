@@ -138,8 +138,9 @@ export const MAX_PART_CHARS = 2_000_000;
  * archive opened by a newer build re-renders the days an older one published.
  * 2: clock times in the host's local time instead of UTC.
  * 3: every message is declared as an item of its day.
+ * 4: a transcribed voice note's item says its words were spoken.
  */
-export const RENDER_REVISION = 3;
+export const RENDER_REVISION = 4;
 
 /**
  * `HH:MM` in the collector host's local time, as WhatsApp's day documents
@@ -475,7 +476,7 @@ function writeMessage(
     const transcript = m.media.kind === "voice" ? m.transcript?.trim() : undefined;
     if (transcript) {
       w.append(`${wrote ? " " : ""}${mediaPlaceholder(m.media)!}: `);
-      w.text(transcript);
+      w.transcript(transcript);
       wrote = true;
       spoke = true;
     } else {

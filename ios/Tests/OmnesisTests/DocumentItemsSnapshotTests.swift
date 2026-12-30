@@ -34,6 +34,12 @@ extension PreviewSnapshotTests {
         snapshot(itemsPage(PreviewMocks.itemsChatDay), name: "31a-document-items-chat", size: CGSize(width: 393, height: 1000))
     }
 
+    func testDocumentItemsVoiceNotes() throws {
+        let items = try XCTUnwrap(PreviewMocks.itemsVoiceNotes.items)
+        XCTAssertEqual(items.filter(\.isTranscribed).map(\.id), ["voice-2", "voice-3"])
+        snapshot(itemsPage(PreviewMocks.itemsVoiceNotes), name: "31l-document-items-voice-notes", size: CGSize(width: 393, height: 700))
+    }
+
     func testDocumentItemsOpenedAtAnItem() {
         snapshot(
             itemsPage(PreviewMocks.itemsChatDay, highlight: PreviewMocks.itemsChatFocusId),
