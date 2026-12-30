@@ -121,7 +121,15 @@ jobs:
   roles:
     name: roles
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The limit is the sum of the steps' own bounds, so a slow step fails by
+    # name instead of the job being cancelled in a later one (#2492):
+    #   setup, checkout, npm ci, build and upload: at most 3 minutes measured, 4 allowed
+    #   packages: APT_DEADLINE_SECONDS, 12 minutes
+    #   browser download: at most 1.5 minutes measured, 2 allowed
+    #   journeys: the hang-watch's 20 minutes, then up to 5 to record a hang
+    #   post steps: 1 minute
+    # 4 + 12 + 2 + 25 + 1 = 44.
+    timeout-minutes: 45
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
@@ -161,8 +169,37 @@ jobs:
           global-json-file: desktop/global.json
       - name: Install dependencies
         run: scripts/ci/npm-ci.sh
+      - name: Name the kept packages
+        id: apt-key
+        # A new runner image gets its own entry, starting from the last one's
+        # packages; apt fetches only the versions that changed.
+        run: |
+          prefix="linux-desktop-apt-$ImageOS-$(uname -m)-"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Restore the kept packages
+        id: apt-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Without them the packages come from the mirror, so a slow or failed
+        # restore only costs time.
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: ${{ steps.apt-key.outputs.key }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
       - name: Install the toolkit and a desktop session
-        # apt-install.sh bounds each apt call and retries once (#2426).
+        # apt-install.sh bounds each apt call, retries once and fails by name
+        # once the deadline passes (#2426, #2492). The packages kept from an
+        # earlier run leave a slow mirror only the indexes to serve: 13 MB
+        # instead of 45. Chromium's own libraries come with these packages
+        # and the runner image; Playwright checks for them when it launches.
+        timeout-minutes: 14
+        env:
+          APT_ARCHIVE_CACHE: ${{ runner.temp }}/apt-archives
+          APT_DEADLINE_SECONDS: "720"
         run: |
           scripts/ci/apt-install.sh \
             adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-noto-color-emoji fonts-ubuntu \
@@ -171,8 +208,20 @@ jobs:
             openbox python3-gi xauth xdotool xvfb
           # Lets the journeys have a network of their own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Keep the packages for the next run
+        if: steps.apt-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: ${{ steps.apt-key.outputs.key }}
       - name: Install the browser that signs in
-        run: scripts/ci/playwright-chromium.sh npm exec --workspace packages/collector -- playwright
+        # Only the browser: Playwright's system packages are mostly fonts the
+        # sign-in page never shows, and fetching them from a slow mirror took
+        # up to 14 minutes.
+        timeout-minutes: 5
+        run: npm exec --workspace packages/collector -- playwright install chromium
       - name: Build the application the journeys drive
         working-directory: desktop
         run: dotnet build src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
@@ -181,11 +230,13 @@ jobs:
         # GLib warning; its core file names the faulting frame (#2345).
         run: scripts/ci/native-crash-stacks.sh enable
       - name: Play the journeys of each role
-        # Normally 9 to 10 minutes; see "Play the journeys" above.
-        timeout-minutes: 22
+        # 7 to 13 minutes on 57 passing runs, 15 on a slow runner that passed
+        # every journey. hang-watch.sh ends a hung run after 20 and records
+        # why; see "Play the journeys" above.
+        timeout-minutes: 25
         run: |
           ulimit -c unlimited
-          scripts/ci/hang-watch.sh 900 "$RUNNER_TEMP/roles/hang" \
+          scripts/ci/hang-watch.sh 1200 "$RUNNER_TEMP/roles/hang" \
             scripts/desktop/linux/own-network.sh scripts/desktop/linux/session.sh \
             packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/roles" --starts account
       - name: Native crash stacks
