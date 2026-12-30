@@ -30,6 +30,7 @@ final class DesktopGalleryWatchesTests: XCTestCase {
           "workflowId":"ferry-news","workflow":{"id":"ferry-news","name":"Ferry news","purpose":"Keep the trip to the coast on time"},
           "condition":{"kind":"natural-language","description":"Ferry times change"},
           "reaction":{"kind":"agent-workflow","instruction":"Tell the owner which crossing changed."},"categories":[],"policyRevision":"r1",
+          "connection":{"grantId":"c1","name":"Desk helper"},
           "deliverTo":{"kind":"claude_task","watchId":"watch-1","triggerId":"trig_0417","hookId":"hook-1","awaitingOwner":true,
             "askGrantId":"c1","askConnectionName":"Desk helper"},
           "instructions":{"instructions":"Tell the owner which crossing changed.","prefer":"same_conversation"},

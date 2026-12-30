@@ -54,7 +54,8 @@ final class DesktopGalleryPairingTests: XCTestCase {
         try await phone("no-code", ["GET /admin/cloud-relay": Access.unreachable]) { page, _ in
             try await page.shows(id: "phone-pairing-setup")
         }
-        let refusal = PortalFixture.Reply.status(403, #"{"error":"Confirm it is you.","code":"STEP_UP_REQUIRED"}"#)
+        // The passkey itself is asked for in the system's own sheet; this is the page once that sheet was closed.
+        let refusal = PortalFixture.Reply.status(428, #"{"error":"Confirm it is you.","code":"STEP_UP_REQUIRED"}"#)
         try await phone("passkey", ["POST /admin/devices/pair": refusal]) { page, _ in
             try await page.shows("Your passkey is needed")
         }
@@ -96,7 +97,6 @@ final class DesktopGalleryPairingTests: XCTestCase {
             try await page.press("connect-device-collector")
             try await page.press("pairing-without-app")
             try await page.shows(id: "pairing-install-command")
-            try await page.press("inline-pairing-create")
             try await page.shows(id: "pairing-code")
         }
         try await photograph("cli", "cli") { page, _ in

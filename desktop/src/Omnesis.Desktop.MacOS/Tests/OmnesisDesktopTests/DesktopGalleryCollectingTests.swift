@@ -114,9 +114,10 @@ final class DesktopGalleryCollectingTests: XCTestCase {
         ] {
             try await DesktopGallery.photograph("gallery-collecting-" + name) {
                 let background = try DesktopGalleryBackground(state, setUp: true)
-                background.store.openCollecting()
+                background.store.openSettings("general")
                 return background.scene
             } prepare: { page in
+                try await page.press("settings-collecting")
                 try await page.shows(id: id)
             }
         }

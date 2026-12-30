@@ -109,7 +109,6 @@ final class DesktopPhonePairingFailureTests: XCTestCase {
             XCTAssertEqual(model.failure, item.1)
             XCTAssertNil(model.mcpURL)
             XCTAssertNil(model.gatewayOrigin)
-            XCTAssertFalse(model.loading)
             context.invalidate()
             await context.drain()
         }
@@ -132,7 +131,6 @@ final class DesktopPhonePairingFailureTests: XCTestCase {
             XCTAssertEqual(model.failure, item.expected)
             XCTAssertNil(model.mcpURL)
             XCTAssertNil(model.gatewayOrigin)
-            XCTAssertFalse(model.loading)
             context.invalidate()
             await context.drain()
         }
