@@ -11639,7 +11639,7 @@ final class PreviewSnapshotTests: XCTestCase {
             .environment(AppStore.preview())
             .environment(\.dynamicTypeSize, .accessibility2),
             name: "195q-access-authorization-connection-new-level-large-type",
-            size: CGSize(width: 393, height: 2800)
+            size: CGSize(width: 393, height: 2700)
         )
     }
 
