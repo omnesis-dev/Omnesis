@@ -259,7 +259,8 @@ final class DesktopDocumentPageTests: XCTestCase {
         let second = "We each need a photo, a start time and the club name, so could you pick a start time for both of us?"
         let start = first.utf16.count + 1
         let record = try decode(DesktopDocumentRecord.self, """
-        {"id":"doc-voice","title":"Maya Reeves","content":"\(first)\\n\(second)","source_id":"chat:demo","itemNoun":"message","items":[
+        {"id":"doc-voice","provider_id":"example","source_id":"chat-1","external_id":"voice","title":"Maya Reeves",
+         "content":"\(first)\\n\(second)","content_hash":"h","source_created_at":"2026-03-14T17:40:00Z","itemNoun":"message","items":[
          {"id":"typed","at":"2026-03-14T17:40:00.000Z","start":0,"end":\(first.utf16.count),"textStart":0,"textEnd":\(first.utf16.count),
           "flags":[],"author":{"name":"Maya Reeves"}},
          {"id":"spoken","at":"2026-03-14T17:46:00.000Z","start":\(start),"end":\(start + second.utf16.count),

@@ -14,6 +14,7 @@ import { Pictures, RowPictures, type PreviewRef } from "../../library/pictures.j
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { openDocument, openPerson, showNotes } from "../links.js";
+import { SECONDARY_ICON } from "../ask/turns-view.js";
 import { DocumentAccess } from "./document-access.js";
 import {
   deleteDocument,
@@ -793,7 +794,7 @@ export class DocumentScreen extends Screen {
       line,
       ui.icon({
         name: `document-item-voice-note-${index}`,
-        icon: { symbol: "microphone" },
+        icon: { symbol: "microphone", color: SECONDARY_ICON },
         size: 14,
         description: "Voice note",
       }),
