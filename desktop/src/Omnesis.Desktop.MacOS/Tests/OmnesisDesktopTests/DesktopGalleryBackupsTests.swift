@@ -89,25 +89,25 @@ final class DesktopGalleryBackupsTests: XCTestCase {
     func testSavingACopy() async throws {
         let download = "GET /admin/artifacts/\(Self.id)/download"
         try await saving("saving", Self.answers().merging([download: .held]) { $1 }) { page in
-            try await page.choose("Save a copy…", from: "backup-actions-" + Self.id)
+            try await page.choose("Save a Copy…", from: "backup-actions-" + Self.id)
             try await page.shows("Saving a copy…")
         }
         // An archive that holds nothing: the two empty blocks that end every tar.
         try await saving("saved", Self.answers().merging([download: .archive(Data(count: 1024))]) { $1 }) { page in
-            try await page.choose("Save a copy…", from: "backup-actions-" + Self.id)
+            try await page.choose("Save a Copy…", from: "backup-actions-" + Self.id)
             try await page.shows("Copy saved on this Mac.")
         }
     }
 
     func testReadableCopies() async throws {
         try await photograph("readable-question", Self.answers(Self.file(protection: "none"))) { page in
-            try await page.choose("Save a copy…", from: "backup-actions-" + Self.id)
+            try await page.choose("Save a Copy…", from: "backup-actions-" + Self.id)
             try await page.shows("Parts of this file aren’t encrypted")
         }
         let export = Self.answers(Self.file(kind: "export"))
         try await photograph("export-file", export) { try await $0.shows(id: "backup-actions-" + Self.id) }
         try await photograph("export-readable-question", export) { page in
-            try await page.choose("Save a readable copy…", from: "backup-actions-" + Self.id)
+            try await page.choose("Save a Readable Copy…", from: "backup-actions-" + Self.id)
             try await page.shows("Anyone with the saved file can read your information")
         }
     }

@@ -24,7 +24,7 @@ struct DesktopSecurityHoldBanner: View {
 struct DesktopSecurityHoldPage: View {
     @Environment(\.dismiss) private var dismiss
     let hold: DesktopSecurityHold
-    /// The certificates (or record) the gateway names as the reason, for "Copy details".
+    /// The certificates (or record) the gateway names as the reason, for "Copy Details".
     let evidence: [String]
     let context: DesktopAPIContext?
     var resumed: () async -> Void = {}

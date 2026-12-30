@@ -139,8 +139,8 @@ private struct DesktopAskContent: View {
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening).buttonStyle(.automatic)
                     }
-                    Button("New conversation", systemImage: "square.and.pencil") { startConversation() }
-                        .accessibilityIdentifier("chat-new").help("New conversation").buttonStyle(.automatic)
+                    Button("New Conversation", systemImage: "square.and.pencil") { startConversation() }
+                        .accessibilityIdentifier("chat-new").help("New Conversation").buttonStyle(.automatic)
                 }
             }
             .onChange(of: DesktopDraftObservation(

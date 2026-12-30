@@ -82,7 +82,7 @@ struct DesktopStorageView: View {
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GiB, for example 50.")
                 }
-                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, alignment: .leading, identifier: "storage-save-limit") {
+                DesktopActionButton(title: "Save Limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, alignment: .leading, identifier: "storage-save-limit") {
                     try await saveQuota()
                 }
                 .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))

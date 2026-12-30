@@ -306,7 +306,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     self.restoreContains(text.accessibilityFrame(), in: clip, pixel: pixel)
                 }
                 var modelsFrame: NSRect?
-                for title in ["Models", "Storage and retention", "Sources", "Review in web portal"] {
+                for title in ["Models", "Storage and retention", "Sources", "Review in Web Portal"] {
                     let matches = try DesktopAccessibilityDriver.elements(in: hosting).filter {
                         $0.accessibilityRole() == .button && $0.hasAccessibleName(title)
                     }

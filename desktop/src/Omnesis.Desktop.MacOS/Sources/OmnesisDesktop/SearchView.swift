@@ -103,7 +103,7 @@ struct DesktopSearchView: View {
             if let context { await DesktopSearchReadiness.follow(context) { readiness = $0 } }
         }
         .toolbar {
-            Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
+            Button("Focus Search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus Search")
                 .buttonStyle(.automatic)
         }
     }

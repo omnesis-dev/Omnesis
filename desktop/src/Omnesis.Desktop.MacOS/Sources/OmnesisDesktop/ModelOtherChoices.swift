@@ -4,7 +4,7 @@
 import SwiftUI
 
 /// The models a service serves but does not suggest for one kind of work, hidden behind "Show N
-/// other models" as on the portal. Each can still be used, with "Use anyway". A model of these that
+/// other models" as on the portal. Each can still be used, with "Use Anyway". A model of these that
 /// is already in use keeps the list open.
 struct DesktopModelOtherChoices: View {
     let role: String
