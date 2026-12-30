@@ -178,7 +178,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
         }
         try await photographDisconnected("list-reconnect-code") { page in
             try await page.press("source-fix-mail:local")
-            try await page.shows("When it asks to reconnect, enter the code below.")
+            try await page.shows("If you use Omnesis without the app, enter the code below when prompted.")
             try await page.shows("KITE-4827")
         }
     }
