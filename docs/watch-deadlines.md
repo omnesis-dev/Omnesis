@@ -39,7 +39,9 @@ can only look must have finished a read that began after it. Until then the
 deadline is held, with no time limit, and `omnesis sources show` lists the watch
 under the source it waits for. A cancel whose event time precedes the deadline
 still cancels, whenever it arrives. A source whose devices never announced how
-current they are is judged by the clock. `packages/watch/src/runtime/silence.ts`
+current they are is judged by the clock, and so is one that several devices read
+in place of each other while a device that announces nothing may be the one
+reading it. `packages/watch/src/runtime/silence.ts`
 decides which sources a deadline depends on, and
 `packages/gateway/src/source-frontiers/` whether they are current.
 
