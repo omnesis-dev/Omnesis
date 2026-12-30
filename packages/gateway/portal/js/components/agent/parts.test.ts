@@ -11,6 +11,9 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { ephemeralResultArrived, MessageBubble, prettyToolName, renderPart, WorkingIndicator } from "./parts.js";
 import { initialState, reducer } from "../../views/agent-reducer.js";
 
+const router = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("../../lib/router.js", async (original) => ({ ...(await original()), ...router }));
+
 // Card lifecycle tests use LinkeDOM; DOMPurify requires a browser window at import time.
 vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
 
@@ -707,6 +710,64 @@ describe("the watch card", () => {
   });
 });
 
+describe("an answer that did not come", () => {
+  let host: HTMLElement;
+
+  function show(turn: Record<string, unknown>) {
+    const parsed = parseHTML("<html><body><main id='root'></main></body></html>");
+    vi.stubGlobal("document", parsed.document);
+    vi.stubGlobal("window", parsed.window);
+    host = parsed.document.querySelector("#root") as unknown as HTMLElement;
+    act(() => {
+      render(
+        h(MessageBubble, {
+          turn: { id: "a", role: "assistant", parts: [], done: true, ...turn },
+          citations: [],
+          dispatch: () => {},
+        }),
+        host,
+      );
+    });
+  }
+  afterEach(() => {
+    act(() => render(null, host));
+    vi.unstubAllGlobals();
+  });
+
+  it("names the cause, keeps the report underneath and leads to the AI settings", () => {
+    show({
+      error: "The provider rejected the request (HTTP 401).",
+      failure: { code: "http_api_error", detail: "HTTP 401 · invalid_api_key", provider: { status: 401 } },
+    });
+    expect(host.querySelector(".agent-msg-error > span")?.textContent).toMatch(/key or sign-in/);
+    const details = host.querySelector(".agent-msg-error-details")!;
+    expect(details.hasAttribute("open")).toBe(false);
+    expect(details.textContent).toContain("The provider rejected the request (HTTP 401).");
+    expect(details.textContent).toContain("invalid_api_key");
+    act(() => (host.querySelector(".agent-msg-error-action") as HTMLButtonElement).click());
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/models/backends");
+  });
+
+  it("offers no settings for a cause that passes by itself", () => {
+    show({ error: "fetch failed", failure: { code: "http_request_error", detail: null } });
+    expect(host.textContent).toContain("couldn’t reach your AI model");
+    expect(host.querySelector(".agent-msg-error-action")).toBeNull();
+  });
+
+  it("keeps the gateway's sentence for a cause it does not know", () => {
+    show({ error: "Backend probe failed.", failure: { code: "send_failed", detail: null } });
+    expect(host.querySelector(".agent-msg-error > span")?.textContent).toBe("Backend probe failed.");
+    expect(host.querySelector(".agent-msg-error-details")).toBeNull();
+    expect(host.querySelector(".agent-msg-error-codes")?.textContent).toContain("send_failed");
+  });
+
+  it("says that a question was stopped before its answer began", () => {
+    show({ stopReason: "canceled" });
+    expect(host.querySelector(".agent-msg-stopped")?.textContent).toBe("You stopped this reply.");
+    expect(host.querySelector(".agent-msg-error")).toBeNull();
+  });
+});
+
 describe("a reopened stopped turn", () => {
   let host: HTMLElement | null = null;
   let originalDocument: typeof globalThis.document | undefined;
@@ -722,8 +783,8 @@ describe("a reopened stopped turn", () => {
   });
 
   it("shows a muted stop note and no error block", () => {
-    // The live view ends a stopped turn with no error affordance; the reopened
-    // one says that it stopped, in the same quiet register. Prose is left out:
+    // A reopened turn says in the conversation's own words that it stopped,
+    // without an error block. Prose is left out:
     // this harness has no DOM sanitizer for the markdown a text part renders.
     originalDocument = globalThis.document;
     originalWindow = globalThis.window;

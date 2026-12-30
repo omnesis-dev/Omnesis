@@ -433,6 +433,33 @@ function rowSubClass(preview) {
   return previewSrc(preview) ? "graph-row-sub graph-row-sub-thumb" : "graph-row-sub";
 }
 
+const LINK_WORDS = new Set([
+  "contains",
+  "part-of-thread",
+  "replies-to",
+  "succeeds",
+  "accompanies",
+  "bookmarks",
+  "visited",
+  "calendar-event",
+  "shares-phone",
+  "duplicate-content",
+  "same-picture",
+  "same-resource",
+  "cited",
+]);
+
+/**
+ * How a link came to be, in words, or null when it says no more than "links
+ * to". A type a newer gateway adds reads as its own name with spaces.
+ */
+export function linkRelationship(linkType) {
+  if (!linkType || linkType === "references" || linkType === "url") return null;
+  return LINK_WORDS.has(linkType)
+    ? t(`content.graphCard.link.${linkType}`)
+    : linkType.replace(/[_-]/g, " ");
+}
+
 // ─── Outbound resolved-doc rows ──────────────────────────────────────
 
 function OutboundDocRow({ link }) {
@@ -441,7 +468,7 @@ function OutboundDocRow({ link }) {
     navigate("/portal/doc/" + encodeURIComponent(link.targetDocId));
   };
   const title = link.targetTitle || link.targetDocId.slice(0, 12);
-  const linkType = link.linkType || "references";
+  const relationship = linkRelationship(link.linkType);
   return html`
     <a class="graph-row graph-row-stacked graph-row-link" href=${"/portal/doc/" + encodeURIComponent(link.targetDocId)} onClick=${onClick}>
       <div class="graph-row-main">
@@ -450,7 +477,7 @@ function OutboundDocRow({ link }) {
       </div>
       <div class=${rowSubClass(link.preview)}>
         ${link.targetSourceId && html`<span>${sourceLabel(link.targetSourceId)}</span>`}
-        ${linkType !== "references" && html`<span class="graph-row-edge-type">${linkType}</span>`}
+        ${relationship && html`<span class="graph-row-edge-type">${relationship}</span>`}
       </div>
     </a>
   `;
@@ -529,6 +556,7 @@ function InboundDocRow({ link }) {
     navigate("/portal/doc/" + encodeURIComponent(link.sourceDocId));
   };
   const title = link.sourceTitle || link.sourceDocId.slice(0, 12);
+  const relationship = linkRelationship(link.linkType);
   return html`
     <a class="graph-row graph-row-stacked graph-row-link" href=${"/portal/doc/" + encodeURIComponent(link.sourceDocId)} onClick=${onClick}>
       <div class="graph-row-main">
@@ -537,7 +565,7 @@ function InboundDocRow({ link }) {
       </div>
       <div class=${rowSubClass(link.preview)}>
         <span>${sourceLabel(link.sourceSourceId)}</span>
-        ${link.linkType && link.linkType !== "references" && html`<span class="graph-row-edge-type">${link.linkType}</span>`}
+        ${relationship && html`<span class="graph-row-edge-type">${relationship}</span>`}
       </div>
     </a>
   `;
@@ -570,6 +598,7 @@ function SimilarDocRow({ edge }) {
 
 function ExternalLinkRow({ link }) {
   const isUrl = !link.linkType || link.linkType === "url";
+  const relationship = linkRelationship(link.linkType);
   if (isUrl && isOpenableExternalUrl(link.rawTarget)) {
     return html`
       <a class="graph-row graph-row-stacked" href=${link.rawTarget} target="_blank" rel="noopener" title=${link.rawTarget}>
@@ -585,7 +614,7 @@ function ExternalLinkRow({ link }) {
         <span class="graph-row-title graph-row-title-muted">${truncateUrl(link.rawTarget, 64)}</span>
       </div>
       <div class="graph-row-sub">
-        <span class="graph-row-edge-type">${link.linkType || "url"}</span>
+        ${relationship && html`<span class="graph-row-edge-type">${relationship}</span>`}
         <span>${isUrl ? t("content.graphCard.targetCannotBeOpened") : t("content.graphCard.notYetIndexed")}</span>
       </div>
     </div>

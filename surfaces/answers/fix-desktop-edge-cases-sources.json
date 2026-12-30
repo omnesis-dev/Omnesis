@@ -1,7 +1,0 @@
-{
-  "journeys": ["sources"],
-  "owed": {
-    "portal": "Put file errors (ENOENT, EACCES), a full disk (507) and refusals wrapped in \"Gateway error\" into plain words on a source's page, as screens/sources/health.ts does.",
-    "phones": "Put file errors (ENOENT, EACCES), a full disk (507) and refusals wrapped in \"Gateway error\" into plain words on a source's page, as screens/sources/health.ts does."
-  }
-}
