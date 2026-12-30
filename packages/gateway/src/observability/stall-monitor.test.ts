@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { listProfileSummaries, type ProfileSummary } from "./flight-recorder.js";
 import { withActivity } from "./main-activity.js";
 import { StallMonitor } from "./stall-monitor.js";
+import { epochNowMs } from "./stall-protocol.js";
 import type { StallReport, StallView } from "./stall-report.js";
 import type { StallSettings } from "./stall-settings.js";
 
@@ -168,16 +169,58 @@ async function startMonitor(
 const read = (m: StallMonitor): Promise<StallReport> =>
   m.report({ windowMinutes: 10, minMs: 0, limit: 50 });
 
+/** How a trial's stall reads in a failure message. */
+function describeTrial(s: StallView, busyFrom: number, busyMs: number): string {
+  const offset = Date.parse(s.startedAt) - busyFrom;
+  return (
+    `${s.durationMs}ms stall starting ${offset}ms from a ${Math.round(busyMs)}ms busy loop, ` +
+    `${s.attribution} activity=${s.activity ?? "none"}` +
+    (s.code
+      ? ` (snapshot in ${s.codeActivity ?? "no activity"}, ${s.codeSampledAfterMs}ms in)`
+      : "")
+  );
+}
+
+/**
+ * Block this thread for 800 ms inside `test.outer` > `test.busy`, and return the
+ * stall recorded over it once one is named for `test.busy`.
+ *
+ * A stall is named for the activity most of the watchdog's samples saw while
+ * the heartbeat was overdue, and its gap ends only when this thread stamps its
+ * next heartbeat. On an oversubscribed runner this thread can wait for the CPU
+ * after the busy loop returns, or collect garbage, for longer than the loop
+ * ran: the watchdog then samples mostly a thread in no activity, and the stall
+ * is rightly named for none. Such a trial says nothing about naming, so the
+ * loop runs again, in a gap of its own, until a stall it held is recorded.
+ * A watchdog that never names the activity still fails, listing every trial.
+ */
+async function busyStall(m: StallMonitor): Promise<StallView> {
+  const trials: string[] = [];
+  for (;;) {
+    const from = epochNowMs();
+    withActivity("test.outer", () => withActivity("test.busy", () => spin(800)));
+    const to = epochNowMs();
+    // The stall whose gap held the loop: it began before the loop ended and
+    // ended at the first heartbeat after it (to the millisecond, as rounded).
+    const stall = await stallWhere(
+      m,
+      `a stall over busy loop ${trials.length + 1}` +
+        (trials.length > 0 ? ` (earlier trials: ${trials.join("; ")})` : ""),
+      (s) => {
+        const start = Date.parse(s.startedAt);
+        return start <= to && start + s.durationMs >= to - 2;
+      },
+    );
+    if (stall.activity === "test.busy") return stall;
+    trials.push(describeTrial(stall, from, to - from));
+  }
+}
+
 describe("StallMonitor", () => {
   test("names the activity a real stall was running in", async () => {
     const { monitor } = await startMonitor();
-    withActivity("test.outer", () => withActivity("test.busy", () => spin(800)));
 
-    const stall = await stallWhere(
-      monitor,
-      "a stall named for test.busy",
-      (s) => s.activity === "test.busy",
-    );
+    const stall = await busyStall(monitor);
     expect(stall).toMatchObject({
       attribution: "running",
       culprit: "test.busy",

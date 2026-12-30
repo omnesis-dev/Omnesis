@@ -1290,7 +1290,6 @@ export async function main() {
         const drained = await engine
           .stopSyncLoopAndDrain(SHUTDOWN_DRAIN_MS)
           .catch(() => ({ inflight: 0, timedOut: false }));
-        engine.previews.close();
         if (drained.inflight > 0) {
           log.info(
             `Drained ${drained.inflight} in-flight sync${drained.inflight === 1 ? "" : "s"}${drained.timedOut ? " (hit the drain cap)" : ""}`,
@@ -1359,7 +1358,6 @@ export async function main() {
     } catch (err) {
       log.error(`stopSyncLoopAndDrain threw: ${toErrorMessage(err)}`);
     }
-    engine.previews.close();
     clearInterval(pairingWatchdog);
     doctorVitals.dispose();
     try {

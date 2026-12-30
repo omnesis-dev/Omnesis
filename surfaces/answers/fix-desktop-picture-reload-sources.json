@@ -1,0 +1,8 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "The portal already derives its Resync options from resyncContents. The stale menu came from the separate model and source polling in the Linux and Windows desktop library.",
+    "phones": "The iPhone resync sheet takes the offered contents and Android passes detail.resyncContents. Both already have these choices. The repair is confined to refreshing the desktop source row before opening its dialog.",
+    "macos": "The Mac resync sheet already derives the choices from the advertised in-place mode and contents. The stale row came from the Linux and Windows SourceActions polling path."
+  }
+}
