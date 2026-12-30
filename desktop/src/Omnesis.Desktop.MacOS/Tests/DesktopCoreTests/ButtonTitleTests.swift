@@ -7,6 +7,8 @@ import XCTest
 final class ButtonTitleTests: XCTestCase {
     func testSharedWordingReadsAsAMacButton() {
         XCTAssertEqual("Save and resync".asButtonTitle, "Save and Resync")
+        XCTAssertEqual("Block them".asButtonTitle, "Block Them")
+        XCTAssertEqual("I have the Client ID and Client secret".asButtonTitle, "I Have the Client ID and Client Secret")
         XCTAssertEqual("Add an email, domain or phone number".asButtonTitle, "Add an Email, Domain or Phone Number")
         XCTAssertEqual("Show advanced settings (3)".asButtonTitle, "Show Advanced Settings (3)")
     }

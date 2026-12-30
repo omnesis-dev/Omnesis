@@ -252,9 +252,9 @@ struct DesktopOlderPicturesSection: View {
     }
 
     private func button(_ title: String, _ source: OlderPictures, press: @escaping () -> Void) -> some View {
-        Button(title, action: press)
+        Button(title.asButtonTitle, action: press)
             .buttonStyle(DesktopButtonStyle()).disabled(working.contains(source.id))
-            .accessibilityLabel("\(title), \(name(source))")
+            .accessibilityLabel("\(title.asButtonTitle), \(name(source))")
             .accessibilityIdentifier("older-pictures-action-" + source.sourceId)
     }
 

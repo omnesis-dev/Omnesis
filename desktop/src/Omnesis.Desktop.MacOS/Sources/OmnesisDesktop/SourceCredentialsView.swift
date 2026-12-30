@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -73,7 +74,7 @@ struct SourceCredentialsView: View {
                 .buttonStyle(DesktopButtonStyle(primary: waitingForPage))
                 .accessibilityIdentifier("source-credentials-open")
             }
-            Button(last ? "I Have the \(Self.names(spec.shownFields))" : "Next") {
+            Button(last ? "I have the \(Self.names(spec.shownFields))".asButtonTitle : "Next") {
                 flow.credentialsStep += 1
                 if last { flow.sawCredentialsSteps = true }
             }

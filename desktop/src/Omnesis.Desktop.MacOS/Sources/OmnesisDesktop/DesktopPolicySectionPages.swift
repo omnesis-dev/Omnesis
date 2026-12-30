@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -119,7 +120,7 @@ struct DesktopPolicyRulePage: View {
             isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } })
         ) {
             if let question {
-                Button(PrivacyPolicyCredentialWording.action(asks: question.asks)) { model.edit(question.policy) }
+                Button(PrivacyPolicyCredentialWording.action(asks: question.asks).asButtonTitle) { model.edit(question.policy) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -237,7 +238,7 @@ struct DesktopPolicySectionPage: View {
             message: "\(consequence) \(together == nil ? PrivacyPolicyCredentialWording.cannotAlign : PrivacyPolicyCredentialWording.together)"
         ) {
             if let together {
-                Button(PrivacyPolicyCredentialWording.action(asks: asks)) {
+                Button(PrivacyPolicyCredentialWording.action(asks: asks).asButtonTitle) {
                     model.edit(together)
                     dismiss()
                 }

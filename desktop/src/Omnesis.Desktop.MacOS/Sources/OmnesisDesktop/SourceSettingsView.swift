@@ -482,7 +482,7 @@ extension DesktopSourceSettingsView {
 
     /// Collects the source on one more computer, on a page of its own when that computer has something to ask.
     @ViewBuilder private func join(_ source: DesktopSource, on id: String) -> some View {
-        let title = "Also collect on \(deviceName(id))"
+        let title = "Also Collect on \(deviceName(id))"
         if let descriptor = flow.descriptor, let host = descriptor.devices?.first(where: { $0.id == id }), descriptor.asksToJoin {
             Button("\(title)…", systemImage: "plus") { joiningHost = host }.disabled(flow.busy)
                 .accessibilityIdentifier("source-settings-join-\(id)")
