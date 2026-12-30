@@ -28,19 +28,23 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-test("passes on what the service says stopped the library, until a start succeeds", async () => {
-  const profile = desktopProfile(home);
-  expect(await desktopLibraryStartFailure(profile, signal())).toBeUndefined();
-  let failure: StartFailure | undefined = "damaged";
-  control = await startDesktopDaemonControl(profile, {
-    stop: () => {},
-    drained: Promise.resolve(),
-    startFailure: () => failure,
-  });
-  expect(await desktopLibraryStartFailure(profile, signal())).toBe("damaged");
-  failure = undefined;
-  expect(await desktopLibraryStartFailure(profile, signal())).toBeUndefined();
-});
+// The suite runs the macOS rules, whose control endpoint is a Unix socket.
+test.skipIf(process.platform === "win32")(
+  "passes on what the service says stopped the library, until a start succeeds",
+  async () => {
+    const profile = desktopProfile(home);
+    expect(await desktopLibraryStartFailure(profile, signal())).toBeUndefined();
+    let failure: StartFailure | undefined = "damaged";
+    control = await startDesktopDaemonControl(profile, {
+      stop: () => {},
+      drained: Promise.resolve(),
+      startFailure: () => failure,
+    });
+    expect(await desktopLibraryStartFailure(profile, signal())).toBe("damaged");
+    failure = undefined;
+    expect(await desktopLibraryStartFailure(profile, signal())).toBeUndefined();
+  },
+);
 
 test.runIf(posixUser)("recognizes a library folder it may not write to", async () => {
   const profile = desktopProfile(home);
