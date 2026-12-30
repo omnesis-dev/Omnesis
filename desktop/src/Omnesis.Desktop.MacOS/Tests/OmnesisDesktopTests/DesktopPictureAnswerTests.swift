@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Foundation
 import Omnesis
 @testable import OmnesisDesktop
@@ -18,7 +19,7 @@ extension DesktopPictureTests {
             "picture-describe-again-confirm",
             press: "image-descriptions-again",
             says: PictureCopy.describeAgainMessage,
-            agree: PictureCopy.describeAgainConfirm,
+            agree: PictureCopy.describeAgainConfirm.asButtonTitle,
             sends: "/admin/image-captions/redescribe"
         )
     }
@@ -33,7 +34,7 @@ extension DesktopPictureTests {
             "picture-older-whole-answer",
             press: "older-pictures-action-" + photos,
             says: PictureCopy.readAllMessage,
-            agree: PictureCopy.readAllConfirm,
+            agree: PictureCopy.readAllConfirm.asButtonTitle,
             sends: "/admin/sources/\(photos)/resync"
         )
     }

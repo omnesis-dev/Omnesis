@@ -5,7 +5,7 @@ HTTP API. The desktop runtime owns a separate configuration and data directory;
 it does not adopt, restart, or alter a headless installation.
 
 On first launch, if the app finds signs of a command-line gateway or collector
-in its default location, it offers **Sign in to find my library** first.
+in its default location, it offers **Sign In to Find My Library** first.
 The existing library must be encrypted and linked to the same Omnesis account.
 **Just use Omnesis here** is selected initially in this case to avoid a second
 collector on this Mac. You can still choose to collect. Creating a separate
@@ -32,8 +32,8 @@ Both Quit commands close the app. Background collection, when enabled,
 continues. The sidebar shows a status only while setting up or when the
 library needs attention.
 
-Open **Assistants → Connect an assistant** to choose a chat app or developer tool.
-**Privacy policies** is beside it. Pending approvals appear above the access levels.
+Open **Assistants → Connect an Assistant** to choose a chat app or developer tool.
+**Privacy Policies** is beside it. Pending approvals appear above the access levels.
 
 Allow notifications when the library opens. When an assistant needs permission
 to receive an answer or connect, Omnesis shows the request in the app and sends
@@ -55,7 +55,7 @@ Answer and Direct can use the same filters or separate ones.
 
 With an empty library, **Sources → Pick one to start** highlights sources you
 can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
-**Sources → Add a source → Web Pages** offers Safari setup alongside browser
+**Sources → Add a Source → Web Pages** offers Safari setup alongside browser
 extension installation and pairing. After connecting a new source from the
 catalog, **Done** returns to the page where you opened the catalog.
 When a joined Mac briefly loses contact with its library, the catalog reopens
@@ -136,7 +136,7 @@ Running a retained version while a newer app remains installed leaves an explici
 installation prerequisite; login-item enabled status alone does not clear it.
 Actual signed handoff, Finder move/replacement/Trash and next-login behavior need
 packaged qualification; pure metadata and owned-process tests do not prove them.
-When a source loses its sign-in, choose **Sign in again** in **Sources** to
+When a source loses its sign-in, choose **Sign In Again** in **Sources** to
 reconnect the existing account on the device that reported the problem.
 
 A provider sign-in opens in the default browser. When another computer collects the source and the provider returns to
@@ -159,7 +159,7 @@ Disk Access share a settings button while each source is checked separately.
 If an access check fails, **Setup → Give Access** still offers the settings
 declared by the local source. Return to Omnesis to recheck access.
 After a denied check becomes readable, the access page requests a sync once
-and offers **Retry sync** if the request fails. A readable check only confirms
+and offers **Retry Sync** if the request fails. A readable check only confirms
 access. The **Sources** page reports collection progress.
 
 The source access coach asks only for descriptor-declared scopes. Opening System
@@ -387,10 +387,10 @@ unstamped app/helper builds before signing or making a DMG; the Debug example
 above is for isolated development QA.
 
 When ChatGPT sign-in is available and answers are unset, Setup and Settings → AI
-offer **Sign in with ChatGPT**. **Other options** leads to API keys, with
+offer **Sign In with ChatGPT**. **Other Options** leads to API keys, with
 **Local inference** under **More AI services**. Signing in chooses an available
 answer model only when no other model is assigned. To replace your current
-model, choose **Use for answers** and confirm the switch. The ChatGPT page
+model, choose **Use for Answers** and confirm the switch. The ChatGPT page
 shows which model answers and tells you when your plan has no available
 answer model.
 
@@ -482,8 +482,8 @@ The account form supports existing/new accounts, invitation codes and the
 configured certificate authority's terms. Download progress uses the runtime's
 measured byte counts; a failed model download offers an explicit retry.
 
-In **Devices → Connect a device → Computer**, follow the instructions to sign in
-on the other Mac. Only choose **Connect without the app** for a command-line
+In **Devices → Connect a Device → Computer**, follow the instructions to sign in
+on the other Mac. Only choose **Connect Without the App** for a command-line
 installation. Viewing the Mac instructions never creates a pairing code.
 Setup counts library sources across all devices. A phone
 needing reconnection stays visible even when another phone is online.
@@ -512,10 +512,10 @@ built-in backups.** Other devices lose access. Save a backup and your recovery
 file and code elsewhere before choosing **Erase Library and Reset**.
 
 After reset, choose **Set Up Omnesis Again**. To connect to another computer’s
-library, choose **Sign in to Omnesis** and select **Also collect from this Mac**
-or **Just use Omnesis here**. To start a new, empty library, choose **Create my
-first library → This Mac**. If this Mac also has a command-line installation,
-the choices are **Sign in to find my library** and **Create a separate library**.
+library, choose **Sign In to Omnesis** and select **Also collect from this Mac**
+or **Just use Omnesis here**. To start a new, empty library, choose **Create My
+First Library → This Mac**. If this Mac also has a command-line installation,
+the choices are **Sign In to Find My Library** and **Create a Separate Library**.
 
 To remove the managed installation, choose **Settings → General → Remove Omnesis
 from this Mac**. Keeping the local data and encryption key is the default. Erasing
@@ -639,7 +639,7 @@ the action.
 ### Search and document previews
 
 In Search, open **Sources** to filter the list and choose several sources.
-Click a selected chip to remove it or **Clear all** to remove every selection.
+Click a selected chip to remove it or **Clear All** to remove every selection.
 
 Search results, recent items, the reader, attachment tiles and the Connections panel
 show available document previews. The app shares preview requests within the current

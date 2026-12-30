@@ -57,14 +57,14 @@ struct DesktopSecurityHoldPage: View {
                 DesktopStatusCard(kind: .failed, title: failure).accessibilityIdentifier("security-hold-failure")
             }
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                DesktopCopyButton(title: "Copy details", value: details)
+                DesktopCopyButton(title: "Copy Details", value: details)
                 Spacer()
                 Button {
                     confirming = true
                 } label: {
                     HStack(spacing: DesktopDesignTokens.Space.small) {
                         if working { DesktopActivityIndicator().controlSize(.small) }
-                        Text("Go back to automatic approval")
+                        Text("Go Back to Automatic Approval")
                     }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).disabled(working || context == nil)

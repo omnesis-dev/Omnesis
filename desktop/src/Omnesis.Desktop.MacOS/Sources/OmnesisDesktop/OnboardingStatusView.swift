@@ -163,7 +163,7 @@ struct DesktopWaitingStep: View {
                     : "Sign in to finish connecting this Mac to your library.")
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                    Button("Continue Sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .accessibilityIdentifier("resume-library-sign-in")
                     if role == "collector" {
@@ -198,7 +198,7 @@ struct DesktopWaitingStep: View {
                         .foregroundStyle(DesktopTheme.accent))
                 ).accessibilityIdentifier("waiting-disconnected-summary")
                 if store.state.canChangeUnpreparedChoice {
-                    Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    Button("Change Setup Choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
                 } else {
                     DesktopLeaveLibraryLink()

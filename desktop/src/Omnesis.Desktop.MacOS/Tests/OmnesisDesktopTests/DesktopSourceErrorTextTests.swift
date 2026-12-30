@@ -121,7 +121,7 @@ final class DesktopSourceErrorTextTests: XCTestCase {
             for words in ["Collection notes", "Trip plan.md", "tries this file again", "Allow your account to read the file"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(words, in: view), words)
             }
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Give access", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Give Access", in: view))
         }
     }
 }

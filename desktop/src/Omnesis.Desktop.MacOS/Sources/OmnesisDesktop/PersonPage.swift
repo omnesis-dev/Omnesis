@@ -160,7 +160,7 @@ struct DesktopPersonView: View {
                     .accessibilityIdentifier("person-change-owner")
             }
             if model.person != nil, model.person?.mergedInto == nil {
-                Button("Merge with…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
+                Button("Merge With…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("person-merge")
             }
             if model.person != nil {

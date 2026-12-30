@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -33,9 +34,8 @@ struct DesktopSourceSettingsEditorView: View {
                     // An advanced setting with an unsaved edit stays in view, so the toggle that would hide it waits.
                     if grouped.hidden > 0 || editor.showAdvanced,
                        !(editor.view.map { SourceSettingsEditing.advancedDrafted(editor.drafts, settings: $0) } ?? false) {
-                        Button(editor.showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(grouped.hidden)) {
-                            editor.showAdvanced.toggle()
-                        }
+                        let title = editor.showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(grouped.hidden)
+                        Button(title.asButtonTitle) { editor.showAdvanced.toggle() }
                         .buttonStyle(.link).accessibilityIdentifier("source-settings-advanced")
                     }
                     if let banner = editor.banner { bannerView(banner) }
@@ -49,7 +49,7 @@ struct DesktopSourceSettingsEditorView: View {
                 Label(SourceSettingsCopy.loadFailed(error), systemImage: "exclamationmark.triangle")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
                     .accessibilityIdentifier("source-settings-omnesis-error")
-                Button("Try again") { Task { await editor.load() } }
+                Button("Try Again") { Task { await editor.load() } }
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-omnesis-retry")
             }
         }
@@ -60,15 +60,15 @@ struct DesktopSourceSettingsEditorView: View {
         return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             if !labels.isEmpty { hint(SourceSettingsCopy.saveResyncHint(labels)) }
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                Button(SourceSettingsCopy.discard) { editor.discard() }
+                Button(SourceSettingsCopy.discard.asButtonTitle) { editor.discard() }
                     .accessibilityIdentifier("source-settings-omnesis-discard")
                 Spacer()
                 if editor.saving { DesktopActivityIndicator().controlSize(.small).accessibilityLabel(SourceSettingsCopy.saving) }
                 if !labels.isEmpty {
-                    Button(SourceSettingsCopy.saveAndResync) { save(resync: true) }
+                    Button(SourceSettingsCopy.saveAndResync.asButtonTitle) { save(resync: true) }
                         .disabled(!editor.canSave).accessibilityIdentifier("source-settings-omnesis-save-resync")
                 }
-                Button(SourceSettingsCopy.save) { save(resync: false) }
+                Button(SourceSettingsCopy.save.asButtonTitle) { save(resync: false) }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(!editor.canSave).accessibilityIdentifier("source-settings-omnesis-save")
             }
@@ -194,10 +194,10 @@ struct DesktopSourceSettingRow: View {
                 .accessibilityIdentifier("source-setting-status-\(field.name)")
             if Editing.isEditable(field) {
                 if draft != nil {
-                    Button(SourceSettingsCopy.undo) { onDraft(nil) }.buttonStyle(.link).disabled(disabled)
+                    Button(SourceSettingsCopy.undo.asButtonTitle) { onDraft(nil) }.buttonStyle(.link).disabled(disabled)
                         .font(DesktopDesignTokens.Typography.caption)
                 } else if Editing.canReset(field, current: current, scope: scope) {
-                    Button(SourceSettingsCopy.reset) { onDraft(.unset) }.buttonStyle(.link).disabled(disabled)
+                    Button(SourceSettingsCopy.reset.asButtonTitle) { onDraft(.unset) }.buttonStyle(.link).disabled(disabled)
                         .font(DesktopDesignTokens.Typography.caption)
                         .accessibilityIdentifier("source-setting-reset-\(field.name)")
                 }

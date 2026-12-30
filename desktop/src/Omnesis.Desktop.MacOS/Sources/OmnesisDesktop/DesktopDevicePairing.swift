@@ -237,7 +237,7 @@ struct DesktopCodePairingView: View {
         case .collector:
             if offersMacSignIn {
                 return [
-                    "Install and open Omnesis on the other Mac. Choose “Sign in to Omnesis”.",
+                    "Install and open Omnesis on the other Mac. Choose “Sign In to Omnesis”.",
                     "Use the same Omnesis account and choose whether to collect from that Mac.",
                     "If a request appears here, check that the codes match before you approve it.",
                 ]
@@ -278,7 +278,7 @@ struct DesktopCodePairingView: View {
             }
             if offersMacSignIn {
                 DesktopSection(title: "Advanced") {
-                    Button("Connect without the app…") {
+                    Button("Connect Without the App…") {
                         guard loadedEpoch == store.apiContextEpoch else { return }
                         computerCodeEpoch = store.apiContextEpoch
                     }

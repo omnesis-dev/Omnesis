@@ -320,7 +320,7 @@ struct DesktopNotesView: View {
             if let failure = model.olderFailure { DesktopInlineFailure(message: failure) }
             if model.loadingMore { DesktopLoadingRows(count: 1, style: .cards) }
             if model.canLoadMore {
-                Button(model.loadingMore ? "Loading older notes…" : "Show older notes") {
+                Button(model.loadingMore ? "Loading older notes…" : "Show Older Notes") {
                     context?.run { scope in await model.loadMore(context: scope) }
                 }
                 .buttonStyle(DesktopButtonStyle())
@@ -398,7 +398,7 @@ struct DesktopNotesView: View {
                             Text("Saving…")
                         }
                     } else {
-                        Text(model.saveFailure == nil || model.previousFailure != nil ? "Save note" : "Try Again")
+                        Text(model.saveFailure == nil || model.previousFailure != nil ? "Save Note" : "Try Again")
                     }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true))
@@ -432,7 +432,7 @@ struct DesktopNotesView: View {
             Button("Discard…") { discardingID = previous.id }
                 .buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("notes-discard-previous")
-            Button("Retry previous note") {
+            Button("Retry Previous Note") {
                 context?.run { scope in
                     guard model.previousFailure?.id == previous.id else { return }
                     await model.save(text: previous.text, context: scope)
@@ -449,7 +449,7 @@ struct DesktopNotesView: View {
             titleVisibility: .visible,
             presenting: discardingID
         ) { id in
-            Button("Discard previous note", role: .destructive) { model.discardPrevious(id: id) }
+            Button("Discard Previous Note", role: .destructive) { model.discardPrevious(id: id) }
                 .accessibilityIdentifier("notes-confirm-discard")
             Button("Cancel", role: .cancel) {}
         } message: { _ in

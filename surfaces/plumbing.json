@@ -147,6 +147,7 @@
       "macos": [
         "DesktopCore/Application*.swift",
         "DesktopCore/Background*.swift",
+        "DesktopCore/ButtonTitle.swift",
         "DesktopCore/CanonicalPath.swift",
         "DesktopCore/CodeCopy.swift",
         "DesktopCore/DataUsageLease.swift",

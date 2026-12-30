@@ -87,7 +87,7 @@ struct DesktopBackupsView: View {
             isPresented: Binding(get: { readableConsent != nil }, set: { if !$0 { readableConsent = nil } })
         ) {
             if let artifact = readableConsent {
-                Button("Choose where to save") {
+                Button("Choose Where to Save") {
                     readableConsent = nil
                     chooseDestination(artifact, readableExport: saveReadableExport)
                 }
@@ -187,7 +187,7 @@ struct DesktopBackupsView: View {
             .accessibilityIdentifier("backup-status")
         } else if let latest, !latest.valid {
             DesktopStatusCard(kind: .attention, title: "Omnesis couldn’t check the latest backup", message: "Make another backup before relying on this copy.") {
-                backUpButton("Back up now")
+                backUpButton("Back Up Now")
             }
             .accessibilityIdentifier("backup-status")
         } else if let latest {
@@ -195,15 +195,15 @@ struct DesktopBackupsView: View {
                 kind: latest.requiresReadableContentConsent || latest.createdDate == nil ? .attention : .ready,
                 title: Self.backupTitle(latest.createdDate),
                 message: Self.fileDetails(latest)
-            ) { backUpButton("Back up now") }
+            ) { backUpButton("Back Up Now") }
                 .accessibilityIdentifier("backup-status")
         } else if loaded {
             DesktopStatusCard(kind: .attention, title: "No backup yet", message: "Back up so you can restore your library if this computer fails.") {
-                backUpButton("Back up now")
+                backUpButton("Back Up Now")
             }
             .accessibilityIdentifier("backup-status")
         } else {
-            DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back up now") }
+            DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back Up Now") }
                 .accessibilityIdentifier("backup-status")
         }
     }
@@ -245,20 +245,20 @@ struct DesktopBackupsView: View {
 
     private func artifactMenu(_ artifact: DesktopArtifact, name: String) -> some View {
         Menu {
-            Button("Save a copy…") {
+            Button("Save a Copy…") {
                 saveReadableExport = false
                 if artifact.requiresReadableContentConsent { readableConsent = artifact } else { chooseDestination(artifact) }
             }
             if artifact.kind == "export", artifact.encrypted {
-                Button("Save a readable copy…") {
+                Button("Save a Readable Copy…") {
                     saveReadableExport = true
                     readableConsent = artifact
                 }
             }
-        } label: { Text("Save copy") }
+        } label: { Text("Save Copy") }
             .menuStyle(.borderlessButton).fixedSize()
             .disabled(saving != nil)
-            .accessibilityLabel("Save copy of \(name)")
+            .accessibilityLabel("Save Copy of \(name)")
             .accessibilityIdentifier("backup-actions-" + artifact.id)
     }
 
@@ -492,7 +492,7 @@ struct DesktopLibraryMoveGuide: View {
                     DesktopRowSeparator()
                     step(
                         title: "Save an encrypted backup",
-                        detail: "In Backups, choose Back up now. Wait for it to finish, then use Save copy on the new encrypted backup. Transfer it and the recovery file securely.",
+                        detail: "In Backups, choose Back Up Now. Wait for it to finish, then use Save Copy on the new encrypted backup. Transfer it and the recovery file securely.",
                         symbol: "externaldrive"
                     )
                     DesktopRowSeparator()

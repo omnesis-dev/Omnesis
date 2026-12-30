@@ -54,11 +54,11 @@ struct DesktopDocumentBody: View {
     private func parts(_ series: DocumentContinuation) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if series.part > 1, let previous = series.previous, navigator != nil {
-                Button("Previous part") { open(previous) }.accessibilityIdentifier("document-previous-part")
+                Button("Previous Part") { open(previous) }.accessibilityIdentifier("document-previous-part")
             }
             Text("Part \(series.part) of \(series.parts)").foregroundStyle(DesktopTheme.secondary)
             if series.part < series.parts, let next = series.next, navigator != nil {
-                Button("Next part") { open(next) }.accessibilityIdentifier("document-next-part")
+                Button("Next Part") { open(next) }.accessibilityIdentifier("document-next-part")
             }
         }
         .font(DesktopDesignTokens.Typography.secondary)

@@ -48,7 +48,7 @@ struct DesktopChatGPTSignInPage: View {
             } else {
                 DesktopStatusCard(kind: problem == nil ? .off : .attention, title: problem == nil ? "Not signed in" : "Sign-in didn’t finish",
                                   message: problem ?? "Sign in once; Omnesis keeps you signed in.") {
-                    Button(problem == nil ? "Sign in with ChatGPT" : "Try Again") {
+                    Button(problem == nil ? "Sign In with ChatGPT" : "Try Again") {
                         beginSignIn()
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(starting)
@@ -73,7 +73,7 @@ struct DesktopChatGPTSignInPage: View {
             Text("ChatGPT will replace your current model and receive what it needs to answer your questions. Other AI services you chose may also receive information.")
         }
         .confirmationDialog("Sign out of ChatGPT?", isPresented: $confirmingSignOut) {
-            Button("Sign out", role: .destructive) { signOut() }
+            Button("Sign Out", role: .destructive) { signOut() }
                 .accessibilityIdentifier("chatgpt-sign-out-confirm")
         } message: {
             Text("Anything that uses ChatGPT stops until you sign in again or choose another model. ChatGPT on your other apps stays signed in.")
@@ -112,7 +112,7 @@ struct DesktopChatGPTSignInPage: View {
                 }
             }
             if let link = flow.verificationUri, let url = URL(string: link) {
-                Button("Open the ChatGPT page again", systemImage: "arrow.up.forward.square") { store.openBrowser(url) }
+                Button("Open the ChatGPT Page Again", systemImage: "arrow.up.forward.square") { store.openBrowser(url) }
                     .accessibilityIdentifier("chatgpt-open-page")
             }
         }
@@ -134,7 +134,7 @@ struct DesktopChatGPTSignInPage: View {
             message: answerStatus
         ) {
             if model.chatGPTAnswerModel == nil, let id = model.chatGPTRecommendation {
-                Button(actions.isWorking("use") ? "Setting up…" : "Use for answers") {
+                Button(actions.isWorking("use") ? "Setting up…" : "Use for Answers") {
                     if model.overview?.assignmentDisplays["agent"]?.configured == true { replacement = id }
                     else { useForAnswers() }
                 }
@@ -150,7 +150,7 @@ struct DesktopChatGPTSignInPage: View {
                 .accessibilityIdentifier("chatgpt-signing-out")
             } else {
                 Menu {
-                    Button("Sign out of ChatGPT…", role: .destructive) { confirmingSignOut = true }
+                    Button("Sign Out of ChatGPT…", role: .destructive) { confirmingSignOut = true }
                 } label: { DesktopMoreIcon().font(.system(size: 16)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("More actions for ChatGPT")

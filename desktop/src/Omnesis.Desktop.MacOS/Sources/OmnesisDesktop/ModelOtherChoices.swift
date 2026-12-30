@@ -34,7 +34,7 @@ struct DesktopModelOtherChoices: View {
                     shown.toggle()
                 } label: {
                     Label(
-                        shown ? "Hide other models" : Self.showTitle(others.count),
+                        shown ? "Hide Other Models" : Self.showTitle(others.count),
                         systemImage: shown ? "chevron.up" : "chevron.down"
                     )
                     .font(DesktopDesignTokens.Typography.secondary)
@@ -59,7 +59,7 @@ struct DesktopModelOtherChoices: View {
             } else if isCurrent(choice) {
                 DesktopStatusBadge(kind: .ready, label: "In use", compact: true)
             } else {
-                Button("Use anyway") { choose(choice) }
+                Button("Use Anyway") { choose(choice) }
                     .buttonStyle(DesktopButtonStyle())
                     .disabled(applying != nil)
                     .accessibilityIdentifier("model-use-anyway-\(role)-\(choice.id)")
@@ -73,6 +73,6 @@ struct DesktopModelOtherChoices: View {
 
     /// "Show 1 other model", "Show 12 other models".
     static func showTitle(_ count: Int) -> String {
-        count == 1 ? "Show 1 other model" : "Show \(count) other models"
+        count == 1 ? "Show 1 Other Model" : "Show \(count) Other Models"
     }
 }

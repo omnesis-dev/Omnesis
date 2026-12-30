@@ -77,7 +77,7 @@ struct DesktopPolicyParts: View {
             message: aligned == nil ? "\(standing) \(PrivacyPolicyCredentialWording.cannotAlign)" : standing
         ) {
             if let aligned {
-                Button("Make them agree") { model.edit(aligned) }.buttonStyle(DesktopButtonStyle())
+                Button("Make Them Agree") { model.edit(aligned) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("policy-agree")
             }
         }

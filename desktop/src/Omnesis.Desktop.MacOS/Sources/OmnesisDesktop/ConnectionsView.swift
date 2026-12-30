@@ -124,10 +124,10 @@ struct DesktopAssistantsView: View {
     var body: some View {
         DesktopPage(title: "Assistants") {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                Button("Privacy policies", systemImage: "hand.raised") { showingPolicies = true }
+                Button("Privacy Policies", systemImage: "hand.raised") { showingPolicies = true }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("assistant-policies")
-                Button("Connect an assistant", systemImage: "plus") { choosingAssistant = true }
+                Button("Connect an Assistant", systemImage: "plus") { choosingAssistant = true }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("assistant-connect")
             }

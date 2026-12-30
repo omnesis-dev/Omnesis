@@ -158,7 +158,7 @@ struct DesktopSearchView: View {
                     }
                 }.frame(height: 32)
                 if selectedTypes.count > 1 {
-                    Button("Clear all") { select([]) }.buttonStyle(.link)
+                    Button("Clear All") { select([]) }.buttonStyle(.link)
                         .accessibilityLabel("Clear all source filters")
                 }
             }
@@ -270,7 +270,7 @@ struct DesktopSearchView: View {
             message: Self.nothingAdvice(query, noticed: !notices.isEmpty, filtered: !selectedTypes.isEmpty)
         ) {
             if !selectedTypes.isEmpty {
-                Button("Search every source") {
+                Button("Search Every Source") {
                     select([])
                 }.buttonStyle(DesktopButtonStyle())
             }
@@ -585,7 +585,7 @@ private struct DesktopSearchSyntax: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             Button { expanded.toggle() } label: {
-                Label("Search filters and syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
+                Label("Search Filters and Syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)

@@ -130,8 +130,8 @@ struct DesktopDocumentView: View {
         .navigationTitle(title)
         .toolbar { toolbar }
         .confirmationDialog("Delete “\(title)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete for good", role: .destructive) { delete(keepCopy: false) }
-            Button("Delete only this copy", role: .destructive) { delete(keepCopy: true) }
+            Button("Delete for Good", role: .destructive) { delete(keepCopy: false) }
+            Button("Delete Only This Copy", role: .destructive) { delete(keepCopy: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("“For good” keeps it from coming back the next time this source updates. “Only this copy” removes it now, but it may come back.")

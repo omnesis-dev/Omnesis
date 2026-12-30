@@ -45,7 +45,7 @@ struct DesktopSafariCaptureGuide: View {
                 if !progress.skipped {
                     HStack {
                         Spacer()
-                        Button("Not now") {
+                        Button("Not Now") {
                             capture.skip()
                             dismiss?()
                         }

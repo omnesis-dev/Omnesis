@@ -100,7 +100,7 @@ struct SourceSetupView: View {
                 }
                 if flow.error != nil, !flow.complete { failure }
                 if flow.needsDescriptorReview {
-                    Button("Review the updated settings") { Task { await flow.reviewUpdatedSettings() } }
+                    Button("Review the Updated Settings") { Task { await flow.reviewUpdatedSettings() } }
                         .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-review-updated-settings")
                 }
                 if flow.busy, flow.error == nil {
@@ -232,7 +232,7 @@ struct SourceSetupView: View {
 
     private var primaryLabel: String {
         guard flow.descriptor.hasAuthFlow else { return "Connect" }
-        return "Sign in with \(flow.descriptor.provider?.name ?? flow.descriptor.name)"
+        return "Sign In with \(flow.descriptor.provider?.name ?? flow.descriptor.name)"
     }
 
     @ViewBuilder private var accountChooser: some View {
@@ -259,7 +259,7 @@ struct SourceSetupView: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(flow.selectedAccounts.isEmpty)
             if flow.canAuthenticateAnotherAccount {
-                Button("Use another account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(.link)
+                Button("Use Another Account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(.link)
             }
         }
     }
@@ -291,7 +291,7 @@ struct SourceSetupView: View {
                 if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
                 Spacer()
                 if flow.auth != nil, !flow.wasCancelled {
-                    Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
+                    Button("Cancel Sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("source-cancel-sign-in")
                 }
             }
@@ -322,10 +322,10 @@ struct SourceSetupRecovery {
         var label: String {
             switch self {
             case .signIn: "Try Again"
-            case .credentials: "Check your access key"
-            case .refusedCredentials: "Enter them again"
+            case .credentials: "Check Your Access Key"
+            case .refusedCredentials: "Enter Them Again"
             case .registration: "Try Again"
-            case .anotherAccount: "Use another account"
+            case .anotherAccount: "Use Another Account"
             }
         }
 
@@ -434,7 +434,7 @@ struct SourceSignInStep: View {
             legacy
         }
         if flow.error == nil {
-            Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(.link)
+            Button("Cancel Sign-in") { Task { await flow.cancel() } }.buttonStyle(.link)
                 .accessibilityIdentifier("source-cancel-sign-in")
         }
     }
@@ -469,7 +469,7 @@ struct SourceSignInStep: View {
                 handOver(url)
             } else if openedAt == nil {
                 Button { open(url) } label: {
-                    Label("Sign in with \(provider)", systemImage: "arrow.up.forward.app")
+                    Label("Sign In with \(provider)", systemImage: "arrow.up.forward.app")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
@@ -518,7 +518,7 @@ struct SourceSignInStep: View {
         )
         if !options.isEmpty {
             SourceReturnList(options: options, pasting: $pasting, startOver: { ways in Task { await flow.signIn(without: ways) } }) {
-                Button { open(url) } label: { Label("Open the sign-in page", systemImage: "arrow.up.forward.app") }
+                Button { open(url) } label: { Label("Open the Sign-in Page", systemImage: "arrow.up.forward.app") }
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-auth-open")
                 addressField
             }.disabled(flow.busy)
@@ -526,7 +526,7 @@ struct SourceSignInStep: View {
     }
 
     private func reopen(_ url: URL) -> some View {
-        Button("Open the sign-in page again") { open(url) }.buttonStyle(.link)
+        Button("Open the Sign-in Page Again") { open(url) }.buttonStyle(.link)
             .accessibilityIdentifier("source-auth-reopen")
     }
 
@@ -542,7 +542,7 @@ struct SourceSignInStep: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.absoluteString, forType: .string)
         } label: {
-            Label("Copy link", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+            Label("Copy Link", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
         }
         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("source-auth-copy-link")
@@ -613,7 +613,7 @@ struct SourceSignInStep: View {
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let url = challenge.url {
-                Button(pending.expectsAnswer ? "Open in browser" : "Continue in browser") { store.openBrowser(url) }
+                Button(pending.expectsAnswer ? "Open in Browser" : "Continue in Browser") { store.openBrowser(url) }
                     .buttonStyle(DesktopButtonStyle(primary: !pending.expectsAnswer))
             }
             if pending.expectsAnswer, ["redirect", "code", "fields"].contains(challenge.kind) {
@@ -645,7 +645,7 @@ struct SourceSignInStep: View {
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let url = auth.authUrl {
-                Button("Continue in browser") { store.openBrowser(url) }
+                Button("Continue in Browser") { store.openBrowser(url) }
                     .buttonStyle(DesktopButtonStyle(primary: flow.descriptor.acceptsAuthCode != true))
             }
             if flow.descriptor.acceptsAuthCode == true {

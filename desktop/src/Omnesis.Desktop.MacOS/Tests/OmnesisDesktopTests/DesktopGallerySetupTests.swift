@@ -24,7 +24,7 @@ final class DesktopGallerySetupTests: XCTestCase {
     // MARK: Choosing
 
     func testWelcome() async throws {
-        try await photograph("welcome", #"{"phase":"welcome"}"#, says: "Create my first library")
+        try await photograph("welcome", #"{"phase":"welcome"}"#, says: "Create My First Library")
         try await photograph(
             "welcome-command-line", #"{"phase":"welcome","commandLineSetup":true}"#, says: "This Mac has files from a command-line setup."
         )

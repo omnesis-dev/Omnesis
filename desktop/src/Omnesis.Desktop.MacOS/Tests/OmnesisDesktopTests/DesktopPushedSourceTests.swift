@@ -73,8 +73,8 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertTrue(menu.canPause)
         XCTAssertFalse(menu.canResume)
         XCTAssertTrue(menu.canReadAgain)
-        XCTAssertEqual(menu.joinCandidates, [], "No other connected computer: no Collect on another computer")
-        XCTAssertEqual(menu.detachable, [], "One computer collects it: no Stop collecting on")
+        XCTAssertEqual(menu.joinCandidates, [], "No other connected computer: no Collect on Another Computer")
+        XCTAssertEqual(menu.detachable, [], "One computer collects it: no Stop Collecting On")
     }
 
     func testMultiCollectorMenuOffersOnlyComputersThatCanAct() throws {
