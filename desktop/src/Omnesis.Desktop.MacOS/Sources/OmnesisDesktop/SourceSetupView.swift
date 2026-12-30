@@ -202,6 +202,11 @@ struct SourceSetupView: View {
     @ViewBuilder private var form: some View {
         let params = flow.descriptor.params ?? []
         let host = flow.deviceId
+        if flow.onlyOthersCollect {
+            Text("This Mac can’t collect \(flow.descriptor.name). \(computer) can, and what it collects is searchable here too.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("source-setup-elsewhere")
+        }
         if !params.isEmpty {
             SourceFieldGroup {
                 ForEach(params) { param in
@@ -371,10 +376,6 @@ struct SourceSignInStep: View {
     /// The person chose to paste the address of the last page.
     @State private var pasting = false
 
-    /// How long a sign-in that should finish by itself may take before the step offers to take the
-    /// link from the browser's address bar instead.
-    static let redirectPatience: Duration = .seconds(60)
-
     init(
         flow: DesktopSourceFlow,
         auth: AuthSnapshot,
@@ -402,7 +403,7 @@ struct SourceSignInStep: View {
         }
         .task(id: openedAt) {
             guard openedAt != nil, !redirectStalled else { return }
-            do { try await Task.sleep(for: Self.redirectPatience) } catch { return }
+            do { try await Task.sleep(for: flow.redirectPatience) } catch { return }
             redirectStalled = true
             if flow.hasAnotherWay { showingWays = true }
         }
@@ -719,7 +720,8 @@ struct SourceParameterField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(param.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label) }
+            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label)
+                .accessibilityIdentifier("source-param-\(param.name)") }
             else if param.type == "select" {
                 Picker(param.label, selection: $value) {
                     Text("Choose…").tag("")
@@ -744,6 +746,7 @@ struct SourceParameterField: View {
                             .accessibilityIdentifier("source-list-\(param.name)")
                     } else {
                         TextField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label)
+                            .accessibilityIdentifier("source-param-\(param.name)")
                     }
                     if let selection = SourcePathSelection(param: param, list: list, allowsFilePicker: allowsFilePicker) {
                         Button("Choose…") { choose(selection) }.buttonStyle(DesktopButtonStyle())

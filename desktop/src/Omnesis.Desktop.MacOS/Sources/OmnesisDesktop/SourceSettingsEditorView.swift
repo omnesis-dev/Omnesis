@@ -171,12 +171,15 @@ struct DesktopSourceSettingRow: View {
                     .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
                     .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
                     .accessibilityLabel(field.label).disabled(disabled)
+                    .accessibilityIdentifier("source-setting-input-\(field.name)")
             case "secret":
                 SecureField(placeholder, text: textBinding).textFieldStyle(.roundedBorder)
                     .accessibilityLabel(field.label).disabled(disabled)
+                    .accessibilityIdentifier("source-setting-input-\(field.name)")
             default:
                 TextField(placeholder, text: textBinding).textFieldStyle(.roundedBorder)
                     .accessibilityLabel(field.label).disabled(disabled)
+                    .accessibilityIdentifier("source-setting-input-\(field.name)")
             }
         }
     }

@@ -7,7 +7,7 @@ import Foundation
 
 /// An open library on this Mac with nothing left to set up, for `DesktopGallery`: Maya Reeves's, with her mail,
 /// notes, calendar and files. Every request the app makes is answered from `answers`, keyed by method and path as in
-/// `"GET /people/stats"`; the query is left out. Requests with no answer get 404.
+/// `"GET /people/stats"`; an answer keyed with the query comes before one without. Requests with no answer get 404.
 ///
 /// A test gives the answers its page needs beside the usual ones, and may change them while the window is open.
 @MainActor
@@ -27,6 +27,7 @@ final class DesktopGalleryLibrary {
     ///   - startup: whether Omnesis opens at sign-in.
     ///   - storage, route: the state of free space and of the way in from outside.
     ///   - bridge: what the background service would say through it.
+    ///   - safari: how far Safari capture is; without it, this Mac's own Safari is not asked.
     init(
         _ extra: Answers = [:],
         mode: String = "home",
@@ -35,14 +36,16 @@ final class DesktopGalleryLibrary {
         startup: DesktopAutomaticStartup.Status = .enabled,
         storage: String = "ready",
         route: String = "ready",
-        bridge: RuntimeBridge? = nil
+        bridge: RuntimeBridge? = nil,
+        safari: DesktopSafariCaptureProgress? = nil
     ) async throws {
         let answers = Locked(Self.usual.merging(extra) { $1 })
         self.answers = answers
         // The requests of a page may outlive its window, so the fixture is never taken down.
         fixture = try PortalFixture(collectorDeviceId: collecting == false ? nil : "local") { request in
             let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
-            return answers.withLock { $0[key] } ?? .status(404, #"{"error":"not_found"}"#)
+            let asked = request.url?.query.map { key + "?" + $0 }
+            return answers.withLock { answers in asked.flatMap { answers[$0] } ?? answers[key] } ?? .status(404, #"{"error":"not_found"}"#)
         }
         store = DesktopStore(
             startRuntime: false,
@@ -50,7 +53,8 @@ final class DesktopGalleryLibrary {
             automaticStartup: DesktopAutomaticStartup(read: { startup }, register: {}, unregister: {}),
             serverPower: DesktopMacServerPowerFlow(probe: { power }),
             nativeOwnerVerified: true,
-            monitorPrerequisites: false
+            monitorPrerequisites: false,
+            safariCapture: safari.map { DesktopSafariCapture(preview: $0) }
         )
         let deadline = Date().addingTimeInterval(3600).timeIntervalSince1970.rounded() * 1000
         store.state = DesktopState(

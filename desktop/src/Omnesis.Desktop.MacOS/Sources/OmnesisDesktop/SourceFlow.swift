@@ -46,6 +46,9 @@ final class DesktopSourceFlow {
     var connectionStatus: String?
     /// The wait before the next sign-in read after that many failed in a row.
     @ObservationIgnored var pollBackoff: (Int) -> Duration = DesktopSourceText.backoff(after:)
+    /// How long a sign-in that should finish by itself may take before its step offers to take the
+    /// link from the browser's address bar instead.
+    @ObservationIgnored var redirectPatience: Duration = .seconds(60)
     /// The browser came back to this Mac, and its answer is on the way to the collecting computer.
     private(set) var signInReturned = false
     /// How the browser came back without access. It is no reason not to offer the sign-in again.
@@ -120,6 +123,12 @@ final class DesktopSourceFlow {
     /// No computer that is on can collect this source, so nothing here can go on until one can.
     var hasNoComputer: Bool {
         deviceId.isEmpty && !complete && !descriptor.hasCompanionGuide
+    }
+
+    /// This Mac collects for the library, but not this source: only other computers can.
+    var onlyOthersCollect: Bool {
+        guard let local = api.connection.collectorDeviceId, !deviceId.isEmpty else { return false }
+        return !advertisedHosts.contains { $0.id == local }
     }
 
     /// Takes the first computer that can collect this source once the library lists one.
