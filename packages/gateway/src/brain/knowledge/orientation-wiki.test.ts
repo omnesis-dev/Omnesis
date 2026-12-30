@@ -543,9 +543,12 @@ it("keeps a standalone sibling without repeating an expired child through its ve
     node.id,
   );
   upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
-  expect(
-    readQualifiedKnowledgeSupport(db, node.id, { now }).verifiedSupport.map((r) => r.ref),
-  ).toContain("wiki:access#claim:access");
+  // The parent gives context only. The bounded child can speak for itself
+  // until its own deadline. The independent move remains available.
+  const qualified = (at: number) =>
+    readQualifiedKnowledgeSupport(db, node.id, { now: at }).verifiedSupport.map((r) => r.ref);
+  expect(qualified(now - 1)).toEqual(["wiki:access#claim:rule", "wiki:access#claim:move"]);
+  expect(qualified(now)).toEqual(["wiki:access#claim:move"]);
   expect(read().map((row) => row.text)).toEqual([statement]);
 });
 

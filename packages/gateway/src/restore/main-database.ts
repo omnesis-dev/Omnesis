@@ -12,14 +12,7 @@ import {
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
 import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
-import {
-  ANNOTATION_RECEIPTS_KEY,
-  MORNING_DELIVERY_KEY,
-  OBSERVATION_GENERATION_KEY,
-  OBSERVATION_PAIR_KEY,
-  qualifyLegacyPassages,
-  QUOTE_POSITIONS_KEY,
-} from "../data/keyed-migrations.js";
+import { qualifyLegacyPassages } from "../data/keyed-migrations.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
@@ -31,6 +24,14 @@ import { invalidateDiscardedRoutes } from "./knowledge-routes.js";
 import { classifyRestoreFailure, type RestoreFailureCode } from "./failure.js";
 import { reconcileRestoredRetirements } from "./retirement.js";
 import type { Db } from "../data/types.js";
+
+// Restore also opens databases from before each addition. Keep the declarations
+// in KEYED_MIGRATIONS literal so release tools can read them from any revision.
+const OBSERVATION_GENERATION_KEY = "2026-12-30-observation-source-generation";
+const OBSERVATION_PAIR_KEY = "2026-12-30-observation-temporal-pair";
+const MORNING_DELIVERY_KEY = "2026-12-30-morning-delivery";
+const ANNOTATION_RECEIPTS_KEY = "2026-12-30-annotation-receipts";
+const QUOTE_POSITIONS_KEY = "2026-12-30-knowledge-quote-positions";
 
 type Row = Record<string, unknown>;
 interface Column {

@@ -41,16 +41,13 @@ function score(
 }
 type Stats = ReturnType<typeof score>;
 
-export async function evaluate(
-  c: Collection,
-  mode: "ordinary" | "short" | "busy",
-  onlyOpening = false,
-) {
+// Identical presentation and pressure schedule for both delivery and
+// candidate diagnostics. Each question belongs to exactly one partition.
+export function* views(c: Collection, mode: "ordinary" | "short" | "busy") {
   const time = instant - 3_600_000;
   // Put half the competing topics into the last day without ever moving
   // the subject of a question. Use both halves, preserving all 60 requests.
   const selected = new Set(c.edition.pages.filter((_, i) => i % 2 === 0).map((p) => p.id));
-  const trials: Trial[] = [];
   for (const part of mode === "busy" ? [true, false] : [undefined]) {
     const rows = new Map(c.rows);
     if (part !== undefined)
@@ -61,12 +58,23 @@ export async function evaluate(
           rows.set(claim.doc, { ...row, at: new Date(time - (n + 1) * 900000).toISOString() });
         }
       }
+    const requests = c.requests.filter((r) => part === undefined || selected.has(r.page) === part);
+    yield { rows, requests };
+  }
+}
+
+export async function evaluate(
+  c: Collection,
+  mode: "ordinary" | "short" | "busy",
+  onlyOpening = false,
+) {
+  const trials: Trial[] = [];
+  for (const { rows, requests } of views(c, mode)) {
     const source = await publishLibrary(rows, c.edition);
     try {
       const db = source.gatewayDb;
       const limit = mode === "short" ? 2000 : 8000;
-      for (const r of c.requests) {
-        if (part !== undefined && selected.has(r.page) !== part) continue;
+      for (const r of requests) {
         const result = await generate(
           {
             db,

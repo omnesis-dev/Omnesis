@@ -658,7 +658,7 @@ index e65b9af89..49d807d17 100644
 @@ -97,4 +97,5 @@ interface Evaluation {
    nodes: Map<string, ReferencedNode>;
  }
-+const memoKey = (depth: number, ref: string) => `${depth}:${ref}`;
++const memoKey = (purpose: string, depth: number, ref: string) => `${purpose}:${depth}:${ref}`;
  const newEvaluation = (mayVerify?: Evaluation["mayVerify"]): Evaluation => ({
    remaining: 8192,
 @@ -130,5 +131,9 @@ export class KnowledgeReferenceReader {
@@ -691,7 +691,7 @@ index e65b9af89..49d807d17 100644
 +        views.every((v) => v.verified && !v.stale)
 +      ) {
 +        for (const ref of shortOriginals.keys()) {
-+          const doc = evaluation.memo.get(memoKey(1, ref));
++          const doc = evaluation.memo.get(memoKey("witness", 1, ref));
 +          if (!doc?.verified || doc.stale || doc.authorityScope || doc.text.length > 1500) continue;
 +          const parsed = parseClaimReference(ref);
 +          if (parsed.kind === "source" && !parsed.selector) shortOriginals.set(ref, doc.text);
@@ -703,8 +703,8 @@ index e65b9af89..49d807d17 100644
 @@ -189,5 +210,5 @@ export class KnowledgeReferenceReader {
        );
      // Depth participates in the key: reuse must never bypass the path depth limit.
--    const key = `${depth}:${value}`;
-+    const key = memoKey(depth, value);
+-    const key = `${purpose}:${depth}:${value}`;
++    const key = memoKey(purpose, depth, value);
      const cached = evaluation.memo.get(key);
      if (cached) return cached;
 diff --git a/packages/gateway/src/brain/knowledge/root-context.test.ts b/packages/gateway/src/brain/knowledge/root-context.test.ts

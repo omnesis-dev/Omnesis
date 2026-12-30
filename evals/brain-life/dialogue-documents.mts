@@ -91,6 +91,39 @@ export function projectLeads(batch: Extract<ToolResult, { kind: "document.batch"
   const view: unknown = JSON.parse(serializeToolResultForModel(batch, { timeZone: "UTC" }));
   return { view, leads: projectedBatch.parse(view).unopened ?? [] };
 }
+// Unlike search results, this receipt is only an echo of the question
+// just asked. It grants no document, citation, or accepted reply.
+const choices = z.strictObject({
+  question: z.string().trim().min(1).max(1000),
+  choices: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(200),
+        description: z.string().max(500).optional(),
+      }),
+    )
+    .min(2)
+    .max(6),
+});
+const questionError = z.strictObject({
+  kind: z.literal("error"),
+  code: z.string(),
+  message: z.string(),
+});
+const clarification = z.strictObject({
+  kind: z.literal("structured"),
+  resultType: z.literal("conversation.clarification"),
+  // Enforce limits on the posted card. Time labels can expand a
+  // model-facing string beyond its original limit.
+  data: z.strictObject({
+    id: z.uuid(),
+    question: z.string(),
+    choices: z
+      .array(z.strictObject({ label: z.string(), description: z.string().optional() }))
+      .min(2)
+      .max(6),
+  }),
+});
 const result = z.discriminatedUnion("kind", [
   error,
   search,
@@ -183,7 +216,29 @@ function buildRoster<T extends Original>(
   }
   // Run this independently before every next model call. Delivery of the
   // matching SSE frame can race the bridge, including for a denied document.
-  function checkResult(tool: string, raw: unknown, fail: Fail = reject, args?: unknown) {
+  function checkResult(
+    tool: string,
+    raw: unknown,
+    fail: Fail = reject,
+    args?: unknown,
+    side: "owner" | "model" = "owner",
+  ) {
+    if (tool === "ask_clarification") {
+      const receipt = clarification.safeParse(raw);
+      if (receipt.success) {
+        const posted = choices.safeParse(args);
+        if (!posted.success) return fail("unexpected-result");
+        const expected = { ...receipt.data, data: { id: receipt.data.data.id, ...posted.data } };
+        const view =
+          side === "model"
+            ? JSON.parse(serializeToolResultForModel(expected, { timeZone: "UTC" }))
+            : expected;
+        if (!isDeepStrictEqual(receipt.data, view)) fail("unexpected-result");
+        return;
+      }
+      if (!questionError.safeParse(raw).success) fail("result-shape");
+      return;
+    }
     const parsed = result.safeParse(raw);
     if (!parsed.success) fail("result-shape");
     const batch = parsed.data;

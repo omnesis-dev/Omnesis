@@ -75,3 +75,76 @@ node --import tsx "$p/sections/run.mts" all
 git apply -R "$p/sections/passages.patch"
 git apply -R "$p/pockets/automatic.patch"
 ```
+
+## How much could a better selector recover?
+
+We measured what the proposed reader could see immediately before choosing
+a document set. If the right page never reached the selector, changing
+the ranking alone cannot rescue that question. The distinction follows
+[tests of missing evidence before generation](https://arxiv.org/abs/2609.37469)
+and [comparisons under a common retrieval budget](https://arxiv.org/abs/2606.29959).
+The figures here come from our synthetic replay.
+
+The **oracle** counts a question only when all required documents and
+literal excerpts occur in the qualified candidates and fit in a single
+packet of one or two originals. It uses the answer key only after the
+turn. This is a ceiling for this particular selection step. It says
+nothing about later delivery, permission to quote, answer quality or
+whether another approach could find sufficient evidence elsewhere.
+
+| Book | Answers possible | Oracle | Actual complete | Missing questions eligible | Busy oracle | Busy actual complete |
+| ---- | ---------------: | -----: | --------------: | -------------------------: | ----------: | -------------------: |
+| Ink  |               50 |     30 |              13 |                    6 of 10 |          23 |                   12 |
+| Dune |               50 |     29 |               6 |                    8 of 10 |          14 |                    3 |
+| Pool |               50 |     28 |              12 |                    6 of 10 |          17 |                    8 |
+
+In Dune and Pool the best possible choice on the ordinary view could
+supply 39 more complete sets. It would still leave 43 questions without
+their proof. Fourteen of the twenty questions that ask for a missing
+detail reach the selector with plausible documents. A useful selector
+must be able to choose none. These libraries have been inspected and
+are development data for any new comparison.
+
+Run from a disposable checkout with all three patches initially absent.
+The additional patch exposes a callback only for the in-memory replay.
+No agent model or gateway process runs. Each export requires a fresh
+directory outside the checkout.
+
+```sh
+p=evals/brain-life
+study=$(mktemp -d)
+git apply "$p/pockets/automatic.patch"
+git apply "$p/sections/passages.patch"
+git apply "$p/sections/reach.patch"
+node --import tsx "$p/sections/reach.mts" all "$study/books"
+node --import tsx "$p/sections/reach.mts" pockets "$study/pairs"
+git apply -R "$p/sections/reach.patch"
+git apply -R "$p/sections/passages.patch"
+git apply -R "$p/pockets/automatic.patch"
+```
+
+The `all` export has 540 presentations. A single book name works too.
+The optional `pockets` export has 1,620 presentations using the supplied
+pages in libraries D–I. Those openings use both reader patches. The
+previous two-record study used only the first. In this export a pocket
+question requiring four originals cannot earn oracle credit, and a
+required document uses its whole body as the quote.
+
+- Give a selector **only** `candidates.jsonl`. Each row holds a question,
+  the first blocking gate or `eligible`, and, when eligible, the visible
+  page title, section, claim and associated original. Each qualified body
+  must exactly match the stored text. Keep document and claim IDs for
+  joins only. For a nonempty group of _n_ distinct originals add _n_ + 1
+  to the sum of their `units` for JSON delimiters. Compare that with
+  `budgetUnits` (1,500 UTF-16 units). Add the same delimiters and
+  `headerBytes` to the sum of `bytes` for estimated UTF-8 cost. An empty
+  choice costs zero. The exporter checks the estimate on actual eligible
+  deliveries.
+- Keep `assignment.jsonl` separate. It holds the book and presentation,
+  the originals actually delivered by the baseline and their prompt cost.
+  The ordinary, shorter and busy views repeat the same questions.
+  Group splits by entire life. Never train on another view of a test case.
+- Use `gold.jsonl` only for scoring by row ID. It holds the subject when
+  known, request kind, necessary originals and their exact excerpts in
+  matching order. A missing detail has no required original. Every
+  question remains in the export, including one blocked before ranking.

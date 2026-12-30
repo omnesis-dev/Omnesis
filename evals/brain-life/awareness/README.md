@@ -302,6 +302,10 @@ the later direct comparison. More worryingly, the learned cut before
 the question dropped two of the 15 available parts in that week. The
 shorter policy missed the bar. The agent keeps the current brief.
 
+The [companion study](COMPANIONS.md) asks the converse. Could spending
+the same space on a different combination of facts prepare the agent for
+more questions before it knows which one the owner will ask?
+
 ## Which week contains the appointment?
 
 Run `node --import tsx evals/brain-life/awareness/boundaries.mts`.

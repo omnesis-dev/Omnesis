@@ -162,18 +162,12 @@ export function migrationGeneration(db: Db): string {
   return `keyed:${createHash("sha256").update(keys.join("\n")).digest("hex").slice(0, 16)}`;
 }
 
-export const OBSERVATION_GENERATION_KEY = "2026-12-30-observation-source-generation";
-export const OBSERVATION_PAIR_KEY = "2026-12-30-observation-temporal-pair";
-export const MORNING_DELIVERY_KEY = "2026-12-30-morning-delivery";
-export const ANNOTATION_RECEIPTS_KEY = "2026-12-30-annotation-receipts";
-
 /** The shape every key takes. */
 export const MIGRATION_KEY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // Only the previous verifier can reuse a selected passage after this
 // check. A prior build may still write that verifier after a downgrade,
 // so an unmarked old selection must never be enough on its own.
-export const QUOTE_POSITIONS_KEY = "2026-12-30-knowledge-quote-positions";
 export function qualifyLegacyPassages(db: Db): void {
   if (!tableExists(db, "knowledge_evidence")) return;
   // One document lookup per distinct chosen passage. A byte past the
@@ -636,7 +630,7 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: OBSERVATION_GENERATION_KEY,
+    key: "2026-12-30-observation-source-generation",
     description: "Remember which generation of each original an observation covered",
     invalidatesSourceCursors: false,
     up(db) {
@@ -648,14 +642,14 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: MORNING_DELIVERY_KEY,
+    key: "2026-12-30-morning-delivery",
     description:
       "Bind a published morning message to its original selection across interrupted sends",
     invalidatesSourceCursors: false,
     up: createMorningDeliveryTable,
   },
   {
-    key: OBSERVATION_PAIR_KEY,
+    key: "2026-12-30-observation-temporal-pair",
     description: "Keep the time entries and supporting links behind an overlap observation",
     invalidatesSourceCursors: false,
     up(db) {
@@ -664,7 +658,7 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: QUOTE_POSITIONS_KEY,
+    key: "2026-12-30-knowledge-quote-positions",
     description: "Preserve older proofs only when each selected passage is unique",
     invalidatesSourceCursors: false,
     up: qualifyLegacyPassages,
@@ -678,7 +672,7 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     },
   },
   {
-    key: ANNOTATION_RECEIPTS_KEY,
+    key: "2026-12-30-annotation-receipts",
     description: "Tie fresh annotation approvals to the checked wording and originals",
     invalidatesSourceCursors: false,
     up(db) {

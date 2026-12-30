@@ -74,3 +74,49 @@ do
   node --import tsx "$f" report "$bank" "$run/$bank"
 done
 ```
+
+## What happened
+
+Each row below covers 48 pairs judged with `gpt-6-luna`. In every
+condition all 96 calls returned. A malformed reply counts as invalid
+and gets no credit. Input includes the wrapper. Cached input varied with
+the order of the calls.
+
+| Examples    | Method  | True accepted | False accepted | Complete pairs | Invalid | Fresh tokens | Cached tokens | Output tokens |
+| ----------- | ------- | ------------: | -------------: | -------------: | ------: | -----------: | ------------: | ------------: |
+| Development | current |            46 |             15 |             32 |       0 |      543,580 |       579,391 |        16,763 |
+| Development | inline  |            44 |             12 |             33 |       1 |      457,478 |       662,016 |        16,527 |
+| Development | reason  |            46 |              6 |             40 |       1 |      375,035 |       751,488 |        20,397 |
+| Development | both    |            48 |              4 |             44 |       0 |      425,638 |       697,600 |        19,774 |
+| Transfer    | current |            46 |             18 |             28 |       0 |      347,350 |       781,440 |        16,679 |
+| Transfer    | both    |            44 |              8 |             36 |       0 |      361,511 |       766,848 |        20,124 |
+
+On the development pairs, the combination gained 12 complete pairs
+and lost none. On transfer it gained nine and lost one, with total
+tokens rising from 1,145,469 to 1,148,483. Generated tokens rose by 21%.
+
+| Complete transfer pairs           | Current |  Both |
+| --------------------------------- | ------: | ----: |
+| One source                        |   11/26 | 16/26 |
+| Two sources                       |   17/22 | 20/22 |
+| Same selection, different context |    9/23 | 14/23 |
+| Different selection               |   19/25 | 22/25 |
+| English                           |    9/17 | 10/17 |
+| French                            |     6/7 |   6/7 |
+| German                            |     2/6 |   5/6 |
+| Spanish                           |     5/6 |   6/6 |
+| Italian                           |     2/4 |   4/4 |
+| Japanese                          |     2/5 |   4/5 |
+| Portuguese (Brazil)               |     2/3 |   1/3 |
+
+The transfer comparison avoided ten mistaken approvals at the cost of
+two valid ones. We allowed at most one lost approval, so this version
+stays in the evaluation. The language groups are too small to rank.
+The two new misses have different causes. One explanation extended a
+correction about the speaker of one comment to a second comment.
+Another accepted the fact of a refund but required proof that the
+original record itself had been filed under the proposed section title.
+In two other cases both readers extended a qualification to the wrong
+subject. These examples suggest testing the scope of a correction and
+the meaning a heading adds separately. They do not establish a cause
+inside the model.

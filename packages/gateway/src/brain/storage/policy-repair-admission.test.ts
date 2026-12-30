@@ -109,7 +109,10 @@ describe("bounded proof-policy repair admission", () => {
     add("ordinary", "ordinary", 1);
     add("compatible", "repair", 50);
     add("qualified", "repair");
-    db.exec(`UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5';
+    // The old policy is compatible only for a single direct premise.
+    db.exec(`INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+      SELECT node_id,id,'source:manual','manual','source','supports','"v1"' FROM knowledge_claims;
+      UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5';
       UPDATE knowledge_claims SET attribution='Workshop planner' WHERE node_id='node-qualified'`);
     expect(take()).toEqual(["qualified"]);
     expect(take()).toEqual(["ordinary"]);

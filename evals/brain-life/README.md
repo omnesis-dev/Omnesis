@@ -763,6 +763,8 @@ NODE_ENV=test OMNESIS_LOG_LEVEL=error node --import tsx evals/brain-life/archive
 the agent can look up from a choice only the owner can make. It also
 tests when several possibilities need only one answer.
 
+[Questions in owner chat](clarifying/) exercises the real question control in a synthetic gateway. Each story tests the opening decision and whether a short follow-up reaches the right original. Some choices have the same answer and should never interrupt the owner.
+
 ## Can earlier lookups teach a new one?
 
 [Learning procedures](procedures/) tests whether an assistant can learn

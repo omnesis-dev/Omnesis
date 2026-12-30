@@ -400,15 +400,26 @@ it("does not let editorial deferral settle unreviewed claims or change page cont
   expect(getKnowledgeNode(db, "cabinet")!.revision).toBe(1);
 });
 
-it.each([CONTEXTUAL_VERIFIER, "contextual-entailment-verifier-v5"])(
-  "repairs supporting references while deferring editorial work only with compatible positive proof (%s)",
-  (marker) => {
+it.each([
+  [CONTEXTUAL_VERIFIER, true, true],
+  ["contextual-entailment-verifier-v5", false, true],
+  ["contextual-entailment-verifier-v5", true, false],
+  ["contextual-entailment-verifier-v6", false, true],
+  ["contextual-entailment-verifier-v6", true, false],
+] as const)(
+  "defers editorial work on proof repair (%s, joint %s, compatible %s)",
+  (marker, joint, compatible) => {
     db.exec(
       "INSERT INTO documents VALUES('replacement','Blue labels identify workshop cabinets.','r1')",
     );
     const input = proposal();
-    input.markdown = markdown.replace("source:manual", "source:manual source:replacement");
-    input.inputVersions = { "source:manual": "v1", "source:replacement": "r1" };
+    input.markdown = markdown.replace(
+      "source:manual",
+      joint ? "source:manual source:replacement" : "source:replacement",
+    );
+    input.inputVersions = joint
+      ? { "source:manual": "v1", "source:replacement": "r1" }
+      : { "source:replacement": "r1" };
     input.maintenance!.curationDeferral = {
       reasonCode: "insufficient_useful_context",
       reason: "No additional useful context.",
@@ -435,6 +446,16 @@ it.each([CONTEXTUAL_VERIFIER, "contextual-entailment-verifier-v5"])(
         },
       },
     ];
+    // A prior positive on one source remains useful. Those policies did
+    // not require a separate contribution from every joint premise.
+    if (!compatible) {
+      expect(() => saveKnowledgeNode(db, input, 2)).toThrow(/current positive verification/);
+      expect(getKnowledgeNode(db, "cabinet")!.revision).toBe(1);
+      expect(db.prepare("SELECT status FROM knowledge_claim_outcomes").get()).toEqual({
+        status: "pending",
+      });
+      return;
+    }
     const saved = saveKnowledgeNode(db, input, 2);
     expect(saved.node.plainText).toBe("Blue labels identify workshop cabinets.");
     expect(saved.meaningChanged).toBe(true);

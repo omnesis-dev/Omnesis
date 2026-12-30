@@ -158,6 +158,7 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
       ? [
           "evals/brain-life/dialogue-choices.mts",
           "evals/brain-life/choices.json",
+          "packages/gateway/src/agent/conversation-controls.ts",
           "evals/brain-life/gateway.mts",
         ]
       : []),
@@ -242,6 +243,7 @@ export function journal(
   questions: Array<{ id: string; question: string }>,
   split: DialogueSplit = "dev",
   qualification?: string,
+  choicesProtocol?: string,
 ) {
   if (
     split.endsWith("holdout")
@@ -249,6 +251,11 @@ export function journal(
       : qualification !== undefined
   )
     throw Error("Invalid qualification identity");
+  if (
+    choicesProtocol !== undefined &&
+    (split !== "choices-dev" || !/^[a-f0-9]{64}$/.test(choicesProtocol))
+  )
+    throw Error("Invalid choices protocol");
   root = resolve(root);
   const repo = resolve(import.meta.dirname, "../..");
   if (root === repo || root.startsWith(repo + sep))
@@ -309,6 +316,7 @@ export function journal(
   const manifest = {
     format,
     ...(qualification ? { qualification } : {}),
+    ...(choicesProtocol ? { choicesProtocol } : {}),
     ...(format === 2 ? {} : { protocol }),
     ...(format >= 4 ? { capture } : {}),
     ...(format === 5 ? { runId } : {}),

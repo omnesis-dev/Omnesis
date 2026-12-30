@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi, onTestFinished } from "vitest";
 import { convertHistoryToOpenAI, convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
+import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
 import { modelResult } from "@omnesis/agent/src/cited-reply.js";
 import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
@@ -1916,4 +1917,110 @@ it("permits replay and grading but refuses to resume a previous capture protocol
   writeFileSync(file, JSON.stringify({ format: 2, ...legacy }));
   expect(open("existing").report().protocol).toBe("separate-replies-v2");
   expect(() => open("live")).toThrow(/Incompatible/);
+});
+
+function familyQuestion() {
+  const start = initial();
+  start.tools.push(tool("ask_clarification"));
+  const args = {
+    question: "Which set?",
+    choices: [{ label: "A" }, { label: "B", description: "Original" }],
+  };
+  const result = {
+    kind: "structured",
+    resultType: "conversation.clarification",
+    data: { id: "55193266-c20a-4f47-8fbe-33dd67e672c9", ...args },
+  };
+  const model = vi
+    .fn()
+    .mockResolvedValueOnce(reply({ tool: "ask_clarification", arguments: args }))
+    .mockResolvedValueOnce(reply({ answer: "Which set, A or B?" }));
+  return { start, args, result, model };
+}
+
+it("offers the owner's question only in the elected interactive study and matches its receipt", async () => {
+  const { start, result, model } = familyQuestion();
+  await expect(
+    dialogue(question, familyQuestion().model).complete(start, signal, documents),
+  ).rejects.toThrow("unavailable");
+  const trial = dialogue(question, model, undefined, { clarifications: true });
+  const next = follow(start, await trial.complete(start, signal, documents), result);
+  expect(model.mock.calls[0][0]).toContain('"ask_clarification"');
+  await trial.complete(next, signal, documents);
+  expect(trial.done).toBe(true);
+  expect(model).toHaveBeenCalledTimes(2);
+});
+
+it("requires the actual offer and refuses invented owner choices or evidence on a question receipt", async () => {
+  const { start, result, model, args } = familyQuestion();
+  await expect(
+    dialogue(question, model, undefined, { clarifications: true }).complete(
+      initial(),
+      signal,
+      documents,
+    ),
+  ).rejects.toThrow("capabilities");
+  expect(model).not.toHaveBeenCalled();
+  const trial = dialogue(question, model, undefined, { clarifications: true });
+  const forged = {
+    ...result,
+    data: { ...result.data, choices: result.data.choices.slice().reverse() },
+  };
+  await expect(
+    trial.complete(
+      follow(start, await trial.complete(start, signal, documents), forged),
+      signal,
+      documents,
+    ),
+  ).rejects.toThrow("tool-result");
+  expect(model).toHaveBeenCalledOnce();
+  for (const extra of [
+    { documentId: "opaque" },
+    { unopened: [] },
+    { data: { ...result.data, documentId: "opaque" } },
+  ])
+    expect(() =>
+      documents.checkResult("ask_clarification", { ...result, ...extra }, undefined, args),
+    ).toThrow();
+  expect(() => documents.checkResult("knowledge_recall", result, undefined, args)).toThrow();
+});
+
+it("allows the reader to recover from a failed question without granting a receipt", async () => {
+  const { start, model, args } = familyQuestion();
+  const trial = dialogue(question, model, undefined, { clarifications: true });
+  const denied = {
+    kind: "error",
+    code: "invalid_args",
+    message: "Provide a question and choices.",
+  };
+  const next = follow(start, await trial.complete(start, signal, documents), denied);
+  await trial.complete(next, signal, documents);
+  expect(trial.done).toBe(true);
+  expect(model).toHaveBeenCalledTimes(2);
+  for (const row of [
+    { ...denied, documentId: "invented" },
+    { ...denied, unopened: [] },
+    { ...denied, message: undefined },
+    { kind: "error" },
+  ])
+    expect(() => documents.checkResult("ask_clarification", row, undefined, args)).toThrow();
+});
+it("matches the exact timestamp projection for each side of a choice", async () => {
+  const { start, args, model, result } = familyQuestion();
+  args.choices[0].label = "At 2026-03-10T09:45:00Z";
+  const projected = JSON.parse(serializeToolResultForModel(result, { timeZone: "UTC" }));
+  expect(projected.data.choices[0].label).not.toEqual(args.choices[0].label);
+  expect(() => documents.checkResult("ask_clarification", result, undefined, args)).not.toThrow();
+  expect(() => documents.checkResult("ask_clarification", projected, undefined, args)).toThrow();
+  expect(() =>
+    documents.checkResult("ask_clarification", result, undefined, args, "model"),
+  ).toThrow();
+  model
+    .mockReset()
+    .mockResolvedValueOnce(reply({ tool: "ask_clarification", arguments: args }))
+    .mockResolvedValueOnce(reply({ answer: "Which set?" }));
+  const trial = dialogue(question, model, undefined, { clarifications: true });
+  const next = follow(start, await trial.complete(start, signal, documents), projected);
+  await trial.complete(next, signal, documents);
+  expect(trial.done).toBe(true);
 });

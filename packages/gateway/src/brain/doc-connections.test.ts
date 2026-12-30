@@ -14,6 +14,7 @@ import {
   invalidateTemporalAnnotation,
 } from "../enrichment/temporal-annotations/storage.js";
 import { createOpenLoop, updateOpenLoop } from "./storage/open-loops.js";
+import { captureAnnotationCheck } from "./storage/annotation-check.js";
 import { createDocAnnotation } from "./storage/annotations.js";
 import { readDocConnections } from "./doc-connections.js";
 import type Database from "better-sqlite3";
@@ -61,9 +62,15 @@ describe("readDocConnections", () => {
     );
   }
 
-  test.each([null, "verified", "unverified", "failed"] as const)(
-    "annotation hints preserve proof state %s alongside evidence",
-    (verificationState) => {
+  test.each([
+    [null, false, "unverified"],
+    ["verified", true, "verified"],
+    ["verified", false, "unverified"],
+    ["unverified", false, "unverified"],
+    ["failed", false, "failed"],
+  ] as const)(
+    "annotation hint with state %s and checked sources %s is %s",
+    (verificationState, checked, expected) => {
       const docX = insertRealDoc("dx", "quote for the venue");
       createOpenLoop(
         db,
@@ -91,6 +98,8 @@ describe("readDocConnections", () => {
           claimBasis: "quoted",
           createdByRun: "r",
           verificationState,
+          lastVerifiedAt: verificationState === "verified" ? NOW : null,
+          ...(checked ? { check: captureAnnotationCheck(db, [docX]) } : {}),
         },
         NOW,
       );
@@ -107,7 +116,7 @@ describe("readDocConnections", () => {
       expect(full.annotations[0]!.claimType).toBe("topic");
       // The reground pointer rides every inline hint.
       expect(full.annotations[0]!.evidenceDocId).toBe(docX);
-      expect(full.annotations[0]!.verificationState).toBe(verificationState ?? "unverified");
+      expect(full.annotations[0]!.verificationState).toBe(expected);
     },
   );
 

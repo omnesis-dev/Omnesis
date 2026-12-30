@@ -8,7 +8,7 @@ import { withModel } from "./dialogue-bridge.mjs";
 import { gradeDialogues } from "./dialogue-grade.mjs";
 import { runConversation } from "./dialogue-gateway.mjs";
 import { inventory, pairedDialogue, verifiedDialogue } from "./dialogue-paired.mjs";
-import { dialogue } from "./dialogue-protocol.mjs";
+import { dialogue, type RunModel } from "./dialogue-protocol.mjs";
 import {
   deliveredCitedAnswer,
   digest,
@@ -123,17 +123,26 @@ export function nextBranches(log: Log, data: Data, selector: string, limit: numb
     )
     .slice(0, limit);
 }
-async function capture(options: Options, log: Log, data: Data) {
+export async function captureChoices(
+  options: Options,
+  log: Log,
+  data: Data,
+  cards?: (run: RunModel, mode: Options["mode"]) => RunModel,
+) {
   const { mode, selector, guard, cap } = options;
   if (mode !== log.mode || (mode === "live") !== !!guard) throw Error("Incompatible capture mode");
   const batch = nextBranches(log, data, selector, cap);
   if (!batch.length) return;
-  await withModel(guard, async (run, check, signal) => {
+  await withModel(guard, async (base, check, signal) => {
+    const run = cards ? cards(base, mode) : base;
     if (mode === "live" && !check) throw Error("Missing quota guard");
     for (const { first, second, reply } of batch) {
       signal.throwIfAborted();
       const q = data.probes.find((p) => p.id === first)!;
-      const initial = dialogue(q.question, run, check, { reserve: (n) => log.reserve(first, n) });
+      const initial = dialogue(q.question, run, check, {
+        clarifications: !!cards,
+        reserve: (n) => log.reserve(first, n),
+      });
       let session: Exchange = initial,
         phase = "initialization",
         since = performance.now();
@@ -185,6 +194,7 @@ async function capture(options: Options, log: Log, data: Data) {
               since = performance.now();
               phase = "resume";
               session = dialogue(reply, run, check, {
+                clarifications: !!cards,
                 reserve: (n) => log.reserve(second, n),
                 prior: initial.context(trace.answer, finalAnnotation),
               });
@@ -292,7 +302,7 @@ if (import.meta.main) {
       data.split,
     );
     if (step === "capture") {
-      await capture(opts, log, data);
+      await captureChoices(opts, log, data);
       process.stdout.write(JSON.stringify(choiceReport(opts.root, log, data), null, 2) + "\n");
     } else await gradeDialogues(opts, log, data);
   } else throw Error("Use capture, grade, report or compare");
