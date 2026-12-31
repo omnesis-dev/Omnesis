@@ -194,12 +194,25 @@ final class DesktopMergeCandidatesModel {
             failure = DesktopPlainFailure.message(error, fallback: "Possible duplicates could not be loaded.")
         }
         displayed = request
+        await refill(status: status, query: query, context: context)
+        guard generation == current else { return }
         loaded = true
+    }
+
+    /// Reads further pages while nothing of what was read is left to show and the library holds more.
+    private func refill(status: DesktopMergeStatus, query: String, context: DesktopAPIContext) async {
+        while clusters.isEmpty, failure == nil, let cursor = nextCursor {
+            do { try await loadMore(status: status, query: query, context: context) } catch {
+                guard context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+                failure = DesktopPlainFailure.message(error, fallback: "Possible duplicates could not be loaded.")
+            }
+            guard nextCursor != cursor else { return }
+        }
     }
 
     func loadMore(status: DesktopMergeStatus, query: String, context: DesktopAPIContext) async throws {
         let request = DesktopPeopleRequest(contextID: context.id, query: query, filter: status.rawValue)
-        guard matches(request), let cursor = nextCursor else { return }
+        guard displayed == request, let cursor = nextCursor else { return }
         let current = generation
         let page = try await fetch(status: status, query: query, cursor: cursor, context: context)
         guard current == generation, nextCursor == cursor, !Task.isCancelled, context.isCurrent else { return }
@@ -217,7 +230,9 @@ final class DesktopMergeCandidatesModel {
     }
 
     /// Merges the people still ticked in `cluster`, or dismisses the whole group as not the same.
-    func decide(_ cluster: DesktopMergeCluster, same: Bool, context: DesktopAPIContext) async throws {
+    func decide(
+        _ cluster: DesktopMergeCluster, same: Bool, status: DesktopMergeStatus, query: String, context: DesktopAPIContext
+    ) async throws {
         let current = generation
         let ids = included(cluster)
         if same, ids.count < 2 { throw DesktopAPIError.message("Tick at least two people to merge.") }
@@ -246,5 +261,6 @@ final class DesktopMergeCandidatesModel {
         }
         notice = same ? "Merged \(ids.count) people. It shows everywhere within a few seconds."
             : "Dismissed. These \(cluster.people.count) won’t be suggested as one person again."
+        await refill(status: status, query: query, context: context)
     }
 }

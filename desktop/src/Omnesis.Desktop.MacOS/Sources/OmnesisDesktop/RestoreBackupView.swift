@@ -29,7 +29,7 @@ struct DesktopRestoreBackupView: View {
                     DesktopPageHeader(title: title) { EmptyView() }
                     if let error = flow.error { DesktopStatusCard(kind: .failed, title: error).accessibilityIdentifier("restore-error") }
                     content
-                    if let progress = flow.progress, !showsWork { DesktopActivityIndicator(progress) }
+                    if let progress = flow.progress, !showsWork, signingIn == nil { DesktopActivityIndicator(progress) }
                 }
                 .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
                 .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -88,6 +88,11 @@ struct DesktopRestoreBackupView: View {
         return status
     }
 
+    /// The account sign-in this restore waits for, step by step.
+    private var signingIn: DesktopAccountProgress? {
+        flow.busy ? store.accountProgress : nil
+    }
+
     /// A card says what is being done, so no line under the page repeats it.
     private var showsWork: Bool {
         !flow.cancelling && (needsStart || (interrupted == nil && flow.needsRecoveryAttention))
@@ -105,6 +110,8 @@ struct DesktopRestoreBackupView: View {
                 kind: .off, title: "Your library is kept on \(store.state.homeName ?? "another computer")",
                 message: "Open Omnesis there to restore a backup."
             )
+        } else if let progress = signingIn {
+            DesktopAccountProgressView(progress: progress, offersCancel: false)
         } else if flow.startupVerified {
             DesktopRecordingReviewScope(afterRestore: true) { restoredLibrary(recordingReview: $0) }
         } else if let outcome = flow.outcome {

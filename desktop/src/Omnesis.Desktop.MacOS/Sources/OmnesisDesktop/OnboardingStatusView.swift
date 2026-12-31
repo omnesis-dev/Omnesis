@@ -269,11 +269,13 @@ struct DesktopLocalLibraryWait<Initial: View>: View {
 
 /// A revoked joined connection resumes only after the person explicitly signs in again.
 struct DesktopPairingRepairStep: View {
+    static let explanation = "Sign in again to reconnect this Mac to your library."
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-            DesktopStatusCard(kind: .attention, title: "Sign in again to reconnect this Mac to your library.")
+            if store.stepWasRefused, store.failure != Self.explanation { DesktopOnboardingFailureStep(inline: true) }
+            DesktopStatusCard(kind: .attention, title: Self.explanation)
                 .accessibilityIdentifier("pairing-repair-explanation")
             Button("Sign In Again") { store.command("connect", params: ["intent": .string("existing")]) }
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)

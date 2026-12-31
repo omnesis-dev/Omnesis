@@ -301,7 +301,7 @@ struct DesktopBackupsView: View {
                     ? "These protect the setup of this Mac. Your library and its backups are on \(store.state.homeName ?? "your library computer")."
                     : "Omnesis keeps these on this Mac before updates and restores. They are separate from your backups."
             ) {
-                DesktopRecoveryCopiesSection(context: context)
+                DesktopRecoveryCopiesSection()
             }
         case .moveGuide:
             DesktopLibraryMoveGuide()
@@ -395,7 +395,8 @@ struct DesktopBackupsView: View {
                 } else if failure is CancellationError {
                     problem = "Saving was canceled. No copy was saved."
                 } else if let failure {
-                    problem = DesktopSettingsError.sentence(failure, DesktopSaveProblem.sentence(failure))
+                    problem = DesktopStepUpMessage.readableCopy(failure)
+                        ?? DesktopSettingsError.sentence(failure, DesktopSaveProblem.sentence(failure))
                 }
             }
             saving = nil

@@ -15,7 +15,7 @@ import {
   thisDevice,
 } from "./kinds.js";
 import { openReconnect } from "./reconnect.js";
-import { RemoveDeviceScreen } from "./remove.js";
+import { farewells, LeavingDeviceScreen, type Farewell } from "./remove.js";
 import { RenameDeviceScreen } from "./rename.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
@@ -129,6 +129,7 @@ export class DevicesScreen extends DeviceScreen {
               subtitle: kindTitle(device.kind),
               icon: this.#icons.device(device),
               status: this.#progress(device),
+              busy: this.#working.has(device.id),
               menu: [{ id: "forget", title: "Forget…", symbol: "delete", destructive: true }],
               onMenu: () => this.app.run(this.#forget(device)),
             }),
@@ -206,13 +207,17 @@ export class DevicesScreen extends DeviceScreen {
     }
   }
 
+  /** Whether a confirmation is all that is left to ask. One that collected gets a page of its own. */
+  async #collectsNothing(device: DeviceRow, farewell: Farewell): Promise<boolean> {
+    const review = await this.#impact(device, farewell);
+    if (this.disposed || review === undefined) return false;
+    if (!review || review.sources.length === 0) return true;
+    this.app.nav.push(new LeavingDeviceScreen(this.app, device, farewell, review));
+    return false;
+  }
+
   async #remove(device: DeviceRow): Promise<void> {
-    const review = await this.#impact(device);
-    if (this.disposed || review === undefined) return;
-    if (review && review.sources.length > 0) {
-      this.app.nav.push(new RemoveDeviceScreen(this.app, device, review));
-      return;
-    }
+    if (!(await this.#collectsNothing(device, "remove"))) return;
     const agreed = await this.app.nav.confirm({
       name: "device-remove",
       title: `Remove ${device.name}?`,
@@ -227,7 +232,7 @@ export class DevicesScreen extends DeviceScreen {
   }
 
   /** What goes with a device, or undefined when the library could not say. */
-  async #impact(device: DeviceRow): Promise<LeavingImpact | null | undefined> {
+  async #impact(device: DeviceRow, farewell: Farewell): Promise<LeavingImpact | null | undefined> {
     if (this.#working.has(device.id)) return undefined;
     this.#failure = undefined;
     this.#working.set(device.id, "Checking…");
@@ -236,7 +241,10 @@ export class DevicesScreen extends DeviceScreen {
       return await leavingImpact(this.app, device.id);
     } catch (error) {
       if (!isAbort(error)) {
-        this.#failure = plainFailure(error, `${device.name} could not be removed. Try again.`);
+        this.#failure = plainFailure(
+          error,
+          `${device.name} could not be ${farewells[farewell].done}. Try again.`,
+        );
       }
       return undefined;
     } finally {
@@ -246,6 +254,7 @@ export class DevicesScreen extends DeviceScreen {
   }
 
   async #forget(device: DeviceRow): Promise<void> {
+    if (!(await this.#collectsNothing(device, "forget"))) return;
     const agreed = await this.app.nav.confirm({
       name: "device-forget",
       title: `Forget ${device.name}?`,

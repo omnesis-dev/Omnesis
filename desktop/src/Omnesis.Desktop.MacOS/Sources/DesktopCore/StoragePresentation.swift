@@ -185,6 +185,11 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         return days
     }
 
+    /// Everything before the day picked goes and nothing of that day itself, whatever time the picker holds.
+    public static func cleanupCutoff(_ day: Date, calendar: Calendar = .current) -> String {
+        cutoff(calendar.startOfDay(for: day))
+    }
+
     public static func cutoff(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

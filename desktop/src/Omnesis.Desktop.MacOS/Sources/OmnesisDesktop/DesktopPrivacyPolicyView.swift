@@ -82,7 +82,12 @@ struct DesktopPrivacyPolicyView: View {
             Text("The policy leaves the library. Its version history and past audit records are kept.")
         }
         .task(id: [store.apiContextEpoch, readAttempt]) {
-            if let context = store.apiContext { await model.loadIfNeeded(context: context) }
+            guard let context = store.apiContext else { return }
+            await model.loadIfNeeded(context: context)
+            while !Task.isCancelled, context.isCurrent {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                await model.refresh(context: context)
+            }
         }
     }
 
@@ -113,8 +118,9 @@ struct DesktopPrivacyPolicyView: View {
             if let affected = model.affected() {
                 DesktopPolicyAffectedList(affected: affected)
             } else if model.accessFailed {
-                Text("Omnesis couldn’t read which assistants use this policy.")
-                    .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+                DesktopInlineFailure(message: "Omnesis couldn’t read which assistants use this policy.", retryTitle: "Try Again") {
+                    store.apiContext?.run { await model.reloadUsage(context: $0) }
+                }
             } else {
                 DesktopLoadingRows(count: 1)
             }
@@ -210,7 +216,9 @@ struct DesktopPolicyHistorySection: View {
     var body: some View {
         DesktopSection(title: "Version history", footnote: "Restoring a version adds it as a new version; history is never rewritten.") {
             if let failure = model.historyFailure, model.versions.isEmpty {
-                Text(failure).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    store.apiContext?.run { await model.reloadHistory(context: $0) }
+                }
             } else if model.versions.isEmpty {
                 Text("No versions yet.").font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
             } else {

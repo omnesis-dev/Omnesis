@@ -122,7 +122,7 @@ struct DesktopStorageView: View {
             Button("Remove Older History", role: .destructive) { context?.run { _ in await cleanup() } }
                 .accessibilityIdentifier("storage-confirm-cleanup")
         } message: {
-            Text("Removes \(targetName) from before \(before.formatted(date: .abbreviated, time: .omitted)). The original apps keep their own copies. This can’t be undone.")
+            Text("Removes \(targetName) from before \(before.formatted(date: .abbreviated, time: .omitted)). This can’t be undone.")
         }
     }
 
@@ -397,7 +397,7 @@ struct DesktopStorageView: View {
         notice = nil
         problem = nil
         do {
-            var body: [String: Any] = ["target": target, "before": DesktopStorageSnapshot.cutoff(before)]
+            var body: [String: Any] = ["target": target, "before": DesktopStorageSnapshot.cleanupCutoff(before)]
             if target == "backups" { body["keepNewest"] = true }
             let _: JobReply = try await context.request("POST", "admin/storage/cleanup/jobs", body: body)
         } catch is CancellationError {} catch {

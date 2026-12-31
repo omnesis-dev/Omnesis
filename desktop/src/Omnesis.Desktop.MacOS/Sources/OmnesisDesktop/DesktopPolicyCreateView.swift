@@ -13,6 +13,7 @@ struct DesktopPolicyCreateView: View {
     @State private var failure: String?
     @State private var name = ""
     @State private var templateId: String?
+    @State private var readAttempt: UInt64 = 0
     @State private var created: (id: String, name: String, document: DesktopPolicyDocument)?
 
     init(templates: [DesktopPolicyTemplate]? = nil) {
@@ -37,7 +38,7 @@ struct DesktopPolicyCreateView: View {
         DesktopPage(title: "New privacy policy", subtitle: "Start from a template, then change anything you like.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
             if let failure {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
             } else if !loaded {
                 DesktopLoadingRows(count: 3)
             } else {
@@ -73,7 +74,7 @@ struct DesktopPolicyCreateView: View {
                 createRow
             }
         }
-        .task(id: store.apiContextEpoch) { await loadTemplates() }
+        .task(id: [store.apiContextEpoch, readAttempt]) { await loadTemplates() }
     }
 
     @ViewBuilder private var createRow: some View {
@@ -105,15 +106,16 @@ struct DesktopPolicyCreateView: View {
 
     private func loadTemplates() async {
         guard !loaded, let context = store.apiContext else { return }
+        failure = nil
         do {
             templates = try await DesktopPolicyClient(context: context).templates()
             templateId = templateId ?? templates.first(where: \.isDefault)?.id ?? templates.first?.id
             failure = templates.isEmpty ? "Your library offers no policy templates." : nil
+            loaded = !templates.isEmpty
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
             failure = DesktopPlainFailure.message(error, fallback: "The starting templates could not be loaded.")
         }
-        loaded = true
     }
 
     private func create(name: String, templateId: String, context: DesktopAPIContext) async throws {

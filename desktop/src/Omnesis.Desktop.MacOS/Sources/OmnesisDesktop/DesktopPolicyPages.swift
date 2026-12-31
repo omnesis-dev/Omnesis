@@ -67,6 +67,7 @@ struct DesktopPolicyVersionView: View {
     let version: DesktopPolicyVersion
     @State private var detail: DesktopPolicyVersion?
     @State private var failure: String?
+    @State private var readAttempt: UInt64 = 0
     @State private var showing = Showing.changes
     @State private var confirming = false
     @StateObject private var actions = DesktopActionRunner()
@@ -94,7 +95,7 @@ struct DesktopPolicyVersionView: View {
             if case let .failed(message) = actions.phase() { DesktopInlineFailure(message: message) }
             if actions.isWorking() { DesktopStatusCard(kind: .working, title: "Restoring version \(version.number)…") }
             if let failure {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
             } else if let text = detail?.policy {
                 Picker("Show", selection: $showing) {
                     ForEach(Showing.allCases) { Text($0.rawValue).tag($0) }
@@ -125,8 +126,9 @@ struct DesktopPolicyVersionView: View {
                 ? "Newer versions stay in the history. Your unsaved changes are discarded and this version becomes the current one."
                 : "Newer versions stay in the history. This version is copied into a new current version.")
         }
-        .task(id: store.apiContextEpoch) {
+        .task(id: [store.apiContextEpoch, readAttempt]) {
             guard detail == nil, let context = store.apiContext else { return }
+            failure = nil
             do {
                 detail = try await DesktopPolicyClient(context: context).version(model.familyId, number: version.number)
             } catch {

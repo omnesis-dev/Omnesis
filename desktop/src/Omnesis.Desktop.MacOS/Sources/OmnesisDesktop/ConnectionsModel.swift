@@ -161,13 +161,8 @@ final class DesktopPhonePairing {
     var working = false
     private var generation = UUID()
     private var observation: Task<Void, Never>?
-    private struct Pairing: Equatable {
-        let pairedAt: Double?
-        let revokedAt: Double?
-    }
-
-    /// Every phone of this kind as first read for this code, revoked ones included; nil until a read succeeds.
-    private var baseline: [String: Pairing]?
+    /// Every phone of this kind as first read for this code; nil until a read succeeds.
+    private var baseline: DesktopDeviceBaseline?
     private struct Issued { let code: String
         let api: DesktopAPI
     }
@@ -320,17 +315,12 @@ final class DesktopPhonePairing {
               generation == current, !Task.isCancelled else { return }
         let phones = roster.filter { $0.kind == kind }
         observedPhones = phones.filter { $0.revokedAt == nil }
-        let marks = Dictionary(phones.map { ($0.id, Pairing(pairedAt: $0.pairedAt, revokedAt: $0.revokedAt)) }) { first, _ in first }
         guard let baseline else {
-            baseline = marks
+            baseline = DesktopDeviceBaseline(phones)
             return
         }
         guard joined == nil, issued != nil else { return }
-        if let repairDeviceId {
-            joined = observedPhones.first { $0.id == repairDeviceId && marks[$0.id] != baseline[$0.id] }
-        } else {
-            joined = observedPhones.first { baseline[$0.id] == nil }
-        }
+        joined = baseline.joined(phones, repairing: repairDeviceId)
     }
 
     func cancel() async {
@@ -430,12 +420,13 @@ final class DesktopAgentAuthorization {
     }
 
     var hasSelectedSources: Bool {
-        (allowAnswers || allowDirect)
+        (allowAnswers || allowDirect || allowNotes)
             && (!allowAnswers || !shared.allowed.isEmpty)
             && (!allowDirect || !self[direct: true].allowed.isEmpty)
     }
 
     var allowDirect = false
+    var allowNotes = false
     var allowAnswers = true
     var reviewedAnswers = true
     var agentAppApprovals: AccessAgentAppApprovals?
@@ -449,6 +440,8 @@ final class DesktopAgentAuthorization {
     var busy = false
     enum Decision: Equatable { case approved, denied }
     private(set) var decision: Decision?
+    /// The assistant that was allowed, to follow until it signed in.
+    private(set) var approved: DesktopApprovedAssistant?
     private var requestContext: DesktopAPIContext?
     private var generation = UUID()
     private static let expired = "This request has expired. Start connecting again in your assistant."
@@ -462,6 +455,7 @@ final class DesktopAgentAuthorization {
         reading = nil
         separateSources = false
         allowDirect = false
+        allowNotes = false
         allowAnswers = true
         reviewedAnswers = true
         agentAppApprovals = nil
@@ -469,6 +463,7 @@ final class DesktopAgentAuthorization {
         policyFamilyId = ""
         choice = DesktopGrantChoice()
         decision = nil
+        approved = nil
         failure = nil
         stale = false
     }
@@ -586,7 +581,7 @@ final class DesktopAgentAuthorization {
 
     /// The permissions chosen on the page, checked against what the library has now.
     private func newRules(overview: AccessOverview, watchesAvailable: Bool) throws -> [AccessGrantRule] {
-        guard let request, allowAnswers || allowDirect, !request.request.requiresAnswer || allowAnswers else {
+        guard let request, allowAnswers || allowDirect || allowNotes, !request.request.requiresAnswer || allowAnswers else {
             throw DesktopAPIError.message("This assistant needs permission to ask Omnesis questions.")
         }
         var rules: [AccessGrantRule] = []
@@ -611,6 +606,7 @@ final class DesktopAgentAuthorization {
             let (sources, policies) = try self[direct: true].grant(for: "direct", overview: overview)
             rules.append(.direct(sources: sources, scopePolicies: policies))
         }
+        if allowNotes { rules.append(.notes) }
         return rules
     }
 
@@ -653,8 +649,13 @@ final class DesktopAgentAuthorization {
             }
             try context.check()
             guard isCurrent(identity, code: enteredCode, context: context) else { return }
+            let assistant = DesktopApprovedAssistant(
+                connectionId: request.connection != nil && choice.access == .replace ? choice.replaced : nil,
+                known: Set(overview.principals.map(\.id)), since: Int64(Date().timeIntervalSince1970 * 1000)
+            )
             clearRequest()
             self.decision = approve ? .approved : .denied
+            approved = approve ? assistant : nil
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
                 stale = DesktopGrantChoice.isStale(error)

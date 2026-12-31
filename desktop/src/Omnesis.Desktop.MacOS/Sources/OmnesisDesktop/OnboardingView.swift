@@ -91,7 +91,7 @@ struct DesktopOnboardingView: View {
         if store.startupRepairRequired { return .startupRepair }
         if store.finishingSetup { return .connecting }
         if store.state.needsPairingRepair {
-            if let failure = store.failure, failure != store.state.message { return .failure }
+            if let failure = store.failure, failure != store.state.message, !store.stepWasRefused { return .failure }
             return .pairingRepair
         }
         // After an erase, setup starts again from its own page, which also says why it could not.

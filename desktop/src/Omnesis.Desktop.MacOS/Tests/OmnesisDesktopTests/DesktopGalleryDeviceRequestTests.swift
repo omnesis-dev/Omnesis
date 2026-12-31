@@ -89,6 +89,44 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
         }
     }
 
+    // MARK: Over Tailscale
+
+    private static let computer = #"""
+    {"id":"join-1","name":"Studio","machine":"studio-mac","os":"macOS","login":"maya.reeves@example.com",
+     "requestedAt":"2100-01-01T10:00:00.000Z","expiresAt":"2100-01-01T10:10:00.000Z"}
+    """#
+
+    private func joining(
+        _ name: String, prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void = { _, _ in }
+    ) async throws {
+        let known = [
+            "GET /admin/tailscale/join-requests": PortalFixture.Reply.json(#"{"requests":[\#(Self.computer)]}"#),
+            "GET /admin/devices": DesktopGalleryDevicesTests.roster(DesktopGalleryDevicesTests.desk),
+        ]
+        try await Access.photograph("devices-join-" + name, known, at: .devices) { store in
+            try store.approvals.apply(joinRequests: [Access.decode(DesktopTailscaleJoinRequest.self, Self.computer)])
+        } prepare: { page, library in
+            try await page.press("tailscale-join-join-1")
+            try await page.shows("studio-mac (macOS)")
+            try await prepare(page, library)
+        }
+    }
+
+    func testAComputerThatAsksOverTailscale() async throws {
+        try await joining("details") { page, _ in
+            try await page.shows(id: "tailscale-join-approve")
+        }
+        try await joining("failed") { page, library in
+            library.answer("POST /admin/tailscale/join-requests/join-1/decision", .status(500))
+            try await page.press("tailscale-join-deny")
+            try await page.shows(id: "decision-failure")
+        }
+        try await joining("gone") { page, library in
+            library.store.approvals.apply(joinRequests: [])
+            try await page.shows(id: "request-gone")
+        }
+    }
+
     // MARK: After a refusal
 
     private func refused(

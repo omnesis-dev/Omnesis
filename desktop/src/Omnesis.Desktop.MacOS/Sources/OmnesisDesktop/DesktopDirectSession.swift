@@ -116,10 +116,10 @@ struct DesktopDirectSessionView: View {
         ) {
             deleteButton
         } content: {
-            if directAuditSessionIsHeuristic(session) {
-                Text("The assistant didn’t name this session, so Omnesis grouped its calls by time.")
-                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-            }
+            Text("Direct reads return your data as it is, without a privacy check."
+                + (directAuditSessionIsHeuristic(session) ? " The assistant didn’t name this session, so Omnesis grouped its calls by time." : ""))
+                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if case .failed(let message) = runner.phase("delete") { DesktopInlineFailure(message: message) }
             if let failure = model.failure, model.events.isEmpty {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { reload() }
@@ -135,6 +135,10 @@ struct DesktopDirectSessionView: View {
                             ForEach(day.events) { event in call(event) }
                         }
                     }
+                }
+                if model.events.count >= AuditTimelineModel.directLimit {
+                    Text("Only \(AuditTimelineModel.directLimit) calls show here.")
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                 }
             }
         }

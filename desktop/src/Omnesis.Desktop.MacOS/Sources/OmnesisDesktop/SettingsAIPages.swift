@@ -14,6 +14,8 @@ struct DesktopChatGPTSignInPage: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow: CodexLoginFlow?
     @State private var starting = false
+    /// A sign-in this page started has not ended.
+    @State private var waiting = false
     @State private var startOnArrival: Bool
     @State private var problem: String?
     @State private var replacement: String?
@@ -62,6 +64,10 @@ struct DesktopChatGPTSignInPage: View {
             if !signedIn, flow == nil { beginSignIn() }
         }
         .task(id: flow?.id) { await waitForSignIn() }
+        .onDisappear {
+            // Nobody would finish a sign-in whose code is gone from the screen.
+            if waiting { model.context?.run { _ in await model.cancelChatGPTSignIn() } }
+        }
         .confirmationDialog(
             "Switch to ChatGPT for answers?",
             isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
@@ -89,6 +95,7 @@ struct DesktopChatGPTSignInPage: View {
             ) {
                 Button("Cancel") {
                     model.context?.run { _ in
+                        waiting = false
                         await model.cancelChatGPTSignIn()
                         self.flow = nil
                     }
@@ -182,6 +189,7 @@ struct DesktopChatGPTSignInPage: View {
         do {
             let started = try await model.startChatGPTSignIn()
             flow = started
+            waiting = true
             if let link = started.verificationUri, let url = URL(string: link) {
                 store.openBrowser(url)
             }
@@ -190,34 +198,23 @@ struct DesktopChatGPTSignInPage: View {
         }
     }
 
-    /// Checks every few seconds while a sign-in is open; the sign-in itself happens in the browser.
     private func waitForSignIn() async {
-        while !Task.isCancelled, let expected = flow, expected.status == "pending" {
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            do {
-                let current = try await model.chatGPTSignIn()
-                guard !Task.isCancelled, flow?.id == expected.id else { return }
-                if let current, current.id != expected.id {
-                    problem = "Another sign-in started. Start again to connect this Mac."
-                    flow = nil
-                    return
-                }
-                switch current?.status {
-                case "pending": continue
-                case "complete":
-                    try await model.finishChatGPTSignIn()
-                    flow = nil
-                default:
-                    DesktopSettingsError.record(DesktopAPIError.message(current?.reason ?? "no sign-in"), "ChatGPT sign-in ended")
-                    problem = "The sign-in was canceled or took too long. Try again."
-                    flow = nil
-                }
-            } catch is CancellationError { return } catch {
-                problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t finish the ChatGPT sign-in. Try again.")
-                flow = nil
+        guard let expected = flow, expected.status == "pending" else { return }
+        do {
+            let end = try await model.chatGPTSignInEnd(expected.id)
+            guard flow?.id == expected.id else { return }
+            waiting = false
+            switch end {
+            case .signedIn: try await model.finishChatGPTSignIn()
+            case .replaced: problem = "Another sign-in started. Start again to connect this Mac."
+            case .ended(let reason):
+                DesktopSettingsError.record(DesktopAPIError.message(reason ?? "no sign-in"), "ChatGPT sign-in ended")
+                problem = "The sign-in was canceled or took too long. Try again."
             }
+        } catch is CancellationError { return } catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t finish the ChatGPT sign-in. Try again.")
         }
+        flow = nil
     }
 
     /// Signing out removes this app's ChatGPT sign-in from the library and from Keychain; the card

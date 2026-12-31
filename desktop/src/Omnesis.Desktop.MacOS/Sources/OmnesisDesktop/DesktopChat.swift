@@ -566,7 +566,14 @@ final class DesktopChat {
                     trace("open discarded: the binding, draft or open request changed while the library answered")
                     return nil
                 }
-                if leaving != session.sessionId { saveDraft() }
+                if leaving != session.sessionId {
+                    saveDraft()
+                    // What was typed stays with the conversation it was typed in.
+                    if leaving != nil, let id, id != conversationId {
+                        input = ""
+                        editingRestore = nil
+                    }
+                }
                 sessionId = session.sessionId
                 conversationId = session.conversationId ?? session.sessionId
                 terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }

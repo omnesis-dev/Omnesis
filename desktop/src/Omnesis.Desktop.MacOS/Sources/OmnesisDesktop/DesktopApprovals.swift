@@ -131,6 +131,46 @@ struct DesktopApprovalsSection: View {
     }
 }
 
+// MARK: - One request's page
+
+/// What a page that decides one request says when the request is no longer what it showed.
+enum DesktopRequestCopy {
+    static let gone = "This request was already answered or has expired."
+    static let changed = "This request changed while you were reading it. Look at it again before you decide."
+}
+
+/// Stands in place of the buttons once there is nothing left to decide.
+struct DesktopRequestGoneCard: View {
+    var body: some View {
+        DesktopStatusCard(kind: .off, title: DesktopRequestCopy.gone).accessibilityIdentifier("request-gone")
+    }
+}
+
+extension View {
+    /// Tells when the request this page shows left its list: it was answered on another device, or its time ran out.
+    /// One the list never held is not reported.
+    func desktopFollowsRequest(
+        _ target: DesktopApprovalTarget?, in approvals: DesktopApprovalCenter, gone: Binding<Bool>
+    ) -> some View {
+        modifier(DesktopRequestFollowing(target: target, approvals: approvals, gone: gone))
+    }
+}
+
+private struct DesktopRequestFollowing: ViewModifier {
+    let target: DesktopApprovalTarget?
+    let approvals: DesktopApprovalCenter
+    @Binding var gone: Bool
+    @State private var seen: DesktopApprovalTarget?
+
+    func body(content: Content) -> some View {
+        let waiting = target.flatMap { approvals.stillWaits($0) ? $0 : nil }
+        content.onChange(of: [target, waiting], initial: true) {
+            if let waiting { seen = waiting }
+            gone = target != nil && waiting == nil && seen == target
+        }
+    }
+}
+
 // MARK: - One held answer
 
 @MainActor @Observable
@@ -155,6 +195,7 @@ final class DesktopHeldAnswerModel {
             shownContext = context
         }
         guard let context, detail == nil else { return }
+        failure = nil
         do {
             let read = try await context.perform { try await DesktopApprovalCenter.privacy($0).getApproval(id: id) }
             guard shownContext === context else { return }
@@ -163,6 +204,30 @@ final class DesktopHeldAnswerModel {
         } catch {
             guard !DesktopPlainFailure.isCancellation(error), shownContext === context else { return }
             failure = DesktopPlainFailure.message(error, fallback: "This request could not be opened. It may have expired.")
+        }
+    }
+
+    /// Reads the request again before it is approved, since approving sends what the library holds and not what was
+    /// shown. When that changed, shows what it says now and throws, for the owner to read it first.
+    func confirm(id: String, context: DesktopAPIContext) async throws {
+        guard !fixed, let shown = detail else { return }
+        failure = nil
+        let now: PrivacyApprovalDetail
+        do {
+            now = try await context.perform { try await DesktopApprovalCenter.privacy($0).getApproval(id: id) }
+            try context.check()
+        } catch {
+            if !DesktopPlainFailure.isCancellation(error) {
+                failure = DesktopPlainFailure.message(error, fallback: "This answer could not be approved. It may have expired.")
+            }
+            throw error
+        }
+        detail = now
+        guard now.status == .pending else { throw DesktopAPIError.message(DesktopRequestCopy.gone) }
+        guard now.externalAgent?.displayName == shown.externalAgent?.displayName, now.question == shown.question,
+              now.candidateAnswer == shown.candidateAnswer, now.candidateCitations == shown.candidateCitations else {
+            failure = DesktopRequestCopy.changed
+            throw DesktopAPIError.message(DesktopRequestCopy.changed)
         }
     }
 
@@ -179,6 +244,9 @@ struct DesktopHeldAnswerView: View {
     @Environment(\.dismiss) private var dismiss
     let approval: PrivacyApprovalSummary
     @State private var model: DesktopHeldAnswerModel
+    @State private var gone = false
+    @State private var deciding = false
+    @State private var readAttempt: UInt64 = 0
 
     @MainActor init(approval: PrivacyApprovalSummary, model: DesktopHeldAnswerModel? = nil) {
         self.approval = approval
@@ -192,7 +260,9 @@ struct DesktopHeldAnswerView: View {
     var body: some View {
         DesktopPage(title: "\(assistant) is waiting", subtitle: "Approve only if you’re happy for \(assistant) to see this answer.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
-            if let failure = model.failure ?? store.approvals.failure {
+            if model.detail == nil, let failure = model.failure {
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
+            } else if let failure = model.failure ?? store.approvals.failure {
                 DesktopInlineFailure(message: failure)
             }
             if let detail = model.detail {
@@ -210,7 +280,9 @@ struct DesktopHeldAnswerView: View {
                 }
                 if !detail.candidateCitations.isEmpty { DesktopHeldAnswerSources(citations: detail.candidateCitations) }
                 DesktopReviewedUnderRow(familyId: detail.review.policyFamilyId, name: detail.review.policyFamilyName)
-                if model.answerable() {
+                if gone, !deciding, detail.status == .pending {
+                    DesktopRequestGoneCard()
+                } else if model.answerable() {
                     Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased() + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
@@ -232,7 +304,8 @@ struct DesktopHeldAnswerView: View {
                 DesktopLoadingRows(count: 2)
             }
         }
-        .task(id: store.apiContextEpoch) { await model.load(id: approval.id, context: store.apiContext) }
+        .desktopFollowsRequest(DesktopApprovalTarget(kind: .answer, id: approval.id), in: store.approvals, gone: $gone)
+        .task(id: [store.apiContextEpoch, readAttempt]) { await model.load(id: approval.id, context: store.apiContext) }
     }
 
     /// Sends the answer. A refusal throws so the button shows it failed; the page says why.
@@ -240,6 +313,9 @@ struct DesktopHeldAnswerView: View {
         guard let context = store.apiContext else {
             throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
+        deciding = true
+        defer { deciding = false }
+        if approve { try await model.confirm(id: approval.id, context: context) }
         guard await store.approvals.decideAnswer(approval.id, approve: approve, context: context) else {
             throw DesktopAPIError.message(store.approvals.failure ?? "This answer could not be decided. Try again.")
         }
@@ -286,7 +362,7 @@ struct DesktopWaitingDevices: View {
     var body: some View {
         if showsFailure, store.approvals.deviceCount > 0, let failure = store.approvals.failure { DesktopInlineFailure(message: failure) }
         ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $opened) }
-        ForEach(store.approvals.joinRequests) { request in DesktopTailscaleJoinCard(request: request) }
+        ForEach(store.approvals.joinRequests) { request in DesktopTailscaleJoinCard(request: request, opened: $opened) }
     }
 }
 
@@ -294,35 +370,48 @@ struct DesktopWaitingDevices: View {
 struct DesktopTailscaleJoinCard: View {
     @Environment(DesktopStore.self) private var store
     let request: DesktopTailscaleJoinRequest
-
-    private var machine: String {
-        request.os.map { "\(request.machine) (\($0))" } ?? request.machine
-    }
+    @Binding var opened: DesktopDevicePage?
 
     var body: some View {
         DesktopStatusCard(
             kind: .attention,
             title: "\(request.name) wants to collect for your library",
-            message: "\(machine) asks through Tailscale as \(request.login). Approve only if you are setting it up now.",
+            message: "\(request.computer) asks through Tailscale as \(request.login). Approve only if you are setting it up now.",
             icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: "desktopcomputer"), size: 26))
         ) {
+            Button("Details") { opened = .join(request) }
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                .accessibilityLabel("Details of the request from \(request.name)")
+                .accessibilityIdentifier("tailscale-join-\(request.id)")
             DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
-                try await decide(false)
+                try await store.answerJoin(request, approve: false)
             }
             DesktopActionButton(title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false) {
-                try await decide(true)
+                try await store.answerJoin(request, approve: true)
             }
         }
-        .accessibilityIdentifier("tailscale-join-\(request.id)")
     }
+}
 
-    /// Sends the answer. A refusal throws so the button shows it failed; the list's notice says why.
-    private func decide(_ approve: Bool) async throws {
-        guard let context = store.apiContext else {
+extension DesktopStore {
+    /// Answers a computer that asks to collect. Throws why it could not be answered.
+    func answerJoin(_ request: DesktopTailscaleJoinRequest, approve: Bool) async throws {
+        guard let context = apiContext else {
             throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
-        guard await store.approvals.decideJoin(request, approve: approve, context: context) else {
-            throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered.")
+        guard await approvals.decideJoin(request, approve: approve, context: context) else {
+            throw DesktopAPIError.message(approvals.failure ?? "\(request.name) could not be answered. Try again.")
+        }
+    }
+}
+
+extension DesktopApprovalCenter {
+    /// The page of the device or computer a notification led to, while it still asks.
+    func devicePage(_ target: DesktopApprovalTarget) -> DesktopDevicePage? {
+        switch target.kind {
+        case .device: deviceRequests.first { $0.requestId == target.id }.map(DesktopDevicePage.request)
+        case .tailscaleJoin: joinRequests.first { $0.id == target.id }.map(DesktopDevicePage.join)
+        default: nil
         }
     }
 }

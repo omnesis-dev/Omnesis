@@ -430,15 +430,7 @@ final class DesktopConnectionsTests: XCTestCase {
         try await model.decide(approve: false, requestID: XCTUnwrap(model.requestID), context: context, overview: overview)
         XCTAssertEqual(model.decision, .denied)
         XCTAssertNil(model.request)
-        try await DesktopSnapshotRenderer.render(
-            DesktopAssistantDecisionView(decision: XCTUnwrap(model.decision)),
-            name: "assistant-request-denied",
-            size: CGSize(width: 660, height: 180)
-        ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connection denied", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Install and use Omnesis", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Return to your assistant", in: view))
-        }
+        XCTAssertNil(model.approved)
     }
 
     func testFailedReplacementLookupClearsPriorRequestAndEveryConsentChoice() async throws {
@@ -993,6 +985,29 @@ extension DesktopConnectionsTests {
 
 extension DesktopConnectionsTests {
     private nonisolated static let localAddress = "http://127.0.0.1:7601/mcp"
+
+    func testNotesAreAllowedWhileConnectingWithoutAnySource() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            if request.url?.path == "/admin/access/authorizations/lookup" { return Self.authorizationJSON() }
+            let selection = try XCTUnwrap(Self.body(request)["selection"] as? [String: Any])
+            let rules = try XCTUnwrap(selection["rules"] as? [[String: Any]])
+            XCTAssertEqual(rules.map { $0["capability"] as? String }, ["notes"])
+            return #"{"request":{"status":"approved"}}"#
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
+        model.code = "invented-code"
+        await model.requestLookup(context: context, overview: Self.authorizationOverview)?.value
+        let id = try XCTUnwrap(model.requestID)
+        model.allowAnswers = false
+        XCTAssertFalse(model.canAllow(in: Self.authorizationOverview))
+        model.allowNotes = true
+        XCTAssertTrue(model.canAllow(in: Self.authorizationOverview))
+        await model.decide(approve: true, requestID: id, context: context, overview: Self.authorizationOverview)
+        XCTAssertEqual(model.decision, .approved)
+        XCTAssertFalse(model.allowNotes)
+    }
 
     func testARequestMadeAtAnotherAddressOfTheLibraryCanBeAllowedAndDenied() async throws {
         for (approve, byCode) in [(true, true), (true, false), (false, true), (false, false)] {

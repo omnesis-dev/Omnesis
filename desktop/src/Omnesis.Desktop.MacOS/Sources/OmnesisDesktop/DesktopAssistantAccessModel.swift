@@ -271,7 +271,17 @@ final class DesktopAssistantPermissions {
         independentReading = nil
     }
 
-    // MARK: - Moving and disconnecting
+    // MARK: - Renaming, moving and disconnecting
+
+    static func rename(_ principalId: String, to name: String, context: DesktopAPIContext) async throws {
+        do {
+            try await context.perform { (api: DesktopAPI) async throws in
+                try await api.ownerMutate("PATCH", "admin/access/principals/\(pathPart(principalId))", body: ["name": name])
+            }
+        } catch {
+            throw DesktopAPIError.message(DesktopPlainFailure.message(error, fallback: "This assistant could not be renamed. Try again."))
+        }
+    }
 
     enum MoveTarget: Equatable {
         case existing(AccessLevelSummary)
@@ -302,7 +312,10 @@ final class DesktopAssistantPermissions {
             }
         } catch {
             await load(context: context)
-            throw Self.refusal(error, fallback: "This assistant could not be moved. Try again.")
+            throw Self.refusal(
+                error, fallback: "This assistant could not be moved. Try again.",
+                stale: "These permissions changed while you were reading them, so nothing was moved. Look at them again."
+            )
         }
         await load(context: context)
     }
@@ -365,18 +378,22 @@ final class DesktopAssistantPermissions {
         return levels.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted }
     }
 
-    /// The library's refusal in plain words.
-    static func refusal(_ error: Error, fallback: String) -> DesktopAPIError {
+    /// The library's refusal in plain words. `stale` is for permissions that changed since they were shown.
+    static func refusal(
+        _ error: Error, fallback: String,
+        stale: String = "These permissions changed elsewhere, so nothing was saved. Look at them again.",
+        inUse: String = "Integrations on this access level ask it questions. Put them on another level before you turn that off."
+    ) -> DesktopAPIError {
         if error is CancellationError { return .message(fallback) }
         guard case .refusal(let status, let code, _)? = error as? DesktopAPIError else {
             return .message(DesktopPlainFailure.message(error, fallback: fallback))
         }
         let sentence: String = switch code {
         case "stale-revision", "stale-level-revision", "stale-grant-revision":
-            "These permissions changed elsewhere. Close and reopen the editor to review the latest permissions."
+            stale
         case "inactive-grant", "not-found": "This assistant or its access level no longer exists."
         case "level-name-taken": "Another access level already has this name."
-        case "level-in-use": "This access level is still in use."
+        case "level-in-use": inUse
         case "invalid-selection": "Your library refused these permissions. Review them and try again."
         default: status == 404 ? "This assistant or its access level no longer exists." :
             DesktopPlainFailure.message(error, fallback: fallback)

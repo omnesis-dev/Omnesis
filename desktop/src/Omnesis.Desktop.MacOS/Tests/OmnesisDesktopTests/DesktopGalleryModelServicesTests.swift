@@ -44,7 +44,7 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             try await page.press("model-credential-save-claude-key")
             try await page.shows("couldn’t connect Claude")
         }
-        let refused: DesktopGalleryLibrary.Answers = ["POST /admin/inference/backends/sealed/probe": Self.refusal()]
+        let refused: DesktopGalleryLibrary.Answers = [Self.sealedCheck: Self.refusal()]
         try await Gallery.photograph("key-refused", Models.answering(), refused) { page, _ in
             try await page.press("ai-provider-more")
             try await page.press("ai-provider-preset-sealed")
@@ -52,6 +52,71 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             try await page.press("model-credential-save-sealed")
             try await page.shows("didn’t accept that key")
         }
+    }
+
+    private static let sealedCheck = "POST /admin/inference/backends/sealed/probe"
+
+    /// Types a key for Sealed AI and asks to connect it.
+    private func connectSealed(_ page: DesktopGalleryPage) async throws {
+        try await page.press("ai-provider-more")
+        try await page.press("ai-provider-preset-sealed")
+        try await page.type("sk-invented-key-123", into: "model-credential-sealed-apiKey")
+        try await page.press("model-credential-save-sealed")
+    }
+
+    /// What the app asked the library to change in its AI settings, in order.
+    private static func changes(_ library: DesktopGalleryLibrary) -> [Models.Json] {
+        library.fixture.requests.filter { $0.httpMethod == "PATCH" && $0.url?.path == "/admin/config" }.compactMap { request in
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Models.Json
+            return body?["inference"] as? Models.Json
+        }
+    }
+
+    /// Even checking a key reaches the service, so the library must first be allowed to.
+    func testAServiceTheLibraryMayNotReachYet() async throws {
+        let works: DesktopGalleryLibrary.Answers = [Self.sealedCheck: Models.json(["ok": true, "status": "ok", "models": ["sealed-1"]])]
+        try await Gallery.photograph("allow-question", Models.models(), works) { page, library in
+            try await self.connectSealed(page)
+            try await page.shows("Let your library use Sealed AI?")
+            XCTAssertEqual(Self.changes(library).count, 0, "Nothing is sent before the answer")
+            XCTAssertFalse(library.wasAsked(Self.sealedCheck))
+        }
+        try await Gallery.photograph("allowed", Models.models(), works) { page, library in
+            library.answer([Models.overview: Models.models([
+                "allowRemoteInference": true,
+                "backends": ["sealed": Models.server("https://sealed.example.com/v1", ["sealed-1": ["agent"]], preset: "sealed")],
+            ])], onceAsked: Self.sealedCheck)
+            try await self.connectSealed(page)
+            try await page.press(titled: "Allow and Connect")
+            try await page.waits(for: "the model for answers") { Self.changes(library).contains { $0["assignments"] != nil } }
+            let changes = Self.changes(library)
+            XCTAssertEqual(changes[0]["allowRemoteInference"] as? Bool, true, "The permission comes before the key")
+            XCTAssertNotNil(changes[1]["backends"])
+        }
+    }
+
+    func testConnectingAServiceKeepsTheModelThatAnswers() async throws {
+        let works: DesktopGalleryLibrary.Answers = [Self.sealedCheck: Models.json(["ok": true, "status": "ok", "models": ["sealed-1"]])]
+        try await Gallery.photograph("connected-second", Models.answering(), works) { page, library in
+            try await self.connectSealed(page)
+            try await page.waits(for: "the service to be read again") {
+                library.wasAsked(Self.sealedCheck) && page.store.busy == false && Self.changes(library).count == 1
+            }
+            try await page.settle()
+            XCTAssertNil(Self.changes(library).first { $0["assignments"] != nil })
+        }
+    }
+
+    func testRemovingAServiceAlsoForgetsWhatItsModelsWereChosenFor() async throws {
+        let library = try await DesktopGalleryLibrary(Models.usual.merging([Models.overview: Models.answering()]) { $1 })
+        let model = try DesktopAISettingsModel(context: XCTUnwrap(library.store.apiContext))
+        await model.load()
+        try await model.removeBackend(key: "acme")
+        let change = try XCTUnwrap(Self.changes(library).last)
+        XCTAssertTrue((change["backends"] as? Models.Json)?["acme"] is NSNull)
+        let forgotten = try XCTUnwrap(change["assignments"] as? Models.Json)
+        XCTAssertEqual(Set(forgotten.keys), ["agent"], "Search has a private model, which stays")
+        XCTAssertTrue(forgotten["agent"] is NSNull)
     }
 
     func testAConnectedService() async throws {
@@ -127,6 +192,39 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
         ]) { page, _ in
             try await page.press("ai-hero-sign-in")
             try await page.shows("ABCD-1234")
+        }
+    }
+
+    /// A check that fails says nothing about the sign-in, which goes on in the browser.
+    func testChatGPTSignInOutlastsAFailedCheck() async throws {
+        let done = Models.json(["flow": Self.signIn.merging(["status": "complete"]) { $1 }])
+        let failing = Locked(0)
+        let fixture = try PortalFixture { _ in
+            let count = failing.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            return count < 3 ? .status(502) : done
+        }
+        defer { fixture.cleanup() }
+        let model = DesktopAISettingsModel(context: DesktopAPIContext(api: fixture.api, id: 1))
+        let end = try await model.chatGPTSignInEnd("f1", checking: .milliseconds(5))
+        XCTAssertEqual(end, .signedIn)
+        XCTAssertEqual(failing.withLock { $0 }, 3)
+        let other = try await model.chatGPTSignInEnd("f0", checking: .milliseconds(5))
+        XCTAssertEqual(other, .replaced)
+    }
+
+    func testLeavingTheChatGPTPageEndsItsSignIn() async throws {
+        let login = "/admin/inference/codex/login"
+        try await Gallery.photograph("chatgpt-left", Models.models(["codex": Models.chatGPT()]), [
+            "POST " + login: Models.json(Self.signIn), "GET " + login: Models.json(["flow": Self.signIn]),
+            "DELETE " + login: .json(#"{"cancelled":true}"#),
+        ]) { page, library in
+            try await page.press("ai-hero-sign-in")
+            try await page.shows("ABCD-1234")
+            page.store.destination = .devices
+            try await page.waits(for: "the sign-in to end") { library.wasAsked("DELETE " + login) }
         }
     }
 

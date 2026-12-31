@@ -21,10 +21,10 @@ final class DesktopGalleryApprovalsTests: XCTestCase {
         """#
     }
 
-    private static func detail(status: String = "pending") -> PortalFixture.Reply {
+    private static func detail(status: String = "pending", answer text: String = "At noon.") -> PortalFixture.Reply {
         .json(#"""
         {"approval":{\#(answer(status: status)),"workflowPurpose":"Plan the trip","question":"When does the ferry leave?",
-          "candidateAnswer":"At noon. [See the timetable](https://ferry.example.com/t).",
+          "candidateAnswer":"\#(text) [See the timetable](https://ferry.example.com/t).",
           "candidateCitations":[{"documentId":"d1","sourceType":"notes","title":"Trip plan","sourceUrl":"https://notes.example.com/1"}],
           "review":{"recipeVersion":"1","policyRevision":"r1","policyFamilyId":"balanced","policyFamilyName":"Balanced","findings":[],
             "rationale":"Travel plans need your approval."}}}
@@ -93,6 +93,28 @@ final class DesktopGalleryApprovalsTests: XCTestCase {
             try await page.shows("This request was already decided.")
         }
         try await photograph("answer-changed") { page, library in
+            try await page.press("approval-answer-answer-1")
+            try await page.shows("At noon.")
+            library.answer("GET /admin/privacy/approvals/answer-1", Self.detail(answer: "At one."))
+            try await page.press("held-answer-approve")
+            try await page.shows("This request changed while you were reading it.")
+            try await page.shows("At one.")
+            XCTAssertFalse(library.wasAsked("POST /admin/privacy/approvals/answer-1/approve"), "Only the text that was read is sent")
+        }
+        try await photograph("answer-gone") { page, library in
+            try await page.press("approval-answer-answer-1")
+            try await page.shows(id: "held-answer-candidate")
+            library.store.approvals.apply(answers: [])
+            try await page.shows(id: "request-gone")
+        }
+        try await photograph("answer-unread", ["GET /admin/privacy/approvals/answer-1": .status(500)]) { page, library in
+            try await page.press("approval-answer-answer-1")
+            try await page.shows("This request could not be opened.")
+            library.answer("GET /admin/privacy/approvals/answer-1", Self.detail())
+            try await page.press(titled: "Try Again")
+            try await page.shows(id: "held-answer-candidate")
+        }
+        try await photograph("answer-refused") { page, library in
             try await page.press("approval-answer-answer-1")
             try await page.shows(id: "held-answer-candidate")
             library.answer("POST /admin/privacy/approvals/answer-1/approve", .status(409, #"{"error":"The answer changed."}"#))

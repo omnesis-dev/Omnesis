@@ -1,0 +1,7 @@
+{
+  "journeys": ["people/merging"],
+  "notNeeded": {
+    "ios": "Nothing is said to be left out while more suggestions can still be loaded.",
+    "linux-windows": "Nothing is said to be left out while more suggestions can still be loaded."
+  }
+}

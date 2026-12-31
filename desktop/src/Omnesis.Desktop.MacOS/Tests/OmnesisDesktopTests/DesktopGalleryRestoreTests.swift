@@ -238,6 +238,22 @@ final class DesktopGalleryRestoreTests: XCTestCase {
         }
     }
 
+    /// The code to sign in with is on this page: the page that shows it otherwise is behind the restore.
+    func testSigningInToFinishARestore() async throws {
+        try await restore("sign-in") { open in
+            try await self.apply(open, then: Self.status("pending"))
+            try await open.page.press("restore-start-and-verify")
+            try await open.page.waits(for: "the library to be started") { try open.service.received("connect") }
+            try open.service.asks(#"""
+            {"id":"connect-1","kind":"accountConnect","intent":"existing","stage":"signIn","url":"https://relay.example.com/sign-in",
+             "code":"ABCD-EFGH","connectUrl":"https://relay.example.com/c"}
+            """#)
+            try await open.page.shows("ABCD-EFGH", in: "account-step-code")
+            try await open.page.shows(id: "account-step-local")
+            XCTAssertFalse(try open.page.enabled("account-step-cancel"), "The restore has its own Cancel")
+        }
+    }
+
     // MARK: Started
 
     func testARestoredLibrary() async throws {

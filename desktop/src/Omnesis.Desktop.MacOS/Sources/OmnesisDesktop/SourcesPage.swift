@@ -50,6 +50,7 @@ struct DesktopSourcesView: View {
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var showCollecting = false
     @State private var showingSafari = false
+    @State private var connectingPhone = false
     @State private var suggestionWidth: CGFloat = 0
     @State private var browsingRecent: DesktopSource?
     @State private var importing: DesktopSource?
@@ -63,6 +64,8 @@ struct DesktopSourcesView: View {
     @State private var healthRevision = 0
     @State private var sawSources = false
     @State private var resyncing: DesktopSource?
+    /// A computer that has something to ask before it can collect a source too.
+    @State private var joining: DesktopSourceJoin?
     @State private var removing: DesktopSource?
     @State private var actionFailure: DesktopSourceActionFailure?
     /// One action per source at a time: its row shows it working, then done, and repeat clicks are ignored.
@@ -116,6 +119,7 @@ struct DesktopSourcesView: View {
             DesktopAddSourcePage(selection: selection, health: health, live: live).environment(store)
         }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
+        .desktopPage(isPresented: $connectingPhone) { DesktopAddDeviceView(phones: true).environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
@@ -151,6 +155,11 @@ struct DesktopSourcesView: View {
                 )).environment(store)
             }
         }
+        .desktopPage(item: $joining, onDismiss: { healthRevision += 1 }) { join in
+            if let api = store.api {
+                SourceSetupView(flow: DesktopSourceFlow(descriptor: join.descriptor, api: api, hostId: join.host.id)).environment(store)
+            }
+        }
         .asksToReadAgain($resyncing, name: name) { source, choice in perform(.resync(choice), on: source) }
         .confirmationDialog(
             "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
@@ -178,6 +187,7 @@ struct DesktopSourcesView: View {
             if navigator?.path.isEmpty == false { navigator?.path.removeAll() }
             opened = nil
             repairing = nil
+            joining = nil
             store.startingSource = nil
             browsingRecent = nil
             importing = nil
@@ -416,7 +426,11 @@ struct DesktopSourcesView: View {
         if !menu.joinCandidates.isEmpty {
             Menu("Collect on Another Computer", systemImage: "plus.rectangle.on.rectangle") {
                 ForEach(menu.joinCandidates, id: \.self) { id in
-                    Button(computer(id)) { perform(.join(id), on: source) }
+                    if let descriptor, let host = descriptor.devices?.first(where: { $0.id == id }), descriptor.asksToJoin {
+                        Button(computer(id) + "…") { joining = DesktopSourceJoin(source: source, descriptor: descriptor, host: host) }
+                    } else {
+                        Button(computer(id)) { perform(.join(id), on: source) }
+                    }
                 }
             }.disabled(busy)
         }
@@ -484,7 +498,8 @@ struct DesktopSourcesView: View {
                             detail: "Add your health data, photos and notes from your phone.",
                             art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
                             badgedIcon: true
-                        ) { store.destination = .devices }
+                        ) { connectingPhone = true }
+                            .accessibilityIdentifier("sources-phone")
                     }
                     if let capture = options.browser {
                         DesktopIconTile(
@@ -753,7 +768,7 @@ struct DesktopSourceMenu {
     var joinCandidates: [String] {
         guard DesktopSourceMember.shared(source) else { return [] }
         return (source.joinCandidates ?? []).filter { id in
-            devices.contains { $0.id == id && $0.revokedAt == nil && $0.online != false }
+            devices.contains { $0.id == id && $0.revokedAt == nil && $0.needsPairing != true && $0.online != false }
         }.sorted()
     }
 
@@ -786,6 +801,14 @@ struct DesktopSourceMember {
     static func shared(_ source: DesktopSource) -> Bool {
         ["replicated", "partitioned", "handoff"].contains(source.multiDeviceMode ?? "")
     }
+}
+
+/// One more computer to collect a source on, asked on a page of its own.
+struct DesktopSourceJoin: Identifiable {
+    let source: DesktopSource
+    let descriptor: DesktopDescriptor
+    let host: DesktopDescriptor.Host
+    var id: String { source.id + ":" + host.id }
 }
 
 struct DesktopSourceActionFailure {

@@ -47,13 +47,17 @@ struct DesktopAssistantEntry: Identifiable {
     }
 
     var detail: String {
-        let use = switch state {
+        "\(use) · \(grantId.prefix(8))"
+    }
+
+    /// When it last used the library, or what it needs before it can.
+    var use: String {
+        switch state {
         case .connected: lastUsed.flatMap { DesktopFriendlyDate.relative($0) }.map { "Last used \($0)" } ?? "Not used yet"
         case .finishing: "Finish signing in from the assistant"
         case .signedOut: "Connect it again from the assistant to keep using it"
         case .ended: "It can no longer use your library"
         }
-        return "\(use) · \(grantId.prefix(8))"
     }
 
     static func entries(_ overview: AccessOverview, now: Date = Date()) -> [DesktopAssistantEntry] {
@@ -253,16 +257,7 @@ struct DesktopAssistantsView: View {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let context else { return }
         runner.run(entry.id) {
-            do {
-                try await context.perform { (api: DesktopAPI) async throws in
-                    try await api.ownerMutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
-                }
-            } catch {
-                throw DesktopAPIError.message(DesktopPlainFailure.message(
-                    error,
-                    fallback: "This assistant could not be renamed. Try again."
-                ))
-            }
+            try await DesktopAssistantPermissions.rename(entry.principalId, to: name, context: context)
             await connections.load(context: context)
         }
     }
@@ -308,8 +303,9 @@ struct DesktopConnectAssistantView: View {
     @Environment(DesktopStore.self) private var store
     @State private var connections = DesktopConnections()
     @State private var authorization = DesktopAgentAuthorization()
-    @State private var status = DesktopAssistantConnections()
+    @State private var signIn = DesktopAssistantSignIn()
     @State private var retry = 0
+    @State private var gone = false
     private struct AddressRequest: Equatable {
         let contextID: UInt64?
         let retry: Int
@@ -320,15 +316,25 @@ struct DesktopConnectAssistantView: View {
     @State private var join = DesktopAgentJoin()
 
     private var title: String {
-        if let waiting { return "\(waiting.clientName) wants to connect" }
+        if let waiting {
+            switch authorization.decision {
+            case .approved: return "\(waiting.clientName) may use your library"
+            case .denied: return "\(waiting.clientName) was not connected"
+            case nil: return "\(waiting.clientName) wants to connect"
+            }
+        }
         return kind == .other ? "Connect an assistant" : "Connect \(kind.title)"
     }
 
     var body: some View {
         DesktopPage(title: title, width: DesktopDesignTokens.Layout.readingWidth) {
-            if let decision = authorization.decision {
-                DesktopAssistantDecisionView(decision: decision, kind: kind)
-                if decision == .approved { DesktopAssistantStatusView(model: status) }
+            if authorization.approved != nil {
+                DesktopAssistantSignInCard(kind: kind, progress: signIn.progress)
+            } else if authorization.decision != nil {
+                DesktopStatusCard(kind: .off, title: "Connection denied. No access was granted.")
+                    .accessibilityIdentifier("connection-denied")
+            } else if gone, !authorization.busy {
+                DesktopRequestGoneCard()
             } else if let request = authorization.request, let requestID = authorization.requestID, let overview = connections.overview {
                 DesktopAssistantConsentForm(
                     envelope: request,
@@ -388,8 +394,12 @@ struct DesktopConnectAssistantView: View {
             }
             await join.observe(context)
         }
-        .task(id: authorization.decision == .approved) {
-            if authorization.decision == .approved { await status.observe(context) }
+        .desktopFollowsRequest(
+            authorization.request.map { DesktopApprovalTarget(kind: .connection, id: $0.request.approvalId) },
+            in: store.approvals, gone: $gone
+        )
+        .task(id: authorization.approved) {
+            if let approved = authorization.approved, let context { await signIn.observe(approved, context: context) }
         }
         .task(id: pairing.code?.expiresAt) {
             // A code that runs out while the page is open is replaced, as on the pages that connect a device.
@@ -645,18 +655,33 @@ struct DesktopAssistantConsentForm: View {
                     detail: "The assistant sees the text itself, unchecked",
                     isOn: $authorization.allowDirect
                 )
+                DesktopRowSeparator()
+                toggle(
+                    "Add notes", detail: "The assistant can save notes to your library, without reading anything",
+                    isOn: $authorization.allowNotes
+                )
+                .accessibilityIdentifier("assistant-access-notes")
             }
         }
+        if authorization.allowAnswers || authorization.allowDirect { sources }
+        if authorization.needsWatchAccess(in: overview) {
+            DesktopInlineNotice(tone: .error, text: DesktopGrantDraft.watchesNeedAnswerMessage)
+        }
+    }
+
+    private var sources: some View {
         DesktopSection(title: "Which sources") {
-            if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
-                Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
+            let both = authorization.allowAnswers && authorization.allowDirect
+            if both {
+                Toggle("Choose sources separately for asking and reading", isOn: $authorization.separateSources)
                     .toggleStyle(.desktopCheckbox)
+                    .accessibilityIdentifier("assistant-access-separate-sources")
                 if authorization.separateSources {
-                    Text("Turn this off to apply the same sources and filters to reading as to asking.")
+                    Text("Turn this off to apply the same choices to reading as to asking.")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
             }
-            if authorization.allowAnswers && authorization.allowDirect && authorization.separateSources {
+            if both, authorization.separateSources {
                 Text("For asking questions")
                 sourcePicker(direct: false)
                 Text("For reading documents")
@@ -664,9 +689,6 @@ struct DesktopAssistantConsentForm: View {
             } else {
                 sourcePicker(direct: !authorization.allowAnswers)
             }
-        }
-        if authorization.needsWatchAccess(in: overview) {
-            DesktopInlineNotice(tone: .error, text: DesktopGrantDraft.watchesNeedAnswerMessage)
         }
     }
 
@@ -685,25 +707,5 @@ struct DesktopAssistantConsentForm: View {
         if let failure = authorization.failure { throw DesktopAPIError.message(failure) }
         store.approvals.answered(DesktopApprovalTarget(kind: .connection, id: envelope.request.approvalId))
         await store.approvals.refresh(context: context)
-    }
-}
-
-struct DesktopAssistantDecisionView: View {
-    let decision: DesktopAgentAuthorization.Decision
-    var kind: DesktopAssistantKind = .chatgpt
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            DesktopStatusCard(
-                kind: decision == .approved ? .ready : .off,
-                title: decision == .approved ? "Permission saved. Return to your assistant’s sign-in window to finish." :
-                    "Connection denied. No access was granted."
-            )
-            if decision == .approved {
-                if kind == .chatgpt { DesktopChatGPTFinishInstructions() } else {
-                    Text("Then start a new conversation there and ask it to use Omnesis.")
-                        .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
-                }
-            }
-        }
     }
 }
