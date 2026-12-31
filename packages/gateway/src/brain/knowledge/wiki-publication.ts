@@ -12,6 +12,7 @@ import { parseClaimReference } from "./references.js";
 import { ClaimMarkupError, parseClaimMarkup } from "./claims.js";
 import { findRelatedKnowledge, type KnowledgeMirrorSearch } from "./related-knowledge.js";
 import { KnowledgeStorageError } from "./types.js";
+import type { ToolContext } from "@omnesis/agent";
 import type { Logger } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
@@ -31,12 +32,25 @@ export interface WikiPublicationReceipt {
 export class WikiPublicationReads {
   private inventoryRevision?: number;
   constructor(private readonly db: Database.Database) {}
-  snapshot<T>(read: () => T, accept: (result: T) => void): T {
+  snapshot<T extends object>(
+    read: () => T,
+    accept: (result: T) => void,
+    delivery?: ToolContext["structuredReadDelivery"],
+  ): T {
     return this.db.transaction(() => {
       const revision = readKnowledgeCollectionRevision(this.db, "wiki_scope");
       const result = read();
       assertKnowledgeReconciliation(this.db, { collection: "wiki_scope", revision });
-      accept(result);
+      // A CLI can truncate or discard a tool reply. Never assign an earlier
+      // result to the library revision that happens to be live at delivery.
+      if (delivery)
+        delivery.stage(
+          result,
+          this.db.transaction(() => {
+            if (revision === readKnowledgeCollectionRevision(this.db, "wiki_scope")) accept(result);
+          }),
+        );
+      else accept(result);
       return result;
     })();
   }

@@ -160,7 +160,7 @@ export interface ToolContext {
   /** A backend that can omit documents or cut a result stages receipts until
    * its final output budget is known. The batch wrapper binds each position. */
   deliverDocumentRead?: (documentId: string, commit: () => void, index?: number) => void;
-  /** A host that can cut structured output supplies its character budget and
+  /** A host supplies its character budget (Infinity for an uncapped response) and
    * only commits reads for the exact data object it delivers intact. */
   structuredReadDelivery?: {
     maxCharacters: number;

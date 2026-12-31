@@ -34,7 +34,10 @@ export class KnowledgeNodePages {
       this.reads.delete(key);
       remember();
     };
-    if (!delivery || (!cursor && size(view) <= delivery.maxCharacters)) {
+    if (
+      !delivery ||
+      (!cursor && (delivery.maxCharacters === Infinity || size(view) <= delivery.maxCharacters))
+    ) {
       if (cursor) throw this.restart();
       if (delivery) delivery.stage(view, done);
       else done();

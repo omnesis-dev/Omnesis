@@ -1088,7 +1088,7 @@ export class HttpChatBackend implements ChatBackend {
               result = toolArgsUnparseableResult(argsResult.error, argsResult.raw);
             } else {
               result = await invokeToolHandle(handle, argsResult.args, {
-                deliverDocumentRead: reads.stage(index),
+                ...reads.httpCall(index),
                 requireCitationRead: !!argsResult.proposal,
                 citationPublication,
                 sessionId,

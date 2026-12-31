@@ -93,6 +93,11 @@ const work = z.object({
   ),
 });
 const candidates = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
+const library = z.strictObject({
+  pages: z.array(z.unknown()),
+  nextPage: id.nullable(),
+  candidates,
+});
 const references = z.union([
   z.object({ ref: id }),
   z.object({ items: z.array(z.object({ ok: z.literal(true) })).min(1) }),
@@ -129,7 +134,9 @@ function succeeded(tool: ToolHandle, result: ToolResult): boolean {
   if (result.kind !== "structured") return false;
   if (name.startsWith("knowledge_")) {
     if (result.resultType !== name) return false;
-    if (name === "knowledge_list" || name === "knowledge_links") return Array.isArray(result.data);
+    if (name === "knowledge_list")
+      return Array.isArray(result.data) || library.safeParse(result.data).success;
+    if (name === "knowledge_links") return Array.isArray(result.data);
     if (name === "knowledge_candidates") return candidates.safeParse(result.data).success;
     if (name === "knowledge_reference") return references.safeParse(result.data).success;
     return true;
@@ -286,6 +293,8 @@ export function maintenanceHttpToolSelection(
         for (const write of editing) waiting.delete(write);
       }
       inventory.delete(name);
+      if (name === "knowledge_list" && result.kind === "structured" && !Array.isArray(result.data))
+        inventory.delete("knowledge_candidates");
       if (!inventory.size || name === "knowledge_propose_page" || name === "knowledge_fetch")
         waiting.delete("knowledge_save");
       for (const write of canonicalReads.get(name)?.writes ?? []) waiting.delete(write);

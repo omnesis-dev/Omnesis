@@ -880,7 +880,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
           } else {
             try {
               result = await handle.invoke(argsResult.args, {
-                deliverDocumentRead: reads.stage(index),
+                ...reads.httpCall(index),
                 requireCitationRead: !!argsResult.proposal,
                 citationPublication,
                 sessionId,

@@ -582,7 +582,7 @@ export function recallTool(
         // can expose a prefix, so keep all its guards and grant no reads.
         const budget = ctx.structuredReadDelivery?.maxCharacters;
         const fitted =
-          budget === undefined
+          budget === undefined || budget === Infinity
             ? undefined
             : fitToolResultForModel(batch, budget, {
                 timeZone: ctx.timeZone,

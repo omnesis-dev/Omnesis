@@ -4,12 +4,11 @@
 import type { ToolResult } from "@omnesis/core";
 import type { ToolContext } from "./backend.js";
 
-interface Read {
+type Read = {
   call: number;
   index: number;
-  documentId: string;
   commit: () => void;
-}
+} & ({ documentId: string } | { data: object });
 
 /** One transport turn. Sibling calls see only reads from earlier responses.
  * The client sees tool events before the model receives their results. */
@@ -25,6 +24,21 @@ export class PendingDocumentReads {
     };
   }
 
+  /** HTTP transports send whole structured results. CLI transports stage
+   * those separately against their own serialized output and size caps. */
+  httpCall(call: number) {
+    const pending = this.pending;
+    return {
+      deliverDocumentRead: this.stage(call),
+      structuredReadDelivery: {
+        maxCharacters: Infinity,
+        stage(data: object, commit: () => void) {
+          pending.push({ call, index: 0, data, commit });
+        },
+      },
+    };
+  }
+
   /** These transports serialize document bodies intact. Match the actual
    * outgoing batch by position as two items can read different spans of the
    * same document. Apply receipts in model order, never completion order. */
@@ -32,8 +46,14 @@ export class PendingDocumentReads {
     const pending = this.pending;
     this.pending = [];
     pending.sort((a, b) => a.call - b.call || a.index - b.index);
-    for (const { call, index, documentId, commit } of pending) {
+    for (const read of pending) {
+      const { call, index, commit } = read;
       const result = results[call]?.result;
+      if ("data" in read) {
+        if (result?.kind === "structured" && result.data === read.data) this.selected.push(commit);
+        continue;
+      }
+      const { documentId } = read;
       if (result?.kind !== "document.batch" && index !== 0) continue;
       const item = result?.kind === "document.batch" ? result.items[index] : result;
       if (

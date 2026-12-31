@@ -1358,6 +1358,17 @@ For orientation, `knowledge_list` returns a directory with IDs, titles, kinds,
 owners, revisions and validity. Page with `afterId`. Request `mode: "full"`
 for full rows. Neither form grants an editing or source read.
 
+Maintenance can use `knowledge_list({mode:"inventory"})` for the first wiki
+directory and candidate pages in one snapshot. The limit applies to each list.
+Use `nextPage` as `afterId` with the wiki directory and `candidates.nextCursor`
+as `afterId` with `knowledge_candidates`, even for empty filtered results.
+Whole rows from both lists fit the reply budget. If even one pair exceeds it,
+the tool asks for separate reads. Only intact replies under the same scope
+count on backends that confirm delivery. Calls made together cannot use
+each other's reads to propose a page. A first
+page still cannot rule out a duplicate elsewhere. Publication checks the
+observed candidate and the current library revision separately.
+
 For changes to part of a wiki or root page, `knowledge_edit` applies an ordered
 list of edits to the tagged Markdown returned by the latest complete
 `knowledge_fetch({id, editing:true})` in this run. Omit `node.expectedRevision`

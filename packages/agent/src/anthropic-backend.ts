@@ -841,7 +841,7 @@ export class AnthropicBackend implements ChatBackend {
             } else {
               try {
                 result = await handle.invoke(parsed.args, {
-                  deliverDocumentRead: reads.stage(index),
+                  ...reads.httpCall(index),
                   requireCitationRead: !!parsed.proposal,
                   citationPublication,
                   sessionId,

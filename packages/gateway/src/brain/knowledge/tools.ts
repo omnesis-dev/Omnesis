@@ -20,6 +20,7 @@ import { readKnowledgeReferenceBatch } from "./reference-batch.js";
 import { REFERENCE_BATCH_BYTES, REFERENCE_BATCH_REFS } from "./storage-validation.js";
 import { referenceProofFeedback, savedProofFeedback } from "./proof-feedback.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { fitWikiInventory } from "./wiki-inventory.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { evidencePairs } from "./evidence-pairs.js";
@@ -385,8 +386,7 @@ function tool<S extends z.ZodType>(
   mutates: boolean,
   run: (
     input: z.output<S>,
-    signal?: AbortSignal,
-    delivery?: ToolContext["structuredReadDelivery"],
+    invocation: ToolContext,
     record?: RecordSourceUse,
   ) => unknown | Promise<unknown>,
   summarize?: (input: z.output<S>) => string,
@@ -417,12 +417,7 @@ function tool<S extends z.ZodType>(
         return {
           kind: "structured",
           resultType: name,
-          data: await run(
-            parsed.data,
-            invocation.abortSignal,
-            invocation.structuredReadDelivery,
-            recordSourceUse(invocation),
-          ),
+          data: await run(parsed.data, invocation, recordSourceUse(invocation)),
         };
       } catch (error) {
         if (error instanceof KnowledgeOutcomeRejected)
@@ -496,6 +491,8 @@ export function buildKnowledgeTools(
   const nodeKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation"]);
+  const listModes: ("directory" | "full" | "inventory")[] = ["directory", "full"];
+  if (context.batchId) listModes.push("inventory");
   const listKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation", "observation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation", "observation"]);
@@ -566,6 +563,30 @@ export function buildKnowledgeTools(
     ? new WikiToolReconciliation(service.deps.db, runFence)
     : undefined;
   const reconciliation = context.parallel ? placementReads : undefined;
+  // Both inventory forms use a single read snapshot. CLI receipts follow
+  // the exact returned object through delivery, including scope changes.
+  function inventory<T extends object>(
+    read: () => T,
+    tracker: WikiToolReconciliation | undefined,
+    keys: (result: T) => string[],
+    accept: (result: T) => void,
+    delivery: ToolContext["structuredReadDelivery"],
+  ): T {
+    const scope = delivery && readScope();
+    const checked: ToolContext["structuredReadDelivery"] = delivery && {
+      maxCharacters: delivery.maxCharacters,
+      stage: (data, commit) =>
+        delivery.stage(data, () => {
+          if (scope === readScope()) commit();
+        }),
+    };
+    return publicationReads.snapshot(
+      () => (tracker ? tracker.read(read, keys, checked) : read()),
+      accept,
+      checked,
+    );
+  }
+
   const guarded = (entries: ToolHandle[]): ToolHandle[] =>
     entries.map((entry) =>
       !entry.mutates || !runFence || entry.name === "knowledge_next_frontier"
@@ -840,8 +861,7 @@ export function buildKnowledgeTools(
   const wikiWrites = service.deps.log.child("wiki-write");
   const saveAndLog = async (
     input: KnowledgeSaveArgs,
-    signal?: AbortSignal,
-    _delivery?: ToolContext["structuredReadDelivery"],
+    { abortSignal: signal }: ToolContext,
     record?: RecordSourceUse,
   ) => {
     const page = input.node.kind === "wiki" || input.node.kind === "root";
@@ -859,8 +879,7 @@ export function buildKnowledgeTools(
   /** Splice targeted edits into this run's editing read, then save it exactly as knowledge_save would. */
   const editWiki = async (
     input: z.output<typeof knowledgeEditArgs>,
-    signal?: AbortSignal,
-    _delivery?: ToolContext["structuredReadDelivery"],
+    { abortSignal: signal }: ToolContext,
     record?: RecordSourceUse,
   ) => {
     const { edits, ...fields } = input.node;
@@ -969,27 +988,23 @@ export function buildKnowledgeTools(
         })
         .strict(),
       false,
-      (input) =>
-        publicationReads.snapshot(
-          () =>
-            reconciliation
-              ? reconciliation.read(
-                  () => readCandidates(input),
-                  (result) => [
-                    ...(input.status === undefined && input.afterId === undefined
-                      ? ["candidates"]
-                      : []),
-                    ...result.items.map((candidate) => `candidate:${candidate.id}`),
-                  ],
-                )
-              : readCandidates(input),
-          (result) => {
+      (input, { structuredReadDelivery: delivery }) => {
+        const initial = input.status === undefined && input.afterId === undefined;
+        return inventory(
+          () => readCandidates(input),
+          reconciliation,
+          ({ items }) => [
+            ...(initial ? ["candidates"] : []),
+            ...items.map((candidate) => `candidate:${candidate.id}`),
+          ],
+          ({ items }) =>
             publicationReads.candidatesRead(
-              result.items.map((candidate) => candidate.id),
-              input.status === undefined && input.afterId === undefined,
-            );
-          },
-        ),
+              items.map((candidate) => candidate.id),
+              initial,
+            ),
+          delivery,
+        );
+      },
       (input) => input.status ?? "",
     ),
     tool(
@@ -1074,7 +1089,7 @@ export function buildKnowledgeTools(
         .object({ id, editing: z.boolean().default(false), cursor: z.string().uuid().optional() })
         .strict(),
       false,
-      (input, _signal, delivery) => {
+      (input, { structuredReadDelivery: delivery }) => {
         const { snapshot, node } = service.deps.db.transaction(() => {
           const snapshot = input.editing ? service.editingSnapshot(input.id) : null;
           return {
@@ -1111,34 +1126,68 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_list",
-      "List a compact directory of synthesis nodes. Page with afterId set to the last ID. Use knowledge_fetch for the selected page or mode=full for full rows.",
+      "List a compact directory of synthesis nodes. Page with afterId set to the last ID. Use knowledge_fetch for the selected page or mode=full for full rows." +
+        (context.batchId
+          ? " Use mode=inventory for the first wiki directory and candidate reads together (limit per list). Follow nextPage with kind=wiki in directory mode and candidates.nextCursor with knowledge_candidates, each as afterId."
+          : ""),
       z
         .object({
           kind: listKinds.optional(),
-          mode: z.enum(["directory", "full"]).default("directory"),
+          mode: z.enum(listModes).default("directory"),
           afterId: id.optional(),
           limit: z.number().int().min(1).max(100).default(30),
         })
         .strict(),
       false,
-      (input) => {
-        const read = () => (input.mode === "full" ? service.list(input) : service.directory(input));
-        return publicationReads.snapshot(
-          () =>
-            placementReads
-              ? placementReads.read(read, (nodes) => [
-                  ...((input.kind === undefined || input.kind === "wiki") &&
-                  input.afterId === undefined
-                    ? ["pages"]
-                    : []),
-                  ...(input.kind === "wiki" && input.afterId === undefined ? ["wikiPages"] : []),
-                  ...nodes.filter((node) => node.kind === "wiki").map((node) => `node:${node.id}`),
-                ])
-              : read(),
-          () => {
-            if ((input.kind === undefined || input.kind === "wiki") && input.afterId === undefined)
+      (input, { structuredReadDelivery: delivery, timeZone }) => {
+        if (input.mode === "inventory") {
+          if (input.afterId !== undefined || (input.kind !== undefined && input.kind !== "wiki"))
+            throw new KnowledgeStorageError(
+              "claim_invalid",
+              "Inventory starts at the first wiki page. Use directory mode or knowledge_candidates to continue.",
+            );
+          return inventory(
+            () => {
+              const pages = service.directory({ kind: "wiki", limit: input.limit });
+              const candidates = readCandidates({ limit: input.limit });
+              const max = Math.min(
+                service.deps.getSettings().knowledge.maxFrontierChars,
+                delivery?.maxCharacters ?? Infinity,
+              );
+              return fitWikiInventory(pages, candidates, input.limit, max, timeZone);
+            },
+            placementReads,
+            ({ pages, candidates }) => [
+              "pages",
+              "wikiPages",
+              "candidates",
+              ...pages.map((page) => `node:${page.id}`),
+              ...candidates.items.map((candidate) => `candidate:${candidate.id}`),
+            ],
+            ({ candidates }) => {
               publicationReads.library();
+              publicationReads.candidatesRead(
+                candidates.items.map((candidate) => candidate.id),
+                true,
+              );
+            },
+            delivery,
+          );
+        }
+        const initial =
+          (input.kind === undefined || input.kind === "wiki") && input.afterId === undefined;
+        return inventory(
+          () => (input.mode === "full" ? service.list(input) : service.directory(input)),
+          placementReads,
+          (nodes) => [
+            ...(initial ? ["pages"] : []),
+            ...(initial && input.kind === "wiki" ? ["wikiPages"] : []),
+            ...nodes.filter((node) => node.kind === "wiki").map((node) => `node:${node.id}`),
+          ],
+          () => {
+            if (initial) publicationReads.library();
           },
+          delivery,
         );
       },
       (input) => (input.kind ? input.kind.replace(/_/g, " ") : ""),
@@ -1152,7 +1201,7 @@ export function buildKnowledgeTools(
           : "For exact evidence use source:<documentId>#evidence:<evidenceId>. For annotation claims use annotation:<annotationId>#claim:<claimId>. knowledge_save retains this exact read revision for the current run. Explicit version overrides remain authoritative. Reading a wiki does not read its original sources."),
       referenceArgs,
       false,
-      ({ ref }, _signal, delivery) => {
+      ({ ref }, { structuredReadDelivery: delivery }) => {
         if (Array.isArray(ref)) {
           const batch = service.deps.db.transaction(() =>
             readKnowledgeReferenceBatch(ref, (value) =>
@@ -1227,7 +1276,9 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_propose_page",
-      'First call knowledge_list({kind:"wiki"}) and knowledge_candidates({}) without status or afterId filters; follow pagination when needed to inspect relevant scopes. After a revision_conflict, repeat both initial reads and retry if the proposed scope is still useful. Otherwise retain or defer an existing candidate with knowledge_candidate_decide, or record an offered organization cohort as deferred/no_page using knowledge_organization_complete and its supported reasonCode; a failed proposal is not publication or a no-page judgment. Propose a reusable page with a stable identity key, distinct scope and evidence versions keyed by bare document IDs (not source: references). Prefer extending existing context; a document alone does not require its own wiki.',
+      "First call " +
+        (context.batchId ? 'knowledge_list({mode:"inventory"}) or both ' : "") +
+        'knowledge_list({kind:"wiki"}) and knowledge_candidates({}) without status or afterId filters; follow pagination when needed to inspect relevant scopes. After a revision_conflict, repeat both initial reads and retry if the proposed scope is still useful. Otherwise retain or defer an existing candidate with knowledge_candidate_decide, or record an offered organization cohort as deferred/no_page using knowledge_organization_complete and its supported reasonCode; a failed proposal is not publication or a no-page judgment. Propose a reusable page with a stable identity key, distinct scope and evidence versions keyed by bare document IDs (not source: references). Prefer extending existing context; a document alone does not require its own wiki.',
       z
         .object({
           identityKey: z.string().min(1).max(500),
@@ -1252,7 +1303,7 @@ export function buildKnowledgeTools(
         })
         .strict(),
       true,
-      async (input, _signal, _delivery, record) => {
+      async (input, _invocation, record) => {
         assertKnowledgeCandidateEvidenceIds(Object.keys(input.evidenceVersions));
         const expectedInventoryRevision = publicationReads.assertInspected();
         const fence = runFence;
@@ -1368,7 +1419,7 @@ export function buildKnowledgeTools(
         "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
-        async (_input, _signal, delivery) => {
+        async (_input, { abortSignal: _signal, structuredReadDelivery: delivery }) => {
           const requestedScope = readScope();
           const next = await engine.next(batchId, context.runId);
           // The outer source-read guard adds progress after temporal decoration.
@@ -1632,7 +1683,7 @@ export function buildKnowledgeTools(
             `Revise tagged claims on an existing canonical ${kind}. The ID must name the existing owner; read its current synthesis revision with knowledge_fetch and current evidence versions with knowledge_reference. This changes prose only, preserving operational fields. It cannot create wiki pages or change another artifact kind.`,
             proposal.omit({ kind: true, ownerId: true }),
             true,
-            async (input, signal) => {
+            async (input, { abortSignal: signal }) => {
               if (kind === "loop" && !service.tasksEnabled())
                 throw new KnowledgeStorageError("reference_invalid", "Knowledge node unavailable");
               const node = { ...input, kind, ownerId: input.id };

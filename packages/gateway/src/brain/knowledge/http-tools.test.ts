@@ -439,3 +439,26 @@ test("does not infer discovery from a lookup or continue on errors and unfamilia
     expect(select(previous)).toBeUndefined();
   }
 });
+
+test("a single bounded library reply can satisfy both reads but malformed results restore all grants", () => {
+  const inventory = { pages: [], nextPage: null, candidates: { items: [], nextCursor: null } };
+  for (const data of [
+    inventory,
+    { ...inventory, nextPage: "pg", candidates: { items: [], nextCursor: "filtered" } },
+  ]) {
+    const select = selection({ parallel: true });
+    expect(select([result(frontier, packet)])?.has("knowledge_save")).toBe(false);
+    const next = select([result("knowledge_list", data)]);
+    expect(next?.has("knowledge_save")).toBe(true);
+    expect(next?.has("knowledge_edit")).toBe(false);
+  }
+  for (const data of [
+    { pages: [] },
+    { ...inventory, candidates: {} },
+    { ...inventory, pages: "empty" },
+  ]) {
+    const select = selection({ parallel: true });
+    select([result(frontier, packet)]);
+    expect(select([result("knowledge_list", data)])).toBeUndefined();
+  }
+});

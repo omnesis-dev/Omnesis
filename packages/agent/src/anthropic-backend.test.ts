@@ -461,6 +461,31 @@ describe("AnthropicBackend", () => {
     },
   );
 
+  it.each([true, false])(
+    "confirms structured data only on a complete continuation (complete=%s)",
+    async (complete) => {
+      const continuation = textOnlyStream(["done"]);
+      if (!complete) continuation.pop();
+      const { client } = stubClient([toolUseStream("read", { query: "index" }), continuation]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        const data = { items: [] };
+        if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, delivered);
+        else delivered();
+        return { kind: "structured", resultType: "read", data };
+      });
+      const results = [];
+      for await (const event of backend.runTurn(
+        baseInput({ caller: { kind: "operator" }, tools: [tool] }),
+      )) {
+        if (event.type === "agent.tool.result") results.push(delivered.mock.calls.length);
+      }
+      expect(results).toEqual([0]);
+      expect(delivered).toHaveBeenCalledTimes(complete ? 1 : 0);
+    },
+  );
+
   it.each(["complete", "message", "block", "tool"])(
     "requires a complete continuation after the first confirmed passage (%s)",
     async (ending) => {

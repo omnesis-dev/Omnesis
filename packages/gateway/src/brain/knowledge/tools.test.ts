@@ -272,9 +272,14 @@ it("rejects missing and blank maintenance fingerprints before consulting the eng
   expect(saveNode).not.toHaveBeenCalled();
 });
 
-it.each([false, true])(
-  "requires observed creation context and permits independent repairs (parallel=%s)",
-  async (parallel) => {
+it.each([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])(
+  "requires observed creation context and permits independent repairs (parallel=%s, inventory=%s)",
+  async (parallel, inventory) => {
     createKnowledgeWorkTables(db);
     db.exec(
       "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','run','fingerprint','routine','running',1,1)",
@@ -331,8 +336,9 @@ it.each([false, true])(
     });
     await maintenanceTools
       .find((t) => t.name === "knowledge_list")!
-      .invoke({ kind: "wiki" }, context);
-    await maintenanceTools.find((t) => t.name === "knowledge_candidates")!.invoke({}, context);
+      .invoke({ kind: "wiki", mode: inventory ? "inventory" : "directory" }, context);
+    if (!inventory)
+      await maintenanceTools.find((t) => t.name === "knowledge_candidates")!.invoke({}, context);
     expect(await maintenanceSave.invoke(args, context)).toMatchObject({
       kind: "structured",
     });

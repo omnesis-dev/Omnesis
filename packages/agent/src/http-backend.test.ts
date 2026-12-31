@@ -559,6 +559,70 @@ describe("HttpChatBackend", () => {
     return { citationReads, tools };
   }
 
+  it.each(["intact", "replaced", "failed"])(
+    "defers a structured read until the sibling group returns (%s)",
+    async (outcome) => {
+      const committed = vi.fn();
+      const observed: number[] = [];
+      const read: ToolHandle = {
+        name: "knowledge_list",
+        description: "Directory",
+        schema: z.object({}),
+        async invoke(_, ctx) {
+          const data = { pages: [] };
+          if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, committed);
+          else committed();
+          if (outcome === "failed") throw Error("No directory");
+          return {
+            kind: "structured",
+            resultType: "knowledge_list",
+            data: outcome === "intact" ? data : { ...data },
+          };
+        },
+      };
+      const propose: ToolHandle = {
+        name: "knowledge_propose_page",
+        description: "Propose",
+        schema: z.object({}),
+        async invoke() {
+          observed.push(committed.mock.calls.length);
+          return { kind: "structured", resultType: "knowledge_propose_page", data: {} };
+        },
+      };
+      const step = (turn: number, tools: ToolHandle[]) =>
+        mockFetchResponse(
+          sseBody([
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: tools.map(({ name }, index) => ({
+                      index,
+                      id: "t" + turn + "_" + index,
+                      function: { name, arguments: "{}" },
+                    })),
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            },
+            "[DONE]",
+          ]),
+        );
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(step(1, [read, propose]))
+        .mockResolvedValueOnce(step(2, [propose]))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Done."]))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "test" });
+      await Array.fromAsync(
+        backend.runTurn(baseInput({ caller: { kind: "operator" }, tools: [read, propose] })),
+      );
+      expect(observed).toEqual([0, outcome === "intact" ? 1 : 0]);
+      expect(committed).toHaveBeenCalledTimes(outcome === "intact" ? 1 : 0);
+    },
+  );
+
   it("withdraws a ready recall while a sibling tool is still pending", async () => {
     const settled = Promise.withResolvers<void>();
     const commit = vi.fn();

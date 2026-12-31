@@ -136,6 +136,7 @@ export function temporalObservationList(db: Database.Database, scope: Scope): To
       data.nextCursor = row === rows.at(-1) ? null : next;
       if (
         delivery &&
+        delivery.maxCharacters !== Infinity &&
         serializeToolResultForModel(result, context).length > delivery.maxCharacters
       ) {
         bucket.pop();

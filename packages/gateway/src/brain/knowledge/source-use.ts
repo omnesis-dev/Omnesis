@@ -130,7 +130,8 @@ export function sourceActionReceipt(
     }
     if (pendingDiscovery.length && refreshPrivacy() === generation) {
       const data = { ...result.data, pendingDiscovery };
-      if (limit === undefined || JSON.stringify(data).length <= limit) return { ...result, data };
+      if (limit === undefined || limit === Infinity || JSON.stringify(data).length <= limit)
+        return { ...result, data };
     }
   } catch {
     // A closing reader or a changed permissions fence can make the

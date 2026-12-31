@@ -228,6 +228,51 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     },
   );
 
+  it.each([true, false])(
+    "confirms a structured read only on a completed continuation (complete=%s)",
+    async (complete) => {
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        const data = { items: [] };
+        if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, delivered);
+        else delivered();
+        return { kind: "structured", resultType: "read", data };
+      });
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                type: "function_call",
+                id: "f1",
+                call_id: "c1",
+                name: "read",
+                arguments: "{}",
+              },
+            },
+            { type: "response.completed", response: { id: "r1" } },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "r2" } },
+            { type: "response.output_text.delta", delta: "done" },
+            ...(complete ? [{ type: "response.completed", response: { id: "r2" } }] : []),
+          ]),
+        ],
+      );
+      const results = [];
+      for await (const event of newBackend().runTurn(
+        baseInput({ caller: { kind: "operator" }, tools: [tool] }),
+      )) {
+        if (event.type === "agent.tool.result") results.push(delivered.mock.calls.length);
+      }
+      expect(results).toEqual([0]);
+      expect(delivered).toHaveBeenCalledTimes(complete ? 1 : 0);
+    },
+  );
+
   it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked", "ingest"])(
     "grants a read only after a delivered tool result (%s)",
     async (outcome) => {
