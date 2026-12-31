@@ -79,6 +79,20 @@ final class DesktopGalleryAssistantsTests: XCTestCase {
         }
     }
 
+    func testAnAgentWithAPluginJoined() async throws {
+        var answers = Access.pairing()
+        answers["GET /admin/devices"] = DesktopGalleryDevicesTests.roster(DesktopGalleryDevicesTests.desk)
+        try await photograph("agent-joined", answers) { page, library in
+            try await self.openSteps(.openclaw, on: page)
+            try await page.shows("Keep this page open")
+            library.answer("GET /admin/devices", DesktopGalleryDevicesTests.roster(
+                DesktopGalleryDevicesTests.desk, DesktopGalleryDevicesTests.device("agent-1", "OpenClaw on Studio", "agent")
+            ))
+            try await page.shows("OpenClaw on Studio is connected")
+            try await page.shows(id: "connect-done")
+        }
+    }
+
     // MARK: What stands in the way
 
     func testAnAddressThatIsNotThere() async throws {

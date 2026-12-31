@@ -310,6 +310,7 @@ struct DesktopConnectAssistantView: View {
 
     /// The pairing code an agent that installs the Omnesis plugin joins with, made when the page opens.
     @State private var pairing = DesktopCodePairing()
+    @State private var join = DesktopAgentJoin()
 
     private var title: String {
         if let waiting { return "\(waiting.clientName) wants to connect" }
@@ -332,6 +333,8 @@ struct DesktopConnectAssistantView: View {
                 )
             } else if waiting != nil {
                 if authorization.failure == nil, connections.failure == nil { DesktopLoadingRows(count: 3) }
+            } else if let agent = join.joined {
+                DesktopAgentJoinedView(agent: agent)
             } else if connections.waitingForAddress {
                 DesktopStatusCard(
                     kind: .working,
@@ -367,9 +370,12 @@ struct DesktopConnectAssistantView: View {
             }
             await connections.loadReadyAddress(context: context)
             guard context.isCurrent, !Task.isCancelled, connections.mcpURL != nil else { return }
-            if kind.pairs, pairing.code == nil {
+            guard kind.pairs else { return }
+            await join.begin(context)
+            if pairing.code == nil, join.joined == nil {
                 await pairing.create(kind: "agent", repairDeviceId: nil, context: context)
             }
+            await join.observe(context)
         }
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
@@ -379,6 +385,7 @@ struct DesktopConnectAssistantView: View {
             guard let expiresAt = pairing.code?.expiresAt else { return }
             let remaining = Double(expiresAt) / 1000 - Date().timeIntervalSince1970
             do { try await Task.sleep(for: .seconds(max(1, remaining))) } catch { return }
+            guard join.joined == nil else { return }
             context?.run { scope in await pairing.create(kind: "agent", repairDeviceId: nil, context: scope, renewal: true) }
         }
         .onDisappear { Task { await pairing.close() } }
