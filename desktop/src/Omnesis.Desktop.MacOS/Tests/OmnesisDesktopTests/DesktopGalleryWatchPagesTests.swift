@@ -196,6 +196,10 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
         }
     }
 
+    private static let sentToAnAddress = Fixtures.route(
+        #"{"kind":"watch_hook","format":"signed","host":"hooks.example.com"}"#, hook: Fixtures.webhook
+    )
+
     private func chooseWebhook(on page: DesktopGalleryPage) async throws {
         try await page.press(titled: "A signed webhook\nAny address of yours. A private one may use plain http.")
         try await page.type("https://hooks.example.com/ferry", into: "watch-destination-url")
@@ -229,11 +233,18 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
             try await page.press("watch-destination-save")
             try await page.shows("whsec_invented-secret")
         }
+        try await photographDestination("destination-saved") { page, library in
+            library.answer("PUT " + Fixtures.path + "/hook", .json(#"{"hook":\#(Fixtures.webhook),"secret":"whsec_invented-secret"}"#))
+            library.answer(Self.page, Fixtures.detail(delivery: Self.sentToAnAddress))
+            try await self.chooseWebhook(on: page)
+            try await page.press("watch-destination-save")
+            try await page.press("watch-destination-done")
+            try await page.shows("Matches go to this watch’s webhook at hooks.example.com.")
+        }
     }
 
     func testGoingBackToTheAssistant() async throws {
-        let sent = Fixtures.route(#"{"kind":"watch_hook","format":"signed","host":"hooks.example.com"}"#, hook: Fixtures.webhook)
-        let answers = [Self.page: Fixtures.detail(delivery: sent), Self.page + "/hook": Fixtures.hook(Fixtures.webhook)]
+        let answers = [Self.page: Fixtures.detail(delivery: Self.sentToAnAddress), Self.page + "/hook": Fixtures.hook(Fixtures.webhook)]
         try await photographDestination("destination-return", answers) { page, library in
             try await page.press(titled: "Desk helper\nThe assistant that asked for this watch.")
             try await page.press("watch-destination-save")

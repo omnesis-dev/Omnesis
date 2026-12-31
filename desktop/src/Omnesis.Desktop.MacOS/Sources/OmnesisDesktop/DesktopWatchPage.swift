@@ -58,6 +58,10 @@ struct DesktopWatchView: View {
             if case .change(let change) = decision { DesktopWatchChangeView(change: change).environment(store) }
         }
         .desktopPage(item: $destination) { DesktopWatchDestinationView(from: $0).environment(store) }
+        // Either page may have changed what this one says.
+        .onChange(of: changing == nil && destination == nil) { _, back in
+            if back { store.apiContext?.run { await model.load($0) } }
+        }
         .confirmationDialog(DesktopWatchSummary.removalTitle(current.title), isPresented: $removing, titleVisibility: .visible) {
             Button("Remove Watch", role: .destructive) { remove() }.accessibilityIdentifier("watch-remove-confirm")
             Button("Cancel", role: .cancel) {}
