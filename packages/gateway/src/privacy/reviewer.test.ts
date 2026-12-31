@@ -812,6 +812,81 @@ describe("PrivacyReviewer", () => {
     });
   });
 
+  describe("a reduction that drops most of a long answer", () => {
+    const line = (index: number) => `- ${index} March, 10:00: an invented appointment.`;
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, index) => line(index + 1)).join("\n");
+    const reduceTo = (reducedAnswer: string) =>
+      JSON.stringify({
+        decision: "reduce",
+        confidence: 0.95,
+        findings: [
+          {
+            category: "health",
+            detailLevel: "exact",
+            subject: "user",
+            disposition: "reduce",
+            description: "One appointment the policy withholds.",
+          },
+        ],
+        rationale: "One appointment is withheld.",
+        reducedAnswer,
+      });
+    const placeholder = "All other entries remain unchanged.";
+    const run = (backend: JsonBackend, candidateAnswer: string) =>
+      new PrivacyReviewer({ resolveBackend: () => backend }).review({ ...input, candidateAnswer });
+
+    it("is sent back once, and the text written out in full is what goes on", async () => {
+      const backend = new JsonBackend([reduceTo(placeholder), reduceTo(lines(29))]);
+      const result = await run(backend, lines(30));
+      expect(result).toMatchObject({ decision: "reduce", reducedAnswer: lines(29) });
+      expect(backend.toolResults[0]).toMatchObject({
+        kind: "error",
+        message: expect.stringContaining("written out in full"),
+      });
+    });
+
+    it.each([
+      ["repeats it", 2],
+      ["ends the turn", 1],
+    ])("stands when the reviewer %s", async (_label, times) => {
+      const backend = new JsonBackend(Array.from({ length: times }, () => reduceTo(line(1))));
+      expect(await run(backend, lines(30))).toMatchObject({
+        decision: "reduce",
+        reducedAnswer: line(1),
+      });
+    });
+
+    it("lets the reviewer refuse the answer instead", async () => {
+      const deny = JSON.stringify({
+        decision: "deny",
+        confidence: 0.95,
+        findings: [
+          {
+            category: "health",
+            detailLevel: "exact",
+            subject: "user",
+            disposition: "deny",
+            description: "The request is about what the policy withholds.",
+          },
+        ],
+        rationale: "Nothing of the request may be sent.",
+      });
+      const result = await run(new JsonBackend([reduceTo(placeholder), deny]), lines(30));
+      expect(result.decision).toBe("deny");
+      expect(result).not.toHaveProperty("reducedAnswer");
+    });
+
+    it.each([
+      ["a short answer", lines(5), line(1)],
+      ["a long answer that keeps a good part", lines(30), lines(12)],
+    ])("leaves alone %s", async (_label, candidate, reduced) => {
+      const backend = new JsonBackend(reduceTo(reduced));
+      expect(await run(backend, candidate)).toMatchObject({ reducedAnswer: reduced });
+      expect(backend.toolResults[0]).toMatchObject({ kind: "structured" });
+    });
+  });
+
   describe("the credential detector", () => {
     it.each([
       "Your password is expiring on Friday.",

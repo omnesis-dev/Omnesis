@@ -21,6 +21,14 @@ import type { AnswerCitation, PrivacyFinding } from "@omnesis/types/privacy";
 export const MAX_PRIVACY_REVIEW_OUTPUT_BYTES = 256 * 1024;
 export const MAX_PRIVACY_FINDING_DESCRIPTION_CHARACTERS = 2_000;
 
+/**
+ * A reduction of an answer at least this long that keeps less than this share of
+ * it is questioned once. Removing details from a long answer leaves most of it;
+ * a rewrite this short more often describes the rest than contains it.
+ */
+const ELIDED_REDUCTION_MIN_CANDIDATE_CHARACTERS = 1_000;
+const ELIDED_REDUCTION_KEPT_SHARE = 0.3;
+
 const NON_REDUCTION_REDUCED_ANSWER_ISSUE = "reducedAnswer is only valid for reduce";
 const NON_REDUCTION_CITATION_REDUCTIONS_ISSUE = "citationReductions is only valid for reduce";
 
@@ -135,7 +143,7 @@ interface ReviewedCandidate {
 interface SubmissionState {
   rawModelOutput: string | null;
   parsedModelOutput: ValidatedReviewerOutput | null;
-  /** A well-formed review that contradicts itself or the candidate, sent back once. */
+  /** A well-formed review that disagrees with itself or the candidate, sent back once. */
   contradictory: ValidatedReviewerOutput | null;
   invalidReason: string | null;
 }
@@ -285,7 +293,9 @@ function makeSubmissionTool(state: SubmissionState, candidate: ReviewedCandidate
 
       const contradiction = state.contradictory
         ? null
-        : (contradictionOf(validated.data) ?? emptyReductionOf(validated.data, candidate));
+        : (contradictionOf(validated.data) ??
+          emptyReductionOf(validated.data, candidate) ??
+          elidedReductionOf(validated.data, candidate));
       if (contradiction) {
         state.contradictory = validated.data;
         state.invalidReason = contradiction;
@@ -357,6 +367,24 @@ function emptyReductionOf(
   if (text.trim() !== candidate.answer.trim()) return null;
   if (!leavesCitationsAlone(candidate.citations, output.citationReductions ?? [])) return null;
   return 'The decision is "reduce" but the reduction changes nothing: the text is the same and every citation field it withholds is already absent. If a restricted detail is still there, return the answer without it or withhold the field that carries it, or choose "ask" or "deny"; if none is, choose "allow".';
+}
+
+/**
+ * Why a "reduce" may have left out more than it meant to, or null. The caller
+ * gets the reduced text and nothing else, so one that says the other entries
+ * are unchanged instead of listing them loses them. A reviewer that did mean it
+ * submits the same reduction again and it stands.
+ */
+function elidedReductionOf(
+  output: ValidatedReviewerOutput,
+  candidate: ReviewedCandidate,
+): string | null {
+  if (output.decision !== "reduce" || output.reducedAnswer === undefined) return null;
+  const before = candidate.answer.trim().length;
+  const after = output.reducedAnswer.trim().length;
+  if (before < ELIDED_REDUCTION_MIN_CANDIDATE_CHARACTERS) return null;
+  if (after >= before * ELIDED_REDUCTION_KEPT_SHARE) return null;
+  return `The reducedAnswer has ${after} of the candidate's ${before} characters. It replaces the whole answer and is all the reader receives, so it must contain everything that may be sent, written out in full, and never refer to text it leaves out. If something that may be sent is missing, add it; if all of the rest is restricted, submit the same reduction again.`;
 }
 
 function serializeArguments(args: unknown): string | null {
