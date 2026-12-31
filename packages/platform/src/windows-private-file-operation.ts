@@ -33,6 +33,7 @@ export type Operation =
   | { action: "claim-guard"; path: string; record: string; pid: number }
   | { action: "volume"; path: string }
   | { action: "directory-flags"; paths: readonly string[] }
+  | { action: "nearby-services"; type: string; milliseconds: number }
   | { action: "cleanup"; path: string; identity: string }
   | { action: "copy-private"; path: string; source: string }
   | { action: "regular-prefix"; path: string; limit: number }
@@ -63,7 +64,9 @@ export function privateFileInvocation(
           ? [operation.path, operation.source]
           : operation.action === "claim-guard"
             ? [operation.path, operation.record]
-            : [operation.path];
+            : operation.action === "nearby-services"
+              ? [operation.type]
+              : [operation.path];
   if (operation.action === "read" || operation.action === "delete") {
     if (operation.exactBasename !== undefined) paths.push(operation.exactBasename);
     if (operation.exactParentBasename !== undefined) paths.push(operation.exactParentBasename);
