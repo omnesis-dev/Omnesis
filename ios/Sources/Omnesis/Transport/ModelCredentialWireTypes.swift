@@ -57,10 +57,9 @@ public struct CredentialSpec: Decodable, Equatable, Sendable {
         self.keyPage = keyPage
     }
 
-    private struct Wizard: Decodable {
-        struct Step: Decodable { let url: String? }
-        let steps: [Step]?
-    }
+    private struct WizardStep: Decodable { let url: String? }
+
+    private struct Wizard: Decodable { let steps: [WizardStep]? }
 
     private enum CodingKeys: String, CodingKey { case fields, wizard }
 
