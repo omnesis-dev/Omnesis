@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.common
 
+import dev.omnesis.android.transport.phoneDateTime
+import dev.omnesis.android.transport.phoneTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -12,14 +14,12 @@ import java.util.Locale
 /** Epoch-millis formatting in the phone's own date and time style. */
 object TimeFormat {
 
-    private val DATE_TIME get() = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
     private val DAY get() = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
-    private val CLOCK get() = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
 
     /** Absolute local date-time, e.g. "Jan 2, 2026, 10:00 AM". Blank for a non-positive epoch. */
     fun dateTime(epochMillis: Long): String {
         if (epochMillis <= 0) return ""
-        return DATE_TIME.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMillis))
+        return phoneDateTime(Instant.ofEpochMilli(epochMillis))
     }
 
     /**
@@ -35,7 +35,7 @@ object TimeFormat {
 
     fun clock(epochMillis: Long): String {
         if (epochMillis <= 0) return ""
-        return CLOCK.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMillis))
+        return phoneTime(Instant.ofEpochMilli(epochMillis), seconds = true)
     }
 
     /** Coarse relative time, e.g. "just now", "5m ago", "3h ago", "2d ago", else the date. */

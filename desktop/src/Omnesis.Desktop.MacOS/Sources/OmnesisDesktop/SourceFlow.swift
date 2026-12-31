@@ -455,10 +455,7 @@ final class DesktopSourceFlow {
             }
             guard gatewayOrigin != nil
             else {
-                throw DesktopAPIError
-                    .message(
-                        "This provider needs your library’s public address. Connect your Omnesis account in Settings before continuing."
-                    )
+                throw DesktopAPIError.message(Self.needsOmnesisAccount)
             }
         }
         for field in spec.shownFields where credentials[field.name] == nil {
@@ -1235,6 +1232,9 @@ extension DesktopSourceFlow {
     static let nothingConnected = "Nothing was connected."
     static let notConnected = "The provider ended the sign-in without giving access. Nothing was connected. Try again."
     static let otherAddress = "That isn’t the address this sign-in ended on. Copy it from the last page and paste it again."
+    static let needsOmnesisAccount =
+        "This provider needs an address of your library that works on the internet. "
+            + "Connect your Omnesis account in Settings, then come back."
     static let returnPages = DesktopSignInCatcher.Pages(
         done: DesktopSignInPage(title: "You can close this page", text: "Omnesis has what it needs. Go back to the app to finish."),
         refused: DesktopSignInPage(title: "Access was not given", text: "Nothing was connected. Go back to Omnesis to try again.")

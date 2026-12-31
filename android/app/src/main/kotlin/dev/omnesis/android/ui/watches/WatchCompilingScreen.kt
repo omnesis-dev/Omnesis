@@ -32,6 +32,7 @@ import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.WatchCompileEntryDto
+import dev.omnesis.android.transport.phoneTime
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.PageHeader
@@ -40,8 +41,6 @@ import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.privacy.externalAgentNarrativeName
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
  * A connected app's watch request while it compiles, opened from its row in the Watches list. It
@@ -197,8 +196,6 @@ private fun Working(text: String) = GroupedContent {
 /** How near the end of the page a reader counts as following the transcript: about one new step. */
 private const val FOLLOW_WITHIN_PX = 600
 
-private val ENTRY_TIME = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
-
 /** The time of day an entry was written: a compile lasts seconds, never days. */
 internal fun compileEntryTime(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    ENTRY_TIME.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+    phoneTime(Instant.ofEpochMilli(epochMillis), zone, seconds = true)

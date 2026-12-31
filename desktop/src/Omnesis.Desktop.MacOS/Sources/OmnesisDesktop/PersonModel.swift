@@ -59,6 +59,8 @@ final class DesktopPersonModel {
     var rulesPage: PageInfo?
     var developer = false
     var failure: String?
+    /// The library has no such person, which asking again would not change.
+    var gone = false
     var loaded = false
     /// What is being applied right now, such as "Applying the merge…".
     var applying: String?
@@ -102,6 +104,7 @@ final class DesktopPersonModel {
             rulesPage = rules?.pageInfo
             self.developer = developer ?? false
             failure = nil
+            gone = false
             loaded = true
             documents = []
             documentsLoaded = false
@@ -110,11 +113,8 @@ final class DesktopPersonModel {
             await loadDocuments(id: id, cursor: nil, context: context)
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
-            if case .refusal(404, _, _)? = error as? DesktopAPIError {
-                failure = "This person is no longer in your library."
-            } else {
-                failure = DesktopPlainFailure.message(error, fallback: "This person could not be loaded.")
-            }
+            if case .refusal(404, _, _)? = error as? DesktopAPIError { gone = true } else { gone = false }
+            failure = gone ? nil : DesktopPlainFailure.message(error, fallback: "This person could not be loaded.")
             loaded = true
         }
     }

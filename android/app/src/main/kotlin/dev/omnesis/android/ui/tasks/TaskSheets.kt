@@ -69,6 +69,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.TaskDocumentDto
 import dev.omnesis.android.transport.dto.TaskEventDto
+import dev.omnesis.android.transport.phoneTime
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.ListRowPicture
 import dev.omnesis.android.ui.document.FlatSectionHeader
@@ -365,7 +366,7 @@ private fun MonthStepper(month: String?, onChange: (String) -> Unit) {
 
 private val MONTH_LABEL = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
 private val LONG_DAY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH)
-private val EVENT_TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
+private val EVENT_DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 private fun dayLabel(day: String?): String =
     day?.let { runCatching { LONG_DAY.format(LocalDate.parse(it)) }.getOrNull() } ?: "Pick a day"
@@ -458,7 +459,8 @@ private fun HistoryRow(event: TaskEventDto, zone: ZoneId, onUndo: (() -> Unit)?)
         Spacer(Modifier.width(OmSpacing.md))
         Column(Modifier.weight(1f)) {
             Text(localizedTaskEventTitle(event), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-            val time = event.at?.let { runCatching { EVENT_TIME.format(Instant.parse(it).atZone(zone)) }.getOrNull() }
+            val time = event.at?.let { at -> runCatching { Instant.parse(at) }.getOrNull() }
+                ?.let { "${EVENT_DAY.format(it.atZone(zone))}, ${phoneTime(it, zone)}" }
             Text(
                 listOfNotNull(time, taskEventAttribution(event)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,

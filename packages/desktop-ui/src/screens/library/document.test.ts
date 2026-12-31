@@ -646,6 +646,9 @@ describe("who can read a document", () => {
     });
     const { ui } = await open();
     await ui.act("document-access");
-    expect(ui.get("document-access-failed").props.title).toContain("Only the library owner");
+    expect(ui.get("document-access-unavailable").props.title).toContain("Only the library owner");
+    expect(ui.find("document-access-retry")).toBeUndefined();
+    await ui.act("page-unavailable-back");
+    expect(ui.page.props.title).not.toBe("Who can read this?");
   });
 });

@@ -145,7 +145,7 @@ private struct DesktopAuditTool: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Label(call.tool, systemImage: "wrench.and.screwdriver")
+                Label(AskActivityContent.title(call.tool), systemImage: AgentToolCards.symbol(for: call.tool))
                 if works { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Running") }
             }
         }

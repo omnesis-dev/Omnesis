@@ -394,6 +394,12 @@
     <string name="document_access_cannot_read">Não pode ler</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Esta pessoa não está mais na sua biblioteca</string>
+    <string name="page_unavailable_person_detail">Ela pode ter sido removida ou unida. Procure-a de novo em Pessoas.</string>
+    <string name="page_unavailable_document_title">Este documento não está mais na sua biblioteca</string>
+    <string name="page_unavailable_document_detail">Ele pode ter sido excluído, ou sua fonte removida.</string>
+    <string name="page_unavailable_owner_title">Só o proprietário da biblioteca pode verificar isto</string>
+    <string name="page_unavailable_owner_detail">Abra este documento no computador que guarda sua biblioteca para ver quem pode lê-lo.</string>
     <string name="document_filter_details_title">Detalhes do filtro</string>
     <string name="document_filter_none">Nenhum</string>
     <string name="document_filter_not_recorded">Não registrado</string>

@@ -1013,6 +1013,27 @@ describe("a source with accounts", () => {
     expect(added()).toHaveLength(1);
   });
 
+  it("leads to Settings when the provider needs an address the library does not have", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [{ name: "origin", label: "Origin", default: "{gatewayOrigin}" }],
+          wizard: GUIDE,
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", { items: [{ fileKey: "example", configured: false }] });
+    library.on("GET", "/admin/config", { config: {} });
+    library.on("GET", "/admin/cloud-relay", { account: { linked: false } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-setup-error").props.message).toContain("Connect your Omnesis account");
+    await ui.act("source-recovery-settings");
+    expect(ui.page.props.title).toBe("Settings");
+  });
+
   it("lets the owner choose the domain a provider sends the browser back to", async () => {
     library.kinds = [
       mail({

@@ -386,6 +386,12 @@
     <string name="document_access_cannot_read">읽기 불가</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">이 사람은 라이브러리에 더 이상 없습니다</string>
+    <string name="page_unavailable_person_detail">삭제되었거나 병합되었을 수 있습니다. 사람에서 다시 찾아보세요.</string>
+    <string name="page_unavailable_document_title">이 문서는 라이브러리에 더 이상 없습니다</string>
+    <string name="page_unavailable_document_detail">삭제되었거나 소스가 제거되었을 수 있습니다.</string>
+    <string name="page_unavailable_owner_title">라이브러리 소유자만 확인할 수 있습니다</string>
+    <string name="page_unavailable_owner_detail">누가 읽을 수 있는지 보려면 라이브러리를 보관하는 컴퓨터에서 이 문서를 여세요.</string>
     <string name="document_filter_details_title">필터 세부 정보</string>
     <string name="document_filter_none">없음</string>
     <string name="document_filter_not_recorded">기록되지 않음</string>

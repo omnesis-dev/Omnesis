@@ -353,6 +353,32 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
   });
 });
 
+it("starts again after a step that expired", async () => {
+  const code = (id: string, expiresAt: number) => ({
+    state: "awaiting-user",
+    pendingChallenge: {
+      id,
+      expectsAnswer: true,
+      challenge: {
+        kind: "code",
+        title: "Enter the code we sent",
+        expiresAt: new Date(expiresAt).toISOString(),
+      },
+    },
+  });
+  report = code("c1", Date.now() - 1_000);
+  await connect();
+  await pass(ui, 1_000);
+  expect(ui.get("source-auth-expired").props.title).toBe("This step expired");
+  report = code("c2", Date.now() + 60_000);
+  await ui.act("source-auth-start-again");
+  await pass(ui, 1_000);
+  expect(library.to("POST", `${FLOW}/cancel`)).toHaveLength(1);
+  expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  expect(ui.find("source-auth-expired")).toBeUndefined();
+  expect(ui.text()).toContain("Enter the code we sent");
+});
+
 describe("another way for the sign-in to come back", () => {
   const PAGE = "https://signin.example.com/return";
   const authorize = (redirectUri: string) =>

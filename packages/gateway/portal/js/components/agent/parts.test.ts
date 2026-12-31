@@ -968,6 +968,12 @@ describe("renderPart — after-the-fact card affordances", () => {
     expect(host!.textContent).toContain("Invented Person");
   });
 
+  it("names the tools only agents with Direct access call in words", async () => {
+    await renderStatic(toolPart("list_sources", { kind: "structured", resultType: "sources.listed", data: {} }));
+    expect(host!.textContent).toContain("List sources");
+    expect(host!.textContent).not.toContain("list_sources");
+  });
+
   it("links the opened document in the fetch header", async () => {
     await renderStatic(
       toolPart("fetch_document", {

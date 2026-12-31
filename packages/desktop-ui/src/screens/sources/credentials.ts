@@ -320,6 +320,9 @@ const account = z.looseObject({
   account: z.looseObject({ linked: z.boolean() }).nullish(),
 });
 
+/** The provider calls back over the internet, and the library has no address there yet. */
+export class NeedsOmnesisAccount extends OwnerError {}
+
 /** The library's public address, for a provider that asks for it. */
 export async function publicOrigin(
   app: App,
@@ -335,7 +338,7 @@ export async function publicOrigin(
     if (relay.account?.linked) address = relay.publicOrigin;
   }
   if (!address || !isSecureUrl(address)) {
-    throw new OwnerError(
+    throw new NeedsOmnesisAccount(
       "This provider needs an address of your library that works on the internet. Connect your Omnesis account in Settings, then come back.",
     );
   }

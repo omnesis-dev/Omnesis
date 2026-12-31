@@ -391,6 +391,16 @@ describe("the page of a source", () => {
     await open();
     expect(ui.get("source-settings-paused").props.message).toMatch(/Reconnect .* to resume it/);
     expect(ui.find("source-settings-resume")).toBeUndefined();
+    await ui.act("source-settings-fix");
+    expect(ui.page.props.title).toMatch(/^Reconnect .*Studio$/);
+  });
+
+  it("offers no Reconnect while its computer is only away", async () => {
+    library.devices = [computer(HERE, "Desk")];
+    library.sources = [source("notes", { enabled: false, deviceId: THERE })];
+    await open();
+    expect(ui.find("source-settings-resume")).toBeUndefined();
+    expect(ui.find("source-settings-fix")).toBeUndefined();
   });
 
   it("keeps the history of a source nothing collects any more", async () => {

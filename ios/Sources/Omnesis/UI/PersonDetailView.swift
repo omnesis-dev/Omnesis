@@ -48,6 +48,8 @@ struct PersonDetailView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 if loading, person == nil {
                     headerLoading
+                } else if let loadError, person == nil, let reason = PageUnavailable(readingPerson: loadError) {
+                    PageUnavailableView(reason: reason)
                 } else if let loadError, person == nil {
                     GatewayErrorView(
                         context: "load this person",

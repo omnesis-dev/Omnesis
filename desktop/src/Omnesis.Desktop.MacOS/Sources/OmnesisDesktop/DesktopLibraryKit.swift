@@ -331,6 +331,18 @@ struct DesktopInlineFailure: View {
     }
 }
 
+/// A page that has nothing to show and that asking again would not change, with the way back.
+struct DesktopPageUnavailable: View {
+    @Environment(\.dismiss) private var dismiss
+    let message: String
+
+    var body: some View {
+        DesktopStatusCard(kind: .attention, title: message) {
+            Button("Go Back") { dismiss() }.buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("page-unavailable-back")
+        }
+    }
+}
+
 /// A command to run elsewhere exactly as it is, with a button that copies it.
 struct DesktopCommandCard: View {
     let command: String
