@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle/updates", "lifecycle", "lifecycle/backups"],
-  "notNeeded": {
-    "linux-windows": "updates.ts already draws a bar for a download of known size, recovery-copies.ts reads the list again by itself and does not ask to try again, and backups.ts names the step without the computer."
-  }
-}
