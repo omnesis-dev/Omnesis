@@ -19,7 +19,12 @@ final class ModelReasonTests: XCTestCase {
 
         let json = Data(#"{"state":"unavailable","reason":"gateway sentence","reasonCode":"service_removed"}"#.utf8)
         let said = "The service this used was removed. Choose another model."
-        XCTAssertEqual(try JSONDecoder().decode(ImageSearchStatus.self, from: json).plainReason, said)
-        XCTAssertEqual(try JSONDecoder().decode(ImageCaptionsStatus.self, from: json).plainReason, said)
+        let search = try JSONDecoder().decode(ImageSearchStatus.self, from: json)
+        XCTAssertEqual(search.plainReason, said)
+        XCTAssertTrue(search.saysWhatToDo)
+        let captions = try JSONDecoder().decode(ImageCaptionsStatus.self, from: json)
+        XCTAssertEqual(captions.plainReason, said)
+        XCTAssertTrue(captions.saysWhatToDo)
+        XCTAssertEqual(captions.summary, "Pictures can't be described right now.", "The owner has to choose: no retry is promised")
     }
 }

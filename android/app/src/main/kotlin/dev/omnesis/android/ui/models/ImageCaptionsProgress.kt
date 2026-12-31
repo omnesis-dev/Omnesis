@@ -66,6 +66,9 @@ internal fun ImageCaptionsProgress(
     val phase = status.phase
     val headline = when {
         phase == ImageCaptionsStatus.Phase.UNKNOWN -> return
+        // A reason known here says what the owner must do; nothing goes on by itself until then.
+        phase == ImageCaptionsStatus.Phase.UNAVAILABLE && modelReasonRes(status.reasonCode) != null ->
+            stringResource(R.string.image_captions_stopped)
         phase == ImageCaptionsStatus.Phase.UNAVAILABLE -> stringResource(R.string.image_captions_unavailable)
         status.images == 0 -> stringResource(R.string.image_captions_none)
         phase == ImageCaptionsStatus.Phase.OFF ->

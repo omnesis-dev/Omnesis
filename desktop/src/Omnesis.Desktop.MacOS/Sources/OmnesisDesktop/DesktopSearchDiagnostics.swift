@@ -15,7 +15,8 @@ struct DesktopSearchDiagnostics: Equatable {
 
     let query: [Line]
     let stages: [Line]
-    let summary: String
+    /// How long it took, from a library that says so.
+    let summary: String?
 
     init(_ response: SearchResponse, timeZone: TimeZone = .current) {
         let read = response.query
@@ -43,9 +44,7 @@ struct DesktopSearchDiagnostics: Equatable {
         ].compactMap { $0 }
         stages = ran.isEmpty ? [Line(id: "none", title: "None", text: "no stages ran")] : ran
 
-        let count = response.results.count
-        let found = "\(count.formatted()) \(count == 1 ? "result" : "results")"
-        summary = timing?.totalMs.map { "\(found) in \(Self.milliseconds($0))" } ?? found
+        summary = timing?.totalMs.map { "Took \(Self.milliseconds($0))" }
     }
 
     /// "BM25: #4 · Vec: #1 · Final: 0.0325": the ranks and scores behind one result.

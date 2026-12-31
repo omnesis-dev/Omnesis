@@ -9,7 +9,7 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct ModelPendingRows: View {
     let pending: ModelPending
-    /// Whether the page says beside this that the work goes on by itself.
+    /// Whether the page says beside this that the work goes on by itself, or what the owner must do first.
     var saysItContinues = false
 
     private var pausedNote: String? {
@@ -54,7 +54,7 @@ struct PictureProgressRows<Progress: View>: View {
     let pending: ModelPending?
     /// Whether `progress` counts pictures, rather than saying why none are read.
     let counts: Bool
-    /// Whether `progress` says that the work goes on by itself.
+    /// Whether the page says that the work goes on by itself, or what the owner must do first.
     var saysItContinues = false
     @ViewBuilder let progress: Progress
 

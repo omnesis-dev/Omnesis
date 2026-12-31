@@ -68,6 +68,7 @@ describe("verbose search pipeline", () => {
     expect(text).toContain("Time:last week → 2026-09-28 – 2026-10-04");
     expect(text).toContain("Time window:12 candidates · 30ms · 3 about the window");
     expect(text).toContain("time=1");
+    expect(host.querySelector(".pipeline-footer").textContent.trim()).toBe("Took 120ms");
   });
 
   it("names a one-day window by its day", () => {

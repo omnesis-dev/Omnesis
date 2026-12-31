@@ -820,6 +820,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "已开始。模型正在为所有保留的图片重新写描述。",
   "settings.models.caption.loadError": "无法读取图片描述的状态。",
   "settings.models.caption.unavailable": "目前无法为图片写描述。gateway 会自动重试。",
+  "settings.models.caption.stopped": "目前无法为图片写描述。",
   "settings.models.caption.assignTitle": "要使用 {model} 生成图片描述吗？",
   "settings.models.caption.assignBody": "系统会为每张图片写一段描述，并保存在此 gateway 上。",
   "settings.models.caption.remoteBody": "{recipient} 将收到你的图片的小尺寸副本，包括手机照片以及消息、邮件和文件里的图片。原图不会发送。",

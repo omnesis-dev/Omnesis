@@ -10,7 +10,7 @@ struct DesktopModelPendingCard<Actions: View>: View {
     let pending: ModelPending
     /// What the page says of a model that stopped, which the waiting work then stands under.
     var problem: (title: String, reason: String)?
-    /// Whether `problem` says that the work goes on by itself.
+    /// Whether the page says that the work goes on by itself, or what the owner must do first.
     var saysItContinues = false
     /// What else there is to say about this kind of work.
     var notes: String?

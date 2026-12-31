@@ -828,6 +828,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "Gestartet. Das Modell beschreibt alle aufbewahrten Bilder erneut.",
   "settings.models.caption.loadError": "Der Stand der Bildbeschreibungen konnte nicht gelesen werden.",
   "settings.models.caption.unavailable": "Bilder können gerade nicht beschrieben werden. Ihr Gateway versucht es von selbst erneut.",
+  "settings.models.caption.stopped": "Bilder können gerade nicht beschrieben werden.",
   "settings.models.caption.assignTitle": "{model} für Bildbeschreibungen verwenden?",
   "settings.models.caption.assignBody": "Zu jedem Bild wird eine Beschreibung geschrieben und auf diesem Gateway gespeichert.",
   "settings.models.caption.remoteBody": "{recipient} erhält die kleinen Kopien Ihrer Bilder, einschließlich Fotos vom Telefon und Bildern aus Nachrichten, E-Mails und Dateien. Originale werden nicht gesendet.",

@@ -623,7 +623,7 @@ export class SearchScreen extends Screen {
   #explained({ answer }: Shown): Children {
     return (
       this.#diagnostics &&
-      searchDiagnostics(answer, answer.results.length, {
+      searchDiagnostics(answer, {
         formats: this.#app.formats,
         timeZone: this.#app.hello.timeZone,
       })

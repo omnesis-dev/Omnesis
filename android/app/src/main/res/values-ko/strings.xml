@@ -1970,6 +1970,7 @@
     <string name="image_search_confirm_action">사본을 보내고 사용</string>
     <string name="image_description_byline_unnamed">AI가 작성했습니다. 틀릴 수 있습니다.</string>
     <string name="image_captions_unavailable">지금은 이미지를 설명할 수 없습니다. gateway가 자동으로 다시 시도합니다.</string>
+    <string name="image_captions_stopped">지금은 이미지를 설명할 수 없습니다.</string>
     <string name="image_captions_recipient">gateway가 작은 사본을 %1$s(으)로 보내며, 그곳에서 각 이미지의 설명을 작성합니다.</string>
     <string name="resync_content_whole_source_note">%1$s. 소스 전체를 다시 읽습니다</string>
     <string name="image_description_title">이미지 설명</string>

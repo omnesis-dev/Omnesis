@@ -219,7 +219,7 @@ final class DesktopGallerySourceAddTests: XCTestCase {
 
     func testMovingASource() async throws {
         try await photographMove("move", enabled: true) { page, _ in
-            try await page.shows("Move Notes to This Mac?")
+            try await page.shows("Move Notes to this Mac?")
         }
         try await photographMove("moved", enabled: true) { page, library in
             try await self.move(page, library, enabled: true)

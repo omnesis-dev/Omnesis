@@ -13,7 +13,7 @@ import { imageCaptionsProgress, imageCaptionsProgressText } from "../lib/image-s
 import { t } from "../lib/i18n.js";
 import { sourceLabel } from "../lib/format.js";
 import { formatList, formatNumber } from "../lib/locale-format.js";
-import { modelReasonText } from "../lib/model-reason.js";
+import { modelReasonText, needsOwner } from "../lib/model-reason.js";
 import { isWaiting, waitingText } from "../lib/model-pending.js";
 import { ModelProgressBar, WaitingWork } from "./model-pending.js";
 import { OlderPictures } from "./older-pictures.js";
@@ -40,7 +40,7 @@ function Status({ status, pending, assignmentReason, busy, onRedescribe, onRetry
     const described = status.described ?? 0;
     const reason = modelReasonText(status);
     return html`<div class="image-search-status" role="status">
-      <strong>${t("settings.models.caption.unavailable")}</strong>
+      <strong>${t(needsOwner(status) ? "settings.models.caption.stopped" : "settings.models.caption.unavailable")}</strong>
       ${isWaiting(pending) ? html`<p>${waitingText(pending)}</p>` : null}
       ${described > 0 ? html`<p>${t("settings.models.caption.ready", { count: described, images: formatNumber(described) })}</p>` : null}
       ${status.again > 0 ? html`<p>${t("settings.models.caption.againKeeps")}</p>` : null}

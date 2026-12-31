@@ -606,12 +606,12 @@ struct SourceSignInStep: View {
     }
 
     private var computerName: String {
-        DesktopSourceText.computer(
+        DesktopSourceText.collectorInSentence(DesktopSourceText.computer(
             flow.deviceId,
             devices: store.devices,
             localId: flow.api.connection.collectorDeviceId,
             hosts: flow.advertisedHosts
-        )
+        ))
     }
 
     private func open(_ url: URL) {

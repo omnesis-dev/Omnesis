@@ -138,7 +138,7 @@ struct DesktopImageSearchSection: View {
             let title = "Pictures can’t be found by what they show right now"
             let reason = search.status.plainReason ?? "The chosen model isn’t responding."
             if let waiting {
-                DesktopModelPendingCard(pending: waiting, problem: (title, reason))
+                DesktopModelPendingCard(pending: waiting, problem: (title, reason), saysItContinues: search.status.saysWhatToDo)
             } else {
                 DesktopStatusCard(kind: .attention, title: title, message: reason).accessibilityIdentifier("image-search-state")
             }

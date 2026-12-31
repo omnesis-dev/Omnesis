@@ -159,7 +159,6 @@ const timed = (ms: number | null | undefined, candidates: number | null | undefi
 /** How the library read a search and what each of its stages did: what the web portal shows. */
 export function searchDiagnostics(
   { query, timing, stages, models }: Explained,
-  results: number,
   { formats, timeZone }: { formats: Formats; timeZone: string },
 ): Children {
   const windows = query?.temporal?.windows ?? [];
@@ -176,7 +175,6 @@ export function searchDiagnostics(
   const ran = lines.filter(([, , text]) => text);
   const line = (name: string, title: string, subtitle: string) =>
     ui.row({ name: `search-diagnostics-${name}`, title, subtitle });
-  const found = `${formats.number(results)} ${results === 1 ? "result" : "results"}`;
   return [
     ui.group(
       { key: "diagnostics-query", name: "search-diagnostics-query", title: "Query" },
@@ -191,7 +189,7 @@ export function searchDiagnostics(
         key: "diagnostics-stages",
         name: "search-diagnostics-stages",
         title: "Stages",
-        description: timing?.totalMs == null ? found : `${found} in ${timing.totalMs}ms`,
+        description: timing?.totalMs == null ? undefined : `Took ${timing.totalMs}ms`,
       },
       ran.length > 0
         ? ran.map(([name, title, text]) => line(name, title, text as string))

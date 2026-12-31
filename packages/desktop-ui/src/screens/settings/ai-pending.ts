@@ -157,24 +157,38 @@ interface Waiting {
   readonly progress: UiNode | undefined;
 }
 
-/** What waits for a chosen model, as a card says it; nothing when nothing waits. */
-export function waitingWork(app: App, work: PendingWork | undefined): Waiting | undefined {
+/**
+ * What waits for a chosen model, as a card says it; nothing when nothing waits. Paused work goes on
+ * by itself, unless the page says what the owner must do first (`needsOwner`).
+ */
+export function waitingWork(
+  app: App,
+  work: PendingWork | undefined,
+  needsOwner = false,
+): Waiting | undefined {
   const title = waitingLine(app, work);
   if (!work || work.state === "off" || title === undefined) return undefined;
   const paused = work.state === "paused";
   return {
     kind: paused ? "attention" : "working",
     title,
-    note: paused ? "Work continues when the model is available again." : undefined,
+    note: paused && !needsOwner ? "Work continues when the model is available again." : undefined,
     progress: pendingProgress(app, work),
   };
 }
 
-/** What waits for one model, on its own page. `note` says what the number leaves out. */
+interface PendingOptions {
+  /** What the number leaves out. */
+  readonly note?: string | undefined;
+  /** Whether the page says what the owner must do before the model can run. */
+  readonly needsOwner?: boolean;
+}
+
+/** What waits for one model, on its own page. */
 export function pendingCard(
   app: App,
   work: PendingWork | undefined,
-  note?: string,
+  { note, needsOwner }: PendingOptions = {},
 ): UiNode | undefined {
   if (!work) return undefined;
   const name = "model-pending";
@@ -182,7 +196,7 @@ export function pendingCard(
     const title = waitingLine(app, work);
     return title === undefined ? undefined : ui.statusCard({ name, kind: "off", title });
   }
-  const waiting = waitingWork(app, work);
+  const waiting = waitingWork(app, work, needsOwner);
   const message = [waiting?.note, note].filter(Boolean).join(" ");
   return ui.statusCard(
     {

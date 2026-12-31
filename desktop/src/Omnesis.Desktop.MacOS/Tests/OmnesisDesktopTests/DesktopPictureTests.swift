@@ -44,6 +44,12 @@ final class DesktopPictureTests: XCTestCase {
             )),
             "Your library will try again by itself.\n412 pictures described.\nThe model server is not answering."
         )
+        XCTAssertEqual(
+            DesktopImageDescriptions.unavailable(ImageCaptionsStatus(
+                state: .unavailable, described: 412, images: 3410, reason: "Unknown backend.", reasonCode: "service_removed"
+            )),
+            "412 pictures described.\nThe service this used was removed. Choose another model."
+        )
         XCTAssertNil(DesktopImageDescriptions.progress(ImageCaptionsStatus(state: .off, images: 3)))
         XCTAssertNil(DesktopImageDescriptions.progress(nil))
     }

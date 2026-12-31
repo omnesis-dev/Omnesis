@@ -96,7 +96,9 @@ struct DesktopModelCapabilityPage: View {
             if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
             if role == DesktopImageDescriptions.role { DesktopImageDescriptionsSection(model: model) }
             if !DesktopImageDescriptions.readsPictures(role), let pending = model.pending.pending(role) {
-                DesktopModelPendingCard(pending: pending)
+                DesktopModelPendingCard(
+                    pending: pending, saysItContinues: model.overview?.inference.assignments[role]?.saysWhatToDo == true
+                )
             }
             if DesktopImageDescriptions.offersOlderPictures(role, descriptions: model.imageDescriptions) { DesktopOlderPicturesSection(model: model) }
             if let notice, !model.starting(role) { DesktopInlineNotice(tone: .success, text: notice) }

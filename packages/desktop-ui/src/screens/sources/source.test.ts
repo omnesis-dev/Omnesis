@@ -399,6 +399,9 @@ describe("the page of a source", () => {
     library.devices = [computer(HERE, "Desk")];
     library.sources = [source("notes", { enabled: false, deviceId: THERE })];
     await open();
+    expect(ui.get("source-settings-paused").props.message).toBe(
+      "What it collected stays searchable. Reconnect the computer that collects it to resume it.",
+    );
     expect(ui.find("source-settings-resume")).toBeUndefined();
     expect(ui.find("source-settings-fix")).toBeUndefined();
   });

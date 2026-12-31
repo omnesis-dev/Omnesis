@@ -170,7 +170,10 @@ struct DesktopSourceSettingsView: View {
                 }
             }
         }
-        .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
+        .confirmationDialog(
+            "Stop collecting on \(DesktopSourceText.collectorInSentence(deviceName(flow.selectedDeviceId)))?",
+            isPresented: $confirmDetach
+        ) {
             Button("Stop Collecting", role: .destructive) {
                 confirmed.run("detach") { try await flowAction { await flow.detachSelectedDevice() } }
             }
@@ -359,7 +362,9 @@ extension DesktopSourceSettingsView {
                 }
             } else if report?.state == "unavailable" {
                 let members = policy(source).members
-                let collector = members.count == 1 ? DesktopSourceText.inSentence(deviceName(members[0])) : "the devices collecting it"
+                let collector = members.count == 1 ? DesktopSourceText.collectorInSentence(deviceName(
+                    members[0]
+                )) : "the devices collecting it"
                 DesktopStatusCard(
                     kind: .off,
                     title: "Omnesis can’t reach \(collector)",
@@ -384,7 +389,7 @@ extension DesktopSourceSettingsView {
         let policy = policy(source)
         guard !policy.canResume else { return kept }
         let device = (policy.disconnectedMembers.first ?? policy.members.first)
-            .map { DesktopSourceText.inSentence(deviceName($0)) } ?? "a computer"
+            .map { DesktopSourceText.collectorInSentence(deviceName($0)) } ?? "a computer"
         return "\(kept) Reconnect \(device) to resume it."
     }
 
@@ -529,8 +534,11 @@ extension DesktopSourceSettingsView {
                                         .accessibilityIdentifier("source-settings-move-\(host.id)")
                                 }
                                 if readsAgain {
-                                    let place = DesktopSourceText.inSentence(deviceName(selected))
-                                    Button("Read Again on \(deviceName(selected))…", systemImage: "arrow.triangle.2.circlepath") {
+                                    let place = DesktopSourceText.collectorInSentence(deviceName(selected))
+                                    Button(
+                                        "Read Again on \(DesktopSourceText.inTitle(deviceName(selected)))…",
+                                        systemImage: "arrow.triangle.2.circlepath"
+                                    ) {
                                         resyncingMember = DesktopSourceResyncMember(id: selected, name: place)
                                         resyncing = true
                                     }
@@ -539,8 +547,9 @@ extension DesktopSourceSettingsView {
                                 }
                                 if detachable.contains(flow.selectedDeviceId) {
                                     Button(
-                                        confirmed
-                                            .isWorking("detach") ? "Stopping…" : "Stop Collecting on \(deviceName(flow.selectedDeviceId))…",
+                                        confirmed.isWorking("detach")
+                                            ? "Stopping…"
+                                            : "Stop Collecting on \(DesktopSourceText.inTitle(deviceName(flow.selectedDeviceId)))…",
                                         role: .destructive
                                     ) {
                                         confirmDetach = true
@@ -568,7 +577,7 @@ extension DesktopSourceSettingsView {
 
     /// Collects the source on one more computer, on a page of its own when that computer has something to ask.
     @ViewBuilder private func join(_ source: DesktopSource, on id: String) -> some View {
-        let title = "Also Collect on \(deviceName(id))"
+        let title = "Also Collect on \(DesktopSourceText.inTitle(deviceName(id)))"
         if let descriptor = flow.descriptor, let host = descriptor.devices?.first(where: { $0.id == id }), descriptor.asksToJoin {
             Button("\(title)…", systemImage: "plus") { joiningHost = host }.disabled(flow.busy)
                 .accessibilityIdentifier("source-settings-join-\(id)")
@@ -793,7 +802,7 @@ struct DesktopSourceMoveConfirmation: View {
 
     var body: some View {
         DesktopPage(
-            title: "Move \(flow.descriptor.name) to \(targetName)?",
+            title: "Move \(flow.descriptor.name) to \(DesktopSourceText.inSentence(targetName))?",
             subtitle: store.sourceAccount(pending.source),
             icon: AnyView(DesktopIdentityIcon(art: flow.descriptor.art, size: 40)),
             width: DesktopDesignTokens.Layout.formWidth
@@ -807,7 +816,7 @@ struct DesktopSourceMoveConfirmation: View {
                 Button("Move") { Task { await flow.confirmMove()
                     await store.refresh(reportFailure: false)
                 } }
-                .accessibilityLabel("Move account to \(targetName)")
+                .accessibilityLabel("Move account to \(DesktopSourceText.inSentence(targetName))")
                 .accessibilityIdentifier("source-move-confirm")
                 .buttonStyle(DesktopButtonStyle(primary: true)).disabled(flow.busy)
             }
@@ -819,7 +828,7 @@ struct DesktopSourceMoveConfirmation: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             Text(pending.source.enabled
                 ? "\(targetName) collects it from now on. What’s already in your library stays, and nothing changes on the other computer’s files or sign-ins."
-                : "When you resume it, \(targetName) collects it. What’s already in your library stays.")
+                : "When you resume it, \(DesktopSourceText.inSentence(targetName)) collects it. What’s already in your library stays.")
                 .font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("source-move-consequence")
             if !pending.source.enabled {

@@ -1987,6 +1987,7 @@
     <string name="image_search_confirm_action">Kopien senden und verwenden</string>
     <string name="image_description_byline_unnamed">Von KI geschrieben. Sie kann falsch sein.</string>
     <string name="image_captions_unavailable">Bilder können gerade nicht beschrieben werden. Ihr Gateway versucht es von selbst erneut.</string>
+    <string name="image_captions_stopped">Bilder können gerade nicht beschrieben werden.</string>
     <string name="image_captions_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo eine Beschreibung jedes Bildes geschrieben wird.</string>
     <string name="resync_content_whole_source_note">%1$s; die gesamte Quelle wird erneut gelesen</string>
     <string name="image_description_title">Bildbeschreibung</string>

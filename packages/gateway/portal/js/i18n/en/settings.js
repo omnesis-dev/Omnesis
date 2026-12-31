@@ -837,6 +837,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "Started. The model is describing every kept picture again.",
   "settings.models.caption.loadError": "The state of image descriptions could not be read.",
   "settings.models.caption.unavailable": "Pictures can't be described right now. Your gateway will try again by itself.",
+  "settings.models.caption.stopped": "Pictures can't be described right now.",
   "settings.models.caption.assignTitle": "Use {model} for image descriptions?",
   "settings.models.caption.assignBody": "A description of each picture is written and kept on this gateway.",
   "settings.models.caption.remoteBody": "{recipient} will receive the small copies of your pictures, including phone photos and pictures from messages, email and files. Originals are not sent.",

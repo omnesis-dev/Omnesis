@@ -1,7 +1,0 @@
-{
-  "journeys": ["setup"],
-  "notNeeded": {
-    "ios": "The changes are about the computer that keeps the library: its connection for other devices, and reaching Settings while it starts. A phone keeps no library.",
-    "android": "The changes are about the computer that keeps the library: its connection for other devices, and reaching Settings while it starts. A phone keeps no library."
-  }
-}

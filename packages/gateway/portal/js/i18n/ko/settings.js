@@ -820,6 +820,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "시작했습니다. 모델이 보관된 모든 이미지를 다시 설명하고 있습니다.",
   "settings.models.caption.loadError": "이미지 설명 상태를 읽지 못했습니다.",
   "settings.models.caption.unavailable": "지금은 이미지를 설명할 수 없습니다. gateway가 자동으로 다시 시도합니다.",
+  "settings.models.caption.stopped": "지금은 이미지를 설명할 수 없습니다.",
   "settings.models.caption.assignTitle": "이미지 설명에 {model}을(를) 사용하시겠습니까?",
   "settings.models.caption.assignBody": "각 이미지의 설명이 작성되어 이 gateway에 보관됩니다.",
   "settings.models.caption.remoteBody": "{recipient}은(는) 휴대전화 사진과 메시지·이메일·파일의 이미지를 포함한 이미지의 작은 사본을 받습니다. 원본은 전송되지 않습니다.",

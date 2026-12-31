@@ -1,9 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "portal": "A library a desktop app keeps itself can't run Claude Code. The portal and the phones show the library's reason on its page (claudeCode.reason), and the Mac app already leaves the service out there (DesktopAIProvider in ModelSelection.swift).",
-    "ios": "A library a desktop app keeps itself can't run Claude Code. The portal and the phones show the library's reason on its page (claudeCode.reason), and the Mac app already leaves the service out there (DesktopAIProvider in ModelSelection.swift).",
-    "android": "A library a desktop app keeps itself can't run Claude Code. The portal and the phones show the library's reason on its page (claudeCode.reason), and the Mac app already leaves the service out there (DesktopAIProvider in ModelSelection.swift).",
-    "macos": "A library a desktop app keeps itself can't run Claude Code. The portal and the phones show the library's reason on its page (claudeCode.reason), and the Mac app already leaves the service out there (DesktopAIProvider in ModelSelection.swift)."
-  }
-}

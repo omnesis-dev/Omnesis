@@ -125,6 +125,22 @@ describe("work waiting for a model, on its page", () => {
     expect(bar().getAttribute("aria-valuenow")).toBe("97999");
   });
 
+  it.each(["embedder", "image-embedder", "image-captioner", "transcriber", "ocr"])(
+    "does not say that the work of %s goes on while the owner has to choose another model", async (role) => {
+      const gone = { kind: "unresolved", available: false, reason: "Unknown backend.", reasonCode: "service_removed" };
+      const answer = overview();
+      answer.inference.assignments[role] = gone;
+      api.getModelsOverview.mockResolvedValue(answer);
+      api.getModelsPending.mockResolvedValue(only({ role, state: "paused", pending: 12, unit: "file" }));
+      api.getImageSearch.mockResolvedValue({ ...gone, state: "unavailable", images: 9000, embedded: 0, failed: 0, bytes: 1, sources: [] });
+      api.getImageCaptions.mockResolvedValue({ ...gone, state: "unavailable", images: 9000, described: 0, waiting: 12, failed: 0 });
+      await open(role);
+      expect(host.textContent).toContain("12 files waiting");
+      expect(host.textContent).toContain("The service this used was removed. Choose another model.");
+      expect(host.textContent).not.toContain("Work continues");
+      expect(host.textContent).not.toContain("try again by itself");
+    });
+
   it("says when nothing waits, and nothing at all without a model", async () => {
     api.getModelsPending.mockResolvedValue(only({ role: "ocr", state: "idle", pending: 0, unit: "file" }));
     await open("ocr");

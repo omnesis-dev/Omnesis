@@ -1987,6 +1987,7 @@
     <string name="image_search_confirm_action">Send copies and use</string>
     <string name="image_description_byline_unnamed">Written by AI. It can be wrong.</string>
     <string name="image_captions_unavailable">Pictures can’t be described right now. Your gateway will try again by itself.</string>
+    <string name="image_captions_stopped">Pictures can’t be described right now.</string>
     <string name="image_captions_recipient">Your gateway sends the small copies to %1$s, which writes a description of each picture.</string>
     <string name="resync_content_whole_source_note">%1$s; the whole source is read again</string>
     <string name="image_description_title">Image description</string>

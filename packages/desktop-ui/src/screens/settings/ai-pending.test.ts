@@ -246,6 +246,28 @@ describe("the page of one model", () => {
     expect(bar()?.label).toBe("96,760 of 98,000 done");
   });
 
+  it.each(["embedder", "transcriber"] as const)(
+    "%s: does not say that work continues while the owner has to choose another model",
+    async (role) => {
+      withWork(idle);
+      const gone = {
+        kind: "unresolved",
+        reason: `Unknown backend "acme" in assignment "acme/${models[role]}"`,
+        reasonCode: "service_removed",
+      };
+      tests.library
+        .on("GET", "/admin/models", modelsAnswer({ assignments: { [role]: gone } }))
+        .on("GET", PENDING, answer({ [role]: { state: "paused", pending: 12 } }));
+      const { ui } = await tests.open("ai");
+      await ui.act(`model-capability-${role}`);
+      expect(ui.get(`model-current-${role}`).props.message).toBe(
+        "The service this used was removed. Choose another model.",
+      );
+      expect(ui.get("model-pending").props.title).toMatch(/^12 .* waiting$/);
+      expect(ui.text()).not.toContain(PAUSED);
+    },
+  );
+
   it("embedder-idle: says that nothing waits", async () => {
     const { ui, bar } = await openPage("embedder", documents("idle", 0));
     expect(ui.get("model-pending").props).toEqual({ kind: "ready", title: "Nothing waiting" });

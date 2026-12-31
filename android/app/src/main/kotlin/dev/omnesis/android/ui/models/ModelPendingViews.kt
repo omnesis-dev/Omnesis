@@ -76,7 +76,12 @@ internal fun modelPendingLine(pending: ModelPending): String? {
 
 /** What waits for the model of a capability, as a group of its own on that capability's page. */
 @Composable
-internal fun ModelPendingSection(pending: ModelPending, title: String) {
+internal fun ModelPendingSection(
+    pending: ModelPending,
+    title: String,
+    /** The page says what the owner must do before the model can run. */
+    needsOwner: Boolean = false,
+) {
     val idle = pending.phase == ModelPending.Phase.IDLE
     if (!idle && modelPendingLine(pending) == null) return
     GroupedSection {
@@ -84,7 +89,7 @@ internal fun ModelPendingSection(pending: ModelPending, title: String) {
             if (idle) {
                 Text(stringResource(R.string.model_pending_nothing), style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
             } else {
-                ModelPendingLines(pending, title)
+                ModelPendingLines(pending, title, goesOnSaid = needsOwner)
             }
             if (pending.role == OCR_ROLE && pending.phase != ModelPending.Phase.OFF) Detail(stringResource(R.string.model_pending_ocr_note))
         }
@@ -101,7 +106,7 @@ internal fun ModelPendingLines(
     title: String,
     /** A sentence above already says that the model needs attention. */
     explained: Boolean = false,
-    /** That sentence says as well that the work goes on by itself. */
+    /** The page says that the work goes on by itself, or what the owner must do first. */
     goesOnSaid: Boolean = false,
 ) {
     val c = OmTheme.colors

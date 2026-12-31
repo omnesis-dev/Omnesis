@@ -1970,6 +1970,7 @@
     <string name="image_search_confirm_action">发送副本并使用</string>
     <string name="image_description_byline_unnamed">由 AI 撰写，可能有误。</string>
     <string name="image_captions_unavailable">目前无法为图片写描述。你的 gateway 会自动重试。</string>
+    <string name="image_captions_stopped">目前无法为图片写描述。</string>
     <string name="image_captions_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，由其为每张图片撰写描述。</string>
     <string name="resync_content_whole_source_note">%1$s；将重新读取整个数据源</string>
     <string name="image_description_title">图片描述</string>

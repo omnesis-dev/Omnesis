@@ -844,6 +844,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "Запущено. Модель заново описывает все сохранённые изображения.",
   "settings.models.caption.loadError": "Не удалось узнать состояние описаний изображений.",
   "settings.models.caption.unavailable": "Сейчас изображения нельзя описать. Gateway сам повторит попытку.",
+  "settings.models.caption.stopped": "Сейчас изображения нельзя описать.",
   "settings.models.caption.assignTitle": "Использовать {model} для описаний изображений?",
   "settings.models.caption.assignBody": "Для каждого изображения пишется описание, которое хранится на этом gateway.",
   "settings.models.caption.remoteBody": "{recipient} получит маленькие копии ваших изображений, включая фото с телефона и изображения из сообщений, писем и файлов. Оригиналы не отправляются.",

@@ -15,7 +15,7 @@ struct DesktopCollectionAccessIssue: Identifiable {
 
     /// Plain banner text, e.g. "Notes needs your permission on this Mac".
     var message: String {
-        "\(name) needs your permission on \(computer == "This Mac" ? "this Mac" : computer)"
+        "\(name) needs your permission on \(DesktopSourceText.inSentence(computer))"
     }
 
     static func resolve(

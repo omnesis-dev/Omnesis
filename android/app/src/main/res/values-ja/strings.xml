@@ -1970,6 +1970,7 @@
     <string name="image_search_confirm_action">コピーを送信して使用</string>
     <string name="image_description_byline_unnamed">AIが作成しました。誤りがある場合があります。</string>
     <string name="image_captions_unavailable">現在、画像の説明を書けません。gatewayが自動的に再試行します。</string>
+    <string name="image_captions_stopped">現在、画像の説明を書けません。</string>
     <string name="image_captions_recipient">gatewayは小さなコピーを%1$sに送信し、そこで各画像の説明が作成されます。</string>
     <string name="resync_content_whole_source_note">%1$s。ソース全体をもう一度読み取ります</string>
     <string name="image_description_title">画像の説明</string>

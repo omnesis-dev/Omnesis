@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
-import { deviceInSentence, hereOrThere, deviceName, sourceName } from "./identity.js";
+import { collectorInSentence, hereOrThere, sourceName } from "./identity.js";
 import { askWhatToRead, contentsOf, type Content, type Reading } from "./read-again.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
 import type { App } from "../../app/app.js";
@@ -102,7 +102,7 @@ export class SourceActions extends Model {
       source,
       working: "Saving…",
       done: "Saved",
-      failure: `Couldn’t change whether Omnesis waits for ${deviceInSentence(this.#app, deviceId)}`,
+      failure: `Couldn’t change whether Omnesis waits for ${collectorInSentence(this.#app, deviceId, source)}`,
       run: async ({ id }) => {
         const path = `/admin/sources/${pathPart(id)}/devices/${pathPart(deviceId)}/waiting`;
         await this.#send("POST", path, { decision });
@@ -131,7 +131,7 @@ export class SourceActions extends Model {
         : "The other computer keeps";
     const agreed = await app.nav.confirm({
       name: "source-detach",
-      title: `Stop collecting ${this.#name(source)} on ${deviceInSentence(app, deviceId)}?`,
+      title: `Stop collecting ${this.#name(source)} on ${collectorInSentence(app, deviceId, source)}?`,
       message:
         source.multiDeviceMode === "partitioned"
           ? `What it contributed is deleted. ${others} collecting. Your originals are not touched.`
@@ -188,7 +188,7 @@ export class SourceActions extends Model {
     const whole = !alone || policy.keepsItsOwn;
     const startsOver = policy.startsOver && whole;
     const name = this.#name(source);
-    const where = deviceId === undefined ? "" : ` on ${deviceInSentence(app, deviceId)}`;
+    const where = deviceId === undefined ? "" : ` on ${collectorInSentence(app, deviceId, source)}`;
     const contents = whole ? contentsOf(source) : [];
     if (contents.length > 0) {
       const answer = await askWhatToRead(app, { name, where, startsOver, contents });
@@ -278,7 +278,7 @@ export class SourceActions extends Model {
     const id = policyOf(this.#app, source).members[0];
     return id === undefined
       ? "Choose a computer to collect it before trying again."
-      : `Reconnect ${deviceName(this.#app, id, source)} before collecting from this source.`;
+      : `Reconnect ${collectorInSentence(this.#app, id, source)} before collecting from this source.`;
   }
 
   #send(method: string, path: string, body?: unknown): Promise<void> {

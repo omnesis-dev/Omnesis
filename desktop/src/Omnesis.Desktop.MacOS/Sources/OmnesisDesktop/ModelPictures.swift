@@ -47,7 +47,7 @@ enum DesktopImageDescriptions {
     /// `counts` is whether to say how many are described, which waiting work says already.
     static func unavailable(_ status: ImageCaptionsStatus, counts: Bool = true) -> String {
         [
-            "Your library will try again by itself.",
+            status.saysWhatToDo ? nil : "Your library will try again by itself.",
             counts && status.images > 0 ? PictureCopy.described(status.described) + "." : nil,
             status.plainReason,
         ].compactMap(\.self).joined(separator: "\n")

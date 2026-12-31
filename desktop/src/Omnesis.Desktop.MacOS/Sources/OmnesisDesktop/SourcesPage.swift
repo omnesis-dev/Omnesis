@@ -162,7 +162,7 @@ struct DesktopSourcesView: View {
         }
         .asksToReadAgain($resyncing, name: name) { source, choice in perform(.resync(choice), on: source) }
         .confirmationDialog(
-            "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
+            "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { DesktopSourceText.collectorInSentence(computer($0.deviceId)) } ?? "this computer")?",
             isPresented: Binding(get: { detaching != nil }, set: { if !$0 { detaching = nil } }),
             presenting: detaching
         ) { member in
@@ -325,7 +325,7 @@ struct DesktopSourcesView: View {
                 title: "Omnesis needs permission to read \(name)",
                 message: computer == "This Mac"
                     ? "Allow it in System Settings. Collection resumes by itself."
-                    : "Allow it on \(computer). Collection resumes by itself.",
+                    : "Allow it on \(DesktopSourceText.collectorInSentence(computer)). Collection resumes by itself.",
                 icon: art
             ) {
                 Button("Give Access") { reviewAccess(row.source, device: device) }.buttonStyle(DesktopButtonStyle(primary: true))

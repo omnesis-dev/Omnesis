@@ -1,0 +1,6 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "phones": "Neither phone repeats the result count: Android's diagnostics show only the time taken, and the iPhone has no such line."
+  }
+}
