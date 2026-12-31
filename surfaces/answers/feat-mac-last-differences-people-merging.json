@@ -1,9 +1,0 @@
-{
-  "journeys": ["people/merging"],
-  "notNeeded": {
-    "portal": "The list is read again from its first page after every merge or dismissal, so settled suggestions never hide the ones that follow.",
-    "ios": "Nothing is said to be left out while more suggestions can still be loaded.",
-    "android": "The list is read again after a decision, so settled suggestions do not hide the ones that follow.",
-    "linux-windows": "Nothing is said to be left out while more suggestions can still be loaded."
-  }
-}
