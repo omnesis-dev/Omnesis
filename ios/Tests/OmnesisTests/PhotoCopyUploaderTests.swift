@@ -32,7 +32,7 @@ final class PhotoCopyUploaderTests: XCTestCase {
     private func index(_ ids: [String], epoch: Int = 0) async throws -> AnalyzedAssetStore {
         let index = AnalyzedAssetStore(directory: directory)
         for id in ids {
-            await index.record(localIdentifier: id, richlyAnalyzed: true, epoch: epoch)
+            await index.record(localIdentifier: id, richlyAnalyzed: true, epoch: epoch, externalId: "ext-\(id)")
         }
         try await index.flush()
         return index

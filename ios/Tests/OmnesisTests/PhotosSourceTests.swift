@@ -56,7 +56,7 @@ final class PhotosSourceTests: XCTestCase {
                 accessState = after
                 return .incomplete(access: after)
             }
-            return .complete(externalIds: allExternalIds)
+            return .complete(externalIds: Dictionary(uniqueKeysWithValues: allExternalIds.map { ("local-\($0)", $0) }))
         }
 
         func analyze(_ asset: PhotoAssetRef, tier: AnalysisTier) async -> PhotoAnalysisFragment {
@@ -760,7 +760,7 @@ extension PhotosSourceTests {
 extension PhotosSource {
     /// Successful collector ordering for source-only tests. Failure tests call
     /// `sync` directly so no durable-buffer acknowledgment is manufactured.
-    fileprivate func syncAndBuffer(cursor: SyncCursor?) async throws -> SyncResult {
+    func syncAndBuffer(cursor: SyncCursor?) async throws -> SyncResult {
         let result = try await sync(cursor: cursor)
         if !result.documents.isEmpty { try await didBuffer(result) }
         return result

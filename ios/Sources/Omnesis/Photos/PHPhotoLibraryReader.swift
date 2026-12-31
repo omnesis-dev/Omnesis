@@ -162,8 +162,7 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
         var assets: [PHAsset] = []
         assets.reserveCapacity(fetchResult.count)
         fetchResult.enumerateObjects { asset, _, _ in assets.append(asset) }
-        let mapping = StableAssetId.resolve(for: assets)
-        let ids = assets.map { mapping[$0.localIdentifier] ?? $0.localIdentifier }
+        let ids = StableAssetId.resolve(for: assets)
         let after = PhotosAuthorization.current
         guard after.isComplete else { return .incomplete(access: after) }
         return .complete(externalIds: ids)
