@@ -73,6 +73,31 @@ final class DesktopPairingRepairTests: XCTestCase {
         }
     }
 
+    func testARefusedSignInSaysWhyBesideTheButtonThatTriesAgain() async throws {
+        let reason = "This account has no library called Studio."
+        try await withRuntime { fixture in
+            try fixture.publish(["event": "state", "state": self.repair])
+            fixture.store.command("connect", params: ["intent": .string("existing")])
+            let request = try await fixture.request("connect")
+            try fixture.publish([
+                "id": XCTUnwrap(request["id"] as? String), "ok": false, "error": ["code": "ACCOUNT_REFUSED", "message": reason],
+            ])
+            try await self.waits { fixture.store.failure == reason }
+            try await self.render(fixture.store, "pairing-repair-refused") { host in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(reason, in: host))
+                XCTAssertTrue(try DesktopAccessibilityDriver.element("pairing-repair-sign-in", in: host).isAccessibilityEnabled())
+            }
+        }
+    }
+
+    private func waits(_ ready: () -> Bool) async throws {
+        let limit = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < limit else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func testAnIndependentRuntimeFailureKeepsItsExistingRecovery() async throws {
         let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
         store.state = try JSONDecoder().decode(DesktopState.self, from: JSONSerialization.data(withJSONObject: repair))

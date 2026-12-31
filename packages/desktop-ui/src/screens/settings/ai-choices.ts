@@ -157,15 +157,13 @@ export const defaultsToAgent = ({ role, fallbackRole }: Capability): boolean =>
 export const followsAgent = (capability: Capability, overview: ModelsOverview): boolean =>
   defaultsToAgent(capability) && overview.modelSettings?.[capability.role]?.assignment === null;
 
-/** Why the model meant for this work can't do it, when the library knows. */
+/** Why the model meant for this work can't do it, such as a service that was removed. */
 export function unresolvedReason(
   capability: Capability,
   overview: ModelsOverview,
 ): string | undefined {
   const assignment = overview.inference.assignments[capability.role];
-  return defaultsToAgent(capability) && assignment?.kind === "unresolved"
-    ? (assignment.reason ?? undefined)
-    : undefined;
+  return assignment?.kind === "unresolved" ? (assignment.reason ?? undefined) : undefined;
 }
 
 /** The kinds of work the owner can choose a model for, answers first. */

@@ -244,6 +244,18 @@ final class DesktopGallerySearchTests: XCTestCase {
 
     // MARK: Nothing, and failures
 
+    /// Nothing says the words, while pictures show them.
+    func testOnlyPicturesMatch() async throws {
+        try await photograph("nothing-but-pictures", [
+            "GET /status": .json(#"{"lab":{"imageUnderstanding":true}}"#),
+            "POST /search": Answers.results([], extra: #","imageMatches":6"#),
+        ], pictures: true) { page in
+            try await search("boats", on: page)
+            try await page.shows("No results for “boats”")
+            try await page.shows("6 pictures match")
+        }
+    }
+
     func testNothingFound() async throws {
         try await photograph("nothing", ["POST /search": Answers.results([])]) { page in
             try await search("zebra crossing", on: page)

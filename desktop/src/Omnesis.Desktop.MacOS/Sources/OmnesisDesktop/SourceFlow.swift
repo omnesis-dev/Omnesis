@@ -149,6 +149,14 @@ final class DesktopSourceFlow {
         deviceId.isEmpty && !complete && !descriptor.hasCompanionGuide
     }
 
+    /// What the form asks. Signing in again asks for nothing the source already has, and a move only for
+    /// what the new computer keeps for itself: the rest stays as it is for the source.
+    var askedParams: [DesktopDescriptor.Param] {
+        if isRepair { return [] }
+        let params = descriptor.params ?? []
+        return movingSource == nil ? params : params.filter { descriptor.memberParamNames.contains($0.name) }
+    }
+
     /// This Mac collects for the library, but not this source: only other computers can.
     var onlyOthersCollect: Bool {
         guard let local = api.connection.collectorDeviceId, !deviceId.isEmpty else { return false }
@@ -290,7 +298,7 @@ final class DesktopSourceFlow {
             guard !descriptor.hasCompanionGuide else { return }
             try await requireRepairTarget(current)
             fieldProblems = try await api.problems(
-                in: params, for: descriptor.params ?? [], descriptorId: descriptor.id, deviceId: deviceId
+                in: params, for: askedParams, descriptorId: descriptor.id, deviceId: deviceId
             ) { try check(current) }
             guard fieldProblems.isEmpty else { return }
             guard try await checkCollectionAccess(current, account: existingAccountId) else { return }
@@ -429,9 +437,9 @@ final class DesktopSourceFlow {
         guard targetHostId == nil, !busy, flowId == nil, deviceId != id else { return }
         // Never send one computer's chosen folders to another computer for validation.
         // Keep the draft available if the person switches back before connecting.
-        let memberNames = Set(descriptor.memberScopedParamNames ?? [])
+        let memberNames = descriptor.memberParamNames
         var next = params
-        for field in descriptor.params ?? [] where field.scope == "member" || memberNames.contains(field.name) {
+        for field in descriptor.params ?? [] where memberNames.contains(field.name) {
             if field.type == "path" || descriptor.listSetting(for: field)?.of?.kind == "path" {
                 pathDrafts[deviceId, default: [:]][field.name] = next.removeValue(forKey: field.name)
             }
@@ -603,9 +611,7 @@ final class DesktopSourceFlow {
                     pendingMove = settings
                     return
                 }
-                let localNames = Set(descriptor.memberScopedParamNames ?? [])
-                    .union((descriptor.params ?? []).filter { $0.scope == "member" }.map(\.name))
-                let memberParams = params.filter { localNames.contains($0.key) }
+                let memberParams = params.filter { descriptor.memberParamNames.contains($0.key) }
                 var body: [String: Any] = ["deviceId": deviceId]
                 if !memberParams.isEmpty { body["memberConfig"] = ["params": memberParams] }
                 try await api.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: body)
@@ -644,27 +650,10 @@ final class DesktopSourceFlow {
         do {
             try await bindSelectedDescriptor(current, requireUnchanged: true)
             guard try await checkCollectionAccess(current, account: pendingMove.source.accountId) else { return }
-            let memberNames = Set(descriptor.memberScopedParamNames ?? [])
-                .union((descriptor.params ?? []).filter { $0.scope == "member" }.map(\.name))
-            let sharedFields = (descriptor.params ?? []).filter { !memberNames.contains($0.name) }
             var body: [String: Any] = try [
                 "deviceId": deviceId, "expectedRevision": pendingMove.checkedRevision(),
             ]
-            if !sharedFields.isEmpty {
-                var config = (pendingMove.source.config ?? [:]).mapValues(\.jsonValue)
-                var shared: [String: Any] = [:]
-                if let existing = pendingMove.source.config?["params"] {
-                    guard let object = existing.objectValue
-                    else { throw DesktopAPIError.message("The source settings need repair before moving it.") }
-                    shared = object.mapValues(\.jsonValue)
-                }
-                for field in sharedFields {
-                    shared[field.name] = params[field.name] ?? ""
-                }
-                config["params"] = shared
-                body["config"] = config
-            }
-            let local = params.filter { memberNames.contains($0.key) }
+            let local = params.filter { descriptor.memberParamNames.contains($0.key) }
             if !local.isEmpty { body["memberConfig"] = ["params": local] }
             try check(current)
             moveAttemptedAccounts.insert(pendingMove.source.accountId)

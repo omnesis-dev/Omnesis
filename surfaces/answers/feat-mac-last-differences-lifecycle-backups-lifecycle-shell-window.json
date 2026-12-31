@@ -1,0 +1,6 @@
+{
+  "journeys": ["lifecycle/backups", "lifecycle", "shell/window"],
+  "notNeeded": {
+    "linux-windows": "The passkey step for a readable copy, copies on a closed library and the sign-in during a restore are there already."
+  }
+}

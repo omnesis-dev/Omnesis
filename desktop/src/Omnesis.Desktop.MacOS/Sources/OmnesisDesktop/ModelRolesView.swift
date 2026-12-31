@@ -43,8 +43,10 @@ struct DesktopModelCapabilityPage: View {
         return capability.followsAgent(in: overview)
     }
 
+    /// A choice saved for this work that the owner can take back, whether or not it still works.
     private var hasOverride: Bool {
-        capability?.defaultsToAgent == true && !followsAgent
+        guard let capability, let overview = model.overview else { return false }
+        return capability.defaultsToAgent ? !followsAgent : capability.brokenModelReason(in: overview) != nil
     }
 
     private var groups: [DesktopModelChoiceGroup] {
@@ -221,11 +223,15 @@ struct DesktopModelCapabilityPage: View {
             : nil
     }
 
+    static func nextStep(_ reason: String) -> String {
+        reason + (reason.hasSuffix(".") ? "" : ".") + " Choose another model below."
+    }
+
     @ViewBuilder
     private var current: some View {
         let choice = model.overview.flatMap { capability?.modelChoiceLabel(in: $0) }
-        if let overview = model.overview, let reason = capability?.unresolvedModelReason(in: overview) {
-            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: reason)
+        if let overview = model.overview, let reason = capability?.brokenModelReason(in: overview) {
+            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: Self.nextStep(reason))
                 .accessibilityIdentifier("model-current-" + role)
         } else if let display = model.overview?.assignmentDisplays[role], display.configured {
             let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
@@ -417,7 +423,7 @@ struct DesktopModelCapabilityPage: View {
 
     private var defaultRow: some View {
         let usesAgent = capability?.defaultsToAgent == true
-        let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
+        let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp && !hasOverride
         let detail = switch role {
         case "agent": "Search keeps working; Omnesis won’t write answers."
         case DesktopImageDescriptions.role: "If you turn this off, new pictures get no description. Descriptions already written stay."

@@ -1,0 +1,8 @@
+{
+  "journeys": ["connection/passkey"],
+  "notNeeded": {
+    "portal": "The Mac app now reads the page of a confirmation asked for by a download, which they do not start this way.",
+    "android": "The Mac app now reads the page of a confirmation asked for by a download, which they do not start this way.",
+    "linux-windows": "The Mac app now reads the page of a confirmation asked for by a download, which they do not start this way."
+  }
+}

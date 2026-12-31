@@ -289,6 +289,21 @@ final class DesktopGallerySourceListTests: XCTestCase {
         }
     }
 
+    /// Another computer that must be told something before it can collect asks for it first.
+    func testAnotherComputerThatAsksBeforeItCollects() async throws {
+        let joinable: Gallery.Object = ["multiDeviceMode": "partitioned", "joinCandidates": ["studio"]]
+        try await Gallery.photograph("join-another") {
+            try await Gallery.library(
+                kinds: [Gallery.folderNotes(on: ["local", "studio"])], sources: [Gallery.source("notes:local", joinable)],
+                reports: [Gallery.report("notes:local")], devices: [Gallery.device("local"), Gallery.device("studio")]
+            )
+        } prepare: { page, library in
+            try await page.choose("Studio…", from: "source-actions-notes:local")
+            try await page.shows("Folder")
+            XCTAssertFalse(library.wasAsked("POST /admin/sources/notes:local/members"))
+        }
+    }
+
     func testRemoving() async throws {
         try await photographNotes("remove") { page in
             try await page.choose("Remove…", from: "source-actions-notes:local")

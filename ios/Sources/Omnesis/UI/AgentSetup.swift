@@ -294,17 +294,46 @@ func agentShellQuoted(_ value: String) -> String {
         : "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
-/// What changed on the overview since the guide opened: a sign-in waiting for the owner, or a connection that is new.
+/// What changed on the overview since the guide opened: a sign-in waiting for the owner, or the newest agent they let in.
 struct AgentArrival: Equatable {
     var request: AccessPendingRequest?
+    /// An agent that may connect, but has not finished signing in.
+    var allowed: String?
+    /// An agent that signed in.
     var connection: String?
 
     static func since(_ baseline: AccessOverview, now current: AccessOverview) -> AgentArrival {
         let waited = Set((baseline.pendingRequests ?? []).map(\.id))
-        let known = Set(baseline.principals.filter { $0.revokedAt == nil }.map(\.id))
+        let known = Set(signIns(baseline).map(\.state))
+        // One that had its permission before and signs in now has arrived too; one still waiting has not changed.
+        let newest = signIns(current).filter { !known.contains($0.state) }.max { $0.createdAt < $1.createdAt }
         return AgentArrival(
             request: (current.pendingRequests ?? []).first { !waited.contains($0.id) },
-            connection: current.principals.last { $0.revokedAt == nil && $0.kind == "interactive" && !known.contains($0.id) }?.name
+            allowed: newest?.isPending == true ? newest?.name : nil,
+            connection: newest?.isPending == false ? newest?.name : nil
         )
+    }
+
+    private struct SignIn {
+        let id: String
+        let name: String
+        let isPending: Bool
+        let createdAt: Int64
+
+        /// Different once it is no longer pending.
+        var state: String {
+            "\(id) \(isPending)"
+        }
+    }
+
+    /// The gateway lists a sign-in from the moment the owner allows it, pending until the agent finishes.
+    private static func signIns(_ overview: AccessOverview) -> [SignIn] {
+        overview.principals.filter { $0.revokedAt == nil && $0.kind == "interactive" }.flatMap { principal in
+            let listed = principal.grants.filter { $0.revokedAt == nil }.flatMap(\.credentials)
+            if listed.isEmpty { return [SignIn(id: principal.id, name: principal.name, isPending: true, createdAt: 0)] }
+            return listed.filter { $0.revokedAt == nil }.map {
+                SignIn(id: $0.id, name: principal.name, isPending: $0.status == "pending", createdAt: $0.createdAt ?? 0)
+            }
+        }
     }
 }

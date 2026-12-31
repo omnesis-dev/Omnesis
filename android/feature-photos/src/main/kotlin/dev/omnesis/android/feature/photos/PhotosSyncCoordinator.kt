@@ -100,6 +100,9 @@ class PhotosSyncCoordinator(
     companion object {
         const val SOURCE_ID = "${PhotosSource.SOURCE_TYPE}:${PhotosSource.ACCOUNT_ID_LOCAL}"
         const val SOURCE_LABEL = "Photos"
+
+        /** Photos one pass goes through at most, a page at a time; the next pass carries on. */
+        const val PASS_LIMIT = 200
     }
 
     /**
@@ -240,26 +243,38 @@ class PhotosSyncCoordinator(
             }
 
             val readStartedAt = clock()
-            val outcome = sourceFactory().sync(loaded, progress = reporter)
-
+            val source = sourceFactory()
+            var from = loaded
             var processed = 0
-            if (outcome.documents.isNotEmpty()) {
-                pushed = PagePush(from = loaded, to = outcome.cursor, writeEpoch = existing?.wipeEpoch, documents = outcome.documents.size)
-                reporter.phase("sending", "Sending", outcome.documents.size)
-                val resp = documents.ingest(outcome.documents)
-                resp.rejected.firstOrNull { it.sourceId == SOURCE_ID }?.let {
-                    return handleRejection(it.reason)
+            var outcome: PhotosSyncResult
+            while (true) {
+                outcome = source.sync(from, progress = reporter)
+                val count = outcome.documents.size
+                if (count > 0) {
+                    pushed = PagePush(from = from, to = outcome.cursor, writeEpoch = existing?.wipeEpoch, documents = count)
+                    reporter.phase("sending", "Sending", count)
+                    val resp = documents.ingest(outcome.documents)
+                    resp.rejected.firstOrNull { it.sourceId == SOURCE_ID }?.let {
+                        return handleRejection(it.reason)
+                    }
+                    // The page got through: nothing after this point is the page's
+                    // fault, so it stops being what a refusal is counted against,
+                    // and the gateway is demonstrably accepting this source again.
+                    pushed = null
+                    settings.pushRefusals.blocked = false
+                    processed += count
+                    reporter.advance(count)
                 }
-                // The page got through: nothing after this point is the page's
-                // fault, so it stops being what a refusal is counted against,
-                // and the gateway is demonstrably accepting this source again.
-                pushed = null
-                settings.pushRefusals.blocked = false
-                processed += outcome.documents.size
-                reporter.advance(outcome.documents.size)
+                // Nothing was refused, so any run this page had accumulated is retired.
+                settings.pushRefusals.clearRun(pageKey(from), existing?.wipeEpoch)
+
+                // A short page ends its phase, and each phase starts in a pass of its own.
+                val goesOn = count >= PhotosSource.PAGE_LIMIT && processed < PASS_LIMIT && accessGeneration() == generation
+                if (!goesOn) break
+                // Saved page by page, so a pass Android cuts short keeps the pages before.
+                persistCursor(outcome.cursor, existing?.wipeEpoch)
+                from = outcome.cursor
             }
-            // Nothing was refused, so any run this page had accumulated is retired.
-            settings.pushRefusals.clearRun(pageKey(loaded), existing?.wipeEpoch)
 
             val reconciledAt = reconcileIfDue()
 

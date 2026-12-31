@@ -140,6 +140,20 @@ final class DesktopComposerSendTests: XCTestCase {
         }
     }
 
+    func testWordsNotSentStayWithTheConversationTheyWereTypedIn() async throws {
+        chat.input = "Set aside for later"
+        chat.beginEditing(question)
+        try await script(session: "second-session")
+        await chat.open("second-session")
+        XCTAssertEqual(chat.sessionId, "second-session")
+        XCTAssertEqual(chat.input, "")
+        XCTAssertNil(chat.editingRestore)
+        chat.input = "Words of the second conversation"
+        try await script()
+        await chat.open("first-session")
+        XCTAssertNotEqual(chat.input, "Words of the second conversation")
+    }
+
     func testDetachingMidSendReturnsTheWords() async throws {
         try await script(messageHeld: true)
         chat.input = question

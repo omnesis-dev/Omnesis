@@ -125,9 +125,7 @@ final class DesktopAISettingsModel: Identifiable {
     func apply(_ choice: DesktopModelChoice?, for role: String, describeExisting: Bool? = nil) async throws {
         guard let context else { throw CancellationError() }
         if let choice {
-            if !choice.onHost, overview?.inference.allowRemoteInference != true {
-                try await context.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": true]])
-            }
+            if !choice.onHost, overview?.inference.allowRemoteInference != true { try await allowRemoteServices() }
             switch choice.apply {
             case .assign(let value):
                 try await context.perform { api in
@@ -254,10 +252,27 @@ final class DesktopAISettingsModel: Identifiable {
         case noModels
     }
 
+    /// Whether a model already answers questions. Connecting a service never replaces it.
+    var answersWithAModel: Bool {
+        overview?.assignmentDisplays["agent"]?.configured == true
+    }
+
+    /// Whether the owner must first let the library reach services outside its own computer. Without that
+    /// permission even checking a key fails.
+    func needsPermission(toReach address: String?) -> Bool {
+        overview?.inference.allowRemoteInference != true && !DesktopModelSelection.isOnHost(address)
+    }
+
+    private func allowRemoteServices() async throws {
+        try await context?.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": true]])
+    }
+
     /// Connects an OpenAI-compatible service with `apiKey`. Returns the models it offers for answers;
-    /// the backend is removed again when the service refuses the key.
-    func connect(preset: ProviderPreset, apiKey: String) async throws -> [String] {
+    /// the backend is removed again when the service refuses the key. `allowing` saves the permission
+    /// the owner just gave, before the library reaches the service.
+    func connect(preset: ProviderPreset, apiKey: String, allowing: Bool = false) async throws -> [String] {
         guard let context, let url = preset.defaultUrl else { throw CancellationError() }
+        if allowing { try await allowRemoteServices() }
         let key = overview.flatMap { DesktopAIProviderCatalog.backendKey(for: preset, in: $0) } ?? preset.id
         let existed = overview?.inference.backends[key] != nil
         try await context.perform {
@@ -280,8 +295,9 @@ final class DesktopAISettingsModel: Identifiable {
 
     /// Connects a server whose models the person then chooses for a kind of work; nothing is assigned.
     /// A server that does not answer is not kept.
-    func connectServer(name: String, address: String, apiKey: String, preset: ProviderPreset?) async throws {
+    func connectServer(name: String, address: String, apiKey: String, preset: ProviderPreset?, allowing: Bool = false) async throws {
         guard let context else { throw CancellationError() }
+        if allowing { try await allowRemoteServices() }
         try await context.perform {
             try await $0.admin.addHttpBackend(NewHttpBackend(
                 key: name, url: address, apiKey: apiKey.isEmpty ? nil : apiKey, apiPathPrefix: preset?.apiPathPrefix, preset: preset?.id
@@ -320,6 +336,8 @@ final class DesktopAISettingsModel: Identifiable {
         await reloadAfterWrite()
     }
 
+    /// Forgets a service. The work its models were chosen for keeps that choice and stops: with no choice
+    /// saved it would go to the model for answers, and so its information to a service nobody chose for it.
     func removeBackend(key: String) async throws {
         guard let context else { throw CancellationError() }
         try await context.perform { try await $0.admin.removeHttpBackend(key: key) }
@@ -349,6 +367,30 @@ final class DesktopAISettingsModel: Identifiable {
     func chatGPTSignIn() async throws -> CodexLoginFlow? {
         guard let context else { throw CancellationError() }
         return try await context.perform { try await $0.admin.getCodexLogin() }
+    }
+
+    enum ChatGPTSignInEnd: Equatable {
+        case signedIn
+        /// Another sign-in took this one's place.
+        case replaced
+        case ended(reason: String?)
+    }
+
+    /// Waits until the sign-in `id` ends; it happens in the browser. A check that fails says nothing about
+    /// it, so the next one follows.
+    func chatGPTSignInEnd(_ id: String, checking interval: Duration = .seconds(3)) async throws -> ChatGPTSignInEnd {
+        while true {
+            try await Task.sleep(for: interval)
+            let current: CodexLoginFlow?
+            do { current = try await chatGPTSignIn() } catch is CancellationError { throw CancellationError() } catch { continue }
+            try Task.checkCancellation()
+            if let current, current.id != id { return .replaced }
+            switch current?.status {
+            case "pending": continue
+            case "complete": return .signedIn
+            default: return .ended(reason: current?.reason)
+            }
+        }
     }
 
     func cancelChatGPTSignIn() async {

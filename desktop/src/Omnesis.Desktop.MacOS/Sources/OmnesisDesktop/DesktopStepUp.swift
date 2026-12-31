@@ -83,8 +83,17 @@ extension DesktopAPI {
     }
 }
 
-/// What a page says when minting a code needed the owner's passkey and did not get it.
+/// What a page says when a change needed the owner's passkey and did not get it.
 enum DesktopStepUpMessage {
+    /// Why a readable copy was not saved, when that needed the owner's passkey.
+    static func readableCopy(_ error: Error) -> String? {
+        switch error as? GatewayStepUpError {
+        case .cancelled?, .notConfirmed?: "Your passkey is needed to save a readable copy. Try again to confirm it’s you."
+        case .unavailable?: "Your library’s security lock is on. Save this copy on the computer that keeps your library."
+        case .unexpectedResponse?, nil: nil
+        }
+    }
+
     static func pairing(_ error: Error, device: String, renewal: Bool = false) -> String? {
         if renewal, StepUpRefusal(error) == .required {
             return "This code expired. Try again to confirm it’s you and get a new one."

@@ -83,9 +83,12 @@ class AgentAccessScreenshotTest {
     @Test fun guideHomeNotAllowedLight() = connect("guide_home_not_allowed", false, guide(AgentLocation.HOME, homeAllowed = false))
     @Test @Config(qualifiers = TALL) fun guideArrivedDark() = connect("guide_arrived", true, asking())
     @Test @Config(qualifiers = TALL) fun guideArrivedLight() = connect("guide_arrived", false, asking())
+    @Test @Config(qualifiers = TALL) fun guideAllowedDark() = connect("guide_allowed", true, allowed())
+    @Test @Config(qualifiers = TALL) fun guideAllowedLight() = connect("guide_allowed", false, allowed())
     @Test fun guideNoAddressDark() = connect("guide_no_address", true, guide(AgentLocation.AWAY, addresses = false))
     @Test fun guideNoAddressLight() = connect("guide_no_address", false, guide(AgentLocation.AWAY, addresses = false))
 
+    private fun allowed() = guide(AgentLocation.MACHINE).copy(arrival = AgentArrival(allowed = "Codex"))
     private fun asking() = guide(AgentLocation.MACHINE)
         .copy(arrival = AgentArrival(AccessPendingRequest("request-1", "Codex", "FICT-2486", 1, 2)))
 

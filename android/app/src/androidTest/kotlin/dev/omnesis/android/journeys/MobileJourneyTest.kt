@@ -29,6 +29,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import dev.omnesis.android.MainActivity
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.regex.Pattern
 import kotlinx.serialization.json.JsonObject
@@ -273,8 +274,7 @@ class MobileJourneyTest : JourneyTest() {
         assertEquals("ready", items.single().getValue("status").jsonPrimitive.content)
         // A note is searchable through its day document. Its title is the day and
         // only the first 240 characters of the matching chunk appear in Search.
-        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.indexedNoteTitle(term) != null }
-        val title = checkNotNull(gateway.indexedNoteTitle(term))
+        val title = awaitFromGateway { gateway.indexedNoteTitle(term) }
         compose.onNodeWithText("Done").performClick()
         waitForTag("agentComposer")
         search(term)
@@ -287,12 +287,23 @@ class MobileJourneyTest : JourneyTest() {
     }
 
     private fun awaitShare(annotation: String): Pair<String, List<JsonObject>> {
+        val id = awaitFromGateway {
+            if (shareFiles("pending").isEmpty()) gateway.notesWithAnnotation(annotation).ifEmpty { null } else null
+        }.single()
+        return id to awaitFromGateway { gateway.finalShareReceipt(id) }
+    }
+
+    /**
+     * Asks until the gateway has an answer. A phone back from airplane mode can move from one
+     * network to another after the app reconnected, and is without either for a moment.
+     */
+    private fun <T : Any> awaitFromGateway(ask: () -> T?): T {
+        var answer: T? = null
         compose.waitUntil(PAIRING_TIMEOUT_MS) {
-            shareFiles("pending").isEmpty() && gateway.notesWithAnnotation(annotation).isNotEmpty()
+            answer = try { ask() } catch (_: IOException) { null }
+            answer != null
         }
-        val id = gateway.notesWithAnnotation(annotation).single()
-        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.finalShareReceipt(id) != null }
-        return id to checkNotNull(gateway.finalShareReceipt(id))
+        return checkNotNull(answer)
     }
 
     /**
