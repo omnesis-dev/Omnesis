@@ -44,6 +44,10 @@ class AccessGalleryScreenshotTest {
     /** Document timestamps are shown in local time; every render draws them in UTC so they read the same on any host. */
     @org.junit.Before fun utc() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")) }
 
+    private val hostZone = java.util.TimeZone.getDefault()
+
+    @org.junit.After fun restoreZone() { java.util.TimeZone.setDefault(hostZone) }
+
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun accessHomeDark() = render("access_home", dark = true) { home() }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
