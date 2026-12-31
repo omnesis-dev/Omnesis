@@ -5,8 +5,9 @@ import Foundation
 import Observation
 
 /// The gateway's work on the pictures it keeps, as the model pages of image
-/// search and image descriptions show it: how far describing them has got, and
-/// which sources can fetch their pictures from before copies were kept.
+/// search and image descriptions show it: how far reading and describing them
+/// has got, the copies kept for each source, and which sources can fetch their
+/// pictures from before copies were kept.
 @available(iOS 17.0, macOS 14.0, *)
 @MainActor
 @Observable
@@ -14,6 +15,17 @@ final class PictureWork {
     /// Nil until the gateway answered, and from one that cannot describe
     /// pictures.
     private(set) var descriptions: ImageCaptionsStatus?
+    /// Nil until the gateway answered.
+    private(set) var search: ImageSearchStatus?
+    private(set) var copies: [KeptPictureCopies] = []
+    /// Whether the gateway lets this app delete the copies of any source.
+    private(set) var deletesCopies = false
+    /// The sources whose copies are being deleted.
+    private(set) var deletingCopies: Set<String> = []
+    /// Why the last deletion did not happen, by source.
+    private(set) var copiesFailures: [String: String] = [:]
+    private(set) var readingAgain = false
+    private(set) var readingAgainFailure: String?
     /// Nil until the gateway answered, and from one that does not list them.
     private(set) var older: [OlderPictures]?
     /// The sources whose button was just pressed.
@@ -35,27 +47,39 @@ final class PictureWork {
     init(
         descriptions: ImageCaptionsStatus? = nil,
         older: [OlderPictures]? = nil,
+        copies: [KeptPictureCopies] = [],
         failure: String? = nil,
-        olderFailures: [String: String] = [:]
+        olderFailures: [String: String] = [:],
+        copiesFailures: [String: String] = [:],
+        readingAgainFailure: String? = nil
     ) {
         client = { nil }
         self.descriptions = descriptions
         self.older = older
         self.failure = failure
         self.olderFailures = olderFailures
+        self.copies = copies
+        deletesCopies = true
+        self.copiesFailures = copiesFailures
+        self.readingAgainFailure = readingAgainFailure
     }
     #endif
 
     /// Whether the numbers are still changing.
     var isMoving: Bool {
-        descriptions?.state == .describing || older?.contains { $0.state.underway } == true
+        search?.state == .indexing || descriptions?.state == .describing || older?.contains { $0.state.underway } == true
     }
 
     /// Read both again. What cannot be read keeps what was last read of it.
     func refresh() async {
         guard let client = client() else { return }
         if let answer = try? await client.imageCaptions() { descriptions = answer }
-        if let answer = try? await client.olderPictures() { older = answer }
+        if let answer = try? await client.imageSearchDetail() {
+            search = answer.status
+            copies = answer.copies
+            deletesCopies = answer.deletesCopies
+            older = answer.olderPictures
+        }
     }
 
     /// Keep the numbers current while a page shows them. Work that starts
@@ -82,6 +106,23 @@ final class PictureWork {
 
     func retryFailed() async {
         await startDescribing { descriptions = try await $0.retryFailedImages() }
+    }
+
+    func readImagesAgain() async {
+        guard !readingAgain else { return }
+        readingAgain = true
+        defer { readingAgain = false }
+        readingAgainFailure = nil
+        readingAgainFailure = await problem { try await $0.readImagesAgain() }
+        await refresh()
+    }
+
+    func deleteCopies(_ sourceId: String) async {
+        guard deletingCopies.insert(sourceId).inserted else { return }
+        defer { deletingCopies.remove(sourceId) }
+        copiesFailures[sourceId] = nil
+        copiesFailures[sourceId] = await problem { try await $0.deletePictureCopies(sourceId: sourceId) }
+        await refresh()
     }
 
     func includeOlder(_ sourceId: String) async {

@@ -20,7 +20,13 @@ import {
   type FilterListItem,
   type PersonMention,
 } from "@omnesis/types";
-import { SnapshotEnumeration, tableWrites } from "@omnesis/source-sdk";
+import {
+  SnapshotEnumeration,
+  addCycleGaps,
+  openReadCycle,
+  readCycleFrontier,
+  tableWrites,
+} from "@omnesis/source-sdk";
 import {
   GraphClient,
   DeltaExpiredError,
@@ -48,6 +54,7 @@ import {
 import type {
   SnapshotClaim,
   SyncResult,
+  SyncFrontier,
   SyncProgress,
   StructuredSyncResult,
   SyncCursor,
@@ -123,9 +130,23 @@ interface CalendarPage {
    */
   presentClaims?: SnapshotClaim[];
   issues?: SyncIssue[];
+  frontier?: SyncFrontier;
   cursor: SyncCursor;
   hasMore: boolean;
   progress?: SyncProgress;
+}
+
+/** Tells the owner that one calendar on the account is not being read. */
+function unreadCalendarIssue(name: string): SyncIssue {
+  return {
+    code: "outlook-calendar-unread",
+    scope: "partition",
+    kind: "permission",
+    count: 1,
+    subject: name,
+    message: `Outlook does not let Omnesis read the calendar "${name}", so its events are missing.`,
+    severity: "info",
+  };
 }
 
 /** Normalize a Graph `dateTimeTimeZone` to an ISO 8601 UTC instant. */
@@ -309,6 +330,7 @@ export class OutlookCalendarSource {
       hasMore: page.hasMore,
       progress: page.progress,
       issues: page.issues,
+      frontier: page.frontier,
     };
   }
 
@@ -339,6 +361,7 @@ export class OutlookCalendarSource {
       hasMore: page.hasMore,
       progress: page.progress,
       issues: page.issues,
+      frontier: page.frontier,
     };
   }
 
@@ -458,6 +481,7 @@ export class OutlookCalendarSource {
    */
   private async syncPageInternal(cursor: SyncCursor | null): Promise<CalendarPage> {
     const state = validateOutlookCalendarCursor(cursor) ?? {};
+    let cycle = openReadCycle(state.cycle, state.pendingCalendars !== undefined);
     const windowStart = state.windowStart ?? this.window().startDateTime;
     let windowRefreshAfter = state.windowRefreshAfter ?? this.nextWindowRefresh();
 
@@ -467,6 +491,19 @@ export class OutlookCalendarSource {
     const liveIds = new Set(calendars.map((c) => c.id));
 
     const calendarLinks: Record<string, string> = { ...(state.calendarLinks ?? {}) };
+    // An empty list is likelier a failed read than an account with no calendar,
+    // so it forgets none.
+    const followed = new Set(
+      (state.followedCalendars ?? Object.keys(calendarLinks)).filter(
+        (id) => calendars.length === 0 || liveIds.has(id),
+      ),
+    );
+    /** What every cursor written part-way through a cycle carries of it. */
+    const midCycle = () => ({
+      cycle,
+      lastCycleStartedAt: state.lastCycleStartedAt,
+      ...(followed.size > 0 ? { followedCalendars: [...followed] } : {}),
+    });
     let pending = state.pendingCalendars ? [...state.pendingCalendars] : undefined;
     let snapshotCalendars = state.snapshotCalendars;
     let snapshotLedger = state.snapshot;
@@ -555,7 +592,13 @@ export class OutlookCalendarSource {
         `${retired.length} calendars are no longer on the account — re-enumerating so their events are reconciled away`,
       );
       return this.emptyPage(
-        { calendarLinks: {}, windowStart, windowRefreshAfter, knownMasters: state.knownMasters },
+        {
+          ...midCycle(),
+          calendarLinks: {},
+          windowStart,
+          windowRefreshAfter,
+          knownMasters: state.knownMasters,
+        },
         true,
       );
     }
@@ -593,12 +636,21 @@ export class OutlookCalendarSource {
       return {
         documents: [],
         records: [],
-        issues: enumeration ? (issue ? [issue] : []) : undefined,
+        issues: issue ? [issue] : calendars.length > 0 ? [] : undefined,
+        // Every calendar the account listed was read to the end of its changes,
+        // in this cycle and in the one before it; the gaps name one that was not.
+        frontier: readCycleFrontier(
+          cycle,
+          calendars.length > 0 ? state.lastCycleStartedAt : undefined,
+        ),
         deletedExternalIds: [],
         deletedIds: [],
         ...(snapshot ? { presentIds: snapshot, presentExternalIds: snapshot } : {}),
         ...(claims.length > 0 ? { presentClaims: claims } : {}),
         cursor: {
+          ...midCycle(),
+          cycle: undefined,
+          lastCycleStartedAt: cycle?.startedAt,
           calendarLinks,
           windowStart,
           windowRefreshAfter,
@@ -649,6 +701,7 @@ export class OutlookCalendarSource {
         delete calendarLinks[calendarId];
         return this.emptyPage(
           {
+            ...midCycle(),
             calendarLinks,
             pendingCalendars: pending,
             windowStart,
@@ -670,21 +723,34 @@ export class OutlookCalendarSource {
       // is fixed, which may be never.
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Skipping calendar ${calendarName ?? calendarId} this cycle: ${msg}`);
+      // A calendar this source has read before and now cannot is a gap, in this
+      // cycle and in every later one until Graph serves it again or it leaves
+      // the account. One it has never been allowed to read is a part of the
+      // account Omnesis does not have, which the owner is told about and
+      // nothing waits for.
+      const lost = followed.has(calendarId);
       delete calendarLinks[calendarId];
       withSnapshot((enumeration) => enumeration.gap(calendarId, msg));
-      return this.emptyPage(
-        {
-          calendarLinks,
-          pendingCalendars: pending.slice(1),
-          windowStart,
-          windowRefreshAfter,
-          ...(snapshotCalendars ? { snapshotCalendars } : {}),
-          ...(snapshotLedger ? { snapshot: snapshotLedger } : {}),
-          ...(enumeratedMasters ? { enumeratedMasters } : {}),
-          knownMasters: state.knownMasters,
-        },
-        true,
-      );
+      const name = calendarName ?? calendarId;
+      if (lost) cycle = addCycleGaps(cycle, [name]);
+      return {
+        ...this.emptyPage(
+          {
+            ...midCycle(),
+            calendarLinks,
+            pendingCalendars: pending.slice(1),
+            windowStart,
+            windowRefreshAfter,
+            ...(snapshotCalendars ? { snapshotCalendars } : {}),
+            ...(snapshotLedger ? { snapshot: snapshotLedger } : {}),
+            ...(enumeratedMasters ? { enumeratedMasters } : {}),
+            knownMasters: state.knownMasters,
+          },
+          true,
+        ),
+        ...(lost ? { frontier: readCycleFrontier(cycle) } : {}),
+        issues: [unreadCalendarIssue(name)],
+      };
     }
 
     const knownMasters = new Set(state.knownMasters ?? []);
@@ -704,6 +770,7 @@ export class OutlookCalendarSource {
       return {
         ...result.page,
         cursor: {
+          ...midCycle(),
           calendarLinks: {},
           windowStart,
           windowRefreshAfter,
@@ -721,7 +788,10 @@ export class OutlookCalendarSource {
       resume = { calendarId, link: nextLink };
     } else {
       resume = undefined;
-      if (deltaLink) calendarLinks[calendarId] = deltaLink;
+      if (deltaLink) {
+        calendarLinks[calendarId] = deltaLink;
+        followed.add(calendarId);
+      }
       pending = pending.slice(1);
     }
 
@@ -744,6 +814,7 @@ export class OutlookCalendarSource {
     return {
       ...result.page,
       cursor: {
+        ...midCycle(),
         calendarLinks,
         pendingCalendars: pending,
         ...(resume ? { resumeLink: resume.link } : {}),

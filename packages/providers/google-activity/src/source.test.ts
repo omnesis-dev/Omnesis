@@ -121,6 +121,7 @@ test("a first sync asks for a full export and waits for it", async () => {
   expect(first.documents).toEqual([]);
   expect(first.last.fullReadComplete).toBe(false);
   expect(first.last.progress).toMatchObject({ phase: "bootstrap", coverage: "unknown" });
+  expect(first.last.frontier).toEqual({ upstreamRead: false });
   expect(first.last.consentExpiresAt).toBe("2027-06-01T00:00:00.000Z");
   expect(t.cursor().resources.search?.job).toMatchObject({ id: "job-1", retries: 0 });
 
@@ -195,7 +196,9 @@ test("the next export starts shortly before the last one ended, a day later", as
     "2026-12-20T12:30:00Z",
   );
   t.advance(HOUR);
-  await t.cycle();
+  const read = await t.cycle();
+  // Current to the moment Google took the export, not to when it was read.
+  expect(read.last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
 
   // Within the day nothing is asked of Google at all.
   const calls = t.google.calls.length;
@@ -203,6 +206,7 @@ test("the next export starts shortly before the last one ended, a day later", as
   const idle = await t.cycle();
   expect(t.google.calls.length).toBe(calls);
   expect(idle.pages).toHaveLength(1);
+  expect(idle.last.frontier).toEqual({ upstreamRead: false });
   expect(idle.last.fullReadComplete).toBe(true);
 
   t.advance(14 * HOUR);
@@ -223,10 +227,59 @@ test("the next export starts shortly before the last one ended, a day later", as
   );
   t.advance(HOUR);
   const second = await t.cycle();
+  expect(second.last.frontier).toEqual({ vouchedThrough: "2026-12-21T13:00:00.000Z" });
   expect(t.table.rows.size).toBe(2);
   expect(second.documents).toHaveLength(1);
   expect(second.documents[0]?.items?.items).toHaveLength(2);
   expect(second.documents[0]?.content).toContain("**Total:** 2 activities");
+});
+
+test("the source is only as current as the resource read longest ago", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  t.google.complete("search", [], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  expect((await t.cycle()).last.frontier).toEqual({ upstreamRead: false });
+
+  t.google.complete("youtube", [], "2026-12-20T14:00:00Z");
+  t.advance(HOUR);
+  expect((await t.cycle()).last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+});
+
+test("a failed export is a gap until it is read, and the claim moves once it is", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  t.google.complete("search", [], "2026-12-20T12:30:00Z");
+  t.google.jobFor("youtube").job.state = "CANCELLED";
+  t.advance(HOUR);
+  const failed = await t.cycle();
+  const gap = { cycleStartedAt: "2026-12-20T12:30:00.000Z", gaps: ["YouTube"] };
+  expect(failed.last.frontier).toEqual(gap);
+  expect(t.cursor().reportedThrough).toBeUndefined();
+
+  // A failure recorded with no kind counts as a failed export too.
+  delete t.cursor().resources.youtube!.lastFailureKind;
+  t.advance(HOUR);
+  expect((await t.cycle()).last.frontier).toEqual(gap);
+
+  t.advance(23 * HOUR);
+  await t.cycle();
+  t.google.complete("youtube", [], "2026-12-21T14:30:00Z");
+  t.advance(HOUR);
+  const read = await t.cycle();
+  expect(read.last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect(t.cursor().resources.youtube).not.toHaveProperty("lastFailureKind");
+});
+
+test("a resource Google says was never shared is outside the claim", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  t.google.initiateFor = "myactivity.youtube";
+  t.google.initiateResponse = { status: 403, body: { error: { status: "PERMISSION_DENIED" } } };
+  await t.cycle();
+  t.google.complete("search", [], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  expect((await t.cycle()).last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect(t.cursor().resources.youtube?.lastFailureKind).toBe("not-shared");
 });
 
 test("an export with no new activity moves the window and writes nothing", async () => {
@@ -315,6 +368,7 @@ test("a failed export is run again, and given up on after three tries", async ()
     expect.objectContaining({ scope: "partition", subject: "Google Search", count: 1 }),
   ]);
   expect(gaveUp.last.fullReadComplete).toBe(false);
+  expect(gaveUp.last.frontier).toEqual({ upstreamRead: false });
 
   // A day later it asks for a new export, and a success clears the report.
   t.advance(24 * HOUR);
@@ -543,6 +597,39 @@ test("an export left by an earlier connection is read at once, and the rest go o
   expect(t.google.jobFor("search").job.state).toBe("IN_PROGRESS");
   expect(done.last.cursor?.resources.chrome_bookmarks).toMatchObject({
     nextExportAt: "2026-12-21T10:50:00.000Z",
+  });
+});
+
+test("an export Google already had, with no time of its own, moves no date", async () => {
+  const t = await setup();
+  await t.cycle();
+  t.google.complete("search", [record("2026-12-19T20:00:00Z", "x")], "2026-12-20T09:00:00Z");
+  const { id, job } = t.google.jobFor("search");
+  job.exportTime = undefined;
+  t.setCursor(null);
+  t.google.initiateResponse = {
+    status: 409,
+    body: {
+      error: {
+        details: [
+          {
+            reason: "ALREADY_EXISTS_TIME_BASED",
+            metadata: { job_id: id, timestamp_after_24hrs: "2026-12-21T10:50:00Z" },
+          },
+        ],
+      },
+    },
+  };
+  const done = await t.cycle();
+  expect(t.table.rows.size).toBe(1);
+  expect(done.last.frontier).toEqual({ upstreamRead: false });
+  expect(t.cursor().resources.search?.storedThrough).toBeUndefined();
+
+  // What it covered is not known, so the next export leaves nothing out.
+  t.advance(24 * HOUR);
+  await t.cycle();
+  expect(t.google.requests(":initiate").at(-1)?.body).toEqual({
+    resources: ["myactivity.search"],
   });
 });
 

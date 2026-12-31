@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+@testable import OmnesisDesktop
+import XCTest
+
+private typealias Gallery = DesktopGallerySources
+
+/// Pictures of the whole window with a source's own page, in each state the source can be in.
+@MainActor
+final class DesktopGallerySourcePageTests: XCTestCase {
+    private static let both = [Gallery.device("local"), Gallery.device("studio")]
+    private static let settings: Gallery.Answers = ["GET /admin/sources/notes:local/settings": Gallery.reply(Gallery.usualSettings)]
+
+    func testASourcesPage() async throws {
+        let depth: Gallery.Object = [
+            "params": [["name": "depth", "label": "Depth", "type": "string"]], "settings": [["name": "depth", "kind": "number"]],
+            "unitName": "notes",
+        ]
+        try await Gallery.photograph("page") {
+            try await Gallery.library(
+                kinds: [Gallery.kind("notes", "Notes", depth)],
+                sources: [Gallery.source("notes:local", ["config": ["params": ["depth": "2"]]])],
+                reports: [Gallery.report("notes:local", "syncing", ago: 3600, [
+                    "unitName": "notes", "progress": ["processed": 42, "total": 100, "message": "Reading notes"],
+                ])],
+                items: ["notes:local": 412],
+                Self.settings.merging(["GET /sources/notes:local/recent": Gallery.recent("notes:local", [
+                    ("Q4 budget review", 2340), ("Marathon entry form", 7200), ("Garden plan", 14400),
+                ])]) { $1 }
+            )
+        } prepare: { page, library in
+            try await Gallery.open("notes:local", in: library, page)
+            try await page.shows("Garden plan")
+            try await page.shows("412")
+            try await page.shows(id: "source-setting-input-syncInterval")
+        }
+    }
+
+    func testTheFieldsOfASourcesPage() async throws {
+        try await photograph(
+            "page-fields", Gallery.deepSource(), [Gallery.report("notes:local", ago: 3600)],
+            kind: Gallery.deepNotes(), Self.settings, items: 412
+        ) { page in
+            try await page.shows(id: "source-setting-input-syncInterval")
+            try await page.shows("/Users/maya/Notes", in: "source-param-folder")
+            try await page.reveal("source-param-depth")
+        }
+    }
+
+    func testAPausedSourceWithItsLastResults() async throws {
+        try await photograph(
+            "page-paused-results", Gallery.deepSource(["enabled": false]), [Gallery.report("notes:local", ago: 7200)],
+            kind: Gallery.deepNotes(), Self.settings, items: 412
+        ) { page in
+            try await page.shows("Notes is paused")
+            try await page.shows(id: "source-setting-input-syncInterval")
+            try await page.shows("4", in: "source-param-depth")
+        }
+    }
+
+    func testAPausedSource() async throws {
+        try await photograph("page-paused", Gallery.source("notes:local", ["enabled": false]), []) { page in
+            try await page.shows("Notes is paused")
+        }
+    }
+
+    // MARK: Several computers
+
+    func testWhatEachComputerIsCollecting() async throws {
+        let report = Gallery.reports("notes:local", "syncing", [
+            Gallery.report("notes:local", "syncing", ["progress": ["processed": 3, "total": 10, "message": "Checking files"]]),
+            Gallery.report("notes:local", "syncing", on: "studio", ["progress": ["processed": 25, "message": "Reading folders"]]),
+        ])
+        try await photograph("page-computers", Gallery.source("notes:local", on: ["local", "studio"]), [report]) { page in
+            try await page.shows("Checking files")
+            try await page.shows("Reading folders")
+        }
+    }
+
+    func testStoppingOneOfSeveralComputers() async throws {
+        let report = Gallery.reports("notes:local", "error", [
+            Gallery.report("notes:local"),
+            Gallery.report("notes:local", "error", on: "studio", ago: 86400, ["errorMessage": "Disk error"]),
+        ])
+        let source = Gallery.source("notes:local", on: ["studio", "local"], ["multiDeviceMode": "partitioned"])
+        try await photograph("page-stop-computer", source, [report]) { page in
+            try await page.press(titled: "Stop collecting on Studio…")
+            try await page.shows("Stop collecting on Studio?")
+        }
+    }
+
+    func testWhatEachDeviceReports() async throws {
+        let skipped: Gallery.Object = [
+            "kind": "skipped", "severity": "warning", "title": "One notebook was skipped", "detail": "It is locked.",
+            "steps": ["Unlock it."],
+        ]
+        let report = Gallery.reports("notes:local", "needs-auth", [
+            Gallery.report("notes:local", "needs-auth", ago: 86400), Gallery.report("notes:local", on: "studio", ["notices": [skipped]]),
+            Gallery.report("notes:local", "error", on: "pocket", ago: 86400, [
+                "errorMessage": "java.net.UnknownHostException: Unable to resolve host", "erroredAt": SourceRenderFixtures.stamp(300),
+            ]),
+        ])
+        try await photograph("page-devices", Gallery.source("notes:local", on: ["local", "studio", "pocket"]), [report]) { page in
+            try await page.shows("One notebook was skipped · ")
+            try await page.shows("Pocket")
+        }
+    }
+
+    // MARK: Problems
+
+    func testASourceWithARemedy() async throws {
+        let report = Gallery.report("notes:local", "error", ago: 86400, [
+            "errorMessage": "notes.db: database is locked",
+            "remediation": ["summary": "Another app holds the notes.", "steps": ["Close that app."]],
+        ])
+        try await photograph("page-remedy", Gallery.source("notes:local"), [report]) { page in
+            try await page.shows("Close that app.")
+        }
+    }
+
+    func testASourceNobodyHasHeardFrom() async throws {
+        try await photograph("page-no-news", Gallery.source("notes:local"), []) { page in
+            try await page.shows("Collected on")
+        }
+    }
+
+    func testASourceThatNeedsPermission() async throws {
+        try await photograph(
+            "page-permission", Gallery.source("notes:local"), [Gallery.report("notes:local", "permission-degraded", ago: 86400)]
+        ) { page in
+            try await page.shows("Omnesis needs permission to read Notes")
+        }
+    }
+
+    func testOnlyTheHistoryIsLeft() async throws {
+        let source = Gallery.source("notes:local", on: [], ["archived": true])
+        try await Gallery.photograph("page-history") {
+            try await Gallery.library(sources: [source])
+        } prepare: { page, _ in
+            try await page.choose("Settings…", from: "source-actions-notes:local")
+            try await page.shows("No computer collects Notes any more.")
+            try await page.shows("Manage")
+        }
+    }
+
+    /// Notes' own page, which this Mac and Studio could both collect.
+    private func photograph(
+        _ state: String, _ source: Gallery.Object, _ reports: [Gallery.Object], kind: Gallery.Object? = nil,
+        _ extra: Gallery.Answers = [:], items: Int? = nil,
+        prepare: @MainActor (DesktopGalleryPage) async throws -> Void
+    ) async throws {
+        let members = source["members"] as? [String] ?? []
+        try await Gallery.photograph(state) {
+            try await Gallery.library(
+                kinds: [kind ?? Gallery.kind("notes", "Notes", on: ["local", "studio"].filter(members.contains))],
+                sources: [source], reports: reports, items: items.map { ["notes:local": $0] } ?? [:],
+                devices: Self.both + (members.contains("pocket") ? [Gallery.device("pocket", "Pocket", kind: "ios")] : []), extra
+            )
+        } prepare: { page, library in
+            try await Gallery.open("notes:local", in: library, page)
+            try await prepare(page)
+        }
+    }
+}

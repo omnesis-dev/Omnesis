@@ -1661,6 +1661,16 @@
     <string name="source_admin_coverage_snapshot">設定された範囲をすべて読み取りました。</string>
     <string name="source_admin_coverage_best_effort">読み取りは完了しましたが、漏れがないかどうかは分かりません。</string>
     <string name="source_admin_coverage_observation">その時点で同期が完了しました。漏れがないことを示すものではありません。</string>
+    <string name="source_currency_everything_through">%1$sまでのすべて</string>
+    <string name="source_currency_last_looked">最終確認：%1$s</string>
+    <string name="source_currency_read">このソースは読み取れますが、漏れがないことは証明できません。</string>
+    <string name="source_currency_clock">このソースを読み取るデバイスのバージョンは、どこまで最新かを報告しません。</string>
+    <string name="source_currency_never">完了した読み取りはまだありません。</string>
+    <string name="source_currency_unconfirmed">すべて届いたことを確認できた読み取りはまだありません。</string>
+    <string name="source_currency_set_aside">Omnesisはこのデバイスを待っていません。</string>
+    <string name="source_waiting_keep">待ち続ける</string>
+    <string name="source_waiting_stop">待つのをやめる</string>
+    <string name="source_waiting_again">再び待つ</string>
     <string name="source_admin_capture_pause_title">ペアリング済みの全ブラウザでキャプチャを一時停止</string>
     <string name="source_admin_capture_paused">キャプチャは一時停止中</string>
     <string name="source_admin_capture_paused_until">%1$sに再開します。</string>
@@ -1928,11 +1938,17 @@
     <string name="image_search_show_how">手順を見る</string>
     <string name="picture_copies_title">小さなコピー</string>
     <string name="picture_copies_about">各画像の小さなコピーを1つ、このgatewayに保存しています。元の画像は元の場所に残ります。</string>
+    <string name="picture_copies_delete">コピーを削除</string>
+    <string name="picture_copies_delete_of">%1$sの小さなコピーを削除</string>
+    <string name="picture_copies_delete_title">%1$sの小さなコピーを削除しますか？</string>
+    <string name="picture_copies_delete_body">これらの画像は結果に表示されなくなり、写っている内容でも見つからなくなります。テキストは引き続き検索できます。「Keep small image copies」がオンの間、新しい画像のコピーは引き続き作成されます。削除したコピーを戻すには再同期が必要で、すべてが戻るとは限りません。</string>
+    <string name="picture_copies_delete_body_device">これらの画像は結果に表示されなくなり、写っている内容でも見つからなくなります。テキストは引き続き検索できます。新しいコピーは送信元のデバイスで管理します。スマートフォンの写真の場合は、スマートフォンで「写っているもので写真を探す」をオフにしてください。</string>
     <string name="image_search_again">すべての画像を読み直す</string>
     <string name="image_search_again_title">すべての画像を読み直しますか？</string>
     <string name="image_search_again_body">モデルが保存済みのコピーを最初からすべて読み直します。完了するまで、写っている内容による検索で画像が見つからないことがあります。テキスト検索には影響しません。</string>
     <string name="image_search_again_confirm">読み直す</string>
     <string name="image_search_again_started">開始しました。モデルが保存済みのコピーをすべて読み直しています。</string>
+    <string name="picture_copies_keeps_descriptions">すでに書かれた画像の説明は残ります。</string>
     <string name="image_search_confirm_title">画像の小さなコピーを%1$sに送信しますか？</string>
     <string name="image_search_confirm_body">%1$sは、Omnesisが保存しているすべての画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像、Webページのスクリーンショットを含む）と、検索語句を受け取ります。元の画像は送信されません。</string>
     <string name="image_search_confirm_action">コピーを送信して使用</string>
@@ -2042,6 +2058,9 @@
     </plurals>
     <plurals name="picture_copies_count">
         <item quantity="other">%1$s枚</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="other">小さなコピーを%1$s枚削除しました。</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="other">モデルは%1$s枚の画像を読み取れませんでした。</item>
@@ -2368,6 +2387,8 @@
     <string name="approvals_tasks">確認が必要なClaudeタスク</string>
     <string name="approvals_empty_title">待っているものはありません</string>
     <string name="approvals_empty_body">アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。</string>
+    <string name="approvals_unread">一部のリクエストを確認できませんでした。Omnesis は再試行を続けます。</string>
+    <string name="access_auth_compare_code">アシスタントのサインインページにこのコードが表示されていますか？</string>
     <string name="models_title">モデル</string>
     <string name="models_loading">モデルを読み込み中…</string>
     <string name="models_backends_caption">サーバーとプロバイダーのキー（すべてのモデルで共有）</string>

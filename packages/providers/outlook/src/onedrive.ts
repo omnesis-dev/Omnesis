@@ -15,8 +15,11 @@ import {
 } from "@omnesis/core";
 import {
   DEFAULT_PAGE_DOCUMENT_BYTES,
+  addCycleGaps,
   multipartDocumentIds,
   multipartOutcomeBytes,
+  openReadCycle,
+  readCycleFrontier,
   readMultipartRecord,
   readWithinBudget,
   settleMultipartOutcomes,
@@ -133,7 +136,19 @@ interface PageRead {
   /** Ids of the files read on this call, in page order. */
   read: string[];
   finished: boolean;
+  /** Whether a file read on this call could not be downloaded or read. */
+  unreadable: boolean;
 }
+
+/**
+ * Names, for the cycle that met them, the changed files whose content could
+ * not be downloaded or read. Such a file is not read again until it changes,
+ * so the next cycle has nothing to say about it and vouches again. The claim
+ * covers the files this source indexes: one of a type it does not read, one
+ * with no text, one it could not read when it last changed, and one past the
+ * size limit, which has an issue of its own, are outside it.
+ */
+const UNREADABLE_FILES_GAP = "Files that could not be read";
 
 function isTextMimeType(mimeType: string): boolean {
   if (ONEDRIVE_TEXT_MIME_TYPES.has(mimeType)) return true;
@@ -315,6 +330,10 @@ export class OneDriveSource {
    */
   private async bootstrapSync(state: OneDriveCursor): Promise<SyncResult<OneDriveCursor>> {
     const url = state.link ?? DELTA_ROOT;
+    const cycle = openReadCycle(
+      state.cycle,
+      state.link !== undefined || state.pageDone !== undefined,
+    );
     const page = await this.graph.get<DriveDeltaResponse>(url);
 
     const seen = { ...(state.seen ?? {}) };
@@ -342,6 +361,7 @@ export class OneDriveSource {
           contentCutoff: this.currentCutoff(),
           inventoryComplete: false,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
+          cycle,
         },
         {
           deletedExternalIds,
@@ -368,12 +388,14 @@ export class OneDriveSource {
         contentCutoff: this.currentCutoff(),
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
+        ...(hasMore ? { cycle } : { atRest: true }),
       },
       {
         deletedExternalIds,
         presentExternalIds,
         membershipCoverage: inventoryComplete ? "all-history" : undefined,
         hasMore,
+        frontier: hasMore ? undefined : readCycleFrontier(cycle),
         issues: hasMore ? undefined : this.tooLargeIssues(largeFiles),
         progress: { phase: "bootstrap", processed: documents.length },
       },
@@ -420,6 +442,7 @@ export class OneDriveSource {
       return this.reWalkPage({ ...state, inventoryComplete: false });
     }
 
+    let cycle = openReadCycle(state.cycle, !state.atRest || state.pageDone !== undefined);
     let page: DriveDeltaResponse;
     try {
       page = await this.graph.get<DriveDeltaResponse>(url);
@@ -435,13 +458,14 @@ export class OneDriveSource {
     const memberIds = new Set(state.memberIds ?? []);
     const largeFiles = readMultipartRecord(state.largeFiles);
     const done = readPageDone(state.pageDone, url);
-    const { documents, deletedExternalIds, read, finished } = await this.processPage(
+    const { documents, deletedExternalIds, read, finished, unreadable } = await this.processPage(
       page.value,
       seen,
       memberIds,
       largeFiles,
       done,
     );
+    if (unreadable) cycle = addCycleGaps(cycle, [UNREADABLE_FILES_GAP]);
 
     if (!finished) {
       return syncPage<OneDriveCursor>(
@@ -456,6 +480,7 @@ export class OneDriveSource {
           contentCutoff: state.contentCutoff,
           inventoryComplete: true,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
+          cycle,
         },
         { deletedExternalIds, hasMore: true },
       );
@@ -483,6 +508,7 @@ export class OneDriveSource {
         contentCutoff: state.contentCutoff,
         inventoryComplete: true,
         lastSnapshotListedAt: publish ? now : lastListedAt,
+        ...(hasMore ? { cycle } : { atRest: true }),
       },
       {
         deletedExternalIds,
@@ -490,6 +516,8 @@ export class OneDriveSource {
         presentExternalIds: publish ? documentIds(memberIds, largeFiles) : undefined,
         membershipCoverage: publish ? "all-history" : undefined,
         issues: hasMore ? undefined : this.tooLargeIssues(largeFiles),
+        // Graph ends a change stream with a new delta link, and only then.
+        frontier: hasMore ? undefined : readCycleFrontier(cycle, deltaLink && "read-start"),
       },
     );
   }
@@ -525,6 +553,7 @@ export class OneDriveSource {
    */
   private async reWalkPage(state: OneDriveCursor): Promise<SyncResult<OneDriveCursor>> {
     const savedWalk = state.rewalk;
+    const cycle = openReadCycle(state.cycle, savedWalk !== undefined);
     const walk =
       savedWalk && savedWalk.memberIds !== undefined && !this.cutoffWidened(savedWalk.contentCutoff)
         ? { ...savedWalk, contentCutoff: this.currentCutoff() }
@@ -560,6 +589,7 @@ export class OneDriveSource {
         const { pageDone: _otherPage, ...kept } = state;
         return this.emptyRewalkPage({
           ...kept,
+          cycle,
           rewalk: {
             seen: {},
             memberIds: [],
@@ -629,6 +659,7 @@ export class OneDriveSource {
           contentCutoff: state.contentCutoff,
           inventoryComplete: false,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
+          cycle,
           rewalk: {
             ...(walk.link ? { link: walk.link } : {}),
             seen: nextSeen,
@@ -661,6 +692,7 @@ export class OneDriveSource {
           contentCutoff: state.contentCutoff,
           inventoryComplete: false,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
+          cycle,
           rewalk: {
             link: nextLink,
             seen: nextSeen,
@@ -730,9 +762,11 @@ export class OneDriveSource {
         contentCutoff: walk.contentCutoff,
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
+        atRest: true,
       },
       {
         deletedExternalIds,
+        frontier: readCycleFrontier(cycle),
         presentExternalIds: inventoryComplete ? documentIds(memberIds, largeFiles) : undefined,
         membershipCoverage: inventoryComplete ? "all-history" : undefined,
         issues: this.tooLargeIssues(largeFiles),
@@ -825,6 +859,7 @@ export class OneDriveSource {
     return {
       ...settleMultipartOutcomes(outcomes, largeFiles, ONEDRIVE_MAX_RECORDED_SKIPS),
       read: files.slice(0, taken).map((file) => file.id),
+      unreadable: outcomes.some((outcome) => outcome.kind === "none" && outcome.failed),
       finished: taken === files.length,
     };
   }

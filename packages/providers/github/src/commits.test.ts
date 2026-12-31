@@ -49,7 +49,15 @@ async function runToCompletion(source: GithubCommitsSource, cursor: GithubCommit
     if (result.presentExternalIds) presentExternalIds = result.presentExternalIds;
     if (result.presentClaims) presentClaims = result.presentClaims;
     current = result.cursor;
-    if (!result.hasMore) return { docs, presentExternalIds, presentClaims, cursor: current };
+    if (!result.hasMore)
+      return {
+        docs,
+        presentExternalIds,
+        presentClaims,
+        cursor: current,
+        frontier: result.frontier,
+        watermark: result.watermark,
+      };
   }
   throw new Error("sync did not converge in 300 iterations");
 }
@@ -79,6 +87,29 @@ function seed(fake: FakeGithub) {
     ],
   });
 }
+
+it("dates a full walk from its start, not from the page that ended it", async () => {
+  const fake = new FakeGithub();
+  seed(fake);
+  let clock = Date.parse("2026-05-01T00:00:00Z");
+  const now = () => (clock += 60_000);
+  const source = new GithubCommitsSource({
+    client: new GithubClient("github_pat_test", {
+      fetchImpl: fake.fetchImpl,
+      sleep: async () => {},
+      now,
+    }),
+    providerId: ProviderId("github:tester"),
+    sourceId: SourceId("github-commits:tester"),
+    now,
+  });
+  const first = await source.sync(null);
+  const startedAt = first.cursor.cycleStartedAt;
+  expect(startedAt).toEqual(expect.any(String));
+  const { watermark, cursor } = await runToCompletion(source, first.cursor);
+  expect(watermark?.observedAt).toBe(startedAt);
+  expect(cursor.cycleStartedAt).toBeUndefined();
+});
 
 describe("GithubCommitsSource", () => {
   it("bootstraps every commit with details and a snapshot", async () => {
@@ -249,6 +280,8 @@ describe("GithubCommitsSource", () => {
     // The repository that WAS read is still vouched for by name. Without this
     // the revoked grant would suspend deletion detection for every other
     // repository too, for as long as the grant stays revoked.
+    expect(second.frontier).toEqual({ gaps: ["acme/docs"] });
+    expect(second.cursor.unreadRepos).toBeUndefined();
     expect(second.presentClaims?.map((c) => c.partition)).toEqual([REPO]);
     expect(second.presentClaims?.[0]?.ids.slice().sort()).toEqual(
       [`${REPO}/commit/${SHA_A}`, `${REPO}/commit/${SHA_B}`].sort(),

@@ -345,21 +345,7 @@ export function agentSetups(oauth, { harnessAddress, pairingCode, relay, tailsca
     if (agent.needsTrustedCertificate && untrustedCertificate && !trustFile) return blocked;
     if (!trustFile) return agent;
     const { variable } = agent.certificateTrust;
-    if (location === "home") {
-      const saved = downloadedTrustFile(oauth.certificate);
-      return {
-        ...agent,
-        trustStep: {
-          label: TRUST_STEP_LABEL,
-          value: `export ${variable}="$HOME/${saved}"`,
-          variable,
-          file: `~/${saved}`,
-          download: saved,
-          // mkcert's authority vouches for every certificate it makes, not this gateway's alone.
-          ...(oauth.certificate?.kind === "mkcert" ? { authority: true } : {}),
-        },
-      };
-    }
+    if (location === "home") return { ...agent, trustStep: homeTrustStep(variable, oauth.certificate) };
     return {
       ...agent,
       trustStep: {
@@ -370,6 +356,20 @@ export function agentSetups(oauth, { harnessAddress, pairingCode, relay, tailsca
       },
     };
   });
+}
+
+/** The trust step on another computer at home, where the owner saves the downloaded file. */
+export function homeTrustStep(variable, certificate) {
+  const saved = downloadedTrustFile(certificate);
+  return {
+    label: TRUST_STEP_LABEL,
+    value: `export ${variable}="$HOME/${saved}"`,
+    variable,
+    file: `~/${saved}`,
+    download: saved,
+    // mkcert's authority vouches for every certificate it makes, not this gateway's alone.
+    ...(certificate?.kind === "mkcert" ? { authority: true } : {}),
+  };
 }
 
 /** Where the dialog serves the gateway's trust file for an agent on another computer. */

@@ -109,6 +109,21 @@ describe("the list of sources", () => {
     });
   });
 
+  it("never calls a source up to date that was not heard from for too long", async () => {
+    library.sources = [source("mail"), source("notes")];
+    library.health = [
+      { sourceId: "mail:local", state: "synced", currency: { standard: "read", stopped: true } },
+      { sourceId: "notes:local", state: "synced", currency: { standard: "read" } },
+    ];
+    await open();
+    expect(row("mail:local").cells[1]!.status).toEqual({
+      kind: "attention",
+      label: "May be behind",
+    });
+    expect(state("notes:local")).toBe("Up to date");
+    expect(ui.get("sources-status").props.text).toBe("1 source needs you");
+  });
+
   it("shows a source's own words for its progress, never a code", async () => {
     library.sources = [source("mail"), source("notes"), source("photos")];
     library.health = [

@@ -152,6 +152,7 @@ struct DesktopSourceStatus: Equatable {
         if let syncing = reports.first(where: { $0.state == "syncing" }) {
             return Self(kind: .working, label: "Collecting", progress: reports.count == 1 ? syncing.progress?.fraction : nil)
         }
+        if health.isBehind { return Self(kind: .attention, label: "May be behind") }
         switch health.state {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")
         // A push source can stay idle between deliveries even after it has sent many items.

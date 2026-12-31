@@ -84,6 +84,10 @@ struct DesktopSourceSettingsView: View {
         identity.name
     }
 
+    private var offersSettings: Bool {
+        flow.snapshot != nil && source?.hasSettings != false
+    }
+
     private var report: DesktopSourceHealth? {
         health?.statuses[flow.sourceId]
     }
@@ -128,6 +132,10 @@ struct DesktopSourceSettingsView: View {
         }
         .task(id: recentItemsKey) {
             if !recentItemsKey.away { await loadRecent() }
+        }
+        // The section with these settings is empty until they are read, and an empty view starts no task.
+        .task(id: offersSettings) {
+            if offersSettings { await flow.omnesisSettings.load() }
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.cancelPresentation()
@@ -239,21 +247,21 @@ struct DesktopSourceSettingsView: View {
                     )
                 }
             }
+            if !policy(source).historical { currency(source) }
             if !recent.isEmpty { recentItems }
             if flow.snapshot == nil {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
             } else {
                 settings(source)
-                if source.hasSettings != false {
+                if offersSettings {
                     DesktopSourceSettingsEditorView(editor: flow.omnesisSettings, disabled: flow.busy) { await flow.reloadKeepingEdits() }
-                        .task(id: flow.sourceId) { await flow.omnesisSettings.load() }
                 }
                 computers(source)
             }
             manage(source)
         } else if let error = flow.error {
             DesktopStatusCard(kind: .failed, title: "Omnesis couldn’t open this source", message: error) {
-                DesktopActionButton(title: "Try again", workingTitle: "Opening…", primary: true) { await flow.load() }
+                DesktopActionButton(title: "Try Again", workingTitle: "Opening…", primary: true) { await flow.load() }
             }.accessibilityIdentifier("source-settings-error")
         } else {
             DesktopLoadingRows(count: 3).accessibilityIdentifier("source-settings-loading")
@@ -266,7 +274,7 @@ struct DesktopSourceSettingsView: View {
         guard health != nil, let report else { return false }
         let reports = report.members?.isEmpty == false ? report.members ?? [] : [report]
         if status?.kind == .working || reports.count > 1 { return true }
-        return status?.problem == nil && reports.contains { !$0.displayNotices.isEmpty }
+        return status?.problem == nil && reports.contains { !$0.collectionNotes.isEmpty }
     }
 }
 
@@ -355,6 +363,18 @@ extension DesktopSourceSettingsView {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder private func currency(_ source: DesktopSource) -> some View {
+        let parts = DesktopSourceCurrencyView.parts(source: source, status: report, name: deviceName)
+        if !parts.isEmpty {
+            DesktopSourceCurrencyView(parts: parts) { decision, deviceId in
+                try await library(fallback: "Your answer wasn’t saved. Try again.") { context in
+                    try await context.decideWaiting(decision, sourceId: source.id, deviceId: deviceId)
+                    await health?.refresh(api: flow.api)
+                }
+            }
+        }
+    }
+
     private var recentItems: some View {
         DesktopSection(title: "Recently collected") {
             DesktopRowList(items: recent) { document in
@@ -384,7 +404,8 @@ extension DesktopSourceSettingsView {
                         SourceParameterField(
                             param: param, value: sharedBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
-                            list: flow.selectedDescriptor?.listSetting(for: param)
+                            list: flow.selectedDescriptor?.listSetting(for: param),
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
@@ -407,6 +428,7 @@ extension DesktopSourceSettingsView {
         let detachable = menu.detachable
         let joinable = usesLibraryOnly ? [] : menu.joinCandidates
         let another = nextSetup(menu) == .device
+        let offersActions = !moveTargets.isEmpty || detachable.contains(flow.selectedDeviceId) || !joinable.isEmpty || another
         // One computer with nothing to set, share or move is already named in the stats row.
         if flow.memberIds.count != 1 || !flow.localParams.isEmpty || !moveTargets.isEmpty || !joinable.isEmpty || another {
             DesktopSection(title: flow.memberIds.count > 1 ? "Devices" : "Device") {
@@ -429,38 +451,41 @@ extension DesktopSourceSettingsView {
                         SourceParameterField(
                             param: param, value: localBinding(param.name),
                             allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
-                            list: flow.selectedDescriptor?.listSetting(for: param)
+                            list: flow.selectedDescriptor?.listSetting(for: param),
+                            short: flow.selectedDescriptor?.takesShortValue(param) == true
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
-                    HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
-                        DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
-                            ForEach(moveTargets) { host in
-                                Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
-                                    .accessibilityIdentifier("source-settings-move-\(host.id)")
-                            }
-                            if detachable.contains(flow.selectedDeviceId) {
-                                Button(
-                                    confirmed
-                                        .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
-                                    role: .destructive
-                                ) {
-                                    confirmDetach = true
+                    if offersActions || !flow.localParams.isEmpty {
+                        HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                            DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
+                                ForEach(moveTargets) { host in
+                                    Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
+                                        .accessibilityIdentifier("source-settings-move-\(host.id)")
                                 }
-                                .disabled(flow.busy || confirmed.isWorking("detach"))
+                                if detachable.contains(flow.selectedDeviceId) {
+                                    Button(
+                                        confirmed
+                                            .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
+                                        role: .destructive
+                                    ) {
+                                        confirmDetach = true
+                                    }
+                                    .disabled(flow.busy || confirmed.isWorking("detach"))
+                                }
+                                ForEach(joinable, id: \.self) { id in join(source, on: id) }
+                                if another {
+                                    Button(DesktopNextSetup.device.title, systemImage: "plus") { settingUp = true }.disabled(flow.busy)
+                                        .accessibilityIdentifier("source-settings-another-device")
+                                }
                             }
-                            ForEach(joinable, id: \.self) { id in join(source, on: id) }
-                            if another {
-                                Button(DesktopNextSetup.device.title, systemImage: "plus") { settingUp = true }.disabled(flow.busy)
-                                    .accessibilityIdentifier("source-settings-another-device")
+                            if !flow.localParams.isEmpty {
+                                DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
+                                    try await flowAction { await flow.saveLocal() }
+                                    await reloadOmnesisSettings()
+                                }
+                                .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                             }
-                        }
-                        if !flow.localParams.isEmpty {
-                            DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
-                                try await flowAction { await flow.saveLocal() }
-                                await reloadOmnesisSettings()
-                            }
-                            .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                         }
                     }
                 }
@@ -616,13 +641,15 @@ extension DesktopSourceSettingsView {
     }
 
     /// Runs a library request in the current connection's scope, then reads the library again.
-    private func library(_ operation: @MainActor (DesktopAPIContext) async throws -> Void) async throws {
+    private func library(
+        fallback: String = DesktopSourceSettingsFlow.fallback, _ operation: @MainActor (DesktopAPIContext) async throws -> Void
+    ) async throws {
         guard let context = store.apiContext, context.api === flow.api else { throw CancellationError() }
         do {
             try await operation(context)
         } catch {
             guard context.isCurrent, !(error is CancellationError) else { throw CancellationError() }
-            throw DesktopAPIError.message(DesktopSourceText.plain(error, fallback: DesktopSourceSettingsFlow.fallback))
+            throw DesktopAPIError.message(DesktopSourceText.plain(error, fallback: fallback))
         }
         await store.refresh(reportFailure: false)
     }

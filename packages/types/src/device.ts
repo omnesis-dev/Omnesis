@@ -9,6 +9,7 @@
  * Each device holds one or more tokens. Each token carries a set of scopes.
  */
 import { BrandedIdError, SourceType } from "./ids.js";
+import type { SourceFrontierSupport } from "./source-frontier.js";
 import type { Brand } from "./brand.js";
 import type { DeviceCaptionMark } from "./document.js";
 
@@ -542,6 +543,12 @@ export interface DeviceCapability {
    * content or a note this build does not know.
    */
   resyncContents?: Record<string, { content: string; narrow: boolean; note?: string }[]>;
+  /**
+   * The source types this device reports how current they are for. A type it
+   * does not name is one it says nothing about, and deadlines over it go by
+   * the clock.
+   */
+  sourceFrontiers?: Record<string, SourceFrontierSupport>;
   /** Shared-row version contract advertised by source descriptors. */
   replicaVersionPolicies?: Record<string, "source-updated-at">;
   /** Member-scoped parameter names understood for each hostable source type. */

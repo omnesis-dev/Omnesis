@@ -218,6 +218,7 @@ export class DoctorService {
         issues: s.issues,
         issuesSince: s.issuesSince,
         staleHint: s.staleHint,
+        currency: s.currency,
         // Carried, or the permission checks that read it can never fire on
         // this surface — they would run only through the CLI, which passes its
         // rows verbatim, and a check that silently cannot run is worse than

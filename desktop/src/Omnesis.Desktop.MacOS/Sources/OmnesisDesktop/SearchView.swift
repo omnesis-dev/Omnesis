@@ -24,6 +24,11 @@ struct DesktopSearchView: View {
     @State private var imageMatches: Int?
     /// The results shown are only those a picture matched.
     @State private var imagesOnly = false
+    /// Where the shown results end, and whether there are more.
+    @State private var paging: DesktopSearchPaging?
+    /// What the library could not read in the search, such as a date.
+    @State private var notices: [DesktopSearchAnswer.Notice] = []
+    @State private var readiness: DesktopSearchReadiness?
     @State private var completedTerms: [String] = []
     @State private var selectedTypes: Set<String> = []
     @FocusState private var searchFocused: Bool
@@ -81,6 +86,8 @@ struct DesktopSearchView: View {
                 searching = false
                 results = []
                 completedQuery = nil
+                paging = nil
+                notices = []
                 imageMatches = nil
                 imagesOnly = false
                 diagnostics = nil
@@ -90,6 +97,10 @@ struct DesktopSearchView: View {
         .onChange(of: store.imageUnderstanding) {
             // The library finds pictures, or stops finding them, by what they show.
             if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
+        }
+        .task(id: context?.id) {
+            readiness = nil
+            if let context { await DesktopSearchReadiness.follow(context) { readiness = $0 } }
         }
         .toolbar {
             Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
@@ -153,107 +164,109 @@ struct DesktopSearchView: View {
         }
     }
 
-    @ViewBuilder
+    /// Everything below the header scrolls, so a long message never pushes the query field or the Search button out of
+    /// the window. Each search starts from the top.
     private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+                if let readiness { DesktopSearchReadinessCard(readiness: readiness) }
+                state
+            }
+            .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth, alignment: .leading)
+            .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+            .padding(.bottom, DesktopDesignTokens.Layout.wideMargin)
+            .frame(maxWidth: .infinity)
+        }
+        .id(searchAttempt)
+    }
+
+    @ViewBuilder
+    private var state: some View {
         if let error {
-            // The error replaces the results area and scrolls on its own, so a long message never
-            // pushes the query field or the Search button out of the window.
-            ScrollView {
-                HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                    Image(systemName: DesktopStatusKind.failed.symbol).foregroundStyle(DesktopTheme.danger)
-                        .font(.system(size: 18, weight: .semibold)).accessibilityHidden(true)
-                    Text(error).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        .accessibilityIdentifier("library-search-error")
-                    Spacer(minLength: 0)
-                }
-                .padding(DesktopDesignTokens.Space.regular)
-                .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-                .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.danger.opacity(0.4)))
-                .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth, alignment: .leading)
-                .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
-                .padding(.bottom, DesktopDesignTokens.Layout.pageMargin)
-                .frame(maxWidth: .infinity)
-            }.accessibilityIdentifier("library-search-error-scroll")
+            failure(error)
         } else if searching {
-            DesktopLoadingRows(count: 5)
-                .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
-                .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Searching")
-        } else if results.isEmpty {
-            if let completedQuery {
-                if let diagnostics, verbose {
-                    ScrollView {
-                        VStack(spacing: DesktopDesignTokens.Space.section) {
-                            DesktopSearchDiagnosticsView(diagnostics: diagnostics)
-                            nothingFound(completedQuery)
-                        }
-                        .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
-                        .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
-                        .padding(.bottom, DesktopDesignTokens.Layout.wideMargin)
-                        .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    nothingFound(completedQuery)
-                }
-            } else if store.sourcesLoaded, store.sources.isEmpty {
-                DesktopEmptyState(
-                    symbol: "magnifyingglass",
-                    title: "Search your mail, notes and files",
-                    message: store.state.usesLibraryOnly
-                        ? DesktopSourceSetupAction.useOnlyMessage
-                        : "Choose a source to make it searchable. Your originals stay where they are."
-                ) {
-                    DesktopSourceSetupAction()
-                }
-            } else {
-                DesktopSearchGuide(source: store.sources.first) { example in
-                    query = example
-                    searchFocused = true
-                    submit()
-                }
+            DesktopLoadingRows(count: 5).accessibilityLabel("Searching")
+        } else if !results.isEmpty {
+            found
+        } else if let completedQuery {
+            if let diagnostics, verbose { DesktopSearchDiagnosticsView(diagnostics: diagnostics) }
+            nothingFound(completedQuery)
+            if notices.contains(where: \.isError) { DesktopSearchSyntax(source: store.sources.first, search: tryExample) }
+        } else if store.sourcesLoaded, store.sources.isEmpty {
+            DesktopEmptyState(
+                symbol: "magnifyingglass",
+                title: "Search your mail, notes and files",
+                message: store.state.usesLibraryOnly
+                    ? DesktopSourceSetupAction.useOnlyMessage
+                    : "Choose a source to make it searchable. Your originals stay where they are."
+            ) {
+                DesktopSourceSetupAction()
             }
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                    if let diagnostics, verbose {
-                        DesktopSearchDiagnosticsView(diagnostics: diagnostics).padding(.bottom, DesktopDesignTokens.Space.medium)
-                    }
-                    Text(results.count == 1 ? "1 result" : "\(results.count) results")
-                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                        .padding(.leading, DesktopDesignTokens.Space.xSmall)
-                    pictureMatches
-                    DesktopRowList(items: results) { result in
-                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context,
-                                               scores: verbose ? DesktopSearchDiagnostics.scores(result.scoreBreakdown) : "") {
-                            navigator?.open(.document(DesktopDocumentSelection(
-                                id: result.documentId,
-                                title: result.title,
-                                originalURL: (result.sourceUrl ?? result.appUrl).flatMap(URL.init(string:))
-                            )))
-                        }
-                    }
-                    .documentPictures(known: DocumentPictures(previews: Dictionary(
-                        results.compactMap { result in result.preview.map { (result.documentId, $0) } }, uniquingKeysWith: { first, _ in first }
+            DesktopSearchGuide(source: store.sources.first, search: tryExample)
+        }
+    }
+
+    private func failure(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+            Image(systemName: DesktopStatusKind.failed.symbol).foregroundStyle(DesktopTheme.danger)
+                .font(.system(size: 18, weight: .semibold)).accessibilityHidden(true)
+            Text(message).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .accessibilityIdentifier("library-search-error")
+            Spacer(minLength: 0)
+        }
+        .padding(DesktopDesignTokens.Space.regular)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.danger.opacity(0.4)))
+    }
+
+    private var found: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            if let diagnostics, verbose {
+                DesktopSearchDiagnosticsView(diagnostics: diagnostics).padding(.bottom, DesktopDesignTokens.Space.medium)
+            }
+            Text(DesktopSearchPaging.title(count: results.count, complete: paging?.complete ?? true))
+                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                .padding(.leading, DesktopDesignTokens.Space.xSmall)
+                .accessibilityIdentifier("search-count")
+            pictureMatches
+            DesktopRowList(items: results) { result in
+                DesktopSearchResultRow(
+                    result: result,
+                    terms: completedTerms,
+                    source: store.sourceIdentity(result.sourceId),
+                    context: context,
+                    scores: verbose ? DesktopSearchDiagnostics.scores(result.scoreBreakdown) : ""
+                ) {
+                    navigator?.open(.document(DesktopDocumentSelection(
+                        id: result.documentId,
+                        title: result.title,
+                        originalURL: (result.sourceUrl ?? result.appUrl).flatMap(URL.init(string:))
                     )))
                 }
-                .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth, alignment: .leading)
-                .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
-                .padding(.bottom, DesktopDesignTokens.Layout.wideMargin)
-                .frame(maxWidth: .infinity)
             }
-            .opacity(searching ? 0.6 : 1)
+            .documentPictures(known: DocumentPictures(previews: Dictionary(
+                results.compactMap { result in result.preview.map { (result.documentId, $0) } }, uniquingKeysWith: { first, _ in first }
+            )))
+            if let paging, !paging.complete {
+                DesktopSearchMore(more: paging.more) { searchTask = context?.run { _ in await loadMore() } }
+                    .padding(.top, DesktopDesignTokens.Space.small)
+            }
         }
+    }
+
+    private func tryExample(_ example: String) {
+        query = example
+        searchFocused = true
+        submit()
     }
 
     private func nothingFound(_ query: String) -> some View {
         DesktopEmptyState(
             symbol: "text.magnifyingglass",
             title: "No results for “\(query)”",
-            message: selectedTypes.isEmpty
-                ? "Try fewer or different words, or a person’s name."
-                : "Try fewer words, or search every source."
+            message: Self.nothingAdvice(notices, filtered: !selectedTypes.isEmpty)
         ) {
             if !selectedTypes.isEmpty {
                 Button("Search every source") {
@@ -261,6 +274,13 @@ struct DesktopSearchView: View {
                 }.buttonStyle(DesktopButtonStyle())
             }
         }
+    }
+
+    static func nothingAdvice(_ notices: [DesktopSearchAnswer.Notice], filtered: Bool) -> String {
+        if notices.contains(where: \.ownerUnknown) {
+            return "Omnesis doesn’t know which person is you yet. Tell it in People."
+        }
+        return filtered ? "Try fewer words, or search every source." : "Try fewer or different words, or a person’s name."
     }
 
     /// Pictures the top of the results leaves out, and the way to see only those, then everything again.
@@ -320,13 +340,13 @@ struct DesktopSearchView: View {
         do {
             let text = Self.request(query: searched, types: selectedTypes)
             let detailed = verbose
-            var body: [String: Any] = ["text": text, "limit": imagesOnly ? 50 : 30, "verbose": detailed]
-            if imagesOnly { body["imagesOnly"] = true }
-            let answer: DesktopSearchAnswer = try await context.request("POST", "search", body: body)
+            let answer = try await ask(text, limit: DesktopSearchPaging.page, imagesOnly: imagesOnly, detailed: detailed, context: context)
             let response = answer.response
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             diagnostics = detailed ? DesktopSearchDiagnostics(response) : nil
             results = response.results
+            paging = DesktopSearchPaging(text: text, imagesOnly: imagesOnly, found: response.results.count)
+            notices = answer.notices
             imageMatches = answer.imageMatches
             self.imagesOnly = imagesOnly
             completedQuery = searched
@@ -334,21 +354,78 @@ struct DesktopSearchView: View {
         } catch {
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             results = []
+            paging = nil
             self.error = DesktopPlainFailure.message(error, fallback: "Search could not finish. Try again.")
+        }
+    }
+
+    private func ask(
+        _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, context: DesktopAPIContext
+    ) async throws
+        -> DesktopSearchAnswer {
+        let body = Self.requestBody(text, limit: limit, imagesOnly: imagesOnly, detailed: detailed)
+        return try await context.request("POST", "search", body: body)
+    }
+
+    /// The Mac's time zone goes along, so "last week" means the days its owner
+    /// sees even when the library is on another computer.
+    static func requestBody(
+        _ text: String, limit: Int, imagesOnly: Bool, detailed: Bool, timeZone: TimeZone = .current
+    )
+        -> [String: Any] {
+        var body: [String: Any] = ["text": text, "limit": limit, "verbose": detailed]
+        if imagesOnly { body["imagesOnly"] = true }
+        if let zone = SearchClient.searchTimeZone(timeZone) { body["timeZone"] = zone }
+        return body
+    }
+
+    private func loadMore() async {
+        guard !Task.isCancelled, let context, context.isCurrent, !searching, let shown = paging, !shown.complete,
+              shown.more != .loading else { return }
+        let attempt = searchAttempt
+        let limit = results.count + DesktopSearchPaging.page
+        paging?.more = .loading
+        do {
+            let answer = try await ask(shown.text, limit: limit, imagesOnly: shown.imagesOnly, detailed: verbose, context: context)
+            guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent, var paging else { return }
+            results = paging.adding(answer.response.results, to: results, limit: limit)
+            self.paging = paging
+        } catch {
+            guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
+            paging?.more = .failed
         }
     }
 }
 
-/// A search's answer, with how many items a picture matched.
+/// A search's answer, with how many items a picture matched and what the library could not read in the search.
 struct DesktopSearchAnswer: Decodable {
+    struct Notice: Decodable, Equatable {
+        let level: String?
+        let message: String?
+        var filter: String?
+        var token: String?
+
+        var isError: Bool {
+            level == "error"
+        }
+
+        /// `from:me` and its kin found nobody, because the library does not know who its owner is.
+        var ownerUnknown: Bool {
+            isError && filter == "person" && token?.lowercased().hasSuffix(":me") == true
+        }
+    }
+
     let response: SearchResponse
     let imageMatches: Int?
+    let notices: [Notice]
 
-    private enum CodingKeys: String, CodingKey { case imageMatches }
+    private enum CodingKeys: String, CodingKey { case imageMatches, notices }
 
     init(from decoder: Decoder) throws {
         response = try SearchResponse(from: decoder)
-        imageMatches = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Int.self, forKey: .imageMatches)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        imageMatches = try container.decodeIfPresent(Int.self, forKey: .imageMatches)
+        notices = try container.decodeIfPresent([Notice].self, forKey: .notices) ?? []
     }
 }
 
@@ -495,34 +572,45 @@ struct DesktopFlowLayout: Layout {
 private struct DesktopSearchGuide: View {
     let source: DesktopSource?
     let search: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            Text("Find something in your data").font(DesktopDesignTokens.Typography.pageTitle)
+            Text("Start with a few words, a person or a date. Use filters to narrow the results.")
+                .foregroundStyle(DesktopTheme.secondary)
+            DesktopFlowLayout(spacing: 8) {
+                Button("From last week") { search(#"after:"last week""#) }
+                    .accessibilityIdentifier("search-example-week")
+                Button("From me") { search("from:me") }
+                Button("Your notes") { search("type:note") }
+            }.buttonStyle(DesktopButtonStyle())
+            Divider()
+            DesktopSearchSyntax(source: source, search: search)
+        }
+        .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
+        .padding(.vertical, DesktopDesignTokens.Layout.pageMargin)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The filters a search understands, folded away until they are asked for.
+private struct DesktopSearchSyntax: View {
+    let source: DesktopSource?
+    let search: (String) -> Void
     @State private var expanded = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Text("Find something in your data").font(DesktopDesignTokens.Typography.pageTitle)
-                Text("Start with a few words, a person or a date. Use filters to narrow the results.")
-                    .foregroundStyle(DesktopTheme.secondary)
-                DesktopFlowLayout(spacing: 8) {
-                    Button("From last week") { search(#"after:"last week""#) }
-                        .accessibilityIdentifier("search-example-week")
-                    Button("From me") { search("from:me") }
-                    Button("Your notes") { search("type:note") }
-                }.buttonStyle(DesktopButtonStyle())
-                Divider()
-                Button { expanded.toggle() } label: {
-                    Label("Search filters and syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)
-                .accessibilityIdentifier("search-guide-toggle")
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded { filters }
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            Button { expanded.toggle() } label: {
+                Label("Search filters and syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
-            .padding(DesktopDesignTokens.Layout.pageMargin)
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)
+            .accessibilityIdentifier("search-guide-toggle")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded { filters }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var filters: some View {
@@ -532,8 +620,11 @@ private struct DesktopSearchGuide: View {
             example("to:me", "Find messages sent to you and events you were invited to.")
             example(#"with:"Maya Reeves""#, "Match any role, including mentions. Quote names with spaces.")
             example("from:Maya to:Jamie", "Find messages Maya sent to Jamie.")
-            example("type:email", "Try event, note, conversation, file, attachment, task, contact, bookmark, webpage, " +
-                "browsing-history, activity, document, reminder or project.")
+            example(
+                "type:email",
+                "Try event, note, conversation, file, attachment, task, contact, bookmark, webpage, " +
+                    "browsing-history, activity, document, reminder or project."
+            )
             if let source {
                 example("source:" + source.id, "Search one source by its exact ID.")
                 example("source:" + source.type, "Search all accounts of this type. A provider name includes all its sources.")

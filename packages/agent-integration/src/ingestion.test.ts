@@ -9,6 +9,7 @@ import {
   type AgentConversationMessage,
   type TranscriptPage,
 } from "./ingestion.js";
+import type { TranscriptRound } from "./source-frontier.js";
 
 const MESSAGE: AgentConversationMessage = {
   id: "openclaw:local:fictional-session:1",
@@ -63,6 +64,44 @@ describe("DurableTranscriptIngestor", () => {
     expect(await ingestor.runOnce()).toBe(1);
     expect(seen).toEqual([null, "cursor-filtered"]);
     expect(state.getCursor("openclaw")).toBe("cursor-final");
+    state.close();
+  });
+
+  test("says how each round that read the transcripts ended", async () => {
+    const state = new DurableIntegrationInbox(":memory:");
+    const rounds: TranscriptRound[] = [];
+    let read: () => TranscriptPage = () => ({
+      messages: [MESSAGE],
+      nextCursor: "cursor-1",
+      hasMore: false,
+      gaps: ["1 conversation could not be read"],
+    });
+    let push = async (): Promise<void> => {
+      throw new Error("fictional gateway outage");
+    };
+    const ingestor = new DurableTranscriptIngestor({
+      stream: "openclaw",
+      state,
+      source: { readPage: async () => read() },
+      sink: { push: () => push() },
+      onRound: async (round) => void rounds.push(round),
+    });
+    const before = Date.now();
+    await expect(ingestor.runOnce()).rejects.toThrow(/outage/);
+    push = async () => {};
+    await ingestor.runOnce();
+    expect(rounds).toMatchObject([
+      { uploaded: 0, queued: { count: 1, oldestAt: MESSAGE.occurredAt } },
+      { uploaded: 1, gaps: ["1 conversation could not be read"] },
+    ]);
+    expect(rounds[1]).not.toHaveProperty("queued");
+    expect(rounds[0].startedAt).toBeGreaterThanOrEqual(before);
+
+    read = () => {
+      throw new Error("fictional unreadable store");
+    };
+    await expect(ingestor.runOnce()).rejects.toThrow(/unreadable/);
+    expect(rounds).toHaveLength(2);
     state.close();
   });
 

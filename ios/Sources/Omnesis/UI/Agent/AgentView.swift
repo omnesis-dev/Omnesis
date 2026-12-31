@@ -618,7 +618,7 @@ public struct AgentView: View {
         // A send follows the conversation down, wherever the reader was.
         scrollToBottomTrigger &+= 1
         Task {
-            await store.agent.submitDraft(text: text, deepResearch: command?.deepResearch ?? false)
+            await store.agent.submitDraftReopening(text: text, deepResearch: command?.deepResearch ?? false)
             editingDraft = store.agent.draftHasBackup(for: store.agent.composerDraftKey)
         }
     }
@@ -726,7 +726,9 @@ public struct AgentView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let fatal = store.agent.fatalError {
+        if store.agent.conversationIsGone {
+            ConversationGoneView { Task { await store.agent.replaceGoneConversation() } }
+        } else if let fatal = store.agent.fatalError {
             GatewayErrorView(
                 context: "start the agent",
                 error: fatal,

@@ -254,6 +254,8 @@ export class MultiCollectorHarness {
     multiDeviceModes?: Record<string, "handoff" | "replicated" | "partitioned">;
     /** Announce that the collector claims the sync lease before syncing. */
     syncLease?: boolean;
+    /** What each hosted type can say about how current it is. Omit for a collector that says nothing. */
+    sourceFrontiers?: DeviceCapability["sourceFrontiers"];
     /** Set false only to model a collector built before remote doctor support. */
     deviceDoctor?: boolean;
     /**
@@ -314,6 +316,7 @@ export class MultiCollectorHarness {
           ...(opts.multiDeviceModes ? { multiDeviceModes: opts.multiDeviceModes } : {}),
           ...(memberScopedParams ? { memberScopedParams } : {}),
           ...(opts.syncLease ? { syncLease: true } : {}),
+          ...(opts.sourceFrontiers ? { sourceFrontiers: opts.sourceFrontiers } : {}),
           ...(opts.deviceDoctor === false ? {} : { deviceDoctor: true }),
           ...(opts.pushBasedSourceTypes ? { pushBasedSourceTypes: opts.pushBasedSourceTypes } : {}),
         },
@@ -356,6 +359,7 @@ export class MultiCollectorHarness {
       ...(opts.multiDeviceModes ? { multiDeviceModes: opts.multiDeviceModes } : {}),
       ...(memberScopedParams ? { memberScopedParams } : {}),
       ...(opts.syncLease ? { syncLease: true } : {}),
+      ...(opts.sourceFrontiers ? { sourceFrontiers: opts.sourceFrontiers } : {}),
       ...(opts.deviceDoctor === false ? {} : { deviceDoctor: true }),
       ...(opts.pushBasedSourceTypes
         ? {

@@ -33,7 +33,7 @@ struct DesktopDeveloperNoteSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $note).font(DesktopDesignTokens.Typography.body)
                 .frame(minHeight: 120)
-                .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control).strokeBorder(DesktopTheme.border))
+                .desktopTextArea()
                 .accessibilityIdentifier("developer-note-text")
             HStack {
                 Spacer()

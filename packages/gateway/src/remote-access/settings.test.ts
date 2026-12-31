@@ -4,7 +4,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_REMOTE_ACCESS_SETTINGS, RemoteAccessSettingsStore } from "./settings.js";
 
 let dir: string;
@@ -47,6 +47,28 @@ describe("RemoteAccessSettingsStore", () => {
     expect(store.get()).toEqual({ setupCompletedAt: "2026-05-01T10:00:00.000Z", first: "relay" });
     expect(store.get().mcp).toBeUndefined();
     expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a file that is not JSON, or that holds a value no choice has, reads as the defaults", () => {
+    const path = join(dir, "remote-access.json");
+    const defaults = { setupCompletedAt: null };
+    for (const content of ["{ not json", '{"first":"carrier-pigeon"}', "[]"]) {
+      writeFileSync(path, content);
+      expect(new RemoteAccessSettingsStore(dir).get(), content).toEqual(
+        expect.objectContaining(defaults),
+      );
+      expect(new RemoteAccessSettingsStore(dir).get().mcp).toBeUndefined();
+      expect(readFileSync(path, "utf8")).toBe(content);
+    }
+  });
+
+  test("a read that fails without an Error is unreadable like any other", () => {
+    writeFileSync(join(dir, "remote-access.json"), "{}");
+    const parse = vi.spyOn(JSON, "parse").mockImplementationOnce(() => {
+      throw "disk gone";
+    });
+    expect(new RemoteAccessSettingsStore(dir).get().setupCompletedAt).toBeNull();
+    parse.mockRestore();
   });
 
   test("keeps only the MCP choices the owner made, alongside the others", () => {

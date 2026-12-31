@@ -989,6 +989,12 @@ export async function main() {
             d.resyncContents?.length ? [[d.id, [...d.resyncContents]] as const] : [],
           ),
       ),
+      sourceFrontiers: Object.fromEntries(
+        manager
+          .getDescriptors()
+          .filter((d) => !d.pushBased)
+          .map((d) => [d.id, { vouches: d.frontier?.vouches === true }]),
+      ),
       replicaVersionPolicies: Object.fromEntries(
         manager
           .getDescriptors()
@@ -1289,7 +1295,7 @@ export async function main() {
         wsClient.disconnect();
         const drained = await engine
           .stopSyncLoopAndDrain(SHUTDOWN_DRAIN_MS)
-          .catch(() => ({ inflight: 0, timedOut: false }));
+          .catch(() => ({ inflight: 0, timedOut: false, undisposed: [] }));
         if (drained.inflight > 0) {
           log.info(
             `Drained ${drained.inflight} in-flight sync${drained.inflight === 1 ? "" : "s"}${drained.timedOut ? " (hit the drain cap)" : ""}`,
@@ -1349,10 +1355,16 @@ export async function main() {
     void ownedCleanup.catch(() => {});
     log.info("Shutting down collector...");
     try {
-      const { inflight, timedOut } = await engine.stopSyncLoopAndDrain(SHUTDOWN_DRAIN_MS);
+      const { inflight, timedOut, undisposed } =
+        await engine.stopSyncLoopAndDrain(SHUTDOWN_DRAIN_MS);
       if (inflight > 0) {
         log.info(
           `Drained ${inflight} in-flight sync${inflight === 1 ? "" : "s"}${timedOut ? " (hit the drain cap)" : ""}`,
+        );
+      }
+      if (undisposed.length > 0) {
+        log.warn(
+          `Stopped without closing ${undisposed.length} source(s): ${undisposed.join(", ")}`,
         );
       }
     } catch (err) {

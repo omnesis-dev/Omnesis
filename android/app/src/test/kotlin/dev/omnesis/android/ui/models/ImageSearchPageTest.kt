@@ -8,13 +8,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.PictureCopies
@@ -51,7 +56,7 @@ class ImageSearchPageTest {
                     cap = CapabilityMeta(role = role, title = "Example", description = "An example.", icon = "image", section = "core"),
                     overview = ModelsOverview(), currentlyConfigured = search != null && search.phase != ImageSearchStatus.Phase.OFF,
                     imageSearch = search, pictures = pictures,
-                    pictureActions = PictureModelActions(readAgain = { done += "again" }),
+                    pictureActions = PictureModelActions(readAgain = { done += "again" }, deleteCopies = { done += "delete $it" }),
                 )
             }
         }
@@ -109,15 +114,39 @@ class ImageSearchPageTest {
         compose.onNodeWithTag("models.pictureCopies").assertDoesNotExist()
     }
 
-    @Test fun each_source_with_copies_says_how_many() {
-        show(ready, PictureModelsUi(copies = copies))
+    @Test fun each_source_with_copies_can_lose_them_after_a_question() {
+        show(ready, PictureModelsUi(captions = ImageCaptionsStatus("ready"), copies = copies, deletesCopies = true, sentByDevice = setOf("photos:phone")))
         compose.onNodeWithText("1,204 pictures", substring = true).assertExists()
-        compose.onNodeWithText("1 picture ·", substring = true).assertExists()
         compose.onNodeWithTag("models.pictureCopies.notes:local").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Delete the small copies of gmail", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("New pictures still get copies", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Image descriptions already written stay.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(done.isEmpty())
+
+        compose.onNodeWithTag("models.pictureCopies.delete.photos:phone").performScrollTo().performClick()
+        compose.onNodeWithText("New copies are controlled on the device that sends them", substring = true).assertIsDisplayed()
+        compose.onNode(hasText("Delete copies") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("delete photos:phone"), done)
+    }
+
+    @Test fun a_gateway_that_cannot_delete_them_still_lists_them() {
+        show(ready, PictureModelsUi(copies = copies))
+        compose.onNodeWithTag("models.pictureCopies.photos:phone").assertExists()
+        compose.onNodeWithText("Delete copies").assertDoesNotExist()
+    }
+
+    @Test fun what_came_of_it_is_said_even_when_no_copies_are_left() {
+        show(ready, PictureModelsUi(copies = emptyList(), copiesOutcome = PictureModelsUi.CopiesOutcome.Deleted(1)))
+        compose.onNodeWithText("1 small copy deleted.").assertExists()
     }
 
     @Test fun one_answer_is_awaited_at_a_time() {
-        show(ready, PictureModelsUi(copies = copies, changingCopies = true))
+        show(ready, PictureModelsUi(copies = copies, deletesCopies = true, changingCopies = true))
         compose.onNodeWithTag("models.imageSearch.again").assertIsNotEnabled()
+        compose.onNodeWithTag("models.pictureCopies.delete.photos:phone").assertIsNotEnabled()
     }
 }

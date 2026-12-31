@@ -40,6 +40,7 @@ import {
   type AgentConversationMessage,
   type TranscriptPage,
 } from "./ingestion.js";
+import { SourceFrontierReporter, sourceFrontierGateway } from "./source-frontier.js";
 import {
   describeAnswerOutcome,
   integrationAnswerConversationHandle,
@@ -896,6 +897,7 @@ export class OpenClawTranscriptSource {
     const before = parseCursor(cursor);
     const after: CursorMap = {};
     const messages: AgentConversationMessage[] = [];
+    let unread = 0;
     const entries = this.api.runtime.agent.session.listSessionEntries({ agentId: "main" });
     for (const { sessionKey, entry } of entries) {
       if (!isConversationSession(sessionKey, entry)) continue;
@@ -903,6 +905,7 @@ export class OpenClawTranscriptSource {
       const era = entry.sessionId;
       if (!era) {
         this.api.logger?.warn(`Skipping OpenClaw transcript without a sessionId: ${sessionKey}`);
+        unread += 1;
         if (previous) after[sessionKey] = previous;
         continue;
       }
@@ -919,6 +922,7 @@ export class OpenClawTranscriptSource {
             error instanceof Error ? error.message : String(error)
           }`,
         );
+        unread += 1;
         if (previous) after[sessionKey] = previous;
         continue;
       }
@@ -984,7 +988,18 @@ export class OpenClawTranscriptSource {
       };
     }
     messages.sort((a, b) => a.occurredAt - b.occurredAt || a.id.localeCompare(b.id));
-    return { messages, nextCursor: JSON.stringify(after), hasMore: false };
+    return {
+      messages,
+      nextCursor: JSON.stringify(after),
+      hasMore: false,
+      ...(unread > 0
+        ? {
+            gaps: [
+              `${unread} ${unread === 1 ? "conversation" : "conversations"} could not be read`,
+            ],
+          }
+        : {}),
+    };
   }
 }
 
@@ -1209,6 +1224,14 @@ class OpenClawIntegrationService {
         credentials.ingestionToken,
         trust,
       );
+      const frontier = new SourceFrontierReporter(
+        sourceFrontierGateway({
+          gatewayUrl: credentials.gatewayUrl,
+          trust,
+          http: ingestionHttp,
+          sourceId: "openclaw:local",
+        }),
+      );
       ingestion = new DurableTranscriptIngestor({
         stream: "openclaw",
         state: inbox,
@@ -1224,6 +1247,7 @@ class OpenClawIntegrationService {
             }
           },
         },
+        onRound: (round, signal) => frontier.report(round, signal),
         logger: context.logger,
       });
       delivery = new AgentIntegrationClient({

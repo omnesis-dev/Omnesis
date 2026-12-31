@@ -39,7 +39,7 @@ struct DesktopRecoveryView: View {
                     kind: .failed,
                     title: DesktopFailureNotice.isPlain(failure) ? failure : "Omnesis couldn’t check your recovery key."
                 ) {
-                    Button("Check again") { store.command("recoveryStatus") }
+                    Button("Check Again") { store.command("recoveryStatus") }
                         .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                         .accessibilityIdentifier("recovery-check-again")
                 }
@@ -218,7 +218,7 @@ struct DesktopRecoveryView: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 Text("Recovery code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     .accessibilityIdentifier("recovery-import-code-label")
-                SecureField("Recovery code", text: $importCode).textFieldStyle(.roundedBorder).controlSize(.large)
+                SecureField("Recovery code", text: $importCode).desktopField()
                     .privacySensitive().disabled(store.busy)
                     .accessibilityIdentifier("recovery-import-code")
             }

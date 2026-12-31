@@ -164,6 +164,7 @@ export function storeUnavailablePage(
       deletedExternalIds: [],
       cursor: previous,
       hasMore: false,
+      frontier: { upstreamRead: false },
       issues: [
         new SnapshotEnumeration(["store"])
           .gap("store", `omatel's ${file} is missing; what was indexed from it is kept`)

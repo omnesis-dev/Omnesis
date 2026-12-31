@@ -542,6 +542,7 @@ describe("ImapEmailSource", () => {
 
     expect(first.documents).toHaveLength(50);
     expect(first.hasMore).toBe(true);
+    expect(first.frontier).toBeUndefined();
     expect(first.presentExternalIds).toBeUndefined();
     expect(client.fetched[0]).toHaveLength(50);
     expect(client.connectCalls).toBe(1);
@@ -555,16 +556,78 @@ describe("ImapEmailSource", () => {
 
     expect(second.documents.map((doc) => doc.title)).toEqual(["Message 51"]);
     expect(second.hasMore).toBe(false);
+    expect(second.frontier).toEqual({ cycleStartedAt: first.cursor.cycle?.startedAt });
     expect(second.presentExternalIds).toHaveLength(51);
     expect(client.connectCalls).toBe(1);
     expect(client.closeCalls).toBe(1);
     expect(second.cursor).toEqual({
       phase: "incremental",
       mailboxes: { INBOX: { uidValidity: "41", lastUid: 51 } },
+      lastCycleStartedAt: expect.any(String),
     });
     // Steady-state incremental sync is just as unable to detect server-side
     // pruning as bootstrap, so the same uncertainty carries forward.
     expect(second.progress).toMatchObject({ phase: "incremental", coverage: "unknown" });
+
+    // A cycle that finds nothing new has asked every mailbox all the same.
+    const quiet = await source.sync(second.cursor);
+    expect(quiet.documents).toEqual([]);
+    expect(quiet.frontier).toEqual({
+      cycleStartedAt: expect.any(String),
+      vouchedThrough: second.frontier?.cycleStartedAt,
+    });
+  });
+
+  it("does not vouch for a message moved behind the reader until it is stored", async () => {
+    const states = {
+      Projects: { uidValidity: "41", uidNext: 1 },
+      INBOX: { uidValidity: "41", uidNext: 1 },
+    };
+    const messages: Record<string, ImapMessage[]> = {};
+    const client = new FakeImapClient(
+      [
+        { path: "Projects", flags: new Set() },
+        { path: "INBOX", flags: new Set() },
+      ],
+      states,
+      messages,
+    );
+    const source = new ImapEmailSource("imap:fixture", "imap:fixture", () => client);
+    const first = await source.sync(null);
+    // It arrived in INBOX before this cycle and leaves it once Projects was read.
+    messages.Projects = [message(1, "2026-08-01T09:00:00.000Z", "Moved", "Body")];
+    states.Projects = { uidValidity: "41", uidNext: 2 };
+    const missed = await source.sync(first.cursor);
+    expect([...first.documents, ...missed.documents]).toEqual([]);
+    expect(missed.frontier?.vouchedThrough).toBeUndefined();
+
+    const found = await source.sync(missed.cursor);
+    expect(found.documents.map((doc) => doc.title)).toEqual(["Moved"]);
+    const last = await source.sync(found.cursor);
+    expect(last.frontier?.vouchedThrough).toBe(missed.frontier?.cycleStartedAt);
+  });
+
+  it("dates a resumed cycle from its recorded start, and not at all without one", async () => {
+    const client = new FakeImapClient(
+      [{ path: "INBOX", flags: new Set() }],
+      { INBOX: { uidValidity: "41", uidNext: 1 } },
+      {},
+    );
+    const source = new ImapEmailSource("imap:fixture", "imap:fixture", () => client);
+    const midway = {
+      phase: "incremental" as const,
+      mailboxes: {},
+      pendingMailboxPaths: ["INBOX"],
+      lastCycleStartedAt: "2026-08-01T08:00:00.000Z",
+    };
+    const startedAt = "2026-08-01T09:00:00.000Z";
+    expect((await source.sync({ ...midway, cycle: { startedAt } })).frontier).toEqual({
+      cycleStartedAt: startedAt,
+      vouchedThrough: midway.lastCycleStartedAt,
+    });
+    const undated = await source.sync(midway);
+    expect(undated.frontier).toEqual({ upstreamRead: false });
+    expect(undated.cursor.lastCycleStartedAt).toBeUndefined();
   });
 
   it("recovers when a mailbox is renamed during a paged bootstrap", async () => {
@@ -597,6 +660,7 @@ describe("ImapEmailSource", () => {
     expect(second.cursor).toEqual({
       phase: "incremental",
       mailboxes: { Archive: { uidValidity: "41", lastUid: 1 } },
+      lastCycleStartedAt: expect.any(String),
     });
     expect(second.presentExternalIds).toEqual(["QXJjaGl2ZQ:41:1"]);
   });
@@ -692,6 +756,7 @@ describe("ImapEmailSource", () => {
     // enumeration it describes.
     expect(first.presentExternalIds).toBeUndefined();
     expect(first.presentClaims).toBeUndefined();
+    expect(first.frontier).toBeUndefined();
     expect(first.cursor).toEqual({
       phase: "bootstrap",
       mailboxes: {},
@@ -853,6 +918,7 @@ describe("ImapEmailSource", () => {
     expect(reset.cursor).toEqual({
       phase: "incremental",
       mailboxes: { INBOX: { uidValidity: "99", lastUid: 1 } },
+      lastCycleStartedAt: expect.any(String),
     });
     expect(reset.presentExternalIds).toEqual(["SU5CT1g:99:1"]);
   });
@@ -915,6 +981,7 @@ describe("ImapEmailSource", () => {
     expect(result.cursor).toEqual({
       phase: "incremental",
       mailboxes: { INBOX: { uidValidity: "41", lastUid: 3 } },
+      lastCycleStartedAt: expect.any(String),
     });
     expect(client.opened).not.toContain("Drafts");
     expect(client.opened).not.toContain("Junk");
@@ -1670,6 +1737,7 @@ describe("an IMAP message too long for one document", () => {
       expect(result.cursor).toEqual({
         phase: "incremental",
         mailboxes: { INBOX: { uidValidity: "41", lastUid: 1 } },
+        lastCycleStartedAt: expect.any(String),
       });
       expect(result.issues).toEqual([]);
     }

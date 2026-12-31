@@ -42,6 +42,35 @@ enum SourceAdminPreviewData {
                 {"sourceId":"notes:local","deviceId":"dev_travel","state":"needs-auth"}]}
     """)
 
+    /// A source nothing was heard from for too long, with a watch waiting for it.
+    static let stoppedStatus: SourceSyncStatus = decode("""
+    {"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-02T09:00:00Z",
+     "currency":{"standard":"vouched","checkedThrough":"2026-01-02T09:00:00Z","vouchedThrough":"2026-01-02T09:00:00Z",
+       "stopped":true,"heldWatches":[{"id":"w1","name":"Reply from Maya","dueAt":"2026-01-05T18:00:00Z"}]},
+     "notices":[
+       {"kind":"holding-watches","severity":"warning","title":"Holding up 1 watch","since":"2026-01-05T18:00:00Z",
+        "detail":"“Reply from Maya” has passed a deadline and waits to hear from this source before deciding."},
+       {"kind":"stopped","severity":"warning","title":"It has stopped reporting","since":"2026-01-02T09:00:00Z",
+        "detail":"Nothing has been read from it for much longer than is usual, so newer data may be missing."}]}
+    """)
+
+    /// A shared source one of whose devices went quiet.
+    static let quietDeviceStatus: SourceSyncStatus = decode("""
+    {"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-20T09:00:00Z",
+     "currency":{"standard":"vouched","stopped":true},
+     "members":[
+       {"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-20T09:00:00Z","notices":[],
+        "currency":{"standard":"vouched","checkedThrough":"2026-01-20T09:00:00Z","vouchedThrough":"2026-01-20T08:00:00Z"}},
+       {"sourceId":"notes:local","deviceId":"dev_travel","state":"synced","lastSyncAt":"2026-01-05T09:00:00Z",
+        "currency":{"standard":"read","checkedThrough":"2026-01-05T09:00:00Z","stopped":true,"quiet":true},
+        "notices":[{"kind":"quiet-device","severity":"warning","title":"Is this device still in use?",
+          "detail":"It has sent nothing for two weeks. Omnesis still waits for it, so nothing that depends on this source \
+    can be sure that everything has arrived.",
+          "steps":["Open Omnesis on the device to let it catch up.",
+            "Or choose in Sources to stop waiting for it. Unpairing the device does the same."],
+          "since":"2026-01-05T09:00:00Z","actions":["keep-waiting","stop-waiting"]}]}]}
+    """)
+
     static let watermark: SourceWatermark = decode("""
     {"sourceId":"notes:local","guarantee":"change-cut","semanticTimeThrough":"2026-01-06T08:55:00Z",
      "observedAt":"2026-01-06T09:00:00Z","committedAt":"2026-01-06T09:00:01Z"}

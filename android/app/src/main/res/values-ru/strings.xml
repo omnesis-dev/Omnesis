@@ -1703,6 +1703,16 @@
     <string name="source_admin_coverage_snapshot">Источник прочитал всё, что должен охватывать по настройкам.</string>
     <string name="source_admin_coverage_best_effort">Источник закончил чтение, но не может сказать, не пропущено ли что-нибудь.</string>
     <string name="source_admin_coverage_observation">Тогда завершилась синхронизация. Это не доказывает, что ничего не пропущено.</string>
+    <string name="source_currency_everything_through">Всё по состоянию на %1$s</string>
+    <string name="source_currency_last_looked">Последняя проверка: %1$s</string>
+    <string name="source_currency_read">Этот источник можно читать, но он не может доказать, что ничего не пропущено.</string>
+    <string name="source_currency_clock">На устройстве, которое читает этот источник, установлена версия, которая не сообщает, насколько он актуален.</string>
+    <string name="source_currency_never">Ни одно чтение ещё не завершено.</string>
+    <string name="source_currency_unconfirmed">Ни одно чтение ещё не подтвердило, что всё получено.</string>
+    <string name="source_currency_set_aside">Omnesis не ждёт это устройство.</string>
+    <string name="source_waiting_keep">Ждать дальше</string>
+    <string name="source_waiting_stop">Больше не ждать</string>
+    <string name="source_waiting_again">Снова ждать его</string>
     <string name="source_admin_capture_pause_title">Пауза во всех сопряжённых браузерах</string>
     <string name="source_admin_capture_paused">Сбор приостановлен</string>
     <string name="source_admin_capture_paused_until">Возобновится в %1$s.</string>
@@ -1979,11 +1989,17 @@
     <string name="image_search_show_how">Показать, как это сделать</string>
     <string name="picture_copies_title">Маленькие копии</string>
     <string name="picture_copies_about">Одна маленькая копия каждого изображения, которая хранится на этом gateway. Оригиналы остаются на своих местах.</string>
+    <string name="picture_copies_delete">Удалить копии</string>
+    <string name="picture_copies_delete_of">Удалить маленькие копии источника %1$s</string>
+    <string name="picture_copies_delete_title">Удалить маленькие копии источника %1$s?</string>
+    <string name="picture_copies_delete_body">Эти изображения больше не будут показываться в результатах и находиться по тому, что на них изображено. Их текст останется доступен для поиска. Новые изображения по-прежнему получают копии, пока включён параметр «Keep small image copies». Чтобы вернуть удалённые копии, нужна повторная синхронизация, и она может восстановить не все.</string>
+    <string name="picture_copies_delete_body_device">Эти изображения больше не будут показываться в результатах и находиться по тому, что на них изображено. Их текст останется доступен для поиска. Новыми копиями управляет устройство, которое их отправляет: для фото с телефона выключите на нём «Находить фото по тому, что на них изображено».</string>
     <string name="image_search_again">Прочитать все изображения заново</string>
     <string name="image_search_again_title">Прочитать все изображения заново?</string>
     <string name="image_search_again_body">Модель заново прочитает все сохранённые копии. Пока она не закончит, при поиске по тому, что изображено, некоторые изображения могут не находиться. Текстовый поиск не изменится.</string>
     <string name="image_search_again_confirm">Прочитать заново</string>
     <string name="image_search_again_started">Запущено. Модель заново читает все сохранённые копии.</string>
+    <string name="picture_copies_keeps_descriptions">Уже написанные описания изображений остаются.</string>
     <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
     <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
     <string name="image_search_confirm_action">Отправлять копии и использовать</string>
@@ -2141,6 +2157,12 @@
         <item quantity="few">%1$s изображения</item>
         <item quantity="many">%1$s изображений</item>
         <item quantity="other">%1$s изображения</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="one">Удалена %1$s маленькая копия.</item>
+        <item quantity="few">Удалены %1$s маленькие копии.</item>
+        <item quantity="many">Удалено %1$s маленьких копий.</item>
+        <item quantity="other">Удалены %1$s маленькие копии.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>
@@ -2473,6 +2495,8 @@
     <string name="approvals_tasks">Задачи Claude на подтверждение</string>
     <string name="approvals_empty_title">Ничего не ожидает</string>
     <string name="approvals_empty_body">Когда приложению или устройству понадобится ваше одобрение, это появится здесь.</string>
+    <string name="approvals_unread">Не удалось проверить некоторые запросы. Omnesis продолжает попытки.</string>
+    <string name="access_auth_compare_code">Показан ли этот код на странице входа ассистента?</string>
     <string name="models_title">Модели</string>
     <string name="models_loading">Загрузка моделей…</string>
     <string name="models_backends_caption">Серверы и ключи провайдеров, общие для всех моделей</string>

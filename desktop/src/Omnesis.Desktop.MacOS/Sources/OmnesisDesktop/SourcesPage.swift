@@ -201,13 +201,26 @@ struct DesktopSourcesView: View {
         store.state.usesLibraryOnly
     }
 
+    private var outOfReach: some View {
+        DesktopStatusCard(
+            kind: .off,
+            title: "Can’t reach your library right now",
+            message: "Omnesis keeps trying and updates this page when it’s back."
+        )
+    }
+
+    /// Before the library has said once which sources there are.
+    @ViewBuilder private var loading: some View {
+        if health.failure != nil || store.sourceMetadataFailure != nil { outOfReach } else { DesktopLoadingRows() }
+    }
+
     @ViewBuilder private var content: some View {
         if usesLibraryOnly { usingOnly }
         if store.sources.isEmpty, store.sourceRemovals.isEmpty, usesLibraryOnly {
-            if store.api != nil, !store.sourcesLoaded, !sawSources { DesktopLoadingRows() }
+            if store.api != nil, !store.sourcesLoaded, !sawSources { loading }
         } else if store.sources.isEmpty, store.sourceRemovals.isEmpty {
             if store.api != nil, !store.sourcesLoaded, !sawSources {
-                DesktopLoadingRows()
+                loading
             } else {
                 emptyState
             }
@@ -215,16 +228,12 @@ struct DesktopSourcesView: View {
             summary
             if let actionFailure {
                 DesktopStatusCard(kind: .failed, title: actionFailure.title, message: actionFailure.message) {
-                    Button("Try again") { perform(actionFailure.action, on: actionFailure.source) }
+                    Button("Try Again") { perform(actionFailure.action, on: actionFailure.source) }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                 }
             }
             if health.failure != nil {
-                DesktopStatusCard(
-                    kind: .off,
-                    title: "Can’t reach your library right now",
-                    message: "Omnesis keeps trying and updates this page when it’s back."
-                )
+                outOfReach
             }
             ForEach(DesktopSourceProblemGroup.groups(rows)) { group in problemCard(group) }
             if !store.sources.isEmpty {

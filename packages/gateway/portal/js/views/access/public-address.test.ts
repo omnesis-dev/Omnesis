@@ -9,6 +9,8 @@ import {
   localClientAddress as untypedLocalClientAddress,
   hostedClientAddress as untypedHostedClientAddress,
   hostedClientsHint as untypedHostedClientsHint,
+  isPrivateAddress,
+  usesNonStandardPort,
   leadsWithLocalAddress,
   relayPublicAddress as untypedRelayPublicAddress,
   tailscalePublicAddress as untypedTailscalePublicAddress,
@@ -709,5 +711,62 @@ describe("this computer's Tailscale address", () => {
     expect(paragraphs(notice)).toEqual([
       "Claude connects from Anthropic's servers, and this address is reachable from the Internet.",
     ]);
+  });
+});
+
+describe("addresses that are not addresses", () => {
+  test("are neither private nor on an unusual port, and never lead with this computer", () => {
+    for (const value of ["not an address", ""]) {
+      expect(isPrivateAddress(value)).toBe(false);
+      expect(usesNonStandardPort(value)).toBe(false);
+      expect(leadsWithLocalAddress({ resource: value, loopbackOnly: true })).toBe(false);
+    }
+  });
+
+  test.each([
+    ["https://[::1]/mcp", true],
+    ["https://[fd7a:115c:a1e0::7]/mcp", true],
+    ["https://[fe80::1]/mcp", true],
+    ["https://[2001:db8::7]/mcp", false],
+    ["https://169.254.10.20/mcp", true],
+    ["https://169.253.10.20/mcp", false],
+  ])("%s is private: %s", (resource, expected) => {
+    expect(isPrivateAddress(resource)).toBe(expected);
+  });
+
+  test("a relay or device that reports one has nothing to offer", () => {
+    const oauth = { resource: "https://omnesis.example.org/mcp" };
+    for (const url of [7, "not an address", "http://plain.example.org/mcp", "https://u:p@relay.example.net/mcp"])
+      expect(relayPublicAddress({ enabled: true, publicMcp: { ready: true, url } }, oauth)).toEqual({ state: "none" });
+    expect(tailscalePublicAddress(true, { connection: "connected", url: "not an address" }, oauth)).toEqual({ state: "none" });
+  });
+
+  test("a device's address is matched against the main one where the gateway lists no others", () => {
+    const url = "https://omnesis-gw.example-net.ts.net";
+    const state = { connection: "connected", url, public: { state: "on" } };
+    expect(tailscalePublicAddress(true, state, { resource: `${url}/mcp` })).toEqual({ state: "on", url: `${url}/mcp` });
+    expect(tailscalePublicAddress(true, state, null)).toEqual({ state: "none" });
+  });
+});
+
+describe("a private address beside the device's own", () => {
+  test.each([
+    ["starting", "This gateway's Tailscale device has an address. This address's public access is still opening."],
+    ["refused", "This gateway's Tailscale device has an address. Tailscale is not letting this address be public yet."],
+    ["off", "This gateway's Tailscale device has an address. This address only answers on your Tailscale network."],
+  ])("while its public access is %s, says so", (state, expected) => {
+    const own = "https://192.168.1.20:7600/mcp";
+    const device = "https://omnesis-gw.example-net.ts.net/mcp";
+    const oauth = { resource: own, resources: [{ resource: own }, { resource: device }] };
+    const relay = { state: "none" };
+    const choices = addressChoices(oauth, relay, { state, url: device });
+    const answer = hostedClientAddress(
+      { needsPublicAddress: "Claude connects from Anthropic's servers" },
+      own,
+      relay,
+      choices,
+    );
+    expect(answer.usable).toBe(false);
+    expect(paragraphs(answer).join(" ")).toContain(expected);
   });
 });

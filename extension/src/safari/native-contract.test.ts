@@ -32,6 +32,13 @@ describe("the requests Safari may ask the app to make", () => {
     expect(isAllowedNativeRequest(method, path)).toBe(false);
   });
 
+  it("allows the report of how current the pages are, for this source only", () => {
+    expect(isAllowedNativeRequest("GET", "/health")).toBe(true);
+    expect(isAllowedNativeRequest("POST", "/sync-state/web/frontier")).toBe(true);
+    expect(isAllowedNativeRequest("POST", "/sync-state/gmail/frontier")).toBe(false);
+    expect(isAllowedNativeRequest("POST", "/sync-state/web")).toBe(false);
+  });
+
   it("has cases on both sides", () => {
     expect(vectors.allowed.length).toBeGreaterThan(5);
     expect(vectors.refused.length).toBeGreaterThan(20);

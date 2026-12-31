@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
+import { readSourceFacts } from "../../source-frontiers/facts.js";
 import { excludedDocumentIds, isBrainExcludedSource } from "../source-exclusion.js";
 import { latestSentMorningBrief, listMorningBriefItems } from "../storage/morning-brief-items.js";
 import { getObservation } from "../storage/observations.js";
@@ -47,6 +48,15 @@ export function renderMorningBriefItemLines(
         (sources ? ` — sources: ${sources}` : ""),
     ];
   });
+}
+
+/** What the composition is told to do with {@link renderSourcesBehindLines}. */
+export function sourcesBehindGuidance(lines: readonly string[]): string[] {
+  return lines.length === 0
+    ? []
+    : [
+        `Sources whose newest data may be missing from this brief:\n${lines.join("\n")}\nClose with one short plain line naming them, so the user knows what the brief could not see. Do not present anything as absent, unanswered or cleared on the strength of these sources.`,
+      ];
 }
 
 /** Most task changes the brief is told about; the rest are counted. */
@@ -113,6 +123,27 @@ export function renderAutoAppliedTaskLines(
   return lines;
 }
 
+/** One line per source whose newest data may be missing from today's brief. */
+export function renderSourcesBehindLines(
+  db: Database.Database,
+  now: number,
+  excludedSources: readonly string[] = [],
+): string[] {
+  return readSourceFacts(db, now)
+    .filter((fact) => fact.behind && !isBrainExcludedSource(excludedSources, fact.sourceId))
+    .map((fact) =>
+      [
+        `- ${fact.sourceId}`,
+        fact.paused ? "paused by the user" : null,
+        fact.through === null ? "not read yet" : `current through ${iso(fact.through)}`,
+        fact.notRead ? `could not read: ${fact.notRead.join(", ")}` : null,
+        fact.waitingOnDevice ? `${fact.waitingOnDevice} items still on the device` : null,
+      ]
+        .filter(Boolean)
+        .join(" — "),
+    );
+}
+
 /**
  * The morning brief's input packet: today's horizon, the ranked observations
  * the recheck chose, and the loops coming due. The brief is sent only when
@@ -150,6 +181,7 @@ export function readDigestInputs(
     deltaPrime: prime.text,
     taskLines: prime.taskLines && { ...prime.taskLines, autoApplied },
     autoAppliedLines,
+    behindLines: renderSourcesBehindLines(db, now, cfg.excludedSources),
     hasInputs: horizon.items.length > 0 || itemLines.length > 0 || prime.dueLoopCount > 0,
   };
 }

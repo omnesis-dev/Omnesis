@@ -156,6 +156,29 @@ final class DesktopSourceHealthMonitorTests: XCTestCase {
         await observation.value
     }
 
+    func testAReadAfterAnActionShowsItsOutcomeAndAnEarlierReadCannotUndoIt() async throws {
+        let monitor = DesktopSourceHealthMonitor()
+        let api = try api()
+        let observation = Task { await monitor.observe(api: api, refreshInterval: .seconds(60)) }
+        defer { observation.cancel() }
+        let earlier = try await request()
+        let refresh = Task { await monitor.refresh(api: api) }
+        try await request().reply(state: "paused")
+        await refresh.value
+        XCTAssertEqual(monitor.statuses["invented:example"]?.state, "paused")
+        earlier.reply(state: "synced")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(monitor.statuses["invented:example"]?.state, "paused")
+
+        let failing = Task { await monitor.refresh(api: api) }
+        try await request().reply(state: "error", status: 503)
+        await failing.value
+        XCTAssertEqual(monitor.statuses["invented:example"]?.state, "paused")
+        XCTAssertNil(monitor.failure, "The observation decides whether the library is out of reach")
+        observation.cancel()
+        await observation.value
+    }
+
     func testReplacedConnectionCannotPublishItsLateHealthReport() async throws {
         let monitor = DesktopSourceHealthMonitor()
         let oldAPI = try api()

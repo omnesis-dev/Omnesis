@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createLogger } from "@omnesis/core";
 import { z } from "zod";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
@@ -12,6 +13,9 @@ import type {
   DesktopFreshInstallResult,
 } from "./fresh-install.js";
 import type { DesktopProfile } from "./environment.js";
+
+const log = createLogger("cli:desktop:fresh-install");
+
 export type DesktopFreshInstallCommand = "freshInstallPreview" | "freshInstall";
 export function isDesktopFreshInstallCommand(
   command: string,
@@ -51,6 +55,7 @@ export async function handleDesktopFreshInstall(
         profile.instance
     )
       throw new DesktopFreshInstallFailure("FRESH_INSTALL_RECONNECT_REQUIRED");
+    log.warn(`A new installation was refused (${command}): ${(error as Error).message}`);
     throw new DesktopFreshInstallFailure("FRESH_INSTALL_REFUSED");
   }
 }

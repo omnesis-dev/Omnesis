@@ -70,6 +70,8 @@ enum DesktopTheme {
     static let decorative = adaptive(0x969DA8, 0x626A77)
     static let border = adaptive(0xDEE1E6, 0x303B49)
     static let strongBorder = adaptive(0x7B8594, 0x818C9C)
+    /// The edge of a field, seen on a card as well as on the page behind it.
+    static let fieldBorder = strongBorder.opacity(0.7)
     static let separator = adaptive(0xE2E5E9, 0x242E3B)
     static let accent = adaptive(0x075FC4, 0x75B5FF)
     static let brandLogo = adaptive(0x1F6FEB, 0x58A6FF)

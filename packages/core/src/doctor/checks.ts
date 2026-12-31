@@ -691,6 +691,29 @@ function checkSources(d: DoctorData, ck: Checks): void {
     );
   }
 
+  // Sync still answers, or says nothing at all, while the dates it reports have
+  // stopped moving. A state above that already explains it is not repeated.
+  const explained = new Set([...needsAuth, ...stale].map((s) => s.sourceId));
+  const stopped = sync.filter(
+    (s) =>
+      s.currency?.stopped === true &&
+      !explained.has(s.sourceId) &&
+      s.state !== "paused" &&
+      s.state !== "error",
+  );
+  for (const s of stopped) {
+    const held = s.currency?.heldWatches ?? [];
+    const last = s.currency?.vouchedThrough ?? s.currency?.checkedThrough;
+    ck.warn(
+      "Sources & sync",
+      `sources.stopped.${s.sourceId}`,
+      `Source "${s.sourceId}" has not been fully read for longer than usual${last ? ` (last: ${last})` : ""}${held.length > 0 ? `, holding up ${held.length} watch(es): ${held.map((watch) => watch.name).join("; ")}` : ""}`,
+      "Check that the device that reads it is on and connected, then run `omnesis sources sync " +
+        s.sourceId +
+        "`.",
+    );
+  }
+
   // Two replicas of one store disagree about whether an item exists: one
   // reported it deleted, another still holds it. The gateway keeps the item
   // until they agree — usually the second replica has simply not received the
@@ -831,6 +854,7 @@ function checkSources(d: DoctorData, ck: Checks): void {
     needsAuth.length === 0 &&
     authExpiring.length === 0 &&
     stale.length === 0 &&
+    stopped.length === 0 &&
     disputedSources.length === 0 &&
     permissionDegraded.length === 0 &&
     permissionOverdue.length === 0 &&

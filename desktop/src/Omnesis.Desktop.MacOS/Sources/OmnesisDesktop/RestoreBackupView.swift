@@ -240,7 +240,7 @@ struct DesktopRestoreBackupView: View {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Invitation code or link").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("restore-invitation-code-label")
-                    TextField("Invitation code or link", text: $draft.invitation).privacySensitive()
+                    TextField("Invitation code or link", text: $draft.invitation).desktopField().privacySensitive()
                         .accessibilityIdentifier("restore-invitation-code")
                 }
             }

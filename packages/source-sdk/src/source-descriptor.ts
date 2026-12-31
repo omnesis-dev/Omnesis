@@ -15,6 +15,7 @@ import type {
   ProviderType,
   ResyncContentSupport,
   SourceType,
+  SourceFrontierSupport,
 } from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
@@ -618,6 +619,9 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
 
   /** See `SourceDefinition.maxAgeApplies`. */
   maxAgeApplies?: boolean;
+
+  /** See `SourceDefinition.frontier`. */
+  frontier?: SourceFrontierSupport;
 
   /**
    * Self-identity hook — how this source's account id maps to the self LID

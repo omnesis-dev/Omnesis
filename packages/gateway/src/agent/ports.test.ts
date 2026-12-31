@@ -1620,6 +1620,22 @@ describe("createGatewaySearchPort.search", () => {
     expect(text.note).toBeUndefined();
   });
 
+  test("names the sources pictures come from beside the hits", async () => {
+    const photo = { ...baseItem, sourceId: "gallery:local" };
+    const sent = { ...baseItem, sourceId: "chat-app:account-7" };
+    const only = await createGatewaySearchPort(fakePipelineMulti([sent, photo, sent])).search({
+      query: "red bicycle",
+      filters: { imagesOnly: true },
+    });
+    expect(only.note).toContain("come from: Chat App (2), Gallery (1).");
+    expect(only.note).not.toContain("account-7");
+    // Outside a pictures-only search, only the picture matches are pictures.
+    const mixed = await createGatewaySearchPort(
+      fakePipelineMulti([{ ...sent, imageMatch: true }, photo]),
+    ).search({ query: "red bicycle" });
+    expect(mixed.note).toContain("come from: Chat App (1).");
+  });
+
   test("drops the cut tail of an instant a chunk ends on from its snippet", async () => {
     const port = createGatewaySearchPort(
       fakePipeline({ ...baseItem, chunkText: "Review moved to 2026-10-18T17:28" }),

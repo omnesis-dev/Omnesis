@@ -4,6 +4,7 @@
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { CONTENT_PASS_RUN_MS } from "./content-pass-runner.js";
@@ -2050,6 +2051,84 @@ describe("SyncEngine stopSyncLoopAndDrain", () => {
     rmSync(dir, { recursive: true });
   });
 
+  test("disposes every source once its syncs settle, so the files it holds are closed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-drain-dispose-"));
+    const index = new DatabaseSync(join(dir, "index.db"));
+    index.exec("CREATE TABLE seen (id TEXT PRIMARY KEY)");
+    let finishSync!: () => void;
+    let wroteIndex = false;
+    let disposedAfterWrite: boolean | undefined;
+    const indexed = makeSource("mail-synth:maya@example.com", "test", async () => {
+      await new Promise<void>((resolve) => (finishSync = resolve));
+      index.prepare("INSERT INTO seen (id) VALUES (?)").run("message-1");
+      wroteIndex = true;
+      return { documents: [], cursor: {}, hasMore: false };
+    });
+    indexed.instance.dispose = () => {
+      disposedAfterWrite = wroteIndex;
+      index.close();
+      return Promise.resolve();
+    };
+    engine.registerProvider(makeProvider("test", true, [indexed]));
+    const running = engine.syncSource(indexed);
+    await vi.waitFor(() => expect(finishSync).toBeTypeOf("function"));
+
+    const stopping = engine.stopSyncLoopAndDrain(2_000);
+    finishSync();
+    expect(await stopping).toEqual({ inflight: 1, timedOut: false, undisposed: [] });
+    await running;
+
+    // Closed only once the sync had finished writing to it.
+    expect(disposedAfterWrite).toBe(true);
+    expect(index.isOpen).toBe(false);
+    // Windows refuses this while the index is open.
+    rmSync(dir, { recursive: true });
+  });
+
+  test("names the sources it could not close, and leaves a source alone while its sync still runs", async () => {
+    const hung = makeSource("hung", "test", () => new Promise<SyncResult>(() => {}));
+    const hungDispose = vi.fn(() => Promise.resolve());
+    hung.instance.dispose = hungDispose;
+    engine.registerProvider(makeProvider("test", true, [hung]));
+    void engine.syncSource(hung);
+    expect(await engine.stopSyncLoopAndDrain(50)).toEqual({
+      inflight: 1,
+      timedOut: true,
+      undisposed: ["hung"],
+    });
+    expect(hungDispose).not.toHaveBeenCalled();
+
+    const other = new SyncEngine(gateway);
+    const idle = () => Promise.resolve({ documents: [], cursor: {}, hasMore: false });
+    const failing = makeSource("failing", "test", idle);
+    failing.instance.dispose = () => Promise.reject(new Error("disk went away"));
+    const stuck = makeSource("stuck", "test", idle);
+    stuck.instance.dispose = () => new Promise<void>(() => {});
+    const later = makeSource("later", "test", idle);
+    const laterDispose = vi.fn(() => Promise.resolve());
+    later.instance.dispose = laterDispose;
+    const plain = makeSource("plain", "test", idle);
+    other.registerProvider(makeProvider("test", true, [failing, plain, stuck, later]));
+    // A timer may fire while the wall clock still reads one millisecond
+    // short of the deadline. No later source can start after that timeout.
+    vi.useFakeTimers();
+    const start = Date.now();
+    const wall = vi.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      const stopping = other.stopSyncLoopAndDrain(50);
+      await vi.advanceTimersByTimeAsync(49);
+      wall.mockReturnValue(start + 49);
+      await vi.advanceTimersByTimeAsync(1);
+      const { undisposed } = await stopping;
+      // A throwing dispose does not stop the next. A hung one exhausts the cap.
+      expect(undisposed).toEqual(["failing", "stuck", "later"]);
+      expect(laterDispose).not.toHaveBeenCalled();
+    } finally {
+      wall.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   test("waits for an in-flight sync to settle", async () => {
     let resolveSync!: () => void;
     const syncDone = new Promise<void>((resolve) => {
@@ -2632,7 +2711,7 @@ describe("SyncEngine restart", () => {
     await first;
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(drained).toEqual({ inflight: 1, timedOut: false });
+    expect(drained).toEqual({ inflight: 1, timedOut: false, undisposed: [] });
     expect(runs, "no run may start once the collector is stopping").toHaveLength(1);
   });
 

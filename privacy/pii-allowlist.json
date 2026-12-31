@@ -2476,7 +2476,10 @@
         "packages/cloud-relay/src/direct-tls.test.ts",
         "packages/cloud-relay/src/runtime-direct.test.ts",
         "packages/gateway/src/http/routes/direct-candidates.test.ts",
-        "packages/gateway/src/http/services/DirectCandidates.test.ts"
+        "packages/gateway/src/http/services/DirectCandidates.test.ts",
+        "packages/gateway/portal/js/views/access/public-address.test.ts",
+        "packages/gateway/src/remote-access/gateway-network.test.ts",
+        "packages/gateway/src/remote-access/network-discovery.failures.test.ts"
       ],
       "reason": "invented private-LAN fixture"
     },
@@ -2494,7 +2497,8 @@
       "value": "192.168.1.81",
       "paths": [
         "packages/core/src/network-discovery.test.ts",
-        "packages/gateway/src/http/services/PairingQrService.test.ts"
+        "packages/gateway/src/http/services/PairingQrService.test.ts",
+        "packages/gateway/src/remote-access/gateway-network.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -2534,7 +2538,8 @@
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "ios/Tests/OmnesisTests/GatewayDirectRouteTests.swift",
         "packages/cloud-relay/src/direct-path.test.ts",
-        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts",
+        "packages/core/src/pairing-address.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2699,7 +2704,8 @@
         "packages/gateway/src/http/routes/remote-access.test.ts",
         "packages/gateway/src/local-mcp-listener.test.ts",
         "packages/gateway/src/remote-access/mcp-addresses.test.ts",
-        "packages/gateway/src/server.mcp-addresses.test.ts"
+        "packages/gateway/src/server.mcp-addresses.test.ts",
+        "packages/gateway/portal/js/views/access/connect-dialog.test.ts"
       ],
       "reason": "invented home-network address fixture for the RFC 1918 192.168/16 range"
     },
@@ -2715,7 +2721,10 @@
     },
     {
       "value": "172.18.0.2",
-      "paths": ["packages/gateway/src/http/services/PairingQrService.test.ts"],
+      "paths": [
+        "packages/gateway/src/http/services/PairingQrService.test.ts",
+        "packages/gateway/src/remote-access/gateway-network.test.ts"
+      ],
       "reason": "invented Docker container address fixture"
     },
     {
@@ -2769,8 +2778,21 @@
     },
     {
       "value": "192.168.0.1",
-      "paths": ["packages/gateway/src/mcp/events/webhook-transport.test.ts"],
+      "paths": [
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts",
+        "packages/core/src/pairing-address.test.ts"
+      ],
       "reason": "invented network policy fixture, not an installation address"
+    },
+    {
+      "value": "172.31.0.1",
+      "paths": ["packages/core/src/pairing-address.test.ts"],
+      "reason": "invented address fixture for a range boundary"
+    },
+    {
+      "value": "192.168.1.90",
+      "paths": ["packages/gateway/src/remote-access/gateway-network.test.ts"],
+      "reason": "invented address fixture for a range boundary"
     }
   ],
   "tailnetIps": [
@@ -2790,7 +2812,8 @@
         "packages/gateway/portal/js/views/devices.test.ts",
         "packages/gateway/src/http/client-ip.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
-        "packages/gateway/src/server.test.ts"
+        "packages/gateway/src/server.test.ts",
+        "packages/gateway/src/remote-access/gateway-network.test.ts"
       ],
       "reason": "invented tailnet-address fixture"
     },
@@ -2815,7 +2838,8 @@
         "packages/gateway/portal/js/views/access-cloud-relay.test.ts",
         "packages/gateway/portal/js/views/access/public-address.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
-        "scripts/release/install-sh-docker.test.mjs"
+        "scripts/release/install-sh-docker.test.mjs",
+        "packages/gateway/src/remote-access/network-discovery.failures.test.ts"
       ],
       "reason": "invented tailnet-address fixture at the start of the RFC 6598 range"
     },
@@ -2842,7 +2866,8 @@
       "paths": [
         "packages/cloud-relay/src/direct-path.test.ts",
         "packages/gateway/src/http/services/DirectCandidates.test.ts",
-        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts",
+        "packages/core/src/pairing-address.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2892,6 +2917,19 @@
       "value": "100.64.0.9",
       "paths": ["packages/tailnet-helper/internal/proxy/proxy_test.go"],
       "reason": "invented tailnet-address fixture in the RFC 6598 range for the gateway's own Tailscale device"
+    },
+    {
+      "value": "100.127.0.1",
+      "paths": ["packages/core/src/pairing-address.test.ts"],
+      "reason": "invented address fixture for a range boundary"
+    },
+    {
+      "value": "fd7a:115c:a1e0::7",
+      "paths": [
+        "packages/core/src/pairing-address.test.ts",
+        "packages/gateway/portal/js/views/access/public-address.test.ts"
+      ],
+      "reason": "invented address fixture for a range boundary"
     }
   ],
   "names": [
@@ -3018,7 +3056,10 @@
     },
     {
       "value": "Claude Code",
-      "paths": ["packages/gateway/portal/js/views/document-access.test.ts"],
+      "paths": [
+        "packages/gateway/portal/js/views/document-access.test.ts",
+        "packages/gateway/portal/js/views/access/connect-dialog.test.ts"
+      ],
       "reason": "Public client application brand used to test logos independently of owner labels."
     },
     {

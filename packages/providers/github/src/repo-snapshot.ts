@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { SnapshotEnumeration } from "@omnesis/source-sdk";
-import type { SnapshotLedger } from "@omnesis/source-sdk";
+import type { SnapshotLedger, SyncFrontier } from "@omnesis/source-sdk";
 
 /**
  * The snapshot bookkeeping both GitHub sources share.
@@ -24,6 +24,8 @@ export interface RepoSnapshotCursor {
   snapshotMode?: boolean;
   snapshotRepos?: string[];
   snapshot?: SnapshotLedger;
+  /** Repositories this cycle could not read in full, snapshot or not. */
+  unreadRepos?: string[];
 }
 
 /**
@@ -87,5 +89,13 @@ export function withRepoSnapshot(
  * inside them are still detected this cycle.
  */
 export function gapRepo(cur: RepoSnapshotCursor, repo: string, reason: string): void {
+  if (!cur.unreadRepos?.includes(repo)) cur.unreadRepos = [...(cur.unreadRepos ?? []), repo];
   withRepoSnapshot(cur, (enumeration) => enumeration.gap(repo, reason));
+}
+
+/** What the cycle that is ending could not read, by repository; clears the record. */
+export function takeUnreadRepos(cur: RepoSnapshotCursor): SyncFrontier | undefined {
+  const gaps = cur.unreadRepos;
+  delete cur.unreadRepos;
+  return gaps && gaps.length > 0 ? { gaps } : undefined;
 }

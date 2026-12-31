@@ -138,6 +138,7 @@ describe("chromeBookmarksStateSpec via the host decorator", () => {
         expect(result.presentExternalIds).toBeUndefined();
         expect(result.deletedExternalIds).toEqual([]);
         expect(result.issues).toMatchObject([{ code: "snapshot-withheld" }]);
+        expect(result.frontier).toEqual({ upstreamRead: false });
       }
       writeFileSync(
         path,

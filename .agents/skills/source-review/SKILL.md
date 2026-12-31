@@ -436,6 +436,22 @@ local`). `link-widget` also needs `widgetOrigins` and `widgetRenderer`, or
 - **Freshness.** `freshness` is declared only when `sync()` is how data
   arrives; on a push or analytics-only source it produces a false stall
   warning.
+- **How current it is.** `frontier.vouches` is declared only when the service's
+  protocol proves nothing is missing (a change feed followed to its end, a
+  complete listing). A search, a sliding window, a sort by a date the service
+  can backfill, a live queue or a local copy another app keeps never vouches.
+  `vouchedThrough` is set on the final page only. Every part or item the cycle
+  should have read and could not is a named `gaps` entry; what the source never
+  covers (an unsupported type, a file over its limit) is not, because a gap
+  that cannot close holds watches for ever. A walk that spans pages keeps its
+  start and gaps in the cursor (`openReadCycle`, `readCycleFrontier`), and one
+  resumed without a start has no date. A source that reads several folders or
+  calendars in turn vouches only through the start of the cycle before, since
+  an item moved between two of them can be missed by both reads. A sync that
+  asked the service nothing returns `upstreamRead: false`; a service that
+  publishes late declares `normalDelayMs`. Test a vouched cycle, a gap that
+  withholds the claim, a cycle resumed across runs, and a sync with no upstream
+  read.
 - **Errors.** Failures at the sync boundary are typed `SyncError`s with
   `retryable`, `retryAfterMs` for rate limits, and a `SyncRemediation` for
   anything the operator must fix by hand (a permission grant, a re-login).

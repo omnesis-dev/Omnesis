@@ -122,23 +122,29 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         val record = composerStore.read(composerAccount, sid)
         val next = record.copy(pending = record.pending + body)
         composerStore.write(composerAccount, sid, next)
-        // A turn-starting send is a transcript bubble at once, keyed by its submission id so the
-        // `agent.user.message` event renames rather than repeats it. A follow-up while a turn
-        // runs stays a pending row until the controls snapshot lists it as queued.
-        val startsTurn = !_state.value.chat.busy || interrupt
+        _state.update { it.copy(composer = next) }
+        presentSubmission(body)
+        deliverSubmission(sid, body)
+    }
+
+    /**
+     * A turn-starting send is a transcript bubble at once, keyed by its submission id so the
+     * `agent.user.message` event renames rather than repeats it. A follow-up while a turn
+     * runs stays a pending row until the controls snapshot lists it as queued.
+     */
+    private fun presentSubmission(body: dev.omnesis.android.transport.client.ConversationSubmissionBody) {
+        if (_state.value.chat.busy && body.mode != "interrupt") return
         _state.update {
             it.copy(
-                composer = next,
-                chat = if (startsTurn) it.chat.copy(
-                    turns = it.chat.turns + AgentTurn.User(body.clientMessageId, cleaned),
+                chat = it.chat.copy(
+                    turns = it.chat.turns + AgentTurn.User(body.clientMessageId, body.text),
                     busy = true,
-                    deepResearch = deepResearch,
+                    deepResearch = body.deepResearch == true,
                     lastTurnError = null,
-                ) else it.chat,
-                presentedSubmissionIds = if (startsTurn) it.presentedSubmissionIds + body.clientMessageId else it.presentedSubmissionIds,
+                ),
+                presentedSubmissionIds = it.presentedSubmissionIds + body.clientMessageId,
             )
         }
-        deliverSubmission(sid, body)
     }
 
     fun editPendingSubmission(id: String) {
@@ -195,13 +201,23 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         }
     }
 
-    private fun deliverSubmission(sid: String, body: dev.omnesis.android.transport.client.ConversationSubmissionBody) {
+    /**
+     * Sends [body], opening the conversation again first when the gateway does not know it: it lets
+     * go of a conversation nobody used for a while, and has not seen the message. One it cannot
+     * open again was deleted, and the message stays pending there for the new conversation to take.
+     */
+    private fun deliverSubmission(
+        sid: String,
+        body: dev.omnesis.android.transport.client.ConversationSubmissionBody,
+        reopened: Boolean = false,
+    ) {
         val c = client ?: return
         if (!submissionsInFlight.add(body.clientMessageId)) return
         val account = composerAccount
         val generation = queueContextGeneration
         _state.update { it.copy(submissionsSending = submissionsInFlight.toSet()) }
         scope.launch {
+            var letGo = false
             try {
                 c.submit(sid, body)
                 val record = composerStore.read(account, sid)
@@ -224,6 +240,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                 throw e
             } catch (e: Throwable) {
                 if (client === c && _state.value.sessionId == sid && queueContextGeneration == generation) {
+                    letGo = e is GatewayException.NotFound && !reopened
                     val message = "Message saved on this device. Retry to confirm delivery: ${classifyGatewayError(e)}"
                     submissionDeliveryError = body.clientMessageId to message
                     _state.update {
@@ -243,7 +260,22 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                 submissionsInFlight.remove(body.clientMessageId)
                 _state.update { it.copy(submissionsSending = submissionsInFlight.toSet()) }
             }
+            if (letGo && reopen(sid)) {
+                presentSubmission(body)
+                deliverSubmission(sid, body, reopened = true)
+            }
         }
+    }
+
+    /** Opens the conversation on screen again; true once its messages can be sent. */
+    private suspend fun reopen(sid: String): Boolean {
+        val c = client ?: return false
+        val choice = ++sessionChoice
+        beginResume(sid)
+        loadResumed(c, sid, choice, beginSnapshotHandoff(sid))
+        if (client !== c || sessionChoice != choice || !_state.value.canCompose) return false
+        refreshControls(sid)
+        return client === c && sessionChoice == choice
     }
 
     /** Refreshes the queue controls; false when the gateway answered 404 (it predates them). */
@@ -736,39 +768,41 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         val c = client ?: return
         beginResume(id)
         val handoff = beginSnapshotHandoff(id)
-        scope.launch {
-            runCatching { c.createSession(id, transcriptLimit = 25) }.fold(
-                onSuccess = {
-                    if (sessionChoice == choice && snapshotHandoffIsCurrent(handoff)) {
-                        applyCreatedSession(it)
-                        finishSnapshotHandoff(handoff, it.eventCursor)
-                    } else {
-                        discardSnapshotHandoff(handoff)
+        scope.launch { loadResumed(c, id, choice, handoff, blankWhenMissing) }
+    }
+
+    private suspend fun loadResumed(c: AgentClient, id: String, choice: Int, handoff: Long, blankWhenMissing: Boolean = false) {
+        runCatching { c.createSession(id, transcriptLimit = 25) }.fold(
+            onSuccess = {
+                if (sessionChoice == choice && snapshotHandoffIsCurrent(handoff)) {
+                    applyCreatedSession(it)
+                    finishSnapshotHandoff(handoff, it.eventCursor)
+                } else {
+                    discardSnapshotHandoff(handoff)
+                }
+            },
+            // Store the raw Error so the classifier can route URL failures to
+            // "Couldn't connect to gateway" and surface operator bodies verbatim.
+            onFailure = { e ->
+                if (sessionChoice == choice && snapshotHandoffIsCurrent(handoff)) {
+                    failSnapshotHandoff(handoff, id)
+                    // Minting a live session needs a runnable model; reading
+                    // what was already said does not. When only the model is
+                    // missing, show the conversation from storage rather than
+                    // an error page over history the gateway still serves.
+                    if (blankWhenMissing && e is GatewayException.NotFound) {
+                        carryUnsent(id)
+                        newConversation()
+                    } else if (!isMissingLiveSession(e) || !loadReadOnlyTranscript(id, choice)) {
+                        _state.update { it.copy(transcriptLoading = false, fatalError = e) }
+                        // The list still offers a conversation that is gone.
+                        if (e is GatewayException.NotFound) refreshConversations()
                     }
-                },
-                // Store the raw Error so the classifier can route URL failures to
-                // "Couldn't connect to gateway" and surface operator bodies verbatim.
-                onFailure = { e ->
-                    if (sessionChoice == choice && snapshotHandoffIsCurrent(handoff)) {
-                        failSnapshotHandoff(handoff, id)
-                        // Minting a live session needs a runnable model; reading
-                        // what was already said does not. When only the model is
-                        // missing, show the conversation from storage rather than
-                        // an error page over history the gateway still serves.
-                        if (blankWhenMissing && e is GatewayException.NotFound) {
-                            carryUnsent(id)
-                            newConversation()
-                        } else if (!isMissingLiveSession(e) || !loadReadOnlyTranscript(id, choice)) {
-                            _state.update { it.copy(transcriptLoading = false, fatalError = e) }
-                            // The list still offers a conversation that is gone.
-                            if (e is GatewayException.NotFound) refreshConversations()
-                        }
-                    } else {
-                        discardSnapshotHandoff(handoff)
-                    }
-                },
-            )
-        }
+                } else {
+                    discardSnapshotHandoff(handoff)
+                }
+            },
+        )
     }
 
     /**
@@ -1133,9 +1167,9 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         return true
     }
 
-    fun send(text: String, deepResearch: Boolean = false) = sendWithCaptureGuard(text, deepResearch, null)
+    fun send(text: String, deepResearch: Boolean = false) = sendWithCaptureGuard(text, deepResearch, captureIsCurrent = null)
 
-    private fun sendWithCaptureGuard(text: String, deepResearch: Boolean, captureIsCurrent: (() -> Boolean)?) {
+    private fun sendWithCaptureGuard(text: String, deepResearch: Boolean, reopened: Boolean = false, captureIsCurrent: (() -> Boolean)?) {
         val c = client ?: return
         if (_state.value.terminalFailure != null) return
         val cleaned = text.trim()
@@ -1278,6 +1312,18 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                         _state.value.sessionId != liveSid ||
                         sendOperationGeneration != sendOperation
                     ) {
+                        return@fold
+                    }
+                    if (e is GatewayException.NotFound && !reopened) {
+                        // The new conversation takes the unsent words of one that is gone from its draft.
+                        val draft = composerStore.read(sendAccount, liveSid)
+                        if (draft.text.isBlank()) {
+                            composerStore.write(sendAccount, liveSid, draft.copy(text = cleaned, commandId = if (deepResearch) "deep-research" else null))
+                        }
+                        if (reopen(liveSid)) {
+                            sendWithCaptureGuard(cleaned, deepResearch, reopened = true, captureIsCurrent)
+                            finishDraftSubmission()
+                        }
                         return@fold
                     }
                     // The POST failed — roll back the optimistic bubble + temp title, and offer

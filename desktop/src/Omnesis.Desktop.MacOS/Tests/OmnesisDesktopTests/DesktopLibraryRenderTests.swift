@@ -27,7 +27,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
     }
 
     private func assertNoRawCopy(_ hosting: NSView) throws {
-        for forbidden in ["gateway", "collector", "Check again", "Refresh", "device id"] {
+        for forbidden in ["gateway", "collector", "Check Again", "Refresh", "device id"] {
             XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: hosting), "\(forbidden) must not reach the page")
         }
     }
@@ -340,7 +340,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         history.saveFailure = "Your library can’t be reached right now."
         try await render(DesktopNotesView(model: history), "library-notes-history-retry") { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("notes-load-more", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try again", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try Again", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show older notes", in: view))
         }
     }
@@ -521,7 +521,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         }, "library-assistant-openclaw-steps") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-install", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-connect", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Copy address", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Copy Address", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Keep this page open: the code works until", in: view))
         }
     }

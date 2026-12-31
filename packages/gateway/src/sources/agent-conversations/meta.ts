@@ -42,6 +42,10 @@ export function sourceIdFor(harness: string): string {
   return `${harness}:local`;
 }
 
+export function isHarnessSource(sourceId: string): boolean {
+  return KNOWN_HARNESSES.some((harness) => sourceIdFor(harness) === sourceId);
+}
+
 /**
  * Seed one pushed source's display identity (label + brand colors). Called
  * lazily the first time a harness has ledger data — a fresh push, or an existing

@@ -527,6 +527,9 @@ export class MaildirSource {
       issues: [...(issue ? [issue] : []), ...oversizedIssues(oversized)],
       cursor: next,
       hasMore: false,
+      ...(plan.unreadableFiles > 0
+        ? { frontier: { gaps: ["Message files that could not be opened"] } }
+        : {}),
       progress,
     };
   }
@@ -550,7 +553,14 @@ export class MaildirSource {
       `Sync of ${this.options.root} paused after ${Math.round(SYNC_BUDGET_MS / 60_000)} minutes; the next sync continues it`,
     );
     progress.detail = `${progress.detail ?? "Syncing"}; continues on the next sync`;
-    return { documents, deletedExternalIds: [], cursor: next, hasMore: false, progress };
+    return {
+      documents,
+      deletedExternalIds: [],
+      cursor: next,
+      hasMore: false,
+      frontier: { gaps: ["Messages still waiting to be read"] },
+      progress,
+    };
   }
 
   /** The plan this page continues, or a fresh one built from a new walk. */

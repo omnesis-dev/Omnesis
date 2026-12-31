@@ -235,3 +235,24 @@ describe("withTrustedOrigins", () => {
     expect(withTrustedOrigins(mkcert, [served], served).status).toBe("trusted");
   });
 });
+
+describe("browserExtensionTrust, certificates it has little to say about", () => {
+  test("an expired certificate with no readable date says so rather than naming one", () => {
+    const verdict = browserExtensionTrust(
+      snapshot("external", { state: "expired", notAfter: null }),
+      native,
+    );
+    expect(verdict).toMatchObject({ status: "untrusted", reason: "expired" });
+    expect(verdict.message).toContain("expired on an unknown date");
+  });
+
+  test("a supplied certificate that is not valid yet points at the clock or the certificate", () => {
+    const verdict = browserExtensionTrust(snapshot("external", { state: "not-yet-valid" }), native);
+    expect(verdict).toMatchObject({ status: "untrusted", reason: "not-yet-valid" });
+    expect(verdict.remedy).toContain("replace the certificate you supplied");
+  });
+
+  test("an ownership it has no rule for is an error, never a verdict", () => {
+    expect(() => browserExtensionTrust(snapshot("borrowed" as TlsOwnership), native)).toThrow();
+  });
+});

@@ -252,6 +252,37 @@ public enum AgentTrailLinkFormat {
         duplicateLikeLinkTypes.contains(linkType)
     }
 
+    /// How one document relates to another, as a label. A relation this app
+    /// does not know keeps its own name, spelled as words; nil when it has none.
+    public static func name(_ linkType: String) -> String? {
+        linkType.isEmpty ? nil : names[linkType] ?? words(linkType)
+    }
+
+    private static var names: [String: String] {
+        [
+            "accompanies": String(localized: "Alongside"),
+            "attachment": String(localized: "Attachment"),
+            "bookmarks": String(localized: "Bookmark"),
+            "calendar-event": String(localized: "Calendar event"),
+            "cited": String(localized: "Cited"),
+            "contains": String(localized: "Contains"),
+            "duplicate-content": String(localized: "Same content"),
+            "near-duplicate": String(localized: "Near duplicate"),
+            "part-of-thread": String(localized: "Same thread"),
+            "replies-to": String(localized: "Reply"),
+            "same-picture": String(localized: "Same picture"),
+            "same-resource": String(localized: "Same item elsewhere"),
+            "shares-phone": String(localized: "Same phone number"),
+            "succeeds": String(localized: "Next in sequence"),
+            "visited": String(localized: "Visited"),
+        ]
+    }
+
+    private static func words(_ linkType: String) -> String {
+        let words = linkType.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     public static func phrase(linkType: String, direction: String) -> String {
         if linkType == "url", direction == "in" { return "cited by" }
         switch linkType {

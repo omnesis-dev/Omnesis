@@ -33,6 +33,7 @@ import {
   COGNITION_DAILY_LAST_RUN_DAY_KEY,
   COGNITION_DIGEST_LAST_RUN_DAY_KEY,
 } from "../storage/engine-state.js";
+import { BRIEF_WAITS_FOR_SOURCES_MS } from "../../source-frontiers/facts.js";
 import { mostRecentSweepBoundary } from "../sweeps/anchor.js";
 import { mostRecentDailyBoundary } from "./daily-boundary.js";
 import type Database from "better-sqlite3";
@@ -64,6 +65,11 @@ export interface DigestEnqueuerDeps {
    * what a composition without a sweep store gets.
    */
   getDigestPrerequisiteSweeps?: () => readonly { id: string; anchorMinutes: number }[];
+  /**
+   * Whether a source is still to be read for the first time since `boundary`,
+   * by a read that is due any moment. Waited for a few minutes at most.
+   */
+  isAwaitingSources?: (boundaryMs: number, now: number) => boolean;
   log: Logger;
   idGen?: () => string;
 }
@@ -116,7 +122,10 @@ export async function runDigestEnqueuePass(
     const queueQuiet =
       (deps.isBudgetExhausted?.() ?? false) ||
       (!hasDuePendingCognitionRun(deps.db, now) && deps.getActiveRunCount() === 0);
-    if (!dailiesEnqueued || !queueQuiet || !prerequisiteSweepsFired(deps, now)) {
+    const sourcesDue =
+      now < boundary.boundaryMs + BRIEF_WAITS_FOR_SOURCES_MS &&
+      (deps.isAwaitingSources?.(boundary.boundaryMs, now) ?? false);
+    if (!dailiesEnqueued || !queueQuiet || sourcesDue || !prerequisiteSweepsFired(deps, now)) {
       return { fired: false, reason: "waiting" };
     }
   } else {

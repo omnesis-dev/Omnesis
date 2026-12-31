@@ -39,6 +39,8 @@ const passSchema = z.object({
   pending: z.array(chatRefSchema),
   /** Label names, fetched once the cycle has something to render. */
   labels: z.record(z.string(), z.string()).optional(),
+  /** Chats this cycle listed and could not read or render. */
+  unread: z.number().int().nonnegative().optional(),
 });
 
 const cursorSchema = z.object({

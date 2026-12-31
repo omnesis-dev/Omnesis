@@ -3,13 +3,15 @@
 
 /**
  * The gateway requests the Safari extension may ask the iPhone app to make:
- * the page uploads (the page, its visit and its screenshot) and the capture
- * settings it shows and edits. The app enforces the same list
+ * the page uploads (the page, its visit and its screenshot), the capture
+ * settings it shows and edits, and the report of how current this phone's pages
+ * are with the check that the gateway takes it. The app enforces the same list
  * (`SafariBridgeRequest` in the iOS sources), and
  * `ios/Tests/OmnesisTests/Fixtures/safari-bridge-requests.json` holds the
  * cases both sides are tested against. An app that does not yet allow the
  * screenshot upload refuses it, and the shot leaves the queue unsent while
- * pages keep flowing.
+ * pages keep flowing; one that does not allow the report reads as a gateway
+ * that takes none.
  */
 const FIXED_REQUESTS: ReadonlySet<string> = new Set([
   "POST /documents",
@@ -19,6 +21,8 @@ const FIXED_REQUESTS: ReadonlySet<string> = new Set([
   "PUT /web-capture-policy/pause",
   "DELETE /web-capture-policy/pause",
   "POST /web-capture-policy/excluded-domains",
+  "GET /health",
+  "POST /sync-state/web/frontier",
 ]);
 
 const EXCLUDED_DOMAIN_PREFIX = "/web-capture-policy/excluded-domains/";

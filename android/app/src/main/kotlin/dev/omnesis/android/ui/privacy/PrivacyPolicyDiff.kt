@@ -3,9 +3,12 @@
 
 package dev.omnesis.android.ui.privacy
 
+import android.icu.text.BreakIterator
+import java.util.Locale
+
 /**
  * A line-by-line comparison of two privacy policy texts, the same one the web portal shows before
- * a policy is saved: removed lines, added lines and unchanged context, with the changed characters
+ * a policy is saved: removed lines, added lines and unchanged context, with the changed words
  * of a replaced line marked, unchanged runs collapsed to a count and long results split into pages.
  *
  * The comparison is a longest-common-subsequence diff bounded in size, so a whole 64 000-character
@@ -15,12 +18,12 @@ package dev.omnesis.android.ui.privacy
 internal object PrivacyPolicyDiff {
     enum class Kind { SAME, ADD, REMOVE }
 
-    /** A run of characters inside a changed line. */
+    /** A run of text inside a changed line. */
     data class Span(val kind: Kind, val value: String)
 
     /**
      * [spans] is set on a removed line paired with the added line that replaced it, and on that
-     * added line: the character comparison of the pair.
+     * added line: the word comparison of the pair.
      */
     data class Line(
         val kind: Kind,
@@ -29,7 +32,7 @@ internal object PrivacyPolicyDiff {
         val text: String,
         val spans: List<Span>? = null,
     ) {
-        /** The spans a row of this line shows: its own changes and the unchanged characters. */
+        /** The spans a row of this line shows: its own changes and the unchanged words. */
         val visibleSpans: List<Span>? get() = spans?.filter { it.kind == Kind.SAME || it.kind == kind }
     }
 
@@ -43,7 +46,7 @@ internal object PrivacyPolicyDiff {
     data class Page(val rows: List<Row>, val page: Int, val totalPages: Int, val added: Int, val removed: Int)
 
     const val MAX_LINE_CELLS = 250_000
-    const val MAX_CHARACTER_CELLS = 40_000
+    const val MAX_WORD_CELLS = 40_000
     const val CONTEXT_LINES = 2
     const val PAGE_SIZE = 1000
 
@@ -69,7 +72,7 @@ internal object PrivacyPolicyDiff {
             }
             val paired = minOf(removed.size, added.size)
             for (pair in 0 until paired) {
-                val spans = characters(removed[pair], added[pair])
+                val spans = words(removed[pair], added[pair])
                 rows += Line(Kind.REMOVE, oldLine++, null, removed[pair], spans)
                 rows += Line(Kind.ADD, null, newLine++, added[pair], spans)
             }
@@ -118,18 +121,21 @@ internal object PrivacyPolicyDiff {
         )
     }
 
-    /** The character comparison of one replaced line. */
-    fun characters(before: String, after: String): List<Span> =
-        merged(sequence(codePoints(before), codePoints(after), MAX_CHARACTER_CELLS))
+    /** One replaced line compared word by word, so that two different words never share a stray letter. */
+    fun words(before: String, after: String): List<Span> =
+        merged(sequence(tokens(before), tokens(after), MAX_WORD_CELLS))
 
     private data class Change<T>(val kind: Kind, val value: T)
 
-    private fun codePoints(text: String): List<String> = buildList {
-        var index = 0
-        while (index < text.length) {
-            val end = index + Character.charCount(text.codePointAt(index))
-            add(text.substring(index, end))
-            index = end
+    /** The words, spaces and signs of a text. */
+    private fun tokens(text: String): List<String> = buildList {
+        val boundaries = BreakIterator.getWordInstance(Locale.ENGLISH).apply { setText(text) }
+        var start = boundaries.first()
+        while (true) {
+            val end = boundaries.next()
+            if (end == BreakIterator.DONE) break
+            add(text.substring(start, end))
+            start = end
         }
     }
 
@@ -182,7 +188,7 @@ internal object PrivacyPolicyDiff {
         return changes
     }
 
-    /** Adjacent characters of one kind joined, so a changed word is one highlighted run. */
+    /** Adjacent words of one kind joined, so changed words side by side are one highlighted run. */
     private fun merged(changes: List<Change<String>>): List<Span> {
         val spans = mutableListOf<Span>()
         var index = 0

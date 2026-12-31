@@ -131,6 +131,16 @@ export const ko: Record<GatewayI18nKey, string> = {
     "최근 어떤 참여 기기에서도 {sourceName} 권한 확인이 도착하지 않았습니다. {deviceName} 또는 다른 참여 기기에서 Omnesis를 열어 백그라운드 접근을 확인하세요. 더 이상 이 소스에 참여하지 않는 기기는 페어링된 기기에서 제거하세요.",
   "push.sourcePerm.title": "소스 권한 확인 필요",
   "push.sourcePerm.body": "{deviceName}의 {sourceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "소스에서 데이터가 오지 않습니다",
+  "push.sourceStopped.body":
+    "{deviceName}의 {sources}을(를) 평소보다 오랫동안 모두 확인하지 못했습니다. 최근 데이터가 빠져 있을 수 있습니다.",
+  "push.sourceStopped.holdingBody":
+    "{deviceName}의 {sources}을(를) 평소보다 오랫동안 모두 확인하지 못했습니다. 대기 중: {watches}.",
+  "push.quietDevice.title": "{deviceName}을(를) 아직 사용하시나요?",
+  "push.quietDevice.body":
+    "2주 동안 아무것도 보내지 않았으며 Omnesis가 계속 기다리고 있습니다. 해당 기기에서 Omnesis를 열어 동기화하거나 소스에서 대기를 중단하세요.",
+  "push.quietDevice.holdingBody":
+    "2주 동안 아무것도 보내지 않았으며 Omnesis가 계속 기다리고 있습니다. 대기 중: {watches}. 해당 기기에서 Omnesis를 열어 동기화하거나 소스에서 대기를 중단하세요.",
   "push.privacy.title": "개인정보 검토 필요",
   "push.privacy.body": "Omnesis를 열어 응답을 검토하세요.",
   "push.tailscale.waitingTitle": "참여 대기 중인 기기",

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+@testable import Omnesis
+@testable import OmnesisDesktop
+import XCTest
+
+/// Pictures of what assistants ask the owner about watches.
+@MainActor
+final class DesktopGalleryWatchesTests: XCTestCase {
+    private typealias Access = DesktopGalleryAccess
+
+    static let change = DesktopWatchChange(watchId: "watch-1", changeId: "change-1", name: "Ferry news")
+
+    static func request(status: String = "pending") -> String {
+        let decided = status == "pending" ? "" : #","resolvedAt":\#(Access.millis(-5)),"resolvedBy":"owner""#
+        return #"""
+        "id":"request-1","subscriptionId":"subscription-1","workflowHandle":"ferry-news",
+        "integration":{"displayName":"Desk helper","narrativeName":"Desk helper","clientName":"claude-code","source":"token"},
+        "status":"\#(status)","interpretedCondition":{"summary":"Ferry times change","pushDetail":"existence"},
+        "revisionId":"revision-1","revision":1,"createdAt":\#(Access.millis(-120)),"expiresAt":\#(Access.millis(7000))\#(decided)
+        """#
+    }
+
+    private static func detail(status: String = "pending") -> PortalFixture.Reply {
+        .json(#"""
+        {"approval":{\#(request(status: status)),"interpretation":{"summary":"Ferry times change","pushDetail":"existence"},
+          "workflowId":"ferry-news","workflow":{"id":"ferry-news","name":"Ferry news","purpose":"Keep the trip to the coast on time"},
+          "condition":{"kind":"natural-language","description":"Ferry times change"},
+          "reaction":{"kind":"agent-workflow","instruction":"Tell the owner which crossing changed."},"categories":[],"policyRevision":"r1",
+          "connection":{"grantId":"c1","name":"Desk helper"},
+          "deliverTo":{"kind":"claude_task","watchId":"watch-1","triggerId":"trig_0417","hookId":"hook-1","awaitingOwner":true,
+            "askGrantId":"c1","askConnectionName":"Desk helper"},
+          "instructions":{"instructions":"Tell the owner which crossing changed.","prefer":"same_conversation"},
+          "firingEstimate":{"watchId":"watch-1","perDay":0.4,"basis":"history","requiresOwnerApproval":true,
+            "samples":[{"seq":1,"docId":"d1","title":"Winter timetable","sourceId":"mail:maya"}]}}}
+        """#)
+    }
+
+    private func photograph(
+        _ name: String, _ answers: Access.Answers,
+        prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void
+    ) async throws {
+        try await Access.photograph("watches-" + name, answers, at: .approvals) { store in
+            store.approvals.features.watches = true
+            try store.approvals.apply(
+                watchRequests: [Access.decode(PrivacySubscriptionApprovalSummary.self, "{\(Self.request())}")], watchChanges: [Self.change]
+            )
+        } prepare: { page, library in
+            try await prepare(page, library)
+        }
+    }
+
+    private static let path = "/admin/privacy/subscription-approvals/request-1"
+
+    func testAnAssistantAsksForAWatch() async throws {
+        try await photograph("request", ["GET " + Self.path: Self.detail()]) { page, _ in
+            try await page.press("approval-watch-request-request-1")
+            try await page.shows(id: "watch-request-condition")
+        }
+        try await photograph("request-decided", ["GET " + Self.path: Self.detail()]) { page, library in
+            try await page.press("approval-watch-request-request-1")
+            try await page.shows(id: "watch-request-approve")
+            library.answer("POST " + Self.path + "/resolve", .json("{}"))
+            library.answer("GET " + Self.path, Self.detail(status: "approved"))
+            try await page.press("watch-request-approve")
+            try await page.shows("its Claude task is not confirmed")
+        }
+    }
+
+    func testAnAssistantAsksToChangeAWatch() async throws {
+        let instructions = PortalFixture.Reply.json(#"""
+        {"instructions":"Tell the owner","prefer":"same_conversation",
+         "change":{"id":"change-1","instructions":"Book the next one","prefer":"same_conversation","requestedAt":\#(Access.millis(-120)),
+           "stepUpRequired":false}}
+        """#)
+        try await photograph("change", ["GET /admin/watch/watches/watch-1/instructions": instructions]) { page, _ in
+            try await page.press("approval-watch-change-watch-1")
+            try await page.shows(id: "watch-change-proposed")
+        }
+    }
+}

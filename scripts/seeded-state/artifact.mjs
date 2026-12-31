@@ -436,6 +436,9 @@ const SAFE_TABLES = new Set([
   // A source family's declared name and glyph: product strings the
   // collector re-pushes on every boot, and useful in a clone before it does.
   "source_family_meta",
+  // How current each device left each source: dates and counts, tied to the
+  // documents the copy carries.
+  "source_frontiers",
   "source_index_stats",
   "source_member_config_contracts",
   "source_mode_transition_publications",

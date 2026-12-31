@@ -59,4 +59,25 @@ final class WaitingApprovalsTests: PrivacyClientTestCase {
         XCTAssertEqual(counted, PendingDecisions(watchRequests: 1, instructionChanges: 2, taskConfirmations: 1))
         XCTAssertEqual(older, PendingDecisions(watchRequests: 1))
     }
+
+    /// What could not be read is said, and what could be read still counts.
+    func testWatchDecisionsThatCannotBeReadMarkTheCountsAsIncomplete() async throws {
+        for broken in ["/admin/watch/pending-decisions", "/admin/privacy/subscription-approvals"] {
+            let session = MockSession()
+            session.responder = { [weak self] request in
+                switch request.url?.path {
+                case broken: self!.response(request, status: 500, body: "{}")
+                case "/admin/watch/pending-decisions": self!.response(request, body: #"{"total":0}"#)
+                default: self!.response(request, body: #"{"approvals":[],"nextCursor":null,"totalCount":1}"#)
+                }
+            }
+            let decisions = try await readPendingDecisions(
+                client: PrivacyClient(baseURL: baseURL, token: "omn_test", session: session),
+                watches: WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
+            )
+            XCTAssertTrue(decisions.failed, broken)
+            XCTAssertEqual(decisions.heldAnswers, 1, broken)
+            XCTAssertTrue(WaitingApprovals(devices: 0, access: 0, decisions: decisions).failed, broken)
+        }
+    }
 }

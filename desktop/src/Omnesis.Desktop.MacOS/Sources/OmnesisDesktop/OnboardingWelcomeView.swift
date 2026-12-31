@@ -205,13 +205,7 @@ struct DesktopHomeChoiceStep: View {
     }
 
     private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.message = "Choose a folder on a local APFS disk. Keep the disk connected while Omnesis is running."
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = parent
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        guard let folder = store.chooseLibraryParent(parent) else { return }
         do {
             parent = try DesktopLibraryLocation.resolveParent(folder)
         } catch {

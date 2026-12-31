@@ -79,6 +79,11 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
         servingPrevious = try values.decodeIfPresent(Bool.self, forKey: .servingPrevious) ?? false
     }
 
+    /// Whether there is anything the model could read once more.
+    var canReadAgain: Bool {
+        images > 0 && (state == .indexing || state == .ready)
+    }
+
     /// Who else receives the small copies, or nil when they stay on the
     /// gateway's machine.
     public var recipientLine: String? {

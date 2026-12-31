@@ -9,7 +9,12 @@
  */
 
 import { hostTimeZone, normalizeTimeZone } from "@omnesis/core";
-import type { TemporalItem, TemporalQueryInput, TemporalQueryResult } from "@omnesis/core";
+import type {
+  SourceCurrencyFact,
+  TemporalItem,
+  TemporalQueryInput,
+  TemporalQueryResult,
+} from "@omnesis/core";
 import type { AddressedEntryContext } from "../addressed-entry-context.js";
 
 /** One hour on each side of capture. */
@@ -42,6 +47,7 @@ export interface NearbyTimelineEntryContext {
   coverage: NearbyTimelineCoverage[];
   projectionSourceCount: number;
   specialistSourceCount: number;
+  behind: SourceCurrencyFact[];
   truncated: boolean;
   unavailable: boolean;
 }
@@ -53,6 +59,8 @@ export interface NearbyTimelineContext {
   entryIdsTruncated: boolean;
   metadataUnavailable: boolean;
   itemsTruncated: boolean;
+  /** Sources whose newer data may be missing from the view. */
+  behind: SourceCurrencyFact[];
 }
 
 function itemDocuments(item: TemporalItem): readonly string[] {
@@ -158,6 +166,7 @@ async function queryEntry(
     coverage: selectedCoverage(result, items),
     projectionSourceCount: result.coverage.projectionSources.length,
     specialistSourceCount: result.coverage.specialistSources.length,
+    behind: result.coverage.behind ?? [],
     truncated: result.truncated || visible.length > items.length,
     unavailable: false,
   };
@@ -190,6 +199,7 @@ export async function loadNearbyTimelineContext(
         coverage: [],
         projectionSourceCount: 0,
         specialistSourceCount: 0,
+        behind: [],
         truncated: false,
         unavailable: true,
       };
@@ -208,6 +218,11 @@ export async function loadNearbyTimelineContext(
     entryIdsTruncated: input.entryIdsTruncated === true,
     metadataUnavailable: input.metadataUnavailable === true,
     itemsTruncated,
+    behind: [
+      ...new Map(
+        entries.flatMap((entry) => entry.behind.map((fact) => [fact.sourceId, fact] as const)),
+      ).values(),
+    ].slice(0, MAX_COVERAGE_SOURCES),
   };
 }
 
@@ -306,12 +321,16 @@ function promptJson(value: unknown): string {
     .replace(/>/g, "\\u003e");
 }
 
-function renderFooter(truncated: boolean): string[] {
+function renderFooter(
+  truncated: boolean,
+  behind: readonly { sourceId: string; currentThrough: string | null }[],
+): string[] {
   return [
     promptJson({
       truncated,
+      sourcesBehind: behind,
       freshness:
-        "Best-effort materialized state only. Omnesis has no all-sources-through-capture watermark; a sync after capture still does not prove completeness, and missing data is unknown.",
+        "Newer data from a source in sourcesBehind may be missing here, so nothing missing from it is evidence of absence. Every other source was read within its ordinary delay, or does not report how current it is.",
     }),
     "</changed-addressed-entry-context>",
     "Use this block to interpret each changed entry, not as proof of an association. Fetch or query further when a decision turns on it.",
@@ -320,6 +339,10 @@ function renderFooter(truncated: boolean): string[] {
 
 /** Render a guaranteed-bounded, line-oriented JSON block for the data prompt. */
 export function renderNearbyTimelineContext(context: NearbyTimelineContext): string[] {
+  const behind = context.behind.map(({ sourceId, everythingThrough, lastReadStarted }) => ({
+    sourceId,
+    currentThrough: everythingThrough ?? lastReadStarted ?? null,
+  }));
   const prefix = [
     "",
     "Structured context for the addressed entries changed by this run, plus a live nearby temporal view at prompt-build time:",
@@ -341,7 +364,7 @@ export function renderNearbyTimelineContext(context: NearbyTimelineContext): str
       metadataUnavailable: context.metadataUnavailable,
     });
     const candidateBytes = Buffer.byteLength(
-      [...prefix, candidateHeader, ...renderFooter(false)].join("\n"),
+      [...prefix, candidateHeader, ...renderFooter(false, behind)].join("\n"),
       "utf8",
     );
     if (candidateBytes > NEARBY_TIMELINE_PROMPT_MAX_BYTES) break;
@@ -360,7 +383,7 @@ export function renderNearbyTimelineContext(context: NearbyTimelineContext): str
   ];
   // `false` is one byte longer than `true`; reserving it covers either final
   // marker while entries are admitted below.
-  const reservedFooter = renderFooter(false);
+  const reservedFooter = renderFooter(false, behind);
   let bytes = Buffer.byteLength([...lines, ...reservedFooter].join("\n"), "utf8");
   let renderTruncated = missingIdsTruncated;
   for (const entry of context.entries) {
@@ -374,7 +397,7 @@ export function renderNearbyTimelineContext(context: NearbyTimelineContext): str
     bytes += Buffer.byteLength(`\n${line}`, "utf8");
   }
   lines.push(
-    ...renderFooter(context.itemsTruncated || context.entryIdsTruncated || renderTruncated),
+    ...renderFooter(context.itemsTruncated || context.entryIdsTruncated || renderTruncated, behind),
   );
   return lines;
 }

@@ -22,6 +22,7 @@ something on screen.
 | Lose the network        | Opens Settings and takes the network away, then brings it back. Android toggles airplane mode, so the system's network callback fires; a simulator shares its host's network, so iOS stops a local forwarder between app and gateway and returns to the app instead. Passes when the row reads as a temporary state without asking to pair again, then reads _Connected_ on the same pairing.                                                                                                                                                                                                       |
 | Photo copies (Android)  | Puts invented photos in the phone's library (a small JPEG, a JPEG taken with the phone turned and carrying a location, a HEIC as an iPhone saves it), turns Photos on in phone setup on mobile data, allows every photo in Android's own dialog and turns on _Find photos by what they show_. Passes when no copy is sent before Wi-Fi is back, then the gateway serves an upright JPEG of each, at most 768 pixels a side and without EXIF, a photo taken later gets one by itself, a deleted photo goes from the gateway, and _Delete copies_ removes the copies but keeps the photos' documents. |
 | Chosen photos (Android) | Puts three invented photos in the phone's library and turns Photos on in phone setup, choosing only the newest in Android's own picker. Passes when the app says it reads only the chosen photos and the gateway indexes that one alone, then (from Android 15) also the oldest once it is added in Android's settings, although the app had already read past it, and all three once every photo is allowed. Needs Android 14, the first version with this choice; skipped below it.                                                                                                               |
+| Source dates            | On a gateway of its own: a mail source that stopped says so, names the watch waiting on it and shows through when it was complete; a phone that sent nothing for weeks is kept waiting for, and another is set aside and waited for again, with the gateway checked after each answer; last, the phone in the test turns Photos on and its own report comes back as the date its photos were last looked at.                                                                                                                                                                                        |
 | Pictures                | On a gateway of its own, from nothing chosen to off again: image search (the question before pictures leave the gateway, Cancel, the count), image descriptions (a failed picture and _Try these again_, _Describe all again_), older pictures (Stop, _Try again_, the question before a whole source is read again), a resync of _Only PDFs_ that fails, is tried again and is stopped, a picture found by what it shows, opened and cited in an answer, then both models cleared. Each tap is followed by a check of what the screen then says.                                                   |
 | Choose a language       | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -63,6 +64,12 @@ stays on screen until the test lets it go on. These tests are one journey in
 several steps, in the order of their names, and each starts where the last one
 left the gateway: when one fails, the retry starts all of them over on a new
 gateway.
+
+The source-date journeys run before them, also on a gateway of their own.
+`packages/collector/src/e2e/source-dates-stage.ts` pairs a computer and two
+phones, has them report on invented sources, sets a watch whose deadline
+passes, and moves the dates of the computer and the old phone back in the
+gateway's database, because nobody can wait two weeks for a phone to be missed.
 
 Every other journey is independent. Pairing starts from an app with no stored
 credentials. The others start paired with a device credential of their own:
@@ -149,7 +156,7 @@ Locally, restart your own AVD.
 After a failure, `/tmp/omnesis-mobile-journeys/artifacts/` holds a screen
 recording of the whole run, the failure screenshots (inside the `.xcresult`
 bundle and exported to `failure-attachments/` on iOS, where the recording, the
-bundle and the xcodebuild log are kept per phase, `stable`, `filters` and `pictures-<attempt>`;
+bundle and the xcodebuild log are kept per phase, `stable`, `filters`, `dates-<attempt>` and `pictures-<attempt>`;
 `failure-screenshots-<phase>/` on Android, with the Compose semantics tree in `logcat-<phase>.txt` under the
 `OmnesisJourney` tag), the test reports and the gateway's logs, with any stall
 profiles the gateway kept in `gateway-logs/stall-profiles/` (see
@@ -209,7 +216,7 @@ connection-status steps use the same helper, `retap` in
 `main` and iOS journeys twice daily at 03:17 and 15:17 UTC. Manual dispatch
 selects either or both platforms. Pull requests run the corresponding platform
 when they change its app or the shared machinery (the journey script,
-`synth-gateway.sh`, the picture stage, the `e2e-minimal` universe, the replay scenarios, the
+`synth-gateway.sh`, the picture and source-date stages, the `e2e-minimal` universe, the replay scenarios, the
 workflow). The iOS lane uses two `macos-26` runners at once: one job builds
 the app, boots the gateway and runs the journeys, and a second runs the cloud
 pairing interaction UI tests (`CloudPairingInteractionUITests`), which drive

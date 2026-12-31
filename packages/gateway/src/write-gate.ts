@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  commitSourceFrontier,
+  markSourceFrontier,
+  type SourceFrontierMark,
+  type SourceFrontierPage,
+} from "./data/repositories/SourceFrontierRepository.js";
 import { writeShare, type ShareWrite } from "./shares/storage.js";
 import { markWatchApprovalNotificationReady } from "./push/watch-approval-delivery.js";
 import {
@@ -1133,6 +1139,14 @@ export interface WriteGate extends KnowledgeWriteGate {
    * `data/repositories/SyncStateRepository.ts:setSourceMeta`.
    */
   setSourceMeta(sourceId: string, meta: SourceSyncMeta): Promise<void>;
+  /** Store a report that travels without a page. See `SourceFrontierRepository`. */
+  commitSourceFrontier(page: SourceFrontierPage): Promise<void>;
+  markSourceFrontier(
+    sourceId: string,
+    deviceId: string,
+    mark: SourceFrontierMark,
+    at: number | null,
+  ): Promise<void>;
   /**
    * Atomic per-page sync write — upserts + deletions + snapshot
    * reconcile + cursor advance in one SQLite transaction. Closes the
@@ -3024,6 +3038,9 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     setSyncState: (sourceId, cursor, meta, writeEpoch, deviceId) =>
       call("db.setSyncState", [sourceId, cursor, meta, writeEpoch, deviceId]),
     setSourceMeta: (sourceId, meta) => call("db.setSourceMeta", [sourceId, meta]),
+    commitSourceFrontier: (page) => call("db.commitSourceFrontier", [page]),
+    markSourceFrontier: (sourceId, deviceId, mark, at) =>
+      call("db.markSourceFrontier", [sourceId, deviceId, mark, at]),
     upsertWithCursor: (args, canonicalizers) => {
       const registry = canonicalizerRegistryForWrite(canonicalizers);
       return call("db.upsertWithCursor", [
@@ -3748,6 +3765,9 @@ export function directWriteGate(db: Db): WriteGate {
     setSourceMeta: async (sourceId, meta) => {
       setSourceMeta(db, sourceId, meta);
     },
+    commitSourceFrontier: async (page) => commitSourceFrontier(db, page),
+    markSourceFrontier: async (sourceId, deviceId, mark, at) =>
+      markSourceFrontier(db, sourceId, deviceId, mark, at),
     upsertWithCursor: async (args, canonicalizers) => {
       const registry = canonicalizerRegistryForWrite(canonicalizers);
       return upsertWithCursor(db, {

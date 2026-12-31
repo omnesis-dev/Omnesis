@@ -466,10 +466,23 @@ describe("search", () => {
   });
 
   it("explains why “me” finds nothing before the owner said who they are", async () => {
-    library.on("POST", "/search", answer([], { notices: [{ level: "error", message: "x" }] }));
-    const { ui } = await open();
-    await ui.act("library-search-input", "submit", "from:me");
-    expect(ui.get("search-nothing").props.message).toContain("which person is you");
+    const advice = async (notice: object) => {
+      library.on("POST", "/search", answer([], { notices: [{ message: "x", ...notice }] }));
+      const { ui } = await open();
+      await ui.act("library-search-input", "submit", "from:me after:someday");
+      return ui.get("search-nothing").props.message;
+    };
+    const unknown = expect.stringContaining("which person is you");
+    const me = { filter: "person", level: "error", token: "from:me" };
+    expect(await advice(me)).toEqual(unknown);
+    for (const other of [
+      { ...me, level: "info" },
+      { ...me, token: "from:merida" },
+      { filter: "date", level: "error", token: "after:someday" },
+      { level: "error" },
+    ]) {
+      expect(await advice(other)).not.toEqual(unknown);
+    }
   });
 
   it("offers to add a source to an empty library", async () => {

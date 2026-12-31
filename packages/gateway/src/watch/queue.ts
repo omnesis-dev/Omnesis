@@ -237,6 +237,15 @@ export class MaterializerQueue {
     return this.documents.length + this.rows.length;
   }
 
+  /** When the oldest thing still waiting was captured, or null when nothing is. */
+  get oldestAt(): number | null {
+    let oldest: number | null = null;
+    for (const entry of [...this.documents, ...this.rows]) {
+      if (oldest === null || entry.at < oldest) oldest = entry.at;
+    }
+    return oldest;
+  }
+
   /** How much was thrown away because the drain fell behind. Never resets. */
   get dropped(): { documents: number; rows: number } {
     return { documents: this.droppedDocuments, rows: this.droppedRows };

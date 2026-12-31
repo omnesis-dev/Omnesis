@@ -1,6 +1,14 @@
 {
   "allowed": [
     {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "POST",
+      "path": "/sync-state/web/frontier"
+    },
+    {
       "method": "POST",
       "path": "/documents"
     },
@@ -38,6 +46,38 @@
     }
   ],
   "refused": [
+    {
+      "method": "POST",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/health?verbose=1"
+    },
+    {
+      "method": "GET",
+      "path": "/sync-state/web/frontier"
+    },
+    {
+      "method": "GET",
+      "path": "/sync-state/web"
+    },
+    {
+      "method": "PUT",
+      "path": "/sync-state/web"
+    },
+    {
+      "method": "POST",
+      "path": "/sync-state/web"
+    },
+    {
+      "method": "POST",
+      "path": "/sync-state/notes:local/frontier"
+    },
+    {
+      "method": "POST",
+      "path": "/sync-state/web/frontier/"
+    },
     {
       "method": "POST",
       "path": "/documents/preview"

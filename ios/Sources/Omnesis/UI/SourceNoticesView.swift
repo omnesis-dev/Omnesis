@@ -37,6 +37,9 @@ struct SourceNoticeSection: Identifiable, Equatable {
     /// The device's display name; `nil` for a surface that names no device.
     let deviceName: String?
     let notices: [SourceNotice]
+    /// Whose waiting the notices' answers are about; nil where they cannot be
+    /// given.
+    var waiting: SourceWaitingTarget?
 }
 
 /// One device line beside a source's detail: its name, whether that is a
@@ -72,9 +75,15 @@ extension AppStore {
                 SourceNoticeSection(
                     id: group.deviceId ?? "device-\(index)",
                     deviceName: isInternalSource(source.id) ? "Gateway" : deviceDisplayName(group.deviceId).name,
-                    notices: group.notices
+                    notices: group.notices,
+                    waiting: waitingTarget(source: source, deviceId: group.deviceId)
                 )
             }
+    }
+
+    func waitingTarget(source: SourceRecord, deviceId: String?) -> SourceWaitingTarget? {
+        guard let deviceId, !isInternalSource(source.id) else { return nil }
+        return SourceWaitingTarget(sourceId: source.id, deviceId: deviceId)
     }
 
     /// The devices listed beside a source's detail, each with its own
@@ -157,6 +166,7 @@ private struct NoticeGlyphButton: View {
 struct SourceNoticeIcons: View {
     let notices: [SourceNotice]
     let deviceName: String?
+    var waiting: SourceWaitingTarget?
 
     @State private var presentation: SourceNoticesPresentation?
 
@@ -169,7 +179,9 @@ struct SourceNoticeIcons: View {
                     label: sourceNoticeGroupLabel(severity: group.severity, count: group.count, deviceName: deviceName)
                 ) {
                     presentation = SourceNoticesPresentation(sections: [
-                        SourceNoticeSection(id: deviceName ?? "device", deviceName: deviceName, notices: notices),
+                        SourceNoticeSection(
+                            id: deviceName ?? "device", deviceName: deviceName, notices: notices, waiting: waiting
+                        ),
                     ])
                 }
             }
@@ -205,7 +217,7 @@ struct SourceNoticesSheet: View {
                                     .foregroundStyle(Theme.textSecondary)
                             }
                             ForEach(Array(sortedBySeverity(section.notices).enumerated()), id: \.offset) { _, notice in
-                                NoticeEntry(notice: notice)
+                                NoticeEntry(notice: notice, waiting: section.waiting) { dismiss() }
                             }
                         }
                     }
@@ -240,6 +252,13 @@ struct SourceNoticesSheet: View {
 @available(iOS 17.0, *)
 private struct NoticeEntry: View {
     let notice: SourceNotice
+    let waiting: SourceWaitingTarget?
+    let onAnswered: () -> Void
+
+    /// The steps say what to do where the answers cannot be given.
+    private var offersAnswers: Bool {
+        waiting != nil && !notice.actions.isEmpty
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
@@ -261,7 +280,7 @@ private struct NoticeEntry: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let steps = notice.steps, !steps.isEmpty {
+                if let steps = notice.steps, !steps.isEmpty, !offersAnswers {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -284,6 +303,10 @@ private struct NoticeEntry: View {
                         .font(.caption)
                         .foregroundStyle(Theme.textMuted)
                 }
+                if offersAnswers, let waiting {
+                    SourceWaitingButtons(notice: notice, target: waiting, onAnswered: onAnswered)
+                        .padding(.top, 4)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -293,7 +316,7 @@ private struct NoticeEntry: View {
             RoundedRectangle(cornerRadius: 10)
                 .fill(Theme.bgSecondary)
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: offersAnswers ? .contain : .combine)
     }
 }
 

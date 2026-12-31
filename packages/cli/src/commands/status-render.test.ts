@@ -110,6 +110,63 @@ test("a source's informational note is not shown as a warning", () => {
   expect(out).not.toContain("⚠");
 });
 
+describe("how current a source is", () => {
+  const at = "2030-01-01T12:00:00.000Z";
+
+  test("a stopped source does not read as healthy, and says through when it is good", () => {
+    const out = captureRender({
+      ...baseData(),
+      statuses: [
+        statusRow({
+          state: "synced",
+          currency: { standard: "vouched", vouchedThrough: at, checkedThrough: at, stopped: true },
+          notices: [
+            { kind: "stopped", severity: "warning", title: "It has stopped reporting" },
+            { kind: "stale", severity: "warning", title: "Said by the row itself" },
+          ],
+        }),
+      ],
+    });
+    expect(out).toContain("may be behind");
+    expect(out).not.toContain("✓");
+    expect(out).toMatch(/Everything through .*2030/);
+    expect(out).toContain("⚠ It has stopped reporting");
+    expect(out).not.toContain("Said by the row itself");
+  });
+
+  test("a device's warning names it and says what can be done, and a current source says nothing", () => {
+    const out = captureRender({
+      ...baseData(),
+      statuses: [
+        statusRow({
+          state: "synced",
+          currency: { standard: "read", checkedThrough: at },
+          members: [
+            {
+              deviceId: "dev-phone",
+              deviceName: "Pocket",
+              state: "synced",
+              notices: [
+                {
+                  kind: "quiet-device",
+                  severity: "warning",
+                  title: "Is this device still in use?",
+                  steps: ["Open Omnesis on the device."],
+                  actions: ["keep-waiting", "stop-waiting"],
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+    });
+    expect(out).toContain("Pocket: ⚠ Is this device still in use?");
+    expect(out).toContain("Open Omnesis on the device.");
+    expect(out).toContain("✓");
+    expect(out).not.toContain("Last looked");
+  });
+});
+
 describe("renderStatus count column", () => {
   test("primaryCount 'documents' shows the document total, not the analytics rows", () => {
     const out = captureRender({

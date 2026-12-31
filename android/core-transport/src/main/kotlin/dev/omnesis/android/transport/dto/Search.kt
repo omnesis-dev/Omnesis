@@ -14,6 +14,8 @@ data class SearchBody(
     val imagesOnly: Boolean? = null,
     val verbose: Boolean? = null,
     val includeGraphContext: Boolean? = null,
+    /** The zone the query's own dates ("last week") are read in. */
+    val timeZone: String? = null,
 )
 
 /** `POST /search` response. Mirrors the iOS `SearchResponse`. */

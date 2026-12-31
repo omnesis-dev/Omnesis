@@ -441,6 +441,21 @@ const recipes: Record<RouteKey, Recipe> = {
     },
     expected: 200,
   },
+  "POST /sync-state/:sourceId/frontier": {
+    build: () => {
+      const at = new Date().toISOString();
+      return {
+        path: "/sync-state/web/frontier",
+        init: json("POST", {
+          readStartedAt: at,
+          sentAt: at,
+          normalDelayMs: 86_400_000,
+          queued: { count: 1, oldestAt: at },
+        }),
+      };
+    },
+    expected: 200,
+  },
   // An empty batch is the extension's own auth probe after pairing.
   "POST /documents": {
     build: () => ({ path: "/documents", init: json("POST", { documents: [] }) }),

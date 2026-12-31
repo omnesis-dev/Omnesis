@@ -22,6 +22,7 @@ export const access = {
   "access.approvals.kind.tasks": "Claude tasks to confirm",
   "access.approvals.emptyTitle": "Nothing is waiting for you",
   "access.approvals.emptyBody": "When an app or a device needs your approval, it shows here.",
+  "access.approvals.unread": "Some requests could not be checked. Omnesis keeps trying.",
   "access.attention.all": { one: "An approval is waiting for you.", other: "{number} approvals are waiting for you." },
   "access.approvals.review": "Review",
 
@@ -1471,7 +1472,7 @@ export const access = {
   "access.policy.discardChanges": "Discard changes",
   "access.policy.reviewAndSave": "Review and save",
   "access.policy.reviewChangesTitle": "Review privacy policy changes",
-  "access.policy.diffLegend": "Red lines will be removed. Green lines will be added. Changed characters are emphasized.",
+  "access.policy.diffLegend": "Red lines will be removed. Green lines will be added. Changed words are emphasized.",
   "access.policy.saving": "Saving…",
   "access.policy.savePolicy": "Save policy",
   "access.policy.restoreTitle": "Restore version {version}?",

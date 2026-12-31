@@ -1675,6 +1675,16 @@
     <string name="source_admin_coverage_snapshot">La source a lu tout ce qu’elle doit couvrir.</string>
     <string name="source_admin_coverage_best_effort">La source a fini de lire, mais ne peut pas dire si elle a manqué quelque chose.</string>
     <string name="source_admin_coverage_observation">Une synchronisation s’est terminée à ce moment-là. Cela ne prouve pas que rien ne manque.</string>
+    <string name="source_currency_everything_through">Tout jusqu’au %1$s</string>
+    <string name="source_currency_last_looked">Dernière consultation : %1$s</string>
+    <string name="source_currency_read">Cette source peut être lue, mais elle ne peut pas prouver qu’il ne manque rien.</string>
+    <string name="source_currency_clock">L’appareil qui lit cette source utilise une version qui n’indique pas à quel point elle est à jour.</string>
+    <string name="source_currency_never">Aucune lecture n’est encore terminée.</string>
+    <string name="source_currency_unconfirmed">Aucune lecture n’a encore confirmé que tout est arrivé.</string>
+    <string name="source_currency_set_aside">Omnesis n’attend pas cet appareil.</string>
+    <string name="source_waiting_keep">Continuer d’attendre</string>
+    <string name="source_waiting_stop">Ne plus attendre</string>
+    <string name="source_waiting_again">L’attendre à nouveau</string>
     <string name="source_admin_capture_pause_title">Suspendre la capture dans tous les navigateurs appairés</string>
     <string name="source_admin_capture_paused">La capture est en pause</string>
     <string name="source_admin_capture_paused_until">Reprise à %1$s.</string>
@@ -1945,11 +1955,17 @@
     <string name="image_search_show_how">Voir comment faire</string>
     <string name="picture_copies_title">Petites copies</string>
     <string name="picture_copies_about">Une petite copie de chaque image, conservée sur ce gateway. Les originaux restent où ils sont.</string>
+    <string name="picture_copies_delete">Supprimer les copies</string>
+    <string name="picture_copies_delete_of">Supprimer les petites copies de %1$s</string>
+    <string name="picture_copies_delete_title">Supprimer les petites copies de %1$s ?</string>
+    <string name="picture_copies_delete_body">Ces images n’apparaîtront plus dans les résultats et ne pourront plus être retrouvées d’après ce qu’elles montrent. Leur texte reste consultable par la recherche. Les nouvelles images reçoivent toujours une copie tant que « Keep small image copies » est activé. Pour récupérer les copies supprimées, il faut une resynchronisation, qui ne les rétablira peut-être pas toutes.</string>
+    <string name="picture_copies_delete_body_device">Ces images n’apparaîtront plus dans les résultats et ne pourront plus être retrouvées d’après ce qu’elles montrent. Leur texte reste consultable par la recherche. Les nouvelles copies se règlent sur l’appareil qui les envoie : pour les photos du téléphone, désactivez-y « Trouver des photos d’après ce qu’elles montrent ».</string>
     <string name="image_search_again">Relire toutes les images</string>
     <string name="image_search_again_title">Relire toutes les images ?</string>
     <string name="image_search_again_body">Le modèle relit toutes les copies conservées depuis le début. D’ici la fin, certaines images risquent de ne pas être trouvées d’après ce qu’elles montrent. La recherche de texte n’est pas affectée.</string>
     <string name="image_search_again_confirm">Relire</string>
     <string name="image_search_again_started">C’est lancé. Le modèle relit toutes les copies conservées.</string>
+    <string name="picture_copies_keeps_descriptions">Les descriptions d’images déjà rédigées sont conservées.</string>
     <string name="image_search_confirm_title">Envoyer de petites copies de vos images à %1$s ?</string>
     <string name="image_search_confirm_body">%1$s recevra la petite copie de chaque image conservée par Omnesis, y compris les photos du téléphone, les images des messages, e-mails et fichiers, et les captures de pages web, ainsi que les mots que vous recherchez. Les originaux ne sont pas envoyés.</string>
     <string name="image_search_confirm_action">Envoyer les copies et utiliser</string>
@@ -2075,6 +2091,10 @@
     <plurals name="picture_copies_count">
         <item quantity="one">%1$s image</item>
         <item quantity="other">%1$s images</item>
+    </plurals>
+    <plurals name="picture_copies_deleted">
+        <item quantity="one">%1$s petite copie supprimée.</item>
+        <item quantity="other">%1$s petites copies supprimées.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Le modèle n’a pas pu lire %1$s image.</item>
@@ -2403,6 +2423,8 @@
     <string name="approvals_tasks">Tâches Claude à confirmer</string>
     <string name="approvals_empty_title">Rien ne vous attend</string>
     <string name="approvals_empty_body">Quand une app ou un appareil a besoin de votre approbation, cela s’affiche ici.</string>
+    <string name="approvals_unread">Certaines demandes n’ont pas pu être vérifiées. Omnesis réessaie.</string>
+    <string name="access_auth_compare_code">La page de connexion de l’assistant affiche-t-elle ce code ?</string>
     <string name="models_title">Modèles</string>
     <string name="models_loading">Chargement des modèles…</string>
     <string name="models_backends_caption">Serveurs et clés de fournisseurs, partagés par tous les modèles</string>

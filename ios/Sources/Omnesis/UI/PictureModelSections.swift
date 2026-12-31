@@ -37,14 +37,20 @@ struct PictureModelSections: View {
 
     var body: some View {
         if role == ImageSearchProgressRows.role, let imageSearch {
-            Section {
-                ImageSearchProgressRows(status: imageSearch, listsOlderPictures: work?.older != nil, pending: pending)
-            }
-            .groupedRows()
+            searching(imageSearch)
         }
         if role == Self.describerRole, let descriptions = work?.descriptions ?? descriptions {
             describing(descriptions)
         }
+    }
+
+    private func searching(_ status: ImageSearchStatus) -> some View {
+        Section {
+            ImageSearchProgressRows(status: status, listsOlderPictures: work?.older != nil, pending: pending)
+            if status.state == .off { ImageSearchSteps() }
+            if let work, status.canReadAgain { ReadPicturesAgainRow(work: work, paid: status.remote) }
+        }
+        .groupedRows()
     }
 
     private func describing(_ status: ImageCaptionsStatus) -> some View {
@@ -239,15 +245,11 @@ private struct OlderPicturesRow: View {
 
     var body: some View {
         LeadingRow(symbolOnTop: true) {
-            if let store {
-                SourceIconView(sourceId: source.sourceId, store: store, size: 22).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
-            } else {
-                Image(systemName: "photo.on.rectangle")
-            }
+            PictureSourceIcon(sourceId: source.sourceId)
         } content: {
             VStack(alignment: .leading, spacing: 6) {
                 // Over the name's line, so it has no part in the baseline the icon follows.
-                Text(name)
+                Text(named.name)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 28)
@@ -279,9 +281,9 @@ private struct OlderPicturesRow: View {
                 .font(.body.weight(.medium))
                 .foregroundStyle(Theme.accent)
                 .disabled(asking)
-                .accessibilityLabel("\(title), \(name)")
+                .accessibilityLabel("\(title), \(named.name)")
                 .frame(minHeight: 32)
-                .alert(PictureCopy.readAllQuestion(fullName), isPresented: $confirmsReadingAll) {
+                .alert(PictureCopy.readAllQuestion(named.fullName), isPresented: $confirmsReadingAll) {
                     Button(PictureCopy.readAllConfirm, action: onStart)
                     Button(String(localized: "Cancel"), role: .cancel) {}
                 } message: {
@@ -290,26 +292,8 @@ private struct OlderPicturesRow: View {
         }
     }
 
-    private var type: String {
-        store.map { $0.sourceLabel(forSourceId: source.sourceId) ?? $0.sourceDisplayName(forType: sourceTypeFromId(source.sourceId)) }
-            ?? source.sourceId
-    }
-
-    /// Tells two sources of one type apart. A source that exists once on a
-    /// device has none to name.
-    private var account: String? {
-        let account = store?.sources.first { $0.id == source.sourceId }?.accountId ?? sourceAccountOf(source.sourceId)
-        return account.isEmpty || account == "local" ? nil : account
-    }
-
-    /// "Gmail · maya.reeves@example.org"
-    private var name: String {
-        account.map { "\(type) · \($0)" } ?? type
-    }
-
-    /// "Gmail (maya.reeves@example.org)", inside a question.
-    private var fullName: String {
-        account.map { "\(type) (\($0))" } ?? type
+    private var named: PictureSourceName {
+        PictureSourceName(sourceId: source.sourceId, store: store)
     }
 
     private func press() {
@@ -471,6 +455,23 @@ enum PictureWorkPreview {
             sourceId: "rss:example", narrow: true, state: .failed, seen: 12, added: 3, reason: "The server closed the connection."
         ),
     ]
+
+    static let copies = [
+        KeptPictureCopies(sourceId: PreviewMocks.sourceGmail.id, images: 1240, bytes: 81_500_000),
+        KeptPictureCopies(sourceId: "whatsapp:example", images: 2169, bytes: 140_100_000),
+        KeptPictureCopies(sourceId: "photos:local", images: 1, bytes: 64000),
+    ]
+
+    @MainActor
+    static func searching(failures: [String: String] = [:], readingAgainFailure: String? = nil) -> PictureWork {
+        PictureWork(
+            descriptions: ready,
+            older: [],
+            copies: copies,
+            copiesFailures: failures,
+            readingAgainFailure: readingAgainFailure
+        )
+    }
 
     @MainActor
     static func work(_ descriptions: ImageCaptionsStatus? = describing) -> PictureWork {

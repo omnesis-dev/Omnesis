@@ -16,7 +16,7 @@ import {
 } from "./normalizer.js";
 import { LunchflowAccountGoneError } from "./client.js";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
-import type { ProviderId, SourceId } from "@omnesis/types";
+import type { ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { LunchflowTransport } from "./client.js";
 import type { LunchflowCursor, LunchflowCursorAccount } from "./types.js";
 
@@ -27,6 +27,31 @@ const INCREMENTAL_OVERLAP_DAYS = 7;
 
 /** Connection statuses we don't bother fetching transactions/balances for. */
 const INACTIVE_STATUSES: ReadonlySet<string> = new Set(["DISCONNECTED", "ERROR"]);
+
+/** Tells the owner that one of their accounts is not being read, and what to do. */
+function unreadAccountIssue(name: string, reason: string): SyncIssue {
+  return {
+    code: "lunchflow-account-unread",
+    scope: "partition",
+    kind: "auth",
+    count: 1,
+    subject: name,
+    message: `${name} ${reason}; its transactions and balances are not updating.`,
+    remediation: {
+      summary: `Reconnect ${name} in Lunch Flow`,
+      steps: [
+        `Sign in to Lunch Flow and reconnect ${name}, or remove it there if you no longer use it.`,
+        "Omnesis needs no new sign-in: the next sync reads the account again.",
+      ],
+      restartRequired: false,
+    },
+  };
+}
+
+/** The name an account goes by, as the owner sees it in Lunch Flow. */
+function accountName(account: LunchflowCursorAccount): string {
+  return account.name ?? account.institutionName ?? `Account ${account.id}`;
+}
 
 /** YYYY-MM-DD in UTC. */
 export function utcDateOf(d: Date): string {
@@ -105,9 +130,17 @@ export class LunchflowAccountsSource {
 
     // Fan out only over connected accounts; a DISCONNECTED/ERROR account
     // still gets its row above (so the user sees its status) but no fetch.
+    const inactive = (a: (typeof accounts)[number]) =>
+      Boolean(a.status && INACTIVE_STATUSES.has(a.status));
     const syncable: LunchflowCursorAccount[] = accounts
-      .filter((a) => !(a.status && INACTIVE_STATUSES.has(a.status)))
+      .filter((a) => !inactive(a))
       .map(toAccountContext);
+    // Assessed on every cycle, so an empty list says an account has recovered.
+    const issues = accounts
+      .filter(inactive)
+      .map((a) =>
+        unreadAccountIssue(accountName(toAccountContext(a)), "is not connected in Lunch Flow"),
+      );
 
     if (syncable.length === 0) {
       return {
@@ -119,6 +152,7 @@ export class LunchflowAccountsSource {
           currencies,
         },
         hasMore: false,
+        issues,
       };
     }
 
@@ -133,6 +167,7 @@ export class LunchflowAccountsSource {
         currencies,
       },
       hasMore: true,
+      issues,
     };
   }
 
@@ -185,7 +220,10 @@ export class LunchflowAccountsSource {
     } catch (err) {
       if (err instanceof LunchflowAccountGoneError) {
         log.warn(`Lunch Flow account ${account.id} gone during transactions fetch — skipping`);
-        return this.advanceTransactions(cursor, accounts, accountIndex, cursor.lastDates ?? {});
+        return {
+          ...this.advanceTransactions(cursor, accounts, accountIndex, cursor.lastDates ?? {}),
+          issues: [unreadAccountIssue(accountName(account), "could not be found in Lunch Flow")],
+        };
       }
       throw err;
     }

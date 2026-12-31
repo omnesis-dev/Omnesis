@@ -9,6 +9,7 @@ import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RetryOutcome
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
@@ -54,6 +55,8 @@ class AppUsageSyncCoordinator(
     private val sendEvent: (String, JsonObject) -> Unit,
     private val clock: () -> Instant = Instant::now,
     private val livePass: LiveSyncPass = LiveSyncPass(),
+    /** Null where nothing is told how current the source is. */
+    private val frontier: SourceFrontierReporter? = SourceFrontierReporter(SOURCE_ID, analytics, clock),
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
     sealed interface SyncResult {
@@ -189,6 +192,7 @@ class AppUsageSyncCoordinator(
             val existing = analytics.getSyncState(SOURCE_ID)
             val loaded = AppUsageCursor.fromJsonElement(existing?.cursor)
 
+            val readStartedAt = clock()
             val outcome = sourceFactory().sync(loaded, reporter)
             val analyticsRowCount = outcome.sessionRows.size + outcome.dailyRows.size
             if (analyticsRowCount > 0 || outcome.documents.isNotEmpty()) {
@@ -229,6 +233,7 @@ class AppUsageSyncCoordinator(
             persistCursor(outcome.cursor, existing?.wipeEpoch)
 
             reporter.completed(processed)
+            frontier?.report(readStartedAt, undelivered = settings.pushRefusals.isMissing(existing?.wipeEpoch))
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e
@@ -260,7 +265,7 @@ class AppUsageSyncCoordinator(
         val now = clock()
         if (!settings.pushRefusals.noteRefusal(windowKey(push.from), now, push.writeEpoch)) return
         persistCursor(push.to, push.writeEpoch)
-        val marker = settings.pushRefusals.recordSkipped(describe(push), now)
+        val marker = settings.pushRefusals.recordSkipped(describe(push), now, writeEpoch = push.writeEpoch)
         Log.w(TAG, "Skipped ${marker.unit} after ${marker.refusals} refusals; later usage can sync again")
     }
 

@@ -132,6 +132,18 @@ final class PrivacyReviewCopyTests: XCTestCase {
         )
     }
 
+    /// A check that was not sure did its work, so it is never drawn as one
+    /// that failed. One that broke is.
+    func testAnUnsureCheckIsNotAFailedCheck() {
+        XCTAssertFalse(privacyReviewFailed(refusedExchange(.lowConfidence)))
+        XCTAssertFalse(privacyReviewFailed(refusedExchange(.policyRequiresReview)))
+        for cause in [
+            PrivacyReviewFallbackCause.notConfigured, .requestFailed, .invalidOutput, .contextWindowExceeded, .outputTruncated,
+        ] {
+            XCTAssertTrue(privacyReviewFailed(refusedExchange(cause)), "\(cause)")
+        }
+    }
+
     private func refusedExchange(_ cause: PrivacyReviewFallbackCause) -> PrivacyExchangePresentation {
         PrivacyExchangePresentation(
             taskId: "task-1",

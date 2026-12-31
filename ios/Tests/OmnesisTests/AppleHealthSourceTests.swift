@@ -194,6 +194,7 @@ final class AppleHealthSourceTests: XCTestCase {
         let pass = try await runPass(source(store), from: nil)
         XCTAssertEqual(pass.pages.count, 1)
         XCTAssertFalse(pass.pages[0].hasMore)
+        XCTAssertEqual(pass.pages[0].reading, .unread)
         XCTAssertEqual(store.anchoredReads, 0)
     }
 }

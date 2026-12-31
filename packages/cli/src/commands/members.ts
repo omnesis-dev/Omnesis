@@ -11,10 +11,13 @@
 import { defineCommand } from "citty";
 import { c, gatewayJson, withSpinner, formatTimeAgo, CliError, EXIT_USER_ERROR } from "../utils.js";
 import { matchDevice } from "../device-picker.js";
+import { ct } from "../i18n/index.js";
+import { describeCurrency, isBehind } from "./source-currency.js";
 import type {
   MultiDeviceMode,
   ResyncContentSupport,
   ResyncMode,
+  SourceCurrencyView,
   SourceNotice,
   SyncRemediation,
 } from "@omnesis/types";
@@ -114,6 +117,8 @@ export interface MemberSyncStatus {
   restoredClaims?: number;
   /** The gateway's person-facing notices for this device. */
   notices?: SourceNotice[];
+  /** How current this device's part is; absent from an older gateway. */
+  currency?: SourceCurrencyView;
 }
 
 interface SourceContext {
@@ -235,6 +240,7 @@ export function describeMemberState(
     return `needs access: ${status.remediation.summary}`;
   }
   if (status?.state === "error") return `error: ${status.errorMessage ?? "unknown"}`;
+  if (isBehind(status)) return ct("cli.status.behind");
   // The gateway names the device that deleted; a gateway that predates
   // notices still reports the count.
   const dispute = status?.notices?.find((notice) => notice.kind === "replica-dispute");
@@ -277,7 +283,7 @@ const NEEDS_ATTENTION = new Set([
 ]);
 
 export function attentionPhrase(status: MemberSyncStatus | undefined): string | undefined {
-  if (!status || !NEEDS_ATTENTION.has(status.state)) return undefined;
+  if (!status || !(NEEDS_ATTENTION.has(status.state) || isBehind(status))) return undefined;
   return describeMemberState(status, { online: true, standby: false });
 }
 
@@ -288,6 +294,8 @@ interface MemberView {
   online: boolean;
   state: string;
   lastSyncAt: string | null;
+  currency?: SourceCurrencyView;
+  notices?: SourceNotice[];
 }
 
 /** One entry per member, owner first, joined with its device, status and phrase. */
@@ -310,6 +318,8 @@ function buildMemberViews(
       online,
       state: memberStatus?.state ?? "idle",
       lastSyncAt: memberStatus?.lastSyncAt ?? null,
+      ...(memberStatus?.currency ? { currency: memberStatus.currency } : {}),
+      ...(memberStatus?.notices ? { notices: memberStatus.notices } : {}),
       phrase: describeMemberState(memberStatus, { online, standby }),
     };
   });
@@ -335,11 +345,18 @@ export function noticeLines(notices: readonly SourceNotice[] | undefined): strin
     const mark = notice.severity === "info" ? `${c.dim}ℹ${c.reset}` : `${c.yellow}⚠${c.reset}`;
     const detail = notice.detail ? ` ${c.dim}— ${notice.detail}${c.reset}` : "";
     lines.push(`${mark} ${notice.title}${detail}`);
+    // The answers are given in the apps, so here the steps say what can be done.
+    if (notice.actions) {
+      for (const step of notice.steps ?? []) lines.push(`  ${c.dim}${step}${c.reset}`);
+    }
   }
   return lines;
 }
 
-/** The human-readable listing: the source's mode, then one line per member, each with its notices. */
+/**
+ * The human-readable listing: the source's mode, then one line per member, each
+ * with its notices, and with how current it is when `currency` asks for it.
+ */
 export function renderMembers(
   source: Pick<
     AdminSourceEntry,
@@ -347,6 +364,7 @@ export function renderMembers(
   >,
   devices: readonly AdminDeviceEntry[],
   status: MemberSyncStatus | undefined,
+  options: { currency?: boolean } = {},
 ): string[] {
   const lines: string[] = [];
   const lease = source.leaseHolder
@@ -359,7 +377,6 @@ export function renderMembers(
     `${c.bold}${source.id}${c.reset} ${c.dim}(${sourceMode(source)})${c.reset}${lease}${disputed}`,
   );
   const views = buildMemberViews(source, devices, status);
-  const statuses = statusByMember(source, status);
   const nameW = Math.max(...views.map((v) => v.name.length));
   for (const [i, v] of views.entries()) {
     const dot = v.online ? `${c.green}●${c.reset}` : `${c.dim}○${c.reset}`;
@@ -369,7 +386,12 @@ export function renderMembers(
       `  ${dot} ${c.cyan}${v.name.padEnd(nameW)}${c.reset}  ${c.dim}${v.kind}, ${presence}${c.reset}  ` +
         `${v.phrase}${owner}`,
     );
-    for (const line of noticeLines(statuses.get(v.deviceId)?.notices)) lines.push(`      ${line}`);
+    if (options.currency && v.currency) {
+      const { dates, note } = describeCurrency(v.currency);
+      if (dates.length > 0) lines.push(`      ${dates.join(" · ")}`);
+      if (note) lines.push(`      ${c.dim}${note}${c.reset}`);
+    }
+    for (const line of noticeLines(v.notices)) lines.push(`      ${line}`);
   }
   return lines;
 }
@@ -377,7 +399,8 @@ export function renderMembers(
 export const membersCommand = defineCommand({
   meta: {
     name: "members",
-    description: "List the devices hosting a source, with each one's sync status",
+    description:
+      "List the devices hosting a source, with each one's sync status and how current it is",
   },
   args: {
     id: { type: "positional", description: "Source id", required: true },
@@ -393,14 +416,7 @@ export const membersCommand = defineCommand({
 
     if (ctx.args.json === true) {
       const members = buildMemberViews(source, devices, status).map(
-        ({ deviceId, name, kind, online, state, lastSyncAt }) => ({
-          deviceId,
-          name,
-          kind,
-          online,
-          state,
-          lastSyncAt,
-        }),
+        ({ phrase: _phrase, ...member }) => member,
       );
       console.log(
         JSON.stringify({
@@ -412,6 +428,7 @@ export const membersCommand = defineCommand({
       );
       return;
     }
-    for (const line of renderMembers(source, devices, status)) console.log(line);
+    for (const line of renderMembers(source, devices, status, { currency: true }))
+      console.log(line);
   },
 });

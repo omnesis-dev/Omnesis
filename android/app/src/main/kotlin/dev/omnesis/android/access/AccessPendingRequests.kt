@@ -34,6 +34,8 @@ data class AccessPendingBannerOffer(
  */
 data class AccessPendingRequestsState(
     val requests: List<AccessPendingRequest> = emptyList(),
+    /** The last read failed, so an empty list does not mean that none waits. */
+    val failed: Boolean = false,
     private val dismissedIds: Set<String>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -50,7 +52,7 @@ data class AccessPendingRequestsState(
         }
 
     /** The list as the gateway reports it now. */
-    fun replaced(requests: List<AccessPendingRequest>) = copy(requests = requests)
+    fun replaced(requests: List<AccessPendingRequest>, failed: Boolean = false) = copy(requests = requests, failed = failed)
 
     fun dismissed() = copy(dismissedIds = waiting.ids())
 
@@ -68,6 +70,9 @@ class AccessPendingRequests(clock: () -> Long) {
     val state: StateFlow<AccessPendingRequestsState> = _state.asStateFlow()
 
     fun replace(requests: List<AccessPendingRequest>) = _state.update { it.replaced(requests) }
+
+    /** The list could not be read: nothing is shown rather than a request that may be gone. */
+    fun readFailed() = _state.update { it.replaced(emptyList(), failed = true) }
 
     fun dismiss() = _state.update { it.dismissed() }
 

@@ -110,6 +110,36 @@ class HomeScaffoldApprovalsTest {
         harness.waitUntil { harness.currentRoute == DEVICES_ROUTE }
     }
 
+    @Test
+    fun aListThatCannotBeReadIsSaidUntilItCanBeReadAgain() {
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":false,"tailscaleEmbed":true}"""
+        harness.gateway.extraRoutes = { request ->
+            if (request.path.orEmpty() == JOIN_REQUESTS) joinRequest() else null
+        }
+        harness.pair()
+        harness.gateway.pendingAccessRequestsJson = TWO_REQUESTS
+        harness.composeShell()
+        harness.waitUntil { harness.viewModel.pairingPending.value.waitingCount == 1 && bannerShown() }
+        openMenu()
+        compose.onNodeWithTag("menu.approvals").performClick()
+        harness.waitUntil { harness.currentRoute == APPROVALS_ROUTE }
+        // This gateway has no route for some of the kinds, which means that none of them waits.
+        compose.onAllNodesWithTag("approvals.unread").assertCountEquals(0)
+
+        harness.gateway.accessOverviewFails = true
+        compose.runOnIdle { harness.viewModel.refreshAccessPending() }
+        harness.waitUntil { unreadShown() }
+        compose.onNodeWithTag("approvals.devices").assertTextContains("1")
+
+        harness.gateway.accessOverviewFails = false
+        compose.runOnIdle { harness.viewModel.refreshAccessPending() }
+        harness.waitUntil { !unreadShown() }
+        compose.onNodeWithTag("approvals.access").assertTextContains("2")
+    }
+
+    private fun unreadShown(): Boolean =
+        compose.onAllNodesWithTag("approvals.unread").fetchSemanticsNodes().isNotEmpty()
+
     private fun openMenu() {
         compose.onNodeWithContentDescription("Menu").performClick()
         harness.waitUntil { compose.onAllNodesWithTag("menu.audit").fetchSemanticsNodes().isNotEmpty() }

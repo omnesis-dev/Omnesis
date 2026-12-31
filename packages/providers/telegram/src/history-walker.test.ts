@@ -26,7 +26,7 @@ import { isChatIncluded } from "./history-walker.js";
 import { TelegramError } from "./client/types.js";
 import { HISTORY_MIN_INTERVAL_MS } from "./limits.js";
 import { REVOKED_REMEDIATION } from "./provider.js";
-import type { SyncResult } from "@omnesis/source-sdk";
+import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { TgChat, TgMessage } from "./client/types.js";
 import type { TelegramSyncCursor } from "./types.js";
 
@@ -386,6 +386,30 @@ describe("gap recovery", () => {
     expect(latestDocs(pages).get(`${JAMIE_CHAT.id}:2026-03-10`)?.content).toContain(
       "Lost while offline, second",
     );
+  });
+
+  it("dates no read while updates are not arriving or lost messages are unread", async () => {
+    const { cursor } = await walked([
+      { chat: JAMIE_CHAT, messages: messageRun(JAMIE_CHAT, JAMIE, 1, 5, T0) },
+    ]);
+    const healthy = await rig!.source.sync(cursor as TelegramSyncCursor);
+    expect(healthy.hasMore).toBe(false);
+    expect(healthy.frontier).toBeUndefined();
+
+    rig!.sim.setConnectionState("updating");
+    const behind = await rig!.source.sync(healthy.cursor);
+    expect(behind.frontier).toEqual({ upstreamRead: false });
+
+    rig!.sim.setConnectionState("connected");
+    rig!.sim.emitGap("account");
+    // The run has no time left, so the messages behind the gap stay unread.
+    const cut = await rig!.source.sync(behind.cursor, {
+      run: { id: "r", reason: "scheduled", start: "resume", page: 0, deadline: 0 },
+    } as SyncOptions);
+    expect(cut.frontier).toEqual({ upstreamRead: false });
+
+    const { pages } = await syncAll(rig!.source, cut.cursor);
+    expect(pages.at(-1)!.frontier).toBeUndefined();
   });
 
   it("floors the re-page where the chat stood when the connection dropped, not after catch-up", async () => {

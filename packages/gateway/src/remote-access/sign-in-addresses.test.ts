@@ -80,6 +80,24 @@ describe("the gateway's addresses for a sign-in", () => {
     expect(await signIn.forClient("localhost:7600")).toEqual([RELAY]);
   });
 
+  test("an address whose check fails outright is left out", async () => {
+    const { signIn } = addresses(all, (origin) =>
+      origin === DOMAIN ? Promise.reject(new Error("resolver unavailable")) : true,
+    );
+    expect(await signIn.forClient("localhost:7600")).toEqual([RELAY]);
+  });
+
+  test("uses the real clock and its own wait when it is given neither", async () => {
+    const check = vi.fn(async () => ({ ok: true }) as AddressCheckResult);
+    const signIn = new SignInAddresses({
+      addresses: { awayFromHome: async () => all.slice(0, 1) },
+      checks: { check },
+    });
+    expect(await signIn.forClient("localhost:7600")).toEqual([DOMAIN]);
+    expect(await signIn.forClient("localhost:7600")).toEqual([DOMAIN]);
+    expect(check).toHaveBeenCalledOnce();
+  });
+
   test("an address open to the Internet is offered without asking it", async () => {
     const { signIn, check } = addresses([{ origin: HOST, reach: "public" }], () => false);
     expect(await signIn.forClient("localhost:7600")).toEqual([HOST]);

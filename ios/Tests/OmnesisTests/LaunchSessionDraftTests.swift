@@ -73,6 +73,94 @@ final class LaunchSessionDraftTests: XCTestCase {
         XCTAssertEqual(coordinator.sessionId, "stored-example")
     }
 
+    /// The question typed into a conversation that has since been deleted
+    /// comes along to the new one, after what already waits there.
+    func testANewConversationTakesTheUnsentWordsOfTheOneThatIsGone() async {
+        LaunchSessionStub.responses["sessions"] = (404, #"{"error":"no conversation stored-example"}"#)
+        coordinator.saveDraft("When is the marathon?", for: sessionKey("stored-example"))
+        coordinator.saveDraft("Before that:", for: blankKey)
+
+        await coordinator.resumeConversation(id: "stored-example")
+        XCTAssertTrue(coordinator.conversationIsGone)
+        await coordinator.replaceGoneConversation()
+
+        XCTAssertFalse(coordinator.conversationIsGone)
+        XCTAssertNil(coordinator.fatalError)
+        XCTAssertNil(coordinator.sessionId)
+        XCTAssertTrue(coordinator.canComposeMessage)
+        XCTAssertEqual(coordinator.composerDraft, "Before that:\n\nWhen is the marathon?")
+        XCTAssertEqual(coordinator.draft(for: blankKey), "Before that:\n\nWhen is the marathon?")
+        XCTAssertEqual(coordinator.draft(for: sessionKey("stored-example")), "")
+    }
+
+    /// Opens a stored conversation the gateway then no longer knows.
+    private func openThenLose(controls: Int) async {
+        LaunchSessionStub.responses["sessions"] = (200, #"{"sessionId":"stored-example","model":"m","backend":"b"}"#)
+        LaunchSessionStub.responses["controls"] = (200, #"{"busy":false,"queuedMessages":[]}"#)
+        await coordinator.resumeConversation(id: "stored-example")
+        await coordinator.refreshConversationControls()
+        XCTAssertTrue(coordinator.conversationControlsSupported)
+        LaunchSessionStub.responses["controls"] = (controls, #"{"busy":false,"queuedMessages":[]}"#)
+        LaunchSessionStub.responses["submissions"] = (404, #"{"error":"no session stored-example"}"#)
+        LaunchSessionStub.responses["messages"] = (404, #"{"error":"no session stored-example"}"#)
+        await coordinator.refreshConversationControls()
+    }
+
+    /// The controls of a deleted conversation are gone too, and may or may not
+    /// have been read since.
+    func testSendingIntoADeletedConversationSaysItIsGoneAndKeepsTheWords() async {
+        for controls in [200, 404] {
+            await openThenLose(controls: controls)
+            LaunchSessionStub.responses["sessions"] = (404, #"{"error":"no conversation stored-example"}"#)
+
+            let accepted = await coordinator.submitDraftReopening(text: "When is the marathon?")
+
+            XCTAssertFalse(accepted)
+            XCTAssertTrue(coordinator.conversationIsGone)
+            await coordinator.replaceGoneConversation()
+            XCTAssertNil(coordinator.sessionId)
+            XCTAssertNil(coordinator.submissionError)
+            XCTAssertEqual(coordinator.composerDraft, "When is the marathon?")
+            coordinator.saveDraft("", for: blankKey)
+        }
+    }
+
+    func testAConversationTheGatewayLetGoOfIsOpenedAgainAndSentTo() async {
+        await openThenLose(controls: 200)
+        var sent = 0
+        LaunchSessionStub.beforeResponse = { request in
+            switch request.url?.lastPathComponent {
+            case "sessions": LaunchSessionStub.responses["submissions"] = (202, "{}")
+            case "submissions": sent += 1
+            default: break
+            }
+        }
+
+        let accepted = await coordinator.submitDraftReopening(text: "When is the marathon?")
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(sent, 2)
+        XCTAssertNil(coordinator.submissionError)
+        XCTAssertEqual(coordinator.draft(for: sessionKey("stored-example")), "")
+    }
+
+    func testAnotherRefusalIsNotSentAgain() async {
+        await openThenLose(controls: 200)
+        LaunchSessionStub.responses["submissions"] = (500, #"{"error":"down"}"#)
+        let accepted = await coordinator.submitDraftReopening(text: "When is the marathon?")
+        XCTAssertFalse(accepted)
+        XCTAssertFalse(coordinator.conversationIsGone)
+        XCTAssertNotNil(coordinator.submissionError)
+        XCTAssertEqual(coordinator.composerDraft, "When is the marathon?")
+    }
+
+    func testAnotherFailureDoesNotReadAsAGoneConversation() async {
+        LaunchSessionStub.responses["sessions"] = (500, #"{"error":"down"}"#)
+        await coordinator.resumeConversation(id: "stored-example")
+        XCTAssertNotNil(coordinator.fatalError)
+        XCTAssertFalse(coordinator.conversationIsGone)
+    }
+
     func testAnAutomaticReturnThatFailsOtherwiseKeepsItsError() async {
         LaunchSessionStub.responses["sessions"] = (500, #"{"error":"down"}"#)
 

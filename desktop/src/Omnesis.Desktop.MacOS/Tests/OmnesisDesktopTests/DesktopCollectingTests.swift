@@ -260,7 +260,7 @@ final class DesktopCollectingTests: XCTestCase {
             name: "pairing-cli-command", size: CGSize(width: 360, height: 280)
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("omnesis pair TEST123456 --gateway-url https://gateway.example.org", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy command", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy Command", in: view))
         }
     }
 

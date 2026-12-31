@@ -10,6 +10,7 @@ import XCTest
 extension PreviewSnapshotTests {
     private func sourceDetail(
         _ source: SourceRecord,
+        status: SourceSyncStatus = SourceAdminPreviewData.status,
         outcomes: [SourceDetailAction: ActionOutcome] = [:],
         setup: ((inout SourceOffer) -> Void)? = nil
     )
@@ -32,7 +33,7 @@ extension PreviewSnapshotTests {
         }
         .environment(AppStore.preview(
             sources: [source],
-            statusesBySource: [source.id: SourceAdminPreviewData.status],
+            statusesBySource: [source.id: status],
             deviceNames: Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) }),
             sourceLabelByType: ["notes": "Notes"]
         ))
@@ -108,6 +109,29 @@ extension PreviewSnapshotTests {
                 sourceLabelByType: ["notes": "Notes"]
             )),
             name: "source-about"
+        )
+    }
+
+    /// A source that stopped with a watch waiting for it, and a device nothing was heard from, with the owner's answers.
+    func testSourceHowCurrent() {
+        let exclusive = SourceAdminPreviewData.exclusive
+        let shared = SourceAdminPreviewData.partitioned
+        let stopped = SourceAdminPreviewData.stoppedStatus
+        let quiet = SourceAdminPreviewData.quietDeviceStatus
+        snapshot(sourceDetail(exclusive, status: stopped), name: "source-stopped")
+        snapshot(sourceDetail(shared, status: quiet), name: "source-quiet-device")
+        let store = AppStore.preview(
+            sources: [shared],
+            statusesBySource: [shared.id: quiet],
+            deviceNames: Dictionary(uniqueKeysWithValues: SourceAdminPreviewData.devices.map { ($0.id, $0.name) }),
+            sourceLabelByType: ["notes": "Notes"]
+        )
+        snapshot(NavigationStack { SourceAboutView(source: shared) }.environment(store), name: "source-about-current")
+        let sections = store.noticeSections(for: quiet, source: shared)
+        XCTAssertEqual(sections.map(\.waiting), [.init(sourceId: "notes:local", deviceId: "dev_travel")])
+        snapshotPresented(
+            Color.clear.sheet(isPresented: .constant(true)) { SourceNoticesSheet(sections: sections) }.environment(store),
+            name: "source-quiet-device-notice"
         )
     }
 

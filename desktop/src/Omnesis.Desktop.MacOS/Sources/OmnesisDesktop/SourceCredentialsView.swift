@@ -118,11 +118,11 @@ struct SourceCredentialsView: View {
                         .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     if field.secret == true {
                         SecureField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
-                            .accessibilityLabel(field.label)
+                            .desktopField().accessibilityLabel(field.label)
                             .accessibilityHint(field.required == false ? "Optional" : "Required")
                     } else {
                         TextField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
-                            .accessibilityLabel(field.label)
+                            .desktopField().accessibilityLabel(field.label)
                             .accessibilityHint(field.required == false ? "Optional" : "Required")
                     }
                     if let hint = field.patternHint {
@@ -130,7 +130,7 @@ struct SourceCredentialsView: View {
                             .font(DesktopDesignTokens.Typography.metadata)
                             .foregroundStyle(mismatch ? DesktopTheme.warning : DesktopTheme.secondary)
                     }
-                }.textFieldStyle(.roundedBorder)
+                }
             }
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -245,7 +245,7 @@ struct SourceChallengeField: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(field.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
             switch field.kind {
-            case "secret": SecureField(field.placeholder ?? field.label, text: $value).accessibilityLabel(field.label)
+            case "secret": SecureField(field.placeholder ?? field.label, text: $value).desktopField().accessibilityLabel(field.label)
             case "boolean": Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" }))
                 .labelsHidden()
             case "select":
@@ -253,12 +253,14 @@ struct SourceChallengeField: View {
                     Text("Choose…").tag("")
                     ForEach(field.options ?? []) { Text($0.label).tag($0.value) }
                 }.labelsHidden()
-            case "list": TextEditor(text: $value).frame(minHeight: 80).accessibilityLabel(field.label)
+            case "list": TextEditor(text: $value).desktopTextArea().frame(minHeight: 80).accessibilityLabel(field.label)
                 .accessibilityHint(field.required == true ? "Required. Enter one value per line." : "Enter one value per line.")
-            case "string", "path", "number": TextField(field.placeholder ?? field.label, text: $value).accessibilityLabel(field.label)
+            case "string", "path", "number":
+                TextField(field.placeholder ?? field.label, text: $value).desktopField(short: field.takesShortValue)
+                    .accessibilityLabel(field.label)
             default: Text("Update Omnesis to complete this sign-in step.").foregroundStyle(DesktopTheme.danger)
             }
             if let help = field.help { Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary) }
-        }.textFieldStyle(.roundedBorder)
+        }
     }
 }

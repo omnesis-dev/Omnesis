@@ -13,11 +13,25 @@
 // the meta cache holds under the bare type key, and each account's label is
 // whatever the source itself reported.
 
+import { t } from "./i18n.js";
 import { sourceTypeOf, sourceAccountOf } from "./source-id.js";
 
-/** The state a Sources row shows: a removing row reports its purge, not a sync. */
+/** The sync states that say nothing is wrong. */
+const AT_REST_STATES = new Set(["synced", "completed", "idle"]);
+
+/** Whether a status that reads as fine belongs to a source not heard from for too long. */
+export function isBehind(status) {
+  return status?.currency?.stopped === true && AT_REST_STATES.has(status.state ?? "idle");
+}
+
+/**
+ * The state a Sources row shows. A removing row reports its purge, not a sync,
+ * and one that was not heard from for too long is behind however its last sync
+ * ended.
+ */
 export function sourceRowState(row) {
-  return row.removing ? "removing" : (row.syncStatus?.state ?? "idle");
+  if (row.removing) return "removing";
+  return isBehind(row.syncStatus) ? "behind" : (row.syncStatus?.state ?? "idle");
 }
 
 /** The words a state pill and a group summary show for a state. */
@@ -29,6 +43,8 @@ export function sourceStateLabel(state) {
       return "rate limited";
     case "auth-expiring":
       return "expiring";
+    case "behind":
+      return t("sources.state.behind");
     default:
       return state;
   }
@@ -38,7 +54,7 @@ export function sourceStateLabel(state) {
  * States that ask the operator to do something. A group holding one starts
  * expanded, so the row that needs attention is on screen without a click.
  */
-export const ATTENTION_STATES = new Set(["error", "needs-auth", "auth-expiring", "stale"]);
+export const ATTENTION_STATES = new Set(["error", "needs-auth", "auth-expiring", "stale", "behind"]);
 
 // Summary order: what needs attention first, then work in flight, then rest.
 const STATE_ORDER = [
@@ -46,6 +62,7 @@ const STATE_ORDER = [
   "needs-auth",
   "auth-expiring",
   "stale",
+  "behind",
   "rate-limited",
   "syncing",
   "removing",

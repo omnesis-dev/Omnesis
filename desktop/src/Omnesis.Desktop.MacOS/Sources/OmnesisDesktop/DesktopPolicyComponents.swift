@@ -67,6 +67,8 @@ struct DesktopReviewedUnderRow: View {
     @Environment(DesktopStore.self) private var store
     let familyId: String?
     let name: String?
+    /// What was reviewed.
+    var subject = "answer"
     @State private var opened = false
 
     var body: some View {
@@ -75,7 +77,7 @@ struct DesktopReviewedUnderRow: View {
             DesktopRowGroup {
                 DesktopListRow(
                     title: named.flatMap { $0.isEmpty ? nil : "Reviewed under \($0)" } ?? "See the policy it was reviewed under",
-                    detail: "The privacy policy this answer was checked against",
+                    detail: "The privacy policy this \(subject) was checked against",
                     art: DesktopIdentityArt(symbol: "hand.raised.fill"),
                     action: { opened = true }
                 )

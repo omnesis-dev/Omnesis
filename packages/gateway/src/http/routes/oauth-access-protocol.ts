@@ -9,7 +9,7 @@ import type { AccessAuthorizationNotifier } from "../../access/authorization-not
 import type { ClientAssertionVerifier } from "../../access/client-assertion.js";
 import type { ClientMetadataDocumentResolver } from "../../access/client-metadata-document.js";
 import type { RouteApp } from "./types.js";
-import type { CertificateProbe } from "../../access/served-by-gateway.js";
+import type { GatewayAddresses } from "../../remote-access/gateway-addresses.js";
 import type { AgentCertificateTrust } from "../../tls-lifecycle/agent-trust.js";
 import type { McpAddresses } from "../../remote-access/mcp-addresses.js";
 
@@ -32,10 +32,6 @@ export function mountOAuthAccessProtocolRoutes(
     /** See `mountOAuthAuthorizationRoutes`. */
     tlsFingerprintSha256?: string | (() => string);
     /** See `mountOAuthAuthorizationRoutes`. */
-    listenPort?: number;
-    /** See `mountOAuthAuthorizationRoutes`. */
-    probeCertificate?: CertificateProbe;
-    /** See `mountOAuthAuthorizationRoutes`. */
     agentCertificateTrust?: () => AgentCertificateTrust;
     /** See `mountOAuthAuthorizationRoutes`. */
     mcpAddresses?: Pick<
@@ -44,7 +40,8 @@ export function mountOAuthAccessProtocolRoutes(
     >;
     /** See `mountOAuthAuthorizationRoutes`. */
     localMcp?: () => import("../../local-mcp-listener.js").LocalMcpState;
-    pendingCertificateOrigins?: () => Promise<ReadonlySet<string>>;
+    /** See `mountOAuthAuthorizationRoutes`. */
+    gatewayAddresses?: Pick<GatewayAddresses, "presented" | "awaitingCertificate">;
   } = {},
 ): void {
   mountOAuthMetadataRoutes(app, access, options);

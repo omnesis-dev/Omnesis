@@ -93,6 +93,11 @@
     },
     {
       "method": "POST",
+      "path": "/sync-state/:sourceId/frontier",
+      "authenticated": true
+    },
+    {
+      "method": "POST",
       "path": "/browser/notes/authorization",
       "authenticated": true
     },

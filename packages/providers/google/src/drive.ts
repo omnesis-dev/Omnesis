@@ -18,10 +18,13 @@ import {
 } from "@omnesis/core";
 import {
   DEFAULT_PAGE_DOCUMENT_BYTES,
+  addCycleGaps,
   applyDataCutoff,
   makeCursorValidator,
   multipartDocumentIds,
   multipartOutcomeBytes,
+  openReadCycle,
+  readCycleFrontier,
   readMultipartRecord,
   readWithinBudget,
   settleMultipartOutcomes,
@@ -56,6 +59,7 @@ import type {
 import type {
   MultipartFileOutcome,
   MultipartRecord,
+  ReadCycle,
   SyncCursor,
   SyncResult,
   SyncOptions,
@@ -103,6 +107,13 @@ export interface DriveSyncCursor extends SyncCursor {
    * refused token lists again from the first file.
    */
   unordered?: true;
+  /**
+   * When the walk this cursor is part-way through began, and what it could not
+   * read. The change log is one feed in order, so a cursor inside it that
+   * carries none may date the walk from its own next page: everything before
+   * that page is applied already.
+   */
+  cycle?: ReadCycle;
   /** Start page token for changes.list during incremental sync */
   startPageToken?: string;
   /**
@@ -134,6 +145,16 @@ const CONTENT_QUERY: Record<ResyncContent, string> = {
   pictures: "mimeType contains 'image/'",
   pdfs: "mimeType = 'application/pdf'",
 };
+
+/**
+ * Names, for the cycle that met them, the changed files whose content could
+ * not be downloaded or read. Such a file is not read again until it changes,
+ * so the next cycle has nothing to say about it and vouches again. The claim
+ * covers the files this source indexes: one of a type it does not read, one
+ * with no text, one it could not read when it last changed, and one past the
+ * size limit, which has an issue of its own, are outside it.
+ */
+const UNREADABLE_FILES_GAP = "Files that could not be read";
 
 const validateDriveSyncCursor = makeCursorValidator(isDriveSyncCursor);
 
@@ -429,6 +450,8 @@ export class GoogleDriveSource {
         this.now(),
         inventoryBudget,
       );
+      // Paused with files still to read: the sync ends here, the read does not.
+      if (result.hasMore && !page.hasMore) page.frontier = { upstreamRead: false };
       // Reported only on a page that already states its issues: one that
       // does not has assessed nothing, and a report from it would replace
       // what the last complete run found.
@@ -533,7 +556,12 @@ export class GoogleDriveSource {
   private async readPage(
     files: readonly drive_v3.Schema$File[],
     largeFiles: MultipartRecord,
-  ): Promise<{ documents: DocumentInput[]; deletedExternalIds: string[]; taken: number }> {
+  ): Promise<{
+    documents: DocumentInput[];
+    deletedExternalIds: string[];
+    taken: number;
+    unreadable: boolean;
+  }> {
     // RTT-bound: Workspace exports + binary downloads are one round-trip
     // each. Run in parallel with the same concurrency cap as Gmail.
     const { outcomes, taken } = await readWithinBudget(
@@ -545,6 +573,7 @@ export class GoogleDriveSource {
     return {
       ...settleMultipartOutcomes(outcomes, largeFiles, DRIVE_MAX_RECORDED_SKIPS),
       taken,
+      unreadable: outcomes.some((outcome) => outcome.kind === "none" && outcome.failed),
     };
   }
 
@@ -590,6 +619,7 @@ export class GoogleDriveSource {
     // A page partly committed is resumed under that token too.
     let startPageToken = state.startPageToken;
     const resuming = state.pageDone !== undefined;
+    const cycle = openReadCycle(state.cycle, state.pageToken !== undefined || resuming);
     if (!startPageToken || (!state.pageToken && !resuming)) {
       const tokenRes = await this.drive.changes.getStartPageToken();
       startPageToken = tokenRes.data.startPageToken ?? undefined;
@@ -644,11 +674,12 @@ export class GoogleDriveSource {
               pageDone: [...done, ...read.flatMap((file) => (file.id ? [file.id] : []))],
             }),
         listQuery: hasMore ? q : undefined,
-        ...(hasMore ? mark : {}),
+        ...(hasMore ? { ...mark, cycle } : {}),
         startPageToken,
         ...largeFilesField(largeFiles),
       } satisfies DriveSyncCursor,
       hasMore,
+      frontier: hasMore ? undefined : readCycleFrontier(cycle),
       progress: {
         phase: "bootstrap",
         processed: filteredDocuments.length,
@@ -734,6 +765,10 @@ export class GoogleDriveSource {
   }
 
   private async incrementalSync(state: DriveSyncCursor): Promise<SyncResult> {
+    let cycle = openReadCycle(
+      state.cycle,
+      state.cycle !== undefined || state.pageDone !== undefined,
+    );
     const deletedExternalIds: string[] = [];
     const largeFiles = readMultipartRecord(state.largeFiles);
     // Changes a partly committed page already applied are not applied again.
@@ -771,6 +806,7 @@ export class GoogleDriveSource {
       const read = await this.readPage(updates, largeFiles);
       deletedExternalIds.push(...read.deletedExternalIds);
       for (const file of updates.slice(0, read.taken)) if (file.id) applied.push(file.id);
+      if (read.unreadable) cycle = addCycleGaps(cycle, [UNREADABLE_FILES_GAP]);
 
       // Apply data cutoff: filter out files older than the cutoff date
       const filteredDocuments = applyDataCutoff(
@@ -794,9 +830,12 @@ export class GoogleDriveSource {
             ? (res.data.newStartPageToken ?? res.data.nextPageToken ?? state.startPageToken)
             : state.startPageToken,
           ...(pageFinished ? {} : { pageDone: applied }),
+          ...(hasMore ? { cycle } : {}),
           ...largeFilesField(largeFiles),
         } satisfies DriveSyncCursor,
         hasMore,
+        // The change log was followed to its end.
+        frontier: hasMore ? undefined : readCycleFrontier(cycle, "read-start"),
       };
     } catch (error: unknown) {
       // Drive's changes tokens do not expire, but one it cannot use is

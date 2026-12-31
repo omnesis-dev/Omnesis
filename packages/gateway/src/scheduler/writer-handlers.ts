@@ -22,6 +22,12 @@ import {
   type ResyncContent,
   type SyncRemediation,
 } from "@omnesis/types";
+import {
+  commitSourceFrontier,
+  markSourceFrontier,
+  type SourceFrontierMark,
+  type SourceFrontierPage,
+} from "../data/repositories/SourceFrontierRepository.js";
 import { writeShare, type ShareWrite } from "../shares/storage.js";
 import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
@@ -1096,6 +1102,15 @@ export const writerHandlers = {
     deviceId?: string,
   ): boolean =>
     setSyncState(db, sourceId, cursor, meta, undefined, false, writeEpoch, deviceId ?? ""),
+  "db.commitSourceFrontier": (db: Db, page: SourceFrontierPage): void =>
+    commitSourceFrontier(db, page),
+  "db.markSourceFrontier": (
+    db: Db,
+    sourceId: string,
+    deviceId: string,
+    mark: SourceFrontierMark,
+    at: number | null,
+  ): void => markSourceFrontier(db, sourceId, deviceId, mark, at),
   "db.setSourceMeta": (db: Db, sourceId: string, meta: SourceSyncMeta): void => {
     setSourceMeta(db, sourceId, meta);
   },

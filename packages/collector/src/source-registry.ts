@@ -520,6 +520,52 @@ export class SourceRegistry {
     }
   }
 
+  /**
+   * Run every registered source's `dispose()` once its syncs have stopped,
+   * one after another, until `deadlineMs` (an epoch time). A source keeps its
+   * files open until disposed — a SQLite index, a message store — and Windows
+   * refuses to delete an open file. The sources stay registered and their
+   * statuses kept. Returns the ids whose dispose threw or had not finished by
+   * the deadline; neither is propagated, so one source cannot hold up the rest
+   * of a shutdown.
+   */
+  async disposeAll(deadlineMs: number): Promise<string[]> {
+    const undisposed: string[] = [];
+    // A deadline timer and Date.now() can disagree at the boundary.
+    // Once either expires, never start closing another source.
+    let expired = false;
+    for (const { source } of [...this.allSources()]) {
+      const remaining = expired ? 0 : deadlineMs - Date.now();
+      if (remaining <= 0) {
+        expired = true;
+        undisposed.push(source.id);
+        continue;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const lapsed = new Promise<"lapsed">((resolve) => {
+        timer = setTimeout(() => resolve("lapsed"), remaining);
+        timer.unref?.();
+      });
+      try {
+        const outcome = await Promise.race([
+          Promise.resolve().then(() => source.instance.dispose?.()),
+          lapsed,
+        ]);
+        if (outcome === "lapsed") {
+          expired = true;
+          undisposed.push(source.id);
+          log.warn(`dispose() for ${source.id} did not finish before the shutdown deadline`);
+        }
+      } catch (err) {
+        undisposed.push(source.id);
+        log.warn(`dispose() failed for ${source.id}: ${toErrorMessage(err)}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return undisposed;
+  }
+
   // ───────────────────────────────────────────────────────────────────────
   // Status getters / lookups
   // ───────────────────────────────────────────────────────────────────────

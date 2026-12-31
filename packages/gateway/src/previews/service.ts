@@ -232,7 +232,16 @@ export class DocumentPreviewService {
     assertExternalDocumentWrite(sourceId);
     const caller = { deviceId: auth.deviceId ?? null };
     this.deps.assertHosts(sourceId, caller);
-    const streamId = this.deps.streamFor(sourceId, caller);
+    return this.erase(sourceId, this.deps.streamFor(sourceId, caller));
+  }
+
+  /** Every copy of a source, whichever devices sent them. The caller has checked that the owner asks. */
+  async deleteAllForSource(sourceId: string): Promise<number> {
+    assertExternalDocumentWrite(sourceId);
+    return this.erase(sourceId, "");
+  }
+
+  private async erase(sourceId: string, streamId: string): Promise<number> {
     let after = "";
     let deleted = 0;
     try {

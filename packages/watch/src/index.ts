@@ -175,6 +175,14 @@ export {
   watchReadsItems,
   watchWaitsForTheIndex,
 } from "./runtime/engine.js";
+export {
+  silencePlans,
+  type SilencePlan,
+  type SilencePort,
+  type SilenceSubject,
+  type SilenceVerdict,
+  type WatchHold,
+} from "./runtime/silence.js";
 export { documentNodesThatShouldReadItems, watchShouldReadItems } from "./dsl/item-shape.js";
 export { loadWatch, runWatch, type RunOptions } from "./runtime/run.js";
 export { VirtualClock } from "./runtime/clock.js";

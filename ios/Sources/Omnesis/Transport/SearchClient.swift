@@ -37,6 +37,8 @@ public final class SearchClient: Sendable {
     /// query length). iOS always sends `true` because the
     /// search view renders a per-search pipeline footer below results.
     /// `imagesOnly` asks for the documents that are pictures and no others.
+    /// The device's time zone goes along, so "last week" means the days its
+    /// owner sees rather than those of the machine the gateway runs on.
     public func search(
         text: String,
         limit: Int? = nil,
@@ -45,20 +47,14 @@ public final class SearchClient: Sendable {
         imagesOnly: Bool = false
     ) async throws
         -> SearchResponse {
-        struct Body: Encodable {
-            let text: String
-            let limit: Int?
-            let verbose: Bool?
-            let includeGraphContext: Bool?
-            let imagesOnly: Bool?
-        }
         let available = graphContext ? try await graphContextAvailable() : false
-        let body = try encoder.encode(Body(
+        let body = try encoder.encode(SearchRequestBody(
             text: text,
             limit: limit,
             verbose: verbose,
             includeGraphContext: available ? true : nil,
-            imagesOnly: imagesOnly ? true : nil
+            imagesOnly: imagesOnly ? true : nil,
+            timeZone: Self.searchTimeZone(.current)
         ))
         let (data, _) = try await dispatch(method: "POST", path: "/search", body: body)
         return try decodeOrThrow(SearchResponse.self, from: data)

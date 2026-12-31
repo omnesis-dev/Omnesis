@@ -378,7 +378,7 @@ describe("Slack sync", () => {
       });
     const skipped = await h.source.syncStructured(start.cursor);
     expect(skipped.issues).toEqual([
-      expect.objectContaining({ scope: "partition", kind: "transient", subject: "CBROKEN" }),
+      expect.objectContaining({ scope: "partition", kind: "transient", subject: "#broken" }),
     ]);
     expect(skipped.analytics).toBeUndefined();
     expect(skipped.deletedExternalIds).toBeUndefined();
@@ -818,7 +818,7 @@ describe("Slack sync", () => {
     h.server.messages = [msg(NOW - DAY)];
     const result = await cycle(h);
     expect(result.docs).toHaveLength(1);
-    expect(result.pages.some((p) => p.issues?.some((i) => i.subject === "CFORBIDDEN"))).toBe(true);
+    expect(result.pages.some((p) => p.issues?.some((i) => i.subject === "#unreadable"))).toBe(true);
     expect(result.deleted).toEqual([]);
   });
 });

@@ -166,9 +166,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         closePage()
         let code = try approvedAddress()
         XCTAssertFalse(app.textFields.firstMatch.exists, "the paste box is there before it is asked for")
-        tapWay("Paste it yourself")
-        XCTAssertFalse(app.buttons["Open again"].exists, "two buttons open the page")
         let field = app.textFields.firstMatch
+        tapWay("Paste it yourself", showing: field)
+        XCTAssertFalse(app.buttons["Open again"].exists, "two buttons open the page")
         reach(field)
         tap(field, "the paste box")
         field.typeText(code)
@@ -275,13 +275,17 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
     }
 
-    /// Opens the help for a sign-in that did not come back, and taps one of its rows.
-    private func tapWay(_ name: String) {
+    /// Opens the help for a sign-in that did not come back, and taps one of
+    /// its rows until it shows `next`.
+    private func tapWay(_ name: String, showing next: XCUIElement) {
         tap(app.buttons["It did not come back?"], "the help's line")
         let way = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
         reach(way)
         shoot("ways")
-        tap(way, name)
+        XCTAssertTrue(way.waitForExistence(timeout: Self.patience), "\(name) never appeared:\n\(app.debugDescription)")
+        retap(until: next, has: "exists == true", or: "\(name) did not open:\n\(app.debugDescription)") {
+            if way.isHittable { way.tap() }
+        }
     }
 
     private func reach(_ element: XCUIElement) {

@@ -180,6 +180,8 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "db.commitContentPass", priority: "realtime" },
   { name: "db.setSyncState", priority: "realtime" },
   { name: "db.setSourceMeta", priority: "realtime" },
+  { name: "db.commitSourceFrontier", priority: "realtime" },
+  { name: "db.markSourceFrontier", priority: "realtime" },
   // Atomic per-page sync write — bundles up to upsertDocuments +
   // deleteDocuments + snapshot absence marks + setSyncState into one
   // transaction. Heavy budget mirrors the

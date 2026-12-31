@@ -83,6 +83,42 @@ function resetCalls() {
 const reads = () =>
   Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, fn.mock.calls.length]));
 
+describe("a read that fails", () => {
+  test("keeps the last answer marked as failed, and is tried again while the signals are healthy", async () => {
+    api.getPendingAccessRequests.mockResolvedValue({ pendingRequests: [accessRequest("a")] });
+    await show();
+    await act(async () => { signals.setHealthy(true); });
+    await settle();
+    expect(seen.access).not.toHaveProperty("failed");
+    api.getPendingAccessRequests.mockRejectedValue(new Error("unavailable"));
+    signals.emit("access");
+    await settle();
+    expect(seen.access).toMatchObject({ count: 1, failed: true });
+    expect(seen.answers).not.toHaveProperty("failed");
+
+    api.getPendingAccessRequests.mockResolvedValue({ pendingRequests: [] });
+    resetCalls();
+    await act(async () => { vi.advanceTimersByTime(SIGNAL_FALLBACK_MS); });
+    await settle();
+    expect(seen.access).toMatchObject({ count: 0 });
+    expect(seen.access).not.toHaveProperty("failed");
+    expect(api.listPrivacyApprovals).not.toHaveBeenCalled();
+  });
+
+  test("one kind of device that cannot be read marks the devices", async () => {
+    api.tailscaleJoinRequests.mockRejectedValue(new Error("unavailable"));
+    api.cloudPairingRequests.mockResolvedValue({ items: [cloudRequest("a")] });
+    await show({ tailscaleEmbed: true });
+    expect(seen.devices).toMatchObject({ count: 1, failed: true });
+  });
+
+  test("a gateway that cannot say whether devices sign in marks the devices", async () => {
+    api.cloudPairingConfig.mockRejectedValue(new Error("unavailable"));
+    await show();
+    expect(seen.devices).toMatchObject({ count: 0, failed: true });
+  });
+});
+
 describe("what is read, by feature", () => {
   test("with no linked account and every optional feature off, only agent access and held answers are read", async () => {
     // A gateway that never linked an account offers no sign-in pairing.

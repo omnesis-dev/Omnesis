@@ -114,6 +114,8 @@ export interface LocalAgentSessionCursor extends SyncCursor {
   cycleTotal?: number;
   cyclePhase?: "bootstrap" | "incremental";
   snapshotSafe?: boolean;
+  /** When the cycle's first page began scanning, ISO 8601. */
+  cycleStartedAt?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -157,6 +159,7 @@ export function decodeLocalAgentSessionCursor(value: unknown): LocalAgentSession
   if (!isRecord(value.files) || !Object.values(value.files).every(isFileState)) return null;
   if (value.pendingFileKeys !== undefined && !isStringArray(value.pendingFileKeys)) return null;
   if (value.cycleTotal !== undefined && typeof value.cycleTotal !== "number") return null;
+  if (value.cycleStartedAt !== undefined && typeof value.cycleStartedAt !== "string") return null;
   if (
     value.cyclePhase !== undefined &&
     value.cyclePhase !== "bootstrap" &&
@@ -581,6 +584,7 @@ export function createLocalAgentSessionSource(
 
     async sync(cursor, syncOptions) {
       if (syncOptions?.signal?.aborted) throw syncOptions.signal.reason;
+      const startedAt = new Date().toISOString();
       const scan = scanLocalAgentSessionFiles(
         options.adapter.roots,
         options.adapter.fileExtensions,
@@ -687,6 +691,7 @@ export function createLocalAgentSessionSource(
       }
       const continuing =
         cursor?.version === 2 && cursor.scanKey === scanKey && cursor.pendingFileKeys !== undefined;
+      const cycleStartedAt = (continuing && cursor.cycleStartedAt) || startedAt;
       const mayReuse = cursor?.version === 2 && cursor.scanKey === scanKey;
       const scannedByKey = new Map(scan.files.map((file) => [file.key, file]));
       // A file the scan no longer sees is gone — but only from a root the scan
@@ -1036,6 +1041,7 @@ export function createLocalAgentSessionSource(
         cycleTotal: hasMore ? cycleTotal : undefined,
         cyclePhase: hasMore ? cyclePhase : undefined,
         snapshotSafe: hasMore ? snapshotSafe : undefined,
+        cycleStartedAt: hasMore ? cycleStartedAt : undefined,
       };
       if (Buffer.byteLength(JSON.stringify(nextCursor)) > MAX_CURSOR_BYTES) {
         throw new Error(`Session cursor exceeds ${MAX_CURSOR_BYTES} bytes`);
@@ -1060,8 +1066,10 @@ export function createLocalAgentSessionSource(
                 percentComplete: Math.round(((cycleTotal - remaining.length) / cycleTotal) * 100),
               }
             : undefined,
+        // Dated from the start of the cycle: a session taken by its first page
+        // can have grown since, and only a later cycle reads that.
         watermark: complete
-          ? { guarantee: "best-effort-scan", observedAt: new Date().toISOString() }
+          ? { guarantee: "best-effort-scan", observedAt: cycleStartedAt }
           : undefined,
       });
     },

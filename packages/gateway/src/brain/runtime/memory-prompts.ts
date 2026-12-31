@@ -18,7 +18,7 @@ import {
   parseCognitionSweepRunPayload,
   parseCognitionTimeBasedRunPayload,
 } from "../run-payloads.js";
-import { readDigestInputs } from "./digest-inputs.js";
+import { readDigestInputs, sourcesBehindGuidance } from "./digest-inputs.js";
 import type { ClaimedCognitionRun } from "../storage/types.js";
 import type { CognitionRunPromptDeps, CognitionSystemPromptInput } from "./prompts.js";
 
@@ -85,6 +85,7 @@ export function buildBrainMemoryRunPrompt(
         "Compose one concise, calm message from the calendar and ranked observations below; send it once with morning_brief_send. Include observations in order, unless the user's standing preferences justify an omittedObservationIds entry. Re-ground inferred horizon entries. Pass referenceDocumentIds only for original documents actually used beyond the observations' own citations. Open with Today, then Worth your attention when observations exist. No greeting, sign-off or empty section.",
         ...packet.horizonLines,
         ...packet.itemLines,
+        ...sourcesBehindGuidance(packet.behindLines),
       );
     return parts.join("\n\n");
   }

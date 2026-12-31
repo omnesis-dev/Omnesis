@@ -36,9 +36,11 @@
     "source-auth-paste-instead": "source-auth-help",
     "source-choose-*": "source-param-*",
     "source-list-*": "source-param-*",
+    "source-setting-input-*": "source-setting-*",
     "source-settings-save-shared": "source-settings-omnesis-save",
     "source-settings-save-local": "source-settings-omnesis-save",
     "source-settings-message": "source-settings-status",
+    "source-settings-waiting-error-*": "source-settings-action-error",
     "source-access-*": "source-settings-computer-*",
     "source-health-*": "source-settings-computer-*",
     "source-row-*": "sources-table",
@@ -51,6 +53,7 @@
     "mac-server-power-status": "setup-requirement-*",
     "mac-server-open-settings": "setup-power",
     "assistant-comparison-code-label": "assistant-comparison-code",
+    "assistant-address-setup": "connect-account",
     "starting-title": "starting-progress",
     "account-step-*": "account-steps",
     "account-step-copy-code": "account-step-code",
@@ -131,10 +134,6 @@
     {
       "reason": "The inspector is the second side of the page's split, which has no name of its own.",
       "controls": ["document-inspector"]
-    },
-    {
-      "reason": "The page scrolls by itself, so a long search error needs no scroll area of its own.",
-      "controls": ["library-search-error-scroll"]
     },
     {
       "reason": "The list loads more by itself; the button appears only to try again after a failure, under a name built by listEnd.",

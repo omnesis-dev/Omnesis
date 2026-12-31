@@ -45,6 +45,7 @@ import {
   triggerSourceSync,
   joinSourceMember,
   detachSourceMember,
+  decideSourceWaiting,
   getSourceDebug,
   getSourceWatermark,
   resyncSource,
@@ -91,6 +92,7 @@ import { ImportHistoryModal } from "../components/import-history-modal.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { sourcesRefreshIntervalMs } from "../lib/sources-poll.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
+import { SourceCurrencyLine, SourceCurrencySection } from "../components/source-currency.js";
 import { SourceNoticeIcons, noticesForDevice } from "../components/source-notices.js";
 import { SyncProgress, syncProgressModel } from "../components/sync-progress.js";
 import {
@@ -98,6 +100,7 @@ import {
   groupExpanded,
   groupSourceRows,
   groupStateSummary,
+  isBehind,
   sourceRowState,
   sourceStateLabel,
 } from "../lib/source-grouping.js";
@@ -272,8 +275,8 @@ export function memberDetachBody(s, d) {
 /**
  * One line per member device — name, kind and a short status word — for the
  * Device cell of a source several devices contribute to. The status reads,
- * in priority order: "syncing now", "needs sign-in", "error", "synced <ago>",
- * "offline", "standby" (a handoff member waiting its turn), "idle". The
+ * in priority order: "syncing now", "needs sign-in", "error", "may be behind",
+ * "synced <ago>", "offline", "standby" (a handoff member waiting its turn), "idle". The
  * device syncing a handoff source is simply the one whose line says it is
  * syncing or has synced; no other marker singles it out.
  *
@@ -308,6 +311,9 @@ export function buildMemberLines(source, deviceById, syncStatus, now = Date.now(
     } else if (status?.state === "error") {
       label = t("sources.member.error");
       tone = "error";
+    } else if (isBehind(status)) {
+      label = t("sources.state.behind");
+      tone = "warn";
     } else if (!Number.isNaN(lastSyncMs)) {
       label = t("sources.member.syncedAgo", { ago: fmtTime(lastSyncMs, now) });
       tone = "muted";
@@ -1014,11 +1020,13 @@ export function SourcesView({ demo = false } = {}) {
 
   async function handleDebug(s) {
     setDrawer({ sourceId: s.id, loading: true });
-    const [debugResult, watermarkResult] = await Promise.allSettled([
+    // A gateway that serves the source's dates with its status has said more than this record.
+    const dated = Boolean(s.syncStatus?.currency);
+    const [debugResult, recordResult] = await Promise.allSettled([
       getSourceDebug(s.id),
-      getSourceWatermark(s.id),
+      dated ? null : getSourceWatermark(s.id),
     ]);
-    if (debugResult.status === "rejected" && watermarkResult.status === "rejected") {
+    if (debugResult.status === "rejected" && recordResult.status === "rejected") {
       setDrawer({ sourceId: s.id, error: String(debugResult.reason?.message || debugResult.reason) });
       return;
     }
@@ -1026,10 +1034,10 @@ export function SourcesView({ demo = false } = {}) {
       sourceId: s.id,
       debug: debugResult.status === "fulfilled" ? debugResult.value : null,
       debugError: debugResult.status === "rejected" ? String(debugResult.reason?.message || debugResult.reason) : null,
-      watermark: watermarkResult.status === "fulfilled" ? watermarkResult.value.items[0] ?? null : null,
-      watermarkError:
-        watermarkResult.status === "rejected"
-          ? String(watermarkResult.reason?.message || watermarkResult.reason)
+      record: recordResult.status === "fulfilled" ? recordResult.value?.items[0] ?? null : null,
+      recordError:
+        recordResult.status === "rejected"
+          ? String(recordResult.reason?.message || recordResult.reason)
           : null,
     });
   }
@@ -1072,6 +1080,8 @@ export function SourcesView({ demo = false } = {}) {
         onRetryPass=${(content) => handleRetryPass(s, content)}
         onSettings=${hasSettings ? () => setSettingsFor(s.id) : null}
         onDebug=${() => handleDebug(s)}
+        onNoticeAction=${(deviceId, decision) =>
+          withBusy(s.id, "deciding", () => decideSourceWaiting(s.id, deviceId, decision))}
         onRemove=${() => handleRemove(s)}
         onPauseToggle=${() => handlePauseToggle(s)}
         onJoinMember=${() => handleJoinMember(s)}
@@ -1213,7 +1223,11 @@ export function SourcesView({ demo = false } = {}) {
               </div>`}
         </section>`}
 
-      ${drawer && html`<${DebugDrawer} drawer=${drawer} onClose=${() => setDrawer(null)} />`}
+      ${drawer && html`<${DebugDrawer}
+        drawer=${drawer}
+        syncStatus=${sources.find((s) => s.id === drawer.sourceId)?.syncStatus}
+        deviceById=${deviceById}
+        onClose=${() => setDrawer(null)} />`}
 
       ${settingsSourceRow && html`<${SourceSettingsModal}
         key=${`settings:${settingsSourceRow.id}`}
@@ -1381,6 +1395,7 @@ function SourceRow({
   onRetryPass,
   onSettings,
   onDebug,
+  onNoticeAction,
   onRemove,
   onPauseToggle,
   onJoinMember,
@@ -1400,6 +1415,7 @@ function SourceRow({
   const multiDevice = (s.multiDeviceMode ?? "exclusive") !== "exclusive";
   // Several members → one line each; a single host keeps the plain chip.
   const memberLines = multiDevice ? buildMemberLines(s, deviceById, s.syncStatus) : [];
+  const onlyDeviceId = memberLines[0]?.deviceId ?? s.deviceId;
   const progress = sourceRowProgress(state, s.syncStatus, memberLines);
 
   return html`
@@ -1448,7 +1464,12 @@ function SourceRow({
                         <span class="source-device-chip-name">${m.name}</span>
                       </span>
                       <span class=${`source-device-member-status tone-${m.tone}`}>${m.label}</span>
-                      <${SourceNoticeIcons} notices=${m.notices} deviceName=${m.name} />
+                      <${SourceNoticeIcons}
+                        notices=${m.notices}
+                        deviceName=${m.name}
+                        busy=${!!busy}
+                        onAction=${(decision) => onNoticeAction(m.deviceId, decision)}
+                      />
                     </div>
                     ${m.progress && html`<${SyncProgress} key=${`${m.deviceId}:progress`} model=${m.progress} slim />`}
                   `,
@@ -1460,10 +1481,13 @@ function SourceRow({
                   <span class="source-device-chip-name">${s.deviceName}</span>
                 </span>
                 <${SourceNoticeIcons}
-                  notices=${noticesForDevice(s.syncStatus, memberLines[0]?.deviceId ?? s.deviceId)}
+                  notices=${noticesForDevice(s.syncStatus, onlyDeviceId)}
                   deviceName=${s.deviceName}
+                  busy=${!!busy}
+                  onAction=${onlyDeviceId ? (decision) => onNoticeAction(onlyDeviceId, decision) : undefined}
                 />
               </div>`}
+        ${!s.removing && !s.archived && html`<${SourceCurrencyLine} currency=${s.syncStatus?.currency} />`}
         ${syncNote && html`<div class="source-sync-note" role="status">${syncNote}</div>`}
         ${(s.archivedDevices ?? []).map((device) => html`<div class="source-history-label" key=${device.deviceId}>${t("sources.row.historyFrom", { name: device.name })}</div>`)}
       </td>
@@ -1777,7 +1801,7 @@ function SourceActionMenu({
   />`;
 }
 
-function DebugDrawer({ drawer, onClose }) {
+function DebugDrawer({ drawer, syncStatus, deviceById, onClose }) {
   const panelRef = useRef(null);
   useDialogFocus({ panelRef, onClose });
   return html`
@@ -1793,7 +1817,12 @@ function DebugDrawer({ drawer, onClose }) {
             : drawer.error
               ? html`<div class="sources-banner-v2 error">${drawer.error}</div>`
               : html`
-                <${CoverageWatermark} watermark=${drawer.watermark} error=${drawer.watermarkError} />
+                <${SourceCurrencySection}
+                  syncStatus=${syncStatus}
+                  deviceById=${deviceById}
+                  record=${drawer.record}
+                  recordError=${drawer.recordError}
+                />
                 ${drawer.debugError
                   ? html`<div class="sources-banner-v2 error">${drawer.debugError}</div>`
                   : html`<pre class="sources-debug-json">${JSON.stringify(drawer.debug, null, 2)}</pre>`}
@@ -1801,47 +1830,5 @@ function DebugDrawer({ drawer, onClose }) {
         </div>
       </div>
     </div>
-  `;
-}
-
-const watermarkMeaningKeys = {
-  "change-cut": "sources.watermark.changeCut",
-  snapshot: "sources.watermark.snapshot",
-  "best-effort-scan": "sources.watermark.bestEffort",
-  observation: "sources.watermark.observation",
-};
-
-function CoverageWatermark({ watermark, error }) {
-  if (error) {
-    return html`
-      <section class="source-watermark">
-        <h4>${t("sources.watermark.title")}</h4>
-        <p class="dim">${t("sources.watermark.unavailable", { error })}</p>
-      </section>
-    `;
-  }
-  if (!watermark) {
-    return html`
-      <section class="source-watermark">
-        <h4>Coverage watermark</h4>
-        <p class="dim">${t("sources.watermark.none")}</p>
-      </section>
-    `;
-  }
-
-  return html`
-    <section class="source-watermark">
-      <h4>Coverage watermark</h4>
-      <dl class="source-watermark-grid">
-        <dt>${t("sources.watermark.guarantee")}</dt><dd><code>${watermark.guarantee}</code></dd>
-        <dt>${t("sources.watermark.observed")}</dt><dd title=${watermark.observedAt}>${fmtTimeIso(watermark.observedAt)}</dd>
-        ${watermark.semanticTimeThrough && html`
-          <dt>${t("sources.watermark.semanticTime")}</dt><dd title=${watermark.semanticTimeThrough}>${fmtTimeIso(watermark.semanticTimeThrough)}</dd>
-        `}
-        <dt>${t("sources.watermark.generation")}</dt><dd>${watermark.generation}</dd>
-        <dt>${t("sources.watermark.updated")}</dt><dd title=${watermark.committedAt}>${fmtTimeIso(watermark.committedAt)}</dd>
-      </dl>
-      <p class="source-watermark-meaning">${watermark.detail || (watermarkMeaningKeys[watermark.guarantee] ? t(watermarkMeaningKeys[watermark.guarantee]) : undefined)}</p>
-    </section>
   `;
 }

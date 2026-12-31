@@ -152,7 +152,13 @@ async function fetchStatus(): Promise<StatusData> {
     // devices talking to it agree.
     gatewayJson<{ version?: string }>("/health").catch(() => null),
     gatewayJson<{
-      items: Array<{ kind: string; revokedAt?: number | null; versionState?: ClientVersionState }>;
+      items: Array<{
+        id: string;
+        name: string;
+        kind: string;
+        revokedAt?: number | null;
+        versionState?: ClientVersionState;
+      }>;
     }>("/admin/devices").catch(() => null),
     gatewayJson<{ config?: { sources?: { default?: { syncInterval?: string } } } }>(
       "/admin/config",
@@ -185,6 +191,7 @@ async function fetchStatus(): Promise<StatusData> {
   const removingIds = new Set((adminSources.pendingRemovals ?? []).map((r) => r.id));
   for (const id of removingIds) ids.add(id);
 
+  const deviceNames = new Map(devices?.items.map((d) => [d.id, d.name]));
   const adminById = new Map(adminSources.items.map((s) => [s.id, s]));
   const syncById = new Map(syncStatus.items.map((s) => [s.sourceId, s]));
 
@@ -248,6 +255,15 @@ async function fetchStatus(): Promise<StatusData> {
       remediation: sync?.remediation,
       issues: sync?.issues,
       staleHint: sync?.staleHint,
+      currency: sync?.currency,
+      notices: sync?.notices,
+      members: sync?.members?.map(({ deviceId, state, currency, notices }) => ({
+        deviceId,
+        deviceName: deviceId === undefined ? undefined : deviceNames.get(deviceId),
+        state,
+        currency,
+        notices,
+      })),
       progress: sync?.progress
         ? {
             // Display reads the canonical SyncProgress fields directly —

@@ -89,6 +89,9 @@ export const deviceCapabilitySchema = z
         ),
       )
       .optional(),
+    sourceFrontiers: z
+      .record(sourceTypeSchema, z.object({ vouches: z.boolean() }).passthrough())
+      .optional(),
     replicaVersionPolicies: z.record(sourceTypeSchema, z.literal("source-updated-at")).optional(),
     syncLease: z.boolean().optional(),
     deviceDoctor: z.literal(true).optional(),

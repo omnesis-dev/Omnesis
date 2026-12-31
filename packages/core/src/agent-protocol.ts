@@ -602,12 +602,30 @@ const retrievalCoverageSchema = z.object({
   notice: z.string(),
 });
 
+const sourceCurrencyFactSchema = z.object({
+  sourceId: z.string().min(1),
+  /** Everything the service knew by then is stored. */
+  everythingThrough: z.string().optional(),
+  /** When the last completed read of the service began. It may have missed something. */
+  lastReadStarted: z.string().optional(),
+  /** Parts of the source the last read could not reach. */
+  notRead: z.array(z.string()).optional(),
+  /** Items a device holds and has not delivered. */
+  waitingOnDevice: z.number().nonnegative().optional(),
+  paused: z.literal(true).optional(),
+  /** Newer data may exist that is not here. */
+  behind: z.literal(true).optional(),
+});
+export type SourceCurrencyFact = z.infer<typeof sourceCurrencyFactSchema>;
+
 const searchResultsResult = z.object({
   kind: z.literal("search.results"),
   query: z.string(),
   durationMs: z.number().nonnegative(),
   candidates: z.number().nonnegative().optional(),
   coverage: retrievalCoverageSchema.optional(),
+  /** How current the sources behind these results are: those behind, or those the query named. */
+  sources: z.array(sourceCurrencyFactSchema).optional(),
   /** What the model needs to know to read these results, when anything. */
   note: z.string().optional(),
   results: z.array(docRefSchema),

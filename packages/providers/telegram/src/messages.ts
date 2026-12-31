@@ -50,12 +50,19 @@ import { listTelegramChats } from "./chat-list.js";
 import { MediaPass, mediaScopeOf, newMediaBudget, spentLane, type MediaBudget } from "./media.js";
 import { dayExternalId, normalizeDayParts, utcDate } from "./normalizer.js";
 import { telegramStateSpec } from "./state.js";
-import type { ArchivedPosition, DrainedDay, MediaScope, TelegramArchive } from "./message-store.js";
+import type {
+  ArchivedPosition,
+  DrainedDay,
+  MediaScope,
+  TelegramArchive,
+  WalkSummary,
+} from "./message-store.js";
 import type {
   ContentPassPage,
   HistoryCoverage,
   SourcePictures,
   SyncCursor,
+  SyncFrontier,
   SyncOptions,
   SyncResult,
   Unsubscribe,
@@ -156,6 +163,24 @@ function takeoutApprovalIssue(unwalkedChats: number, retryAt: number | undefined
       restartRequired: false,
     },
   };
+}
+
+/**
+ * How far this page brings the archive. While the updates stream is down, or
+ * messages lost in an outage are still to be fetched, the page only drains what
+ * the archive held, so it dates nothing.
+ */
+function frontierOf(
+  receiving: boolean,
+  unwalked: number,
+  summary: WalkSummary,
+): { frontier?: SyncFrontier } {
+  if (!receiving || summary.missedPending) return { frontier: { upstreamRead: false } };
+  const gaps = [
+    ...(unwalked > 0 ? ["Older messages of chats still being read"] : []),
+    ...(summary.failed > 0 ? ["Chats Telegram would not open"] : []),
+  ];
+  return gaps.length > 0 ? { frontier: { gaps } } : {};
 }
 
 export class TelegramMessagesSource {
@@ -470,6 +495,8 @@ export class TelegramMessagesSource {
     archive.markDueMediaDirty({ ...this.mediaScope, attachments: false }, this.mediaAttempts);
     archive.markDueMediaDirty({ ...this.mediaScope, voiceNotes: false }, this.mediaAttempts);
 
+    // Asked before the archive is drained: what arrives later is the next sync's.
+    const receiving = this.provider.isReceivingUpdates();
     const { days, emitSeq, morePending } = archive.drain({
       committedSeq,
       limit: this.drainLimit,
@@ -593,6 +620,7 @@ export class TelegramMessagesSource {
       ...(issues.length > 0 ? { issues } : {}),
       cursor: { phase, committedSeq: emitSeq, storeId: archive.storeId },
       hasMore,
+      ...frontierOf(receiving, unwalked, summary),
       progress: { phase, processed, coverage, coverageSubject: "history" },
     };
   }

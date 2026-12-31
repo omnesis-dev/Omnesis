@@ -108,7 +108,25 @@ export class KondoSource {
     delete cur.pass;
     cur.watermark = Math.max(cur.watermark ?? covered, covered);
     log.info(`Cycle complete: chats covered through ${new Date(cur.watermark).toISOString()}`);
-    return syncPage([], cur, { hasMore: false });
+    // The watermark has passed the skipped chats, so they are read again only
+    // when they see new activity. The owner is told once, by the cycle that
+    // skipped them.
+    const unread = pass.unread ?? 0;
+    if (unread === 0) return syncPage([], cur, { hasMore: false, issues: [] });
+    const chats = unread === 1 ? "chat" : "chats";
+    return syncPage([], cur, {
+      hasMore: false,
+      issues: [
+        {
+          code: "kondo-chats-unread",
+          scope: "item",
+          kind: "unknown",
+          count: unread,
+          message: `Kondo could not return ${unread} ${chats}; new messages in them are missing until the chat is active again.`,
+        },
+      ],
+      frontier: { gaps: [`${unread} ${chats} Kondo could not return`] },
+    });
   }
 
   /** Where a new cycle starts: the last watermark, else the history window, never before the cutoff. */
@@ -230,12 +248,15 @@ export class KondoSource {
         const chat = byKey.get(ref.threadKey);
         if (!chat) {
           log.warn(`Kondo returned nothing for chat ${ref.threadKey}; skipped this cycle`);
+          pass.unread = (pass.unread ?? 0) + 1;
           continue;
         }
         if (chat.skippedMessages > 0) {
           log.warn(`Chat ${ref.threadKey}: skipped ${chat.skippedMessages} unreadable messages`);
         }
-        docs.push(...this.render(chat, ref, fromDay, pass.labels));
+        const days = this.render(chat, ref, fromDay, pass.labels);
+        if (days) docs.push(...days);
+        else pass.unread = (pass.unread ?? 0) + 1;
       }
     }
     pass.pending.splice(0, batch.length);
@@ -243,12 +264,13 @@ export class KondoSource {
     return docs;
   }
 
+  /** The chat's days, or null when it could not be rendered. */
   private render(
     chat: Parameters<typeof normalizeChat>[0],
     ref: ChatRef,
     fromDay: string,
     labels: Record<string, string>,
-  ): DocumentInput[] {
+  ): DocumentInput[] | null {
     try {
       return normalizeChat(
         chat,
@@ -263,7 +285,7 @@ export class KondoSource {
       );
     } catch (err) {
       log.warn(`Chat ${ref.threadKey} could not be rendered and was skipped: ${describe(err)}`);
-      return [];
+      return null;
     }
   }
 }

@@ -122,6 +122,7 @@ public actor CollectorCore {
     private let buffer: OfflineBuffer
     private let cursorStore: CursorStore
     private let uploader: Uploader
+    private let frontiers: SourceFrontierReporter
     private let sources: [any OmnesisSource]
     private let onProgress: ProgressHandler?
     private let onLifecycle: LifecycleHandler?
@@ -183,6 +184,7 @@ public actor CollectorCore {
         self.buffer = buffer
         self.cursorStore = cursorStore
         self.uploader = uploader
+        frontiers = SourceFrontierReporter(gateway: gateway)
         self.sources = sources
         self.prepareSource = prepareSource
         self.onProgress = onProgress
@@ -444,6 +446,7 @@ public actor CollectorCore {
 
                 runs[source.id]?.readingStarted = true
                 let readStarted = budget.clock.now()
+                pass.frontier.beginReading(at: Date())
                 let result = try await source.sync(cursor: cursor, progress: reporter)
                 readEstimates[source.id, default: Self.initialReadEstimate]
                     .record(budget.clock.now().timeIntervalSince(readStarted))
@@ -467,6 +470,8 @@ public actor CollectorCore {
                         writeEpoch: position.epoch
                     )
                 }
+
+                pass.frontier.finishPage(result)
 
                 await emitProgress(Progress(
                     sourceId: source.id,
@@ -540,6 +545,7 @@ public actor CollectorCore {
             errorMessage: errorMessage,
             interrupted: wasCancelled || outOfTimeUnread || gatewayUnavailable || pass.deliveryStalled
         )
+        await reportFrontier(of: source.id, pass: pass)
         let result = SyncSummary(
             sourceId: source.id,
             batches: pass.batches,
@@ -586,7 +592,11 @@ public actor CollectorCore {
         }
         return nil
     }
+}
 
+// MARK: - Retirement
+
+extension CollectorCore {
     private func resumeQuiescenceWaitersIfReady() {
         guard runs.isEmpty, directDrains == 0, !acceptingSyncs else { return }
         let waiters = quiescenceWaiters
@@ -612,6 +622,15 @@ extension CollectorCore {
         /// What the gateway said when it last refused this source's data in
         /// this pass; nil once a drain walks the buffer without refusing it.
         var refusal: String?
+        /// The gateway takes nothing from this source: removed or paused.
+        var rejected = false
+        var frontier = SourceFrontierPass()
+    }
+
+    /// Sent last, once everything the pass read has been offered to the gateway.
+    private func reportFrontier(of sourceId: String, pass: PassTally) async {
+        guard !pass.rejected, let queued = try? await buffer.backlog(forSourceId: sourceId) else { return }
+        await frontiers.report(pass.frontier, sourceId: sourceId, queued: queued, budget: passBudget(for: sourceId))
     }
 
     /// A report from the source in the middle of a page, published when its
@@ -655,6 +674,7 @@ extension CollectorCore {
             let stats = try await uploader.drain(budget: budget)
             await emitRejections(stats)
             pass.uploaded += stats.uploaded
+            if stats.rejected.contains(where: { $0.sourceId == sourceId }) { pass.rejected = true }
             // Only this source's own failures stall its pass: another source
             // the gateway cannot take right now is no reason to stop
             // delivering this one.

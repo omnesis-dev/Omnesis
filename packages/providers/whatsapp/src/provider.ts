@@ -389,6 +389,11 @@ export class WhatsAppProvider implements Provider {
   private configDir: string;
   private resolvedAccountPairingOrder: string | null = null;
   private connected = false;
+  /**
+   * Whether WhatsApp has handed over everything it queued for this device while
+   * it was away. Baileys says so once per connection, after the queue is empty.
+   */
+  private queueDelivered = false;
   // True while a message-history sync is expected on the current connection
   // (i.e. `historySyncComplete` was false at connect time): a fresh device
   // link or the first connect after a store reset. WhatsApp streams history
@@ -745,6 +750,7 @@ export class WhatsAppProvider implements Provider {
         // already dead
       }
     }
+    this.queueDelivered = false;
     this.shuttingDown = false;
     void this.connect(false).catch((err) =>
       log.warn(
@@ -763,6 +769,11 @@ export class WhatsAppProvider implements Provider {
     if (this.refusal) return { kind: "auth", message: this.refusal.message };
     if (this.surfacedConnectionError === null) return null;
     return { kind: "network", message: this.surfacedConnectionError };
+  }
+
+  /** Whether the store holds what WhatsApp has for this device as of now. */
+  isCaughtUp(): boolean {
+    return this.connected && this.queueDelivered;
   }
 
   getStore(): MessageStore {
@@ -1184,6 +1195,9 @@ export class WhatsAppProvider implements Provider {
           // late events — Baileys flushes a close asynchronously after end().
           if (isStale()) return;
           const { connection, lastDisconnect, qr, isNewLogin } = update;
+          if (update.receivedPendingNotifications !== undefined) {
+            this.queueDelivered = update.receivedPendingNotifications;
+          }
 
           if (isNewLogin) this.onScanned?.();
 
@@ -1315,6 +1329,7 @@ export class WhatsAppProvider implements Provider {
           }
 
           if (connection === "close") {
+            this.queueDelivered = false;
             // The stream this timer was watching is gone. Whatever replaces it
             // arms its own window; leaving this one running would let it judge
             // a connection it never saw.

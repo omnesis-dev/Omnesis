@@ -61,6 +61,8 @@ export class FakeNativeApp {
   policy = capturePolicy();
   /** False for an app that predates the screenshot upload and refuses it. */
   allowsPreviews = true;
+  /** True for an app that passes on the report of how current the pages are, to a gateway that takes it. */
+  takesFrontiers = false;
   readonly requests: NativeRequest[] = [];
   statusReads = 0;
   /** What each website-access report said, in order. */
@@ -125,6 +127,10 @@ export class FakeNativeApp {
     if (method === "PUT" && path === "/documents/preview" && this.allowsPreviews) {
       return ok({ stored: true, preview: {} });
     }
+    if (this.takesFrontiers && path === "/health") {
+      return ok({ status: "ok", capabilities: { sourceFrontiers: { min: 1, max: 1 } } });
+    }
+    if (this.takesFrontiers && path === "/sync-state/web/frontier") return ok({ ok: true });
     return { ok: false, reason: "refused" };
   }
 

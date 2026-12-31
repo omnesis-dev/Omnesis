@@ -45,7 +45,7 @@ final class NearbyConnectionTests: XCTestCase {
                 name: "nearby-connection-\(status.rawValue)", size: CGSize(width: 640, height: 200),
                 validate: { hosting in
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nearby connection", in: hosting))
-                    XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check again", in: hosting))
+                    XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check Again", in: hosting))
                 }
             )
         }

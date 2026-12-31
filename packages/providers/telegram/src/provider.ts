@@ -116,6 +116,7 @@ export class TelegramProvider {
   private chatPolicy: ChatPolicy = { includeChannels: false, excludedChats: [] };
   /** Unix seconds; a live message older than this is not kept. */
   private cutoffTs: number | undefined;
+  private receivingUpdates = true;
   /** Unix seconds the connection was last seen dropping, while it is down. */
   private offlineSince: number | undefined;
 
@@ -493,8 +494,14 @@ export class TelegramProvider {
     }
   }
 
+  /** Whether Telegram is delivering this account's updates as they happen. */
+  isReceivingUpdates(): boolean {
+    return this.receivingUpdates;
+  }
+
   /** An outage long enough to have lost updates asks for an account reconcile. */
   private onConnectionState(state: "offline" | "connecting" | "updating" | "connected"): void {
+    this.receivingUpdates = state === "connected";
     // The states of the first connect are covered by checkDowntime().
     if (!this.self) return;
     const now = this.nowSeconds();

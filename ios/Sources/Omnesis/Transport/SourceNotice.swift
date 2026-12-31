@@ -49,6 +49,9 @@ public struct SourceNotice: Decodable, Equatable, Hashable, Sendable {
     public let steps: [String]?
     /// ISO 8601 time the condition was first observed.
     public let since: String?
+    /// The answers the owner can give in place, in the order to offer them.
+    /// One this build does not know is left out.
+    public let actions: [SourceWaitingDecision]
 
     public init(
         kind: String,
@@ -56,7 +59,8 @@ public struct SourceNotice: Decodable, Equatable, Hashable, Sendable {
         title: String,
         detail: String? = nil,
         steps: [String]? = nil,
-        since: String? = nil
+        since: String? = nil,
+        actions: [SourceWaitingDecision] = []
     ) {
         self.kind = kind
         self.severity = severity
@@ -64,6 +68,7 @@ public struct SourceNotice: Decodable, Equatable, Hashable, Sendable {
         self.detail = detail
         self.steps = steps
         self.since = since
+        self.actions = actions
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -73,6 +78,7 @@ public struct SourceNotice: Decodable, Equatable, Hashable, Sendable {
         case detail
         case steps
         case since
+        case actions
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +90,8 @@ public struct SourceNotice: Decodable, Equatable, Hashable, Sendable {
         detail = try container.decodeIfPresent(String.self, forKey: .detail)
         steps = try container.decodeIfPresent([String].self, forKey: .steps)
         since = try container.decodeIfPresent(String.self, forKey: .since)
+        actions = ((try? container.decodeIfPresent([String].self, forKey: .actions)) ?? [])
+            .compactMap(SourceWaitingDecision.init(rawValue:))
     }
 }
 
@@ -161,7 +169,8 @@ extension SourceSyncStatus {
         return existing.notices
     }
 
-    /// A copy with the notices of a fresher read of the same source. Every
+    /// A copy with the notices of a fresher read of the same source, and how
+    /// current it found the source: no socket event carries either. Every
     /// other field is kept, so a status the socket has moved on since the read
     /// was taken keeps its newer state. Members are matched by device; one the
     /// read does not list has nothing to say. When the read has members this
@@ -171,17 +180,23 @@ extension SourceSyncStatus {
         let updatedMembers: [SourceSyncStatus]? = if let members, !members.isEmpty {
             members.map { member in
                 guard let freshMember = fresh.members?.first(where: { $0.deviceId == member.deviceId }) else {
-                    return member.withNotices([])
+                    return member.with(notices: [], currency: member.currency)
                 }
-                return member.withNotices(freshMember.notices)
+                return member.with(notices: freshMember.notices, currency: freshMember.currency)
             }
         } else {
             fresh.members
         }
-        return replacingMembers(updatedMembers).withNotices(fresh.notices)
+        return replacingMembers(updatedMembers).with(notices: fresh.notices, currency: fresh.currency)
     }
 
-    private func withNotices(_ notices: [SourceNotice]?) -> SourceSyncStatus {
+    /// A status built from a socket event, which never says how current the
+    /// source is, with what was last read about that.
+    func keepingCurrency(of existing: SourceSyncStatus?) -> SourceSyncStatus {
+        with(notices: notices, currency: existing?.currency)
+    }
+
+    private func with(notices: [SourceNotice]?, currency: SourceCurrency?) -> SourceSyncStatus {
         SourceSyncStatus(
             sourceId: sourceId,
             deviceId: deviceId,
@@ -198,7 +213,8 @@ extension SourceSyncStatus {
             staleHint: staleHint,
             notices: notices,
             providerId: providerId,
-            remediation: remediation
+            remediation: remediation,
+            currency: currency
         )
     }
 

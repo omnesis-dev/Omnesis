@@ -431,7 +431,7 @@ struct DesktopAssistantMoveView: View {
             .pickerStyle(.radioGroup).labelsHidden()
             .accessibilityIdentifier("assistant-move-choice")
             if selection == .newLevel {
-                TextField("Access level name", text: $newName).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                TextField("Access level name", text: $newName).desktopField().frame(maxWidth: 320)
                     .accessibilityIdentifier("assistant-move-name")
             }
             if let chosen, let overview = model.overview {

@@ -17,6 +17,7 @@ import {
   msg,
 } from "./testing/fake-kondo.js";
 import { KondoSource } from "./source.js";
+import type { SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 import type { KondoCursor } from "./state.js";
 import type { KondoSourceOptions } from "./source.js";
@@ -47,7 +48,12 @@ function source(fake: FakeKondo, overrides: Partial<KondoSourceOptions> = {}): K
 async function cycle(
   src: KondoSource,
   cursor: KondoCursor | null,
-): Promise<{ docs: DocumentInput[]; cursor: KondoCursor; calls: number }> {
+): Promise<{
+  docs: DocumentInput[];
+  cursor: KondoCursor;
+  calls: number;
+  last: SyncResult<KondoCursor>;
+}> {
   const docs: DocumentInput[] = [];
   let next = cursor;
   for (let calls = 1; calls <= 200; calls++) {
@@ -56,7 +62,7 @@ async function cycle(
     expect(page.deletedExternalIds).toEqual([]);
     expect(page.presentExternalIds).toBeUndefined();
     next = page.cursor;
-    if (!page.hasMore) return { docs, cursor: next, calls };
+    if (!page.hasMore) return { docs, cursor: next, calls, last: page };
   }
   throw new Error("cycle did not finish");
 }
@@ -266,6 +272,12 @@ describe("KondoSource — a day that continues past one document", () => {
 });
 
 describe("KondoSource — incremental", () => {
+  test("a cycle that read every chat reports nothing missing", async () => {
+    const { last } = await cycle(source(populated()), null);
+    expect(last.frontier).toBeUndefined();
+    expect(last.issues).toEqual([]);
+  });
+
   test("an unchanged inbox yields nothing and reads no chat", async () => {
     const fake = populated();
     const src = source(fake);
@@ -437,9 +449,13 @@ describe("KondoSource — errors", () => {
       historyDays: 30,
       now: () => NOW,
     });
-    const { docs } = await cycle(tolerant, null);
+    const { docs, last } = await cycle(tolerant, null);
     expect(docs.map((d) => d.externalId)).not.toContain("t-jamie:2026-03-07");
     expect(docs).toHaveLength(4);
+    expect(last.frontier).toEqual({ gaps: ["1 chat Kondo could not return"] });
+    expect(last.issues).toEqual([
+      expect.objectContaining({ code: "kondo-chats-unread", scope: "item", count: 1 }),
+    ]);
     expect(src).toBeDefined();
   });
 });

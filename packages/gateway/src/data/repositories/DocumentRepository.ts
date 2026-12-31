@@ -82,6 +82,11 @@ import {
 import { findRemovedSourceIds } from "./SourceRepository.js";
 import { retractAliasAssertions } from "./PersonAliasRepository.js";
 import { deleteSourceWatermark, upsertSourceWatermark } from "./WatermarkRepository.js";
+import {
+  commitSourceFrontier,
+  deleteSourceFrontiers,
+  resetSourceFrontiers,
+} from "./SourceFrontierRepository.js";
 import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
@@ -106,6 +111,7 @@ import {
   documentContinuationProblem,
   type DocumentContinuation,
   type DocumentInput,
+  type SourceFrontierReport,
 } from "@omnesis/types";
 import type {
   ListDocumentsOptions,
@@ -1475,6 +1481,13 @@ export function completeDocumentRetention(
   invalidateTombstoneCache();
 }
 
+/** A source that is still configured is read again; one that was removed is not. */
+function wipeSourceFrontiers(db: Db, sourceId: string): void {
+  const configured = db.prepare("SELECT 1 FROM sources WHERE id = ?").get(sourceId);
+  if (configured) resetSourceFrontiers(db, sourceId);
+  else deleteSourceFrontiers(db, sourceId);
+}
+
 /**
  * Delete all documents for a specific source.
  * Also removes the source's sync state.
@@ -1499,6 +1512,7 @@ export function deleteAllBySource(db: Db, sourceId: string): number {
   // document-storage.ts).
   db.prepare("DELETE FROM document_temporal_projection_sources WHERE source_id = ?").run(sourceId);
   deleteSourceWatermark(db, sourceId);
+  wipeSourceFrontiers(db, sourceId);
   // Bump the wipe epoch so an in-flight sync that started before this delete
   // can't resurrect its stale cursor onto the now-empty source.
   bumpWipeEpoch(db, sourceId);
@@ -1598,6 +1612,7 @@ export function deleteAllByStream(
       streamId,
     );
     clearContentPasses(db, sourceId, streamId);
+    resetSourceFrontiers(db, sourceId, streamId);
     bumpWipeEpoch(db, sourceId, streamId);
     recordSourceDocumentsDeleted(db, sourceId, documentIds.length);
     // The survivors decide the source's latest activity now (see deleteDocuments).
@@ -1678,6 +1693,7 @@ export function deleteAllByProvider(db: Db, providerId: string): number {
       row.source_id,
     );
     deleteSourceWatermark(db, row.source_id);
+    wipeSourceFrontiers(db, row.source_id);
     retractAliasAssertions(db, row.source_id);
     refreshLatestActivity(db, row.source_id);
   }
@@ -2673,6 +2689,11 @@ export interface UpsertWithCursorArgs {
   consentExpiresAt?: string | null;
   /** Source-level coverage claim, accepted only on the final sync page. */
   watermark?: SourceWatermark;
+  /**
+   * What the page's run says about how current it leaves the source, and the
+   * device that says it. Absent when no device stands behind the page.
+   */
+  frontier?: { deviceId: string; report?: SourceFrontierReport };
   /** Optional sync-state meta (icon / label / urlPatterns / colors). */
   meta?: {
     icon?: string;
@@ -3088,6 +3109,15 @@ export function upsertWithCursor(
       ).run(a.sourceId, cursorRow, a.pendingPageId);
     if (a.watermark !== undefined && !a.hasMore) {
       upsertSourceWatermark(db, a.sourceId, a.watermark);
+    }
+    // A slice without a cursor is part of a page whose last slice reports.
+    if (a.frontier !== undefined && a.cursor !== undefined) {
+      commitSourceFrontier(db, {
+        sourceId: a.sourceId,
+        deviceId: a.frontier.deviceId,
+        hasMore: a.hasMore,
+        report: a.frontier.report,
+      });
     }
     if (a.documentTemporalProjections !== undefined) {
       registerDocumentTemporalProjectionCoverage(

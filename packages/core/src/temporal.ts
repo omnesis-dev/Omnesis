@@ -23,6 +23,7 @@ export type {
   TemporalPrecision,
 } from "./temporal-vocabulary.js";
 
+import type { SourceCurrencyFact } from "./agent-protocol.js";
 import type {
   TemporalOrigin,
   TemporalKind,
@@ -167,6 +168,8 @@ export interface TemporalCoverage {
    * the caller names documents, which are always read.
    */
   mentions?: { pendingDocuments: number; countCapped?: true; unworthyHidden?: true };
+  /** Sources whose newer data may not be here yet. Absent when every one is current. */
+  behind?: SourceCurrencyFact[];
 }
 
 export interface TemporalQueryResult {

@@ -115,7 +115,7 @@ import {
   buildBrainMemorySystemPrompt,
   buildBrainMemoryRunPrompt,
 } from "./memory-prompts.js";
-import { readDigestInputs } from "./digest-inputs.js";
+import { readDigestInputs, sourcesBehindGuidance } from "./digest-inputs.js";
 import { DIGEST_HORIZON_DAYS, type DigestHorizon } from "./digest-horizon.js";
 import {
   renderNearbyTimelineContext,
@@ -989,8 +989,15 @@ function buildDigestRunPrompt(
     timeZone: "UTC",
     truncated: false,
   };
-  const { horizonLines, itemLines, deltaPrime, autoAppliedLines, hasInputs, taskLines } =
-    readDigestInputs(deps.db, now, deps.cfg, horizon, day);
+  const {
+    horizonLines,
+    itemLines,
+    deltaPrime,
+    autoAppliedLines,
+    behindLines,
+    hasInputs,
+    taskLines,
+  } = readDigestInputs(deps.db, now, deps.cfg, horizon, day);
 
   // Recheck after preflight in case the eligible inputs disappeared before composition.
   if (!hasInputs)
@@ -1022,6 +1029,7 @@ function buildDigestRunPrompt(
           `Tasks Omnesis changed on its own since the last brief (the user can undo any of them in Tasks). Mention them together in ONE short line, not one per task:\n${autoAppliedLines.join("\n")}`,
         ]
       : []),
+    ...sourcesBehindGuidance(behindLines).flatMap((text) => ["", text]),
     deltaPrime,
   );
   return parts.join("\n");

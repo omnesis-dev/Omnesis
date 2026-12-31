@@ -204,6 +204,33 @@ describe("Provider Connection Lifecycle", () => {
     await provider.disconnect();
   });
 
+  test("is caught up only while connected with the offline queue delivered", async () => {
+    const configDir = makeTempDir();
+    const accountId = "+447700900127";
+    mkdirSync(join(configDir, "whatsapp", accountId, "auth"), { recursive: true });
+    const { factory, emitter } = createMockSocketFactory({
+      meJid: "447700900127:0@s.whatsapp.net",
+    });
+    const provider = new WhatsAppProvider(accountId, configDir, factory);
+    await provider.initialize();
+    const authenticated = provider.authenticate();
+    await new Promise((r) => setTimeout(r, 0));
+    emitter.emit("connection.update", { connection: "open" });
+    await authenticated;
+    expect(provider.isCaughtUp()).toBe(false);
+
+    emitter.emit("connection.update", { receivedPendingNotifications: true });
+    expect(provider.isCaughtUp()).toBe(true);
+
+    emitter.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode: 503 } } },
+    });
+    expect(provider.isCaughtUp()).toBe(false);
+    expect(provider.connectionFailure()).toBeNull();
+    await provider.disconnect();
+  });
+
   test("disconnect calls sock.end", async () => {
     const { provider, endCalled } = await createConnectedProvider();
     expect(endCalled()).toBe(false);

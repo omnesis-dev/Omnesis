@@ -8,6 +8,7 @@ import {
   type WebCapturePolicy,
 } from "@omnesis/provider-web/capture-policy";
 import { QUEUE_STORAGE_KEY } from "../push/queue.js";
+import { FRONTIER_STATE_KEY } from "../push/frontier.js";
 import { jsonResponse } from "../push/test-fakes.js";
 import { CAPTURE_POLICY_KEY, CAPTURE_POLICY_TTL_MS } from "../capture/policy.js";
 import { hashText } from "../capture/content-hash.js";
@@ -130,6 +131,12 @@ async function startBackground(
     }),
     "omnesis.token.v1": "token",
     "omnesis.push.checked.v1": JSON.stringify({ at: Date.now() }),
+    // A gateway that takes no reports of how current the browser is, asked just now.
+    [FRONTIER_STATE_KEY]: JSON.stringify({
+      attemptedAt: Date.now(),
+      backlog: false,
+      support: { offered: false, at: Date.now() },
+    }),
     // The worker captures nothing without a copy of the gateway's capture
     // settings; most cases start with a fresh, empty one.
     [CAPTURE_POLICY_KEY]: cachedPolicy(),
@@ -2015,6 +2022,43 @@ describe("MV3 background handoff", () => {
  * storage record: what the first generation left in `chrome.storage.local` is
  * the only thing the second one may rely on.
  */
+describe("MV3 background source frontier", () => {
+  const listening = {
+    [FRONTIER_STATE_KEY]: JSON.stringify({
+      attemptedAt: 0,
+      backlog: false,
+      support: { offered: true, at: 0 },
+    }),
+  };
+  const reportsOf = (fetchImpl: typeof fetch): unknown[] =>
+    (fetchImpl as unknown as Mock).mock.calls.filter(([url]) =>
+      String(url).includes("/sync-state/web/frontier"),
+    );
+
+  it("reports an empty queue on a wake, once", async () => {
+    const fetchImpl = policyAwareFetch(policyBody, () => jsonResponse(200, { ok: true }));
+    const { alarmListener } = await startBackground(fetchImpl, listening);
+    await vi.waitFor(() => expect(reportsOf(fetchImpl)).toHaveLength(1));
+    alarmListener({ name: PERIODIC_DRAIN_ALARM, scheduledTime: Date.now() });
+    // stability-ok: gives a wrong report time to appear; a slow runner cannot fail it.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reportsOf(fetchImpl)).toHaveLength(1);
+  });
+
+  it("claims nothing while Chrome gives it no access to pages", async () => {
+    const fetchImpl = policyAwareFetch(policyBody, () => jsonResponse(200, { ok: true }));
+    const { alarmListener, setHostPermission, storage } = await startBackground(fetchImpl);
+    // The pass at start-up is over once it has recorded what the gateway offers.
+    await vi.waitFor(() => expect(storage[FRONTIER_STATE_KEY]).toContain("support"));
+    setHostPermission(false);
+    Object.assign(storage, listening);
+    alarmListener({ name: PERIODIC_DRAIN_ALARM, scheduledTime: Date.now() });
+    // stability-ok: gives a wrong report time to appear; a slow runner cannot fail it.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reportsOf(fetchImpl)).toEqual([]);
+  });
+});
+
 describe("MV3 background restart", () => {
   /** The bodies of every `POST /documents` a fetch double saw. */
   const documentBodies = (fetchImpl: Mock): string[] =>

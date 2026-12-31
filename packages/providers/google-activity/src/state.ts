@@ -14,6 +14,11 @@ interface ExportJob {
   retries: number;
   /** When Google was last asked how the export is going, ISO 8601. */
   checkedAt?: string;
+  /**
+   * Google already had this export when it was asked for, so the time it was
+   * asked for says nothing about what it covers.
+   */
+  existing?: true;
 }
 
 /** A downloaded export being stored a page at a time. */
@@ -23,7 +28,7 @@ interface StagedExport {
   /** How many files there are, and the next one to store. */
   chunks: number;
   next: number;
-  /** The time this export covers the resource up to. */
+  /** The time this export covers the resource up to; empty when nothing says. */
   coversThrough: string;
 }
 
@@ -44,6 +49,12 @@ export interface ResourceState {
   nextExportAt?: string;
   /** The last export of this resource could not be read or failed for good. */
   lastFailure?: string;
+  /**
+   * Set beside `lastFailure`: whether Google said the owner did not share this
+   * resource, or an export of it failed. Absent on a failure recorded without
+   * one, which counts as a failed export.
+   */
+  lastFailureKind?: "not-shared" | "export";
 }
 
 export interface GoogleActivityCursor {
@@ -51,6 +62,12 @@ export interface GoogleActivityCursor {
   resources: Partial<Record<Resource, ResourceState>>;
   /** Documents that are out of date, each as its family and that family's key. */
   pendingDocuments: string[];
+  /**
+   * The time last reported as the one every resource is stored through.
+   * Cleared while a resource could not be read, so the first cycle that reads
+   * them all again reports it.
+   */
+  reportedThrough?: string;
   /** Records written since the source was added, counting one again each time it is exported. */
   stored: number;
 }
@@ -101,6 +118,7 @@ export const googleActivityStateSpec: SourceStateSpec<GoogleActivityCursor> = {
     if (!Array.isArray(value.pendingDocuments)) return null;
     if (!value.pendingDocuments.every((key) => typeof key === "string")) return null;
     if (typeof value.stored !== "number") return null;
+    if (!optionalString(value.reportedThrough)) return null;
     return value as unknown as GoogleActivityCursor;
   },
 
