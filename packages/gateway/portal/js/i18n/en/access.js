@@ -35,6 +35,11 @@ export const access = {
   "access.cloudConsent.cloudInference": "Cloud inference",
   "access.cloudConsent.toProvider": "to {providerLabel}",
   "access.cloudConsent.toConfigured": "to the configured remote providers",
+  "access.cloudConsent.services": {
+    one: "{names} will receive what its work needs from your library.",
+    other: "{names} will receive what their work needs from your library.",
+  },
+  "access.cloudConsent.servicesDetail": "This can include messages, conversation context, search queries, document chunks, audio, images, and other relevant Omnesis data and tool results. You can turn it off again in Settings → Models.",
   "access.cloudConsent.body1": "{subject} sends messages, conversation context, and relevant Omnesis data and tool results {target}. Depending on the capabilities you configure, this can also include search queries, document chunks, audio, and images.",
   "access.cloudConsent.body2": "This permission applies to this gateway's configured remote inference backends, not only {model}. You can turn it off in Settings → Models.",
   "access.cloudConsent.oneModel": "one model",

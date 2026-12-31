@@ -35,6 +35,8 @@ export const access = {
   "access.cloudConsent.cloudInference": "클라우드 추론",
   "access.cloudConsent.toProvider": "{providerLabel}(으)로",
   "access.cloudConsent.toConfigured": "설정된 원격 제공업체로",
+  "access.cloudConsent.services": { other: "다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: {names}." },
+  "access.cloudConsent.servicesDetail": "메시지, 대화 맥락, 검색어, 문서 조각, 오디오, 이미지와 그 밖의 관련 Omnesis 데이터 및 도구 결과가 포함될 수 있습니다. 설정 → 모델에서 다시 끌 수 있습니다.",
   "access.cloudConsent.body1": "{subject}: 메시지, 대화 맥락, 관련 Omnesis 데이터와 도구 결과를 {target} 전송합니다. 설정한 기능에 따라 검색어, 문서 조각, 오디오, 이미지도 포함될 수 있습니다.",
   "access.cloudConsent.body2": "이 권한은 {model}뿐 아니라 이 gateway에 설정된 모든 원격 추론 백엔드에 적용됩니다. 설정 → 모델에서 끌 수 있습니다.",
   "access.cloudConsent.oneModel": "모델 하나",

@@ -7773,6 +7773,122 @@
         }
       }
     },
+    "%@ will receive what its work needs from your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhält aus Ihrer Bibliothek, was für die Arbeit nötig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibirá de tu biblioteca lo que necesita para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recevra de votre bibliothèque ce dont il a besoin pour son travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceverà dalla tua libreria ciò che serve al suo lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は、作業に必要な情報をライブラリから受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ receberá da sua biblioteca o que precisa para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ будет получать из вашей библиотеки то, что нужно для работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会从你的资料库中收到其工作所需的信息。"
+          }
+        }
+      }
+    },
+    "%@ will receive what their work needs from your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibirán de tu biblioteca lo que necesitan para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recevront de votre bibliothèque ce dont ils ont besoin pour leur travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceveranno dalla tua libreria ciò che serve al loro lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は、作業に必要な情報をライブラリから受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ receberão da sua biblioteca o que precisam para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ будут получать из вашей библиотеки то, что нужно для их работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会从你的资料库中收到其工作所需的信息。"
+          }
+        }
+      }
+    },
     "%@ · not yet indexed": {
       "localizations": {
         "de": {
@@ -119477,64 +119593,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "有某项内容，以及大致时间。"
-          }
-        }
-      }
-    },
-    "The AI services you chose will receive what their work needs from your library.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los servicios de IA que elegiste recibirán de tu biblioteca lo que necesitan para su trabajo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 AI 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os serviços de IA que você escolheu receberão da sua biblioteca o que precisam para o trabalho."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你选择的 AI 服务会从你的资料库中收到其工作所需的信息。"
           }
         }
       }

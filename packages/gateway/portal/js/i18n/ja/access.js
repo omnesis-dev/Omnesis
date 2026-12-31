@@ -35,6 +35,8 @@ export const access = {
   "access.cloudConsent.cloudInference": "クラウド推論を使用すると",
   "access.cloudConsent.toProvider": "{providerLabel}へ",
   "access.cloudConsent.toConfigured": "設定済みのリモートプロバイダへ",
+  "access.cloudConsent.services": { other: "{names}は、作業に必要な情報をライブラリから受け取ります。" },
+  "access.cloudConsent.servicesDetail": "メッセージ、会話のコンテキスト、検索クエリ、ドキュメントの断片、音声、画像、その他の関連するOmnesisのデータとツールの結果が含まれることがあります。設定 → モデルでいつでもオフに戻せます。",
   "access.cloudConsent.body1": "{subject}、メッセージ、会話のコンテキスト、関連するOmnesisのデータとツールの結果が{target}送信されます。設定する機能によっては、検索クエリ、ドキュメントの断片、音声、画像も含まれることがあります。",
   "access.cloudConsent.body2": "この許可は{model}だけでなく、このgatewayに設定されたリモート推論バックエンドすべてに適用されます。設定 → モデルでオフにできます。",
   "access.cloudConsent.oneModel": "1つのモデル",

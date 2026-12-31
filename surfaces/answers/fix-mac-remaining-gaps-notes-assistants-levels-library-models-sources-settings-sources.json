@@ -1,9 +1,0 @@
-{
-  "journeys": ["notes", "assistants/levels", "library", "models", "sources/settings", "sources"],
-  "notNeeded": {
-    "portal": "Only how a command that looked like plain text is drawn in the Mac app; what it does and says is unchanged.",
-    "ios": "Only how a command that looked like plain text is drawn in the Mac app; what it does and says is unchanged.",
-    "android": "Only how a command that looked like plain text is drawn in the Mac app; what it does and says is unchanged.",
-    "linux-windows": "Only how a command that looked like plain text is drawn in the Mac app; what it does and says is unchanged."
-  }
-}

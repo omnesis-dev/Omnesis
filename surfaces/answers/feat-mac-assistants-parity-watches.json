@@ -1,7 +1,0 @@
-{
-  "journeys": ["watches"],
-  "notNeeded": {
-    "portal": "They have the list, the page of one watch and the choice of where its matches go.",
-    "phones": "They have the list, the page of one watch and the choice of where its matches go."
-  }
-}

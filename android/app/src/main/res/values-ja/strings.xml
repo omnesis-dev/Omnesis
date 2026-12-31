@@ -2604,7 +2604,8 @@
     <string name="outside_ai_section">外部のAIサービス</string>
     <string name="outside_ai_footer">検索はAIサービスなしで使えます。</string>
     <string name="outside_ai_confirm_title">AIサービスに情報を送信しますか？</string>
-    <string name="outside_ai_confirm_message">選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_one">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_many">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
     <string name="outside_ai_allow">許可</string>
     <string name="outside_ai_save_failed">この選択を保存できませんでした。もう一度お試しください。</string>
 </resources>

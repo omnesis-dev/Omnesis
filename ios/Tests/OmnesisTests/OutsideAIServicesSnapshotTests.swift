@@ -10,11 +10,19 @@ extension PreviewSnapshotTests {
     func testOutsideAIServicesSwitch() {
         for name in ["on", "off", "failed"] {
             let page = Form {
-                OutsideAIServicesSection(allowed: name == "on", inUse: true, previewFailed: name == "failed") { _ in }
+                OutsideAIServicesSection(allowed: name == "on", services: ["OpenAI"], previewFailed: name == "failed") { _ in }
             }
             .groupedPage()
             snapshot(page, name: "111z-outside-ai-\(name)", size: CGSize(width: 393, height: 320))
         }
+    }
+
+    func testAllowingOutsideAIServicesNamesThem() {
+        let page = Form {
+            OutsideAIServicesSection(allowed: false, services: ["OpenAI", "OpenRouter"], previewAsking: true) { _ in }
+        }
+        .groupedPage()
+        snapshotPresented(page, name: "111z-outside-ai-question")
     }
 
     func testOutsideAIServicesOnTheModelsPage() {

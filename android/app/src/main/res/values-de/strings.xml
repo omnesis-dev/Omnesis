@@ -2643,7 +2643,8 @@
     <string name="outside_ai_section">Externe KI-Dienste</string>
     <string name="outside_ai_footer">Die Suche funktioniert ohne KI-Dienst.</string>
     <string name="outside_ai_confirm_title">Informationen an KI-Dienste senden?</string>
-    <string name="outside_ai_confirm_message">Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_confirm_one">%1$s erhält aus Ihrer Bibliothek, was für die Arbeit nötig ist.</string>
+    <string name="outside_ai_confirm_many">%1$s erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
     <string name="outside_ai_allow">Erlauben</string>
     <string name="outside_ai_save_failed">Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut.</string>
 </resources>

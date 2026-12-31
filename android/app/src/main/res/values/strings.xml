@@ -2643,7 +2643,8 @@
     <string name="outside_ai_section">External AI services</string>
     <string name="outside_ai_footer">Search works without any AI service.</string>
     <string name="outside_ai_confirm_title">Send information to AI services?</string>
-    <string name="outside_ai_confirm_message">The AI services you chose will receive what their work needs from your library.</string>
+    <string name="outside_ai_confirm_one">%1$s will receive what its work needs from your library.</string>
+    <string name="outside_ai_confirm_many">%1$s will receive what their work needs from your library.</string>
     <string name="outside_ai_allow">Allow</string>
     <string name="outside_ai_save_failed">Omnesis couldn’t save this choice. Try again.</string>
 </resources>
