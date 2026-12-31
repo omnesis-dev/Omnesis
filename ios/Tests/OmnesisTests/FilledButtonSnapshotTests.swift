@@ -8,8 +8,13 @@ import XCTest
 
 /// Every filled button, and whether its label can be read on its fill.
 extension PreviewSnapshotTests {
-    private static let label = Text(verbatim: "Save").font(.system(size: 30, weight: .heavy))
-    private static let wideLabel = label.frame(maxWidth: .infinity, minHeight: 60)
+    private static var label: Text {
+        Text(verbatim: "Save").font(.system(size: 30, weight: .heavy))
+    }
+
+    private static var wideLabel: some View {
+        label.frame(maxWidth: .infinity, minHeight: 60)
+    }
 
     private static let styles: [(name: String, button: AnyView)] = [
         ("Prominent", AnyView(Button {} label: { wideLabel }.buttonStyle(.prominent).tint(Theme.accent))),
