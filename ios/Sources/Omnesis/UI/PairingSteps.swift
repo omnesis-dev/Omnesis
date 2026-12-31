@@ -3,12 +3,6 @@
 
 import Foundation
 
-/// Whether the owner chooses the address a code is redeemed at. An integration
-/// is set up by whoever wrote it, so its code comes without one.
-func pairingChoosesAddress(_ kind: String) -> Bool {
-    kind != "integration"
-}
-
 /// One thing to do with a pairing code on the device it is for.
 struct PairingStep: Equatable, Hashable {
     let words: String
@@ -17,8 +11,34 @@ struct PairingStep: Equatable, Hashable {
     var note: String?
 }
 
+/// The flag that makes a command check it reached this gateway, where the gateway serves a certificate of its own;
+/// empty elsewhere.
+func pairingTrustFlag(_ pin: PairingCertificatePin?) -> String {
+    pin.map { " --trust-fingerprint \($0.fingerprint)" } ?? ""
+}
+
+/// The request that redeems a code without the Omnesis command. Where the gateway serves a certificate of its own, curl
+/// is held to its public key instead of an authority; without knowing that key there is no safe command, so nil.
+func pairingCurlCommand(origin: String, body: String, pin: PairingCertificatePin?) -> String? {
+    var trust = ""
+    if let pin {
+        guard let key = pin.publicKey else { return nil }
+        trust = " --insecure --pinnedpubkey '\(key)'"
+    }
+    return """
+    curl\(trust) -X POST \(origin)/devices/pair \\
+      -H 'Content-Type: application/json' \\
+      -d '\(body)'
+    """
+}
+
+/// What the fingerprint in a command is for, or nil where the command carries none.
+func pairingPinNote(_ pin: PairingCertificatePin?) -> String? {
+    pin == nil ? nil : DeviceCareCopy.pairPin("`--trust-fingerprint`")
+}
+
 /// How a device that scans nothing redeems its code at `gatewayURL`.
-func pairingSteps(kind: String, gatewayURL: String, pairingCode: String) -> [PairingStep] {
+func pairingSteps(kind: String, gatewayURL: String, pairingCode: String, pin: PairingCertificatePin? = nil) -> [PairingStep] {
     var url = gatewayURL
     while url.hasSuffix("/") {
         url.removeLast()
@@ -28,12 +48,14 @@ func pairingSteps(kind: String, gatewayURL: String, pairingCode: String) -> [Pai
         return [
             .init(
                 words: DeviceCareCopy.pairCollectorFresh,
-                copy: "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url \(url)",
-                note: DeviceCareCopy.pairCollectorFingerprint("`--trust-fingerprint`")
+                copy: "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url \(url)"
+                    + pairingTrustFlag(pin)
             ),
             .init(
                 words: DeviceCareCopy.pairCollectorCli,
                 copy: "omnesis pair \(pairingCode) --gateway-url \(url) --save ~/.config/omnesis/collector-token"
+                    + pairingTrustFlag(pin),
+                note: pairingPinNote(pin)
             ),
         ]
     case "portal":
@@ -41,17 +63,14 @@ func pairingSteps(kind: String, gatewayURL: String, pairingCode: String) -> [Pai
     case "browser":
         return [.init(words: DeviceCareCopy.pairBrowser, copy: url, note: DeviceCareCopy.pairBrowserNote)]
     default:
+        let curl = pairingCurlCommand(origin: url, body: #"{"pairingCode":"\#(pairingCode)"}"#, pin: pin)
         return [
-            .init(words: DeviceCareCopy.pairCli, copy: "omnesis pair \(pairingCode) --gateway-url \(url)"),
             .init(
-                words: DeviceCareCopy.pairCliNoCli,
-                copy: """
-                curl -X POST \(url)/devices/pair \\
-                  -H 'Content-Type: application/json' \\
-                  -d '{"pairingCode":"\(pairingCode)"}'
-                """
+                words: DeviceCareCopy.pairCli,
+                copy: "omnesis pair \(pairingCode) --gateway-url \(url)" + pairingTrustFlag(pin),
+                note: pairingPinNote(pin)
             ),
-        ]
+        ] + (curl.map { [.init(words: DeviceCareCopy.pairCliNoCli, copy: $0)] } ?? [])
     }
 }
 
@@ -91,12 +110,13 @@ struct PairingStepsView: View {
     let pending: PendingPairing
     let kind: String
     let gatewayURL: String
+    var pin: PairingCertificatePin?
 
     var body: some View {
         if kind == "browser", let verdict = pending.browserCertificate {
             BrowserCertificateNotice(verdict: verdict)
         }
-        ForEach(pairingSteps(kind: kind, gatewayURL: gatewayURL, pairingCode: pending.pairingCode), id: \.self) { step in
+        ForEach(pairingSteps(kind: kind, gatewayURL: gatewayURL, pairingCode: pending.pairingCode, pin: pin), id: \.self) { step in
             PairingStepGroup(words: step.words, note: step.note) { AgentCopyBox(value: step.copy) }
         }
         .accessibilityIdentifier("pair.steps")

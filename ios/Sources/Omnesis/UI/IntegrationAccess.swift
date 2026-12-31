@@ -31,15 +31,18 @@ struct DevicePairingRequest: Equatable {
 }
 
 /// The two ways an integration's machine turns its code into a token.
-func integrationRedeemCommands(gatewayURL: String, pairingCode: String) -> (cli: String, http: String) {
+/// `http` is nil where curl could not check it reached this gateway.
+func integrationRedeemCommands(
+    gatewayURL: String,
+    pairingCode: String,
+    pin: PairingCertificatePin? = nil
+)
+    -> (cli: String, http: String?) {
     let origin = gatewayURL.hasSuffix("/") ? String(gatewayURL.dropLast()) : gatewayURL
     return (
-        cli: "omnesis devices redeem \(pairingCode) --gateway-url \(origin) --save ~/.config/omnesis/integration.token",
-        http: """
-        curl -X POST \(origin)/devices/pair \\
-          -H 'Content-Type: application/json' \\
-          -d '{"pairingCode":"\(pairingCode)","kind":"integration"}'
-        """
+        cli: "omnesis devices redeem \(pairingCode) --gateway-url \(origin) --save ~/.config/omnesis/integration.token"
+            + pairingTrustFlag(pin),
+        http: pairingCurlCommand(origin: origin, body: #"{"pairingCode":"\#(pairingCode)","kind":"integration"}"#, pin: pin)
     )
 }
 
@@ -112,6 +115,7 @@ struct IntegrationRedeemSteps: View {
     let pairingCode: String
     let levelName: String?
     let repaired: Bool
+    var pin: PairingCertificatePin?
 
     private var outcome: String {
         guard let levelName else {
@@ -123,15 +127,21 @@ struct IntegrationRedeemSteps: View {
     }
 
     var body: some View {
-        let commands = integrationRedeemCommands(gatewayURL: gatewayURL, pairingCode: pairingCode)
-        PairingStepGroup(words: String(localized: "On the computer the integration runs on, save its credentials to a file it reads:")) {
+        let commands = integrationRedeemCommands(gatewayURL: gatewayURL, pairingCode: pairingCode, pin: pin)
+        let note = pairingPinNote(pin)
+        PairingStepGroup(
+            words: String(localized: "On the computer the integration runs on, save its credentials to a file it reads:"),
+            note: commands.http == nil ? [note, outcome].compactMap(\.self).joined(separator: "\n\n") : note
+        ) {
             AgentCopyBox(value: commands.cli)
         }
-        PairingStepGroup(
-            words: String(localized: "No Omnesis command there? Use this one, and keep the token it returns:"),
-            note: outcome
-        ) {
-            AgentCopyBox(value: commands.http)
+        if let http = commands.http {
+            PairingStepGroup(
+                words: String(localized: "No Omnesis command there? Use this one, and keep the token it returns:"),
+                note: outcome
+            ) {
+                AgentCopyBox(value: http)
+            }
         }
     }
 }

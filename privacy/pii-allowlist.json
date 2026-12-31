@@ -2952,7 +2952,10 @@
     },
     {
       "value": "100.64.0.7",
-      "paths": ["ios/Sources/Omnesis/UI/PreviewMocks+AgentAccess.swift"],
+      "paths": [
+        "ios/Sources/Omnesis/UI/PreviewMocks+AgentAccess.swift",
+        "ios/Tests/OmnesisTests/AgentConnectCertificateTests.swift"
+      ],
       "reason": "Invented addresses for pairing and agent address tests and previews."
     },
     {

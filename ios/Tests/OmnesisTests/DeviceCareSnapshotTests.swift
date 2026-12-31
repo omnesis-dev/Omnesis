@@ -68,5 +68,16 @@ extension PreviewSnapshotTests {
                 name: "pair-steps-\(kind)"
             )
         }
+        for kind in ["collector", "cli", "agent", "integration"] {
+            snapshot(
+                NavigationStack { pairingResultPreview(PreviewMocks.pairingAddressPlanPinned, kind: kind, expanded: true) },
+                name: "pair-steps-pinned-\(kind)",
+                size: CGSize(width: 393, height: 1200)
+            )
+        }
+        snapshot(
+            NavigationStack { pairingResultPreview(PreviewMocks.pairingAddressPlanNoCommand, kind: "cli") },
+            name: "pair-steps-no-address"
+        )
     }
 }

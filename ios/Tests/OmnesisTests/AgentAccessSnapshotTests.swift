@@ -55,6 +55,27 @@ extension PreviewSnapshotTests {
         }
     }
 
+    /// A gateway whose only addresses are its computer's on Tailscale, one of them missing from the certificate.
+    func testAgentAccessOnTailscaleOnly() {
+        func model(_ location: AgentLocation, unnamed: Bool = false) -> AgentConnectModel {
+            let model = PreviewMocks.agentConnectModel(at: location, addresses: PreviewMocks.agentAddressesOnTailscale)
+            if unnamed, let address = model.addresses.last { model.pick(address) }
+            return model
+        }
+        agentAccess("tailscale-guide-away", height: 1500) { AgentConnectView(previewModel: model(.away)) }
+        agentAccess("tailscale-guide-machine", height: 1300) { AgentConnectView(previewModel: model(.machine)) }
+        agentAccess("tailscale-setup-codex", height: 1200) { AgentSetupView(model: model(.away), agentId: "codex") { _ in } }
+        agentAccess("tailscale-setup-hermes", height: 1100) {
+            AgentSetupView(model: model(.away), agentId: "hermes", previewPairing: PreviewMocks.agentPairing) { _ in }
+        }
+        agentAccess("tailscale-setup-unnamed") { AgentSetupView(model: model(.away, unnamed: true), agentId: "hermes") { _ in } }
+        agentAccess("tailscale-setup-unnamed-machine") { AgentSetupView(model: model(.machine), agentId: "openclaw") { _ in } }
+        agentAccess("tailscale-setup-home-blocked") { AgentSetupView(model: model(.home), agentId: "codex") { _ in } }
+        agentAccess("tailscale-setup-antigravity") {
+            AgentSetupView(model: model(.away, unnamed: true), agentId: "antigravity") { _ in }
+        }
+    }
+
     func testAgentAccessConnection() {
         let overview = PreviewMocks.accessConnectedAgentsOverview
         let logo = PreviewMocks.accessAgentLogos["ChatGPT"]
@@ -144,7 +165,8 @@ extension PreviewSnapshotTests {
                 pending: PreviewMocks.pendingPairing,
                 kind: "integration",
                 gatewayURL: "https://omnesis.example.com",
-                levelName: overview.levels[0].name
+                levelName: overview.levels[0].name,
+                plan: PreviewMocks.pairingAddressPlanAgent
             )
         }
         agentAccess("integration-card") {

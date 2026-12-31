@@ -27,7 +27,18 @@ enum AgentBlock: Equatable {
     case certificatePending
     /// The address presents a certificate the agent will not accept.
     case certificate(selfSigned: Bool)
-    case homeCertificate(HomeCertificateReason)
+    /// `machineIsPlain` when the gateway's own computer has an address that needs no certificate.
+    case homeCertificate(HomeCertificateReason, machineIsPlain: Bool)
+    /// The gateway's certificate does not name the address a managed integration would pair at.
+    case unnamed(host: String, remedy: UnnamedAddressRemedy)
+}
+
+/// What to do about an address the certificate does not name.
+enum UnnamedAddressRemedy: Equatable {
+    case pickAnother
+    /// An address away from home would do.
+    case elsewhere
+    case certificate
 }
 
 enum HomeCertificateReason: Equatable { case replacesAuthorities, selfSigned, unknownAuthority }
@@ -61,6 +72,8 @@ struct AgentSetup: Equatable, Identifiable {
     var pairs = false
     /// What an address that works means for an agent that connects over the Internet.
     var reach: String?
+    /// What its computer needs before it reaches an address on the owner's Tailscale network.
+    var tailscale: String?
     var trust: AgentTrustStep?
     var block: AgentBlock?
     let docs: URL
@@ -74,9 +87,10 @@ private struct AgentNeeds {
     var trust: Trust?
 
     struct Trust {
-        let variable: String
+        /// The setting that names a certificate file to trust; nil for an agent that has none.
+        var variable: String?
         /// The certificate kinds its setting works for.
-        let kinds: [String]
+        var kinds: [String] = []
         /// Whether the setting may replace the authorities the agent already trusts, so that it is only offered on
         /// the gateway's own computer.
         var replacesAuthorities = false
@@ -97,12 +111,25 @@ extension AgentConnectGuide {
         return drafts(resource: address.resource, harness: harness, pairingCode: pairingCode)
             .filter { location == .away || !$0.needs.hosted }
             .filter { !$0.setup.pairs || harness != nil }
-            .map { finished($0.setup, needs: $0.needs, location: location, address: address) }
+            .map { finished($0.setup, needs: $0.needs, location: location, address: address, harness: harness) }
     }
 
-    private func finished(_ draft: AgentSetup, needs: AgentNeeds, location: AgentLocation, address: AgentAddress) -> AgentSetup {
+    private func finished(
+        _ draft: AgentSetup,
+        needs: AgentNeeds,
+        location: AgentLocation,
+        address: AgentAddress,
+        harness: AgentHarnessAddress?
+    )
+        -> AgentSetup {
         var setup = draft
         setup.block = addressBlock(needs: needs, location: location, address: address)
+        if setup.block == nil, setup.pairs, let harness, !harness.namesAddress {
+            setup.block = .unnamed(
+                host: agentHost(harness.gatewayUrl) ?? harness.gatewayUrl,
+                remedy: unnamedRemedy(at: location, address: address)
+            )
+        }
         if setup.block == nil, let trust = needs.trust {
             switch certificate(trust, location: location, address: address) {
             case .accepted: break
@@ -116,8 +143,35 @@ extension AgentConnectGuide {
             setup.headless = nil
         } else if needs.hosted {
             setup.reach = reach(setup.name, needs: needs, address: address)
+        } else {
+            setup.tailscale = tailscaleNeeded(setup, location: location, address: address, harness: harness)
         }
         return setup
+    }
+
+    private func unnamedRemedy(at location: AgentLocation, address: AgentAddress) -> UnnamedAddressRemedy {
+        let others = addresses(at: location).filter { $0 != address }
+        if others.contains(where: { namesAddress(at: location, address: $0) }) { return .pickAnother }
+        return location != .away && awayPairs ? .elsewhere : .certificate
+    }
+
+    /// At an address only the owner's Tailscale network reaches, the agent's computer has to be on it. An agent that
+    /// pairs its machine needs that wherever pairing does, even where MCP itself is public.
+    private func tailscaleNeeded(
+        _ setup: AgentSetup,
+        location: AgentLocation,
+        address: AgentAddress,
+        harness: AgentHarnessAddress?
+    )
+        -> String? {
+        let pairing = harness?.pairsOnTailnetOnly == true
+        if setup.pairs { return pairing ? AgentConnectCopy.tailscaleToPair(setup.name) : nil }
+        let needed = if location == .away {
+            if case .tailnet = address.kind { true } else { false }
+        } else {
+            pairing && address.resource.hasPrefix("https:")
+        }
+        return needed ? AgentConnectCopy.tailscaleToConnect(setup.name) : nil
     }
 
     private func addressBlock(needs: AgentNeeds, location: AgentLocation, address: AgentAddress) -> AgentBlock? {
@@ -149,24 +203,29 @@ extension AgentConnectGuide {
         // Only an explicit answer counts: a gateway that does not say leaves the agent's setup in place.
         guard let entry = presented(at: location, address: address), entry.publiclyTrusted == false else { return .accepted }
         let certificate = entry.servedByGateway == true ? oauth.certificate : nil
-        let settable = certificate.map { $0.trustFile != nil && trust.kinds.contains($0.kind) } ?? false
+        // Trusting a certificate does not make it name the address, so no setting helps where it does not.
+        let settable = entry.namesAddress != false
+            && certificate.map { $0.trustFile != nil && trust.kinds.contains($0.kind) } ?? false
         if location == .home {
-            if trust.replacesAuthorities { return .blocked(.homeCertificate(.replacesAuthorities)) }
-            guard settable, let certificate else {
-                return .blocked(.homeCertificate(certificate?.kind == "self-signed" ? .selfSigned : .unknownAuthority))
+            if trust.replacesAuthorities { return .blocked(.homeCertificate(.replacesAuthorities, machineIsPlain: machineIsPlain)) }
+            guard settable, let certificate, let variable = trust.variable else {
+                return .blocked(.homeCertificate(
+                    certificate?.kind == "self-signed" ? .selfSigned : .unknownAuthority,
+                    machineIsPlain: machineIsPlain
+                ))
             }
             let saved = agentCertificateFileName(certificate)
             return .step(.init(
-                command: "export \(trust.variable)=\"$HOME/\(saved)\"",
-                variable: trust.variable,
+                command: "export \(variable)=\"$HOME/\(saved)\"",
+                variable: variable,
                 savedAs: saved,
                 isAuthority: certificate.kind == "mkcert"
             ))
         }
-        if settable, let file = certificate?.trustFile {
+        if settable, let file = certificate?.trustFile, let variable = trust.variable {
             return .step(.init(
-                command: "export \(trust.variable)=\(agentShellQuoted(file))",
-                variable: trust.variable,
+                command: "export \(variable)=\(agentShellQuoted(file))",
+                variable: variable,
                 savedAs: nil,
                 isAuthority: false
             ))
@@ -240,7 +299,7 @@ extension AgentConnectGuide {
                 commands: [.init(title: copy.addServer, value: "agy mcp add omnesis \(url)")],
                 note: copy.antigravityNote,
                 docs: agentDocs("antigravity")
-            ), .init()),
+            ), .init(trust: .init())), // It takes authorities from the system's store alone.
             (harnessSetup(id: "openclaw", name: "OpenClaw", harness: harness, pairingCode: pairingCode), .init()),
             (harnessSetup(id: "hermes", name: "Hermes", harness: harness, pairingCode: pairingCode), .init()),
         ]

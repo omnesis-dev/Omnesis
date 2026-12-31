@@ -127,6 +127,51 @@ final class PairingAddressModelTests: XCTestCase {
         XCTAssertEqual(session.requests.count, before + 1)
     }
 
+    @MainActor
+    func testAnIntegrationFallsBackToTheAddressThePhoneUses() async throws {
+        let session = AddressSession()
+        let client = session.client(base)
+        let phone = base.absoluteString
+        let model = PairingAddressModel(pairingCode: "7K3M-9QX2", encodesQr: false)
+        XCTAssertNil(model.fallbackAddress(kind: "integration", reachedAt: phone), "The gateway has not answered yet")
+
+        session.planStatus = 503
+        await model.load(client: client)
+        XCTAssertNil(model.selected)
+        let fallback = try XCTUnwrap(model.fallbackAddress(kind: "integration", reachedAt: phone))
+        XCTAssertEqual(
+            integrationRedeemCommands(gatewayURL: fallback, pairingCode: "7K3M-9QX2").cli,
+            "omnesis devices redeem 7K3M-9QX2 --gateway-url https://g-fictional.relay.example.test"
+                + " --save ~/.config/omnesis/integration.token"
+        )
+        for kind in ["collector", "cli", "portal", "ios", "android", "agent", "browser"] {
+            XCTAssertNil(model.fallbackAddress(kind: kind, reachedAt: phone))
+        }
+        XCTAssertNil(model.fallbackAddress(kind: "integration", reachedAt: nil))
+
+        // Once the gateway answers, its own addresses are the ones used.
+        session.planStatus = 200
+        await model.load(client: client)
+        XCTAssertNotNil(model.selected)
+        XCTAssertNil(model.fallbackAddress(kind: "integration", reachedAt: phone))
+    }
+
+    /// A gateway that says nothing about its certificate gives the plain commands.
+    @MainActor
+    func testAPlanFromAnOlderGatewayPinsNothing() async throws {
+        let model = PairingAddressModel(pairingCode: "7K3M-9QX2", encodesQr: false)
+        await model.load(client: AddressSession().client(base))
+        let selected = try XCTUnwrap(model.selected)
+        XCTAssertNil(selected.certificatePin)
+        let steps = pairingSteps(
+            kind: "cli", gatewayURL: selected.gatewayUrl, pairingCode: "7K3M-9QX2", pin: selected.certificatePin
+        )
+        XCTAssertEqual(steps.count, 2)
+        XCTAssertEqual(steps[0].copy, "omnesis pair 7K3M-9QX2 --gateway-url https://gateway.tail-fictional.ts.net:7600")
+        XCTAssertTrue(steps[1].copy.hasPrefix("curl -X POST "))
+        XCTAssertTrue(steps.allSatisfy { $0.note == nil })
+    }
+
     func testTheWordsAroundThePlanMatchThePortal() {
         typealias Words = PairingAddressPresentation
         XCTAssertEqual(Words.noun(kind: "ios"), "iPhone")

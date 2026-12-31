@@ -84,6 +84,9 @@ struct AgentSetupView: View {
         if let block = setup.block {
             blocked(block.text(name: setup.name))
         } else {
+            if let tailscale = setup.tailscale {
+                Section { GatewaySettingsNote(text: tailscale, symbol: "network", tint: Theme.textSecondary) }.groupedRows()
+            }
             if let trust = setup.trust { trustStep(trust, name: setup.name) }
             if setup.pairs { AgentPairingSection(model: model, name: setup.name, addresses: harnessAddresses, state: $pairing) }
             commands(setup)

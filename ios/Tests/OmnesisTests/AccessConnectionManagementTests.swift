@@ -156,7 +156,7 @@ final class AccessConnectionManagementTests: XCTestCase {
             commands.cli,
             "omnesis devices redeem FICTION-2486 --gateway-url https://gateway.example --save ~/.config/omnesis/integration.token"
         )
-        XCTAssertTrue(commands.http.contains(#""kind":"integration""#))
+        XCTAssertEqual(commands.http?.contains(#""kind":"integration""#), true)
     }
 
     // MARK: Refusals

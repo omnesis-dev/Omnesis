@@ -25,11 +25,6 @@ final class DeviceGroupingTests: XCTestCase {
                 "omnesis connect hermes --gateway-url https://gateway.example:7600 --code FICTION-2486",
             ]
         )
-        XCTAssertFalse(
-            agentConnectCommands(gatewayURL: nil, pairingCode: "FICTION-2486")
-                .joined(separator: "\n")
-                .contains("devices pair")
-        )
     }
 
     func testEachKindsStepsNameTheChosenAddress() {
@@ -54,11 +49,6 @@ final class DeviceGroupingTests: XCTestCase {
         XCTAssertEqual(pairingTimeLeft(until: 539_000, nowMillis: 0), "8:59")
         XCTAssertEqual(pairingTimeLeft(until: 65000, nowMillis: 0), "1:05")
         XCTAssertNil(pairingTimeLeft(until: 1000, nowMillis: 1000))
-    }
-
-    func testTheOwnerChoosesTheAddressForEveryKindTheAppPairs() {
-        XCTAssertTrue(["collector", "cli", "portal", "ios", "android", "agent", "browser"].allSatisfy(pairingChoosesAddress))
-        XCTAssertFalse(pairingChoosesAddress("integration"))
     }
 
     func testABrowsersCertificateVerdictNeverCostsTheCode() throws {
