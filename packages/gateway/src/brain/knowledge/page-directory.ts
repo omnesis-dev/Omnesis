@@ -5,6 +5,7 @@ import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-doc
 import { cuePrefix } from "./routing-terms.js";
 import { knowledgeCueLookup, routingTerms, isRoutingReference } from "./cue-index.js";
 import { resolveKnowledgeDocumentAlias, unwithdrawnNodeSql } from "./document-context.js";
+import { knowledgeTablePresent } from "./read-lookups.js";
 import { availableWiki } from "./orientation-index.js";
 import { knowledgeDocumentsReadable } from "./retrieval-fence.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
@@ -33,10 +34,7 @@ function projectedPages(
   db: Database.Database,
   limit: number,
 ): Array<{ documentId: string; page: MaintainedPage }> {
-  if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
-  )
-    return [];
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return [];
   return db
     .prepare<[number, string, string, number], { documentId: string; id: string; title: string }>(
       `SELECT d.id AS documentId, n.id, substr(n.title,1,?) AS title FROM knowledge_nodes n CROSS JOIN documents d ON d.external_id=n.id AND d.provider_id=? AND d.source_id=? WHERE n.kind='wiki' AND ${unwithdrawnNodeSql} ORDER BY n.updated_at DESC, n.id LIMIT ?`,
@@ -78,10 +76,7 @@ const hintProjection = `(SELECT d.id FROM documents d INDEXED BY ${DOCUMENTS_SOU
 // Sample the automatic directory from the same eligible index as highlights.
 // Named lookup can reach history. Bound both walks before checking mirrors.
 function* recentTitles(db: Database.Database, purpose: "directory" | "named", check?: () => void) {
-  if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
-  )
-    return;
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return;
   const directory = purpose === "directory";
   const limit = directory ? 32 : NAMED_PAGE_SCAN_LIMIT;
   const scan = directory
@@ -415,21 +410,17 @@ export function namedPagesNote(
     if (pages.length)
       notes.push(
         suggest
-          ? "Named pages. Open a page if you need its context. Use originals directly for precise facts."
+          ? "Named pages"
           : "This message names maintained pages. Open each with knowledge_fetch (or fetch_many with its ref) before you answer.",
         JSON.stringify(pages),
       );
-    if (leads.length)
-      notes.push(
-        "Possible maintained pages based on term overlap. Open with knowledge_fetch if needed.",
-        JSON.stringify(leads),
-      );
-    if (suggest)
-      notes.push(
-        "Use knowledge_fetch with question for matching claims and evidence. For a historical question, also pass asOf in epoch milliseconds. These lists can omit facts. Check newer and contradictory sources for current status.",
-      );
+    if (leads.length) notes.push("Possible maintained pages (term overlap)", JSON.stringify(leads));
+    // Owner chat already has the full citation policy in the playbook
+    // and tool description. Keep the key decision next to the titles.
     notes.push(
-      "Follow knowledgeContext.answerPolicy. Exact returned verifiedSupport may answer without reopening originals only with mode=verified_support, otherwise check the supporting sources even if verifiedSupport is nonempty. Cite the maintained document you fetched, not unread originals.",
+      suggest
+        ? "Use knowledge_fetch with question if needed. For history add asOf in epoch milliseconds. Check changes and conflicts. Follow knowledgeContext.answerPolicy. Only exact verifiedSupport with mode=verified_support can stand alone. Otherwise check originals. Cite only what you read."
+        : "Follow knowledgeContext.answerPolicy. Exact returned verifiedSupport may answer without reopening originals only with mode=verified_support, otherwise check the supporting sources even if verifiedSupport is nonempty. Cite the maintained document you fetched, not unread originals.",
     );
     return notes.join(" ");
   })();

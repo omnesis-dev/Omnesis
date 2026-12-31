@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   annotateLocalTimes,
+  isAnnotatableInstant,
   instantSafeEnd,
   withoutCutInstantAtEnd,
   stripLocalTimeAnnotations,
@@ -13,6 +14,28 @@ import {
 
 const LONDON = "Europe/London";
 
+it("accepts a standalone source instant exactly when its time can be shown", () => {
+  for (const t of [
+    "2026-06-17T02:00Z",
+    "2026-06-17T02:00:00,007Z",
+    "2026-06-17T02:00:00+0545",
+    "2026-06-17T02:00:00.123456789-11:30",
+  ]) {
+    expect(isAnnotatableInstant(t)).toBe(true);
+    expect(annotateLocalTimes(t, LONDON)).toContain(LONDON);
+    expect(isAnnotatableInstant("at " + t)).toBe(false);
+    expect(isAnnotatableInstant(t + " ")).toBe(false);
+  }
+  for (const t of [
+    "2026-06-17T02:00",
+    "2026-06-17T02:00:00+22:00",
+    "2026-06-17T02:00:00.1234567890Z",
+    "2026-02-31T07:33:11Z",
+  ]) {
+    expect(isAnnotatableInstant(t)).toBe(false);
+    expect(annotateLocalTimes(t, LONDON)).toBe(t);
+  }
+});
 describe("annotateLocalTimes", () => {
   it("names the local time of a UTC instant", () => {
     expect(

@@ -21,7 +21,8 @@ import {
 } from "./organization.js";
 
 import { pendingCandidateDecisions } from "./candidate-decision.js";
-import { enqueueKnowledgeWork } from "./work.js";
+import { abandonKnowledgeBatch } from "./work-lifecycle.js";
+import { createKnowledgeBatch, enqueueKnowledgeWork, setKnowledgeFrontierOutcome } from "./work.js";
 
 let db: Database.Database;
 beforeEach(() => {
@@ -110,10 +111,67 @@ describe("bounded organization reconsideration", () => {
     ).toBe(false);
     expect(
       db.prepare("SELECT reviewed_at,reconsider_at,status FROM knowledge_discovery_coverage").get(),
-    ).toEqual({ reviewed_at: 1, reconsider_at: 201, status: "gated" });
+    ).toEqual({ reviewed_at: 1, reconsider_at: 101, status: "gated" });
     expect(pending(200)).toEqual([]);
+    expect(pending(201)).toEqual([]);
+    // A withdrawn admission never claimed to have completed the work.
+    db.exec("DELETE FROM knowledge_work");
     expect(pending(201)).toHaveLength(1);
   });
+  it.each(["backoff", "batched", "parked"] as const)(
+    "passes over %s work before limiting and rechecks a stale selection",
+    (kind) => {
+      gated();
+      const admission = pending()[0]!;
+      db.exec(
+        "INSERT INTO documents SELECT 'z',source_id,title,content,content_hash,source_created_at,source_updated_at FROM documents WHERE id='evidence'",
+      );
+      recordKnowledgeCoverage(
+        db,
+        {
+          subjectId: "z",
+          inputRevision: "v1",
+          phase: "organization",
+          status: "gated",
+          policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+          reconsiderAt: 101,
+        },
+        1,
+      );
+      enqueueKnowledgeWork(
+        db,
+        {
+          id: "other",
+          subjectKind: "source",
+          subjectId: "evidence",
+          reason: kind === "batched" ? "change" : "review",
+          inputRevision: "v1",
+          dueAt: 500,
+          tier: "routine",
+        },
+        50,
+      );
+      if (kind === "batched") db.exec("UPDATE knowledge_work SET status='batched'");
+      if (kind === "parked")
+        db.exec("UPDATE knowledge_work SET status='deferred',last_error='parked'");
+      expect(listOrganizationAdmissions(db, { now: 101, limit: 1, retryMs: 100 })).toEqual([
+        expect.objectContaining({ id: "z" }),
+      ]);
+      expect(
+        admitKnowledgeOrganization(db, { admission, workPrefix: "stale", retryAt: 201 }, 101),
+      ).toBe(false);
+      expect(db.prepare("SELECT id,due_at FROM knowledge_work").all()).toEqual([
+        { id: "other", due_at: 500 },
+      ]);
+      expect(
+        db
+          .prepare(
+            "SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='evidence'",
+          )
+          .get(),
+      ).toEqual({ reconsider_at: null });
+    },
+  );
   it("does not scan unseen history or reinterpret coverage for an obsolete revision", () => {
     expect(pending()).toEqual([]);
     gated();
@@ -218,6 +276,123 @@ describe("bounded organization reconsideration", () => {
 });
 
 describe("candidate decision debt", () => {
+  it("requires a decision after the candidate's own review parked on an older revision", () => {
+    const first = candidate();
+    const offer = (id: string, inputRevision: string, now: number) => {
+      const admission = pending(now)[0]!;
+      expect(
+        admitKnowledgeOrganization(db, { admission, workPrefix: id, retryAt: now + 100 }, now),
+      ).toBe(true);
+      const nodeId = "source:evidence";
+      createKnowledgeBatch(
+        db,
+        {
+          id,
+          runId: `run-${id}`,
+          tier: "routine",
+          work: [{ id: `${id}_0`, generation: 1, inputRevision }],
+          frontier: [
+            {
+              nodeId,
+              inputFingerprint: inputRevision,
+              inputVersions: { [nodeId]: inputRevision },
+              depth: 0,
+            },
+          ],
+          regionNodeIds: [],
+        },
+        now,
+      );
+      const item = { batchId: id, nodeId, inputFingerprint: inputRevision };
+      setKnowledgeFrontierOutcome(db, { ...item, status: "offered" }, now);
+      return item;
+    };
+    offer("first", "v1", 101);
+    abandonKnowledgeBatch(
+      db,
+      {
+        batchId: "first",
+        notBefore: 102,
+        failure: { backoffMs: 10, backoffCapMs: 100, maxFailedAttempts: 1 },
+      },
+      102,
+    );
+    expect(pending(201)).toEqual([]);
+    db.exec("UPDATE documents SET content_hash='v2'");
+    const next = offer("second", "v2", 201);
+    expect(pendingCandidateDecisions(db, "second")).toEqual([]);
+    setKnowledgeFrontierOutcome(db, { ...next, status: "changed" }, 202);
+    expect(pendingCandidateDecisions(db, "second")).toEqual([
+      { id: first.id, revision: getKnowledgeCandidate(db, first.id)!.revision },
+    ]);
+  });
+
+  it.each(["backoff", "parked", "batched"] as const)(
+    "will not turn %s work into an immediate candidate review",
+    (kind) => {
+      candidate();
+      const admission = pending()[0]!;
+      const other = enqueueKnowledgeWork(
+        db,
+        {
+          id: "prior",
+          subjectId: "evidence",
+          subjectKind: "source",
+          reason: "review",
+          inputRevision: "v1",
+          tier: "routine",
+          dueAt: 401,
+        },
+        2,
+      );
+      if (kind === "backoff") db.exec("UPDATE knowledge_work SET failures=2");
+      if (kind === "parked")
+        db.exec("UPDATE knowledge_work SET status='deferred',last_error='parked'");
+      if (kind === "batched") db.exec("UPDATE knowledge_work SET status='batched'");
+      expect(pending()).toEqual([]);
+      expect(
+        admitKnowledgeOrganization(db, { admission, workPrefix: "late", retryAt: 201 }, 101),
+      ).toBe(false);
+      expect(db.prepare("SELECT id,due_at FROM knowledge_work").all()).toEqual([
+        { id: other.id, due_at: 401 },
+      ]);
+      expect(db.prepare("SELECT work_id FROM knowledge_candidate_decision_work").all()).toEqual([]);
+      expect(getKnowledgeCandidate(db, "candidate-workshop")?.revision).toBe(1);
+      if (kind === "backoff") {
+        expect(pending(400)).toEqual([]);
+        expect(pending(401)).toEqual([admission]);
+      } else if (kind === "parked") {
+        db.exec("UPDATE documents SET content_hash='v2'");
+        expect(pending()).toEqual([admission]);
+      }
+    },
+  );
+  it("folds an unrelated ordinary pending review and binds a candidate to that work", () => {
+    candidate();
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "prior",
+        subjectId: "evidence",
+        subjectKind: "source",
+        reason: "review",
+        inputRevision: "v1",
+        tier: "routine",
+        dueAt: 401,
+      },
+      2,
+    );
+    const admission = pending()[0]!;
+    expect(
+      admitKnowledgeOrganization(db, { admission, workPrefix: "bind", retryAt: 201 }, 101),
+    ).toBe(true);
+    expect(db.prepare("SELECT work_id FROM knowledge_candidate_decision_work").all()).toEqual([
+      { work_id: "prior" },
+    ]);
+    expect(db.prepare("SELECT id,due_at FROM knowledge_work").all()).toEqual([
+      { id: "prior", due_at: 101 },
+    ]);
+  });
   it("offers unresolved curation soon, respects explicit deferral, and does not readmit active work", () => {
     const first = candidate();
     const options = { now: 11, limit: 5, retryMs: 1000, initialDelayMs: 10 };
@@ -234,6 +409,17 @@ describe("candidate decision debt", () => {
     createKnowledgeWorkTables(db); // Restart does not erase admitted decision debt.
     expect(listOrganizationAdmissions(db, { ...options, now: 2011 })).toEqual([]);
     const current = getKnowledgeCandidate(db, first.id)!;
+    expect(
+      admitKnowledgeOrganization(
+        db,
+        {
+          admission: { kind: "candidate", id: first.id, revision: current.revision },
+          workPrefix: "duplicate",
+          retryAt: 3011,
+        },
+        2011,
+      ),
+    ).toBe(false);
     settleKnowledgeCandidate(
       db,
       { id: first.id, expectedRevision: current.revision, status: "deferred", reconsiderAt: 5011 },

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { withKnowledgeLookups } from "./read-lookups.js";
+import { KnowledgeProofInputs } from "./reference-reader.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { renderOrientationBriefs } from "./orientation-briefs.js";
 import { taskCandidates } from "./orientation-tasks.js";
@@ -30,6 +31,9 @@ export function captureOwnerOrientation(
     withKnowledgeLookups(db, () => {
       check();
       const { canOpen, otherPages } = ownerRouteLookup(db, check);
+      // This snapshot ends before dispatch. Each horizon still walks
+      // its own selectors, source budget, deadlines and verification.
+      const inputs = new KnowledgeProofInputs(db);
       const root = ownerLifeOverview(
         db,
         request.now,
@@ -37,6 +41,7 @@ export function captureOwnerOrientation(
         check,
         canOpen,
         request.retainedOnly ? "" : request.query,
+        inputs,
       );
       check();
       let validUntil = root.validUntil ?? Infinity;
@@ -65,7 +70,7 @@ export function captureOwnerOrientation(
       const window = orientationWindow(request);
       const tasks = taskCandidates(db, window, check);
       const calendar = calendarCandidates(db, window, check);
-      const wiki = wikiCandidates(db, window, check, canOpen, calendar);
+      const wiki = wikiCandidates(db, window, check, canOpen, calendar, inputs);
       const candidates = [...tasks, ...calendar, ...wiki.current];
       check();
       const rendered = renderOrientationBriefs(candidates, window, wiki.earlier);

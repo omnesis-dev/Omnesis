@@ -87,8 +87,8 @@ interface ReferencedNode {
   fences?: Map<string, { hidden: boolean; stale: boolean }>;
 }
 
-/** Static inputs for the ordinary and focused proof walks of one authorized
- * document fetch. Keep the walks' budgets, clocks, route checks, rechecks and
+/** Static inputs for one authorized document fetch or orientation snapshot.
+ * Keep the walks' budgets, clocks, route checks, rechecks and
  * authority-bearing results independent, even when the selectors overlap. */
 export class KnowledgeProofInputs {
   readonly nodes = new Map<string, ReferencedNode>();

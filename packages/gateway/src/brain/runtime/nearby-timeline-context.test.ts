@@ -147,6 +147,32 @@ describe("nearby timeline loading", () => {
     });
   });
 
+  test("a read is not a completeness date and a bounded list cannot certify unlisted sources", () => {
+    const context = {
+      builtAt: new Date(CAPTURED).toISOString(),
+      missingIds: [],
+      entryIdsTruncated: false,
+      metadataUnavailable: false,
+      itemsTruncated: false,
+      entries: [],
+      behind: [
+        { sourceId: "book", lastReadStarted: "2026-07-02T07:00:00.000Z", notRead: ["Loan slips"] },
+      ],
+    };
+    const message = renderNearbyTimelineContext(context).join("\n");
+    expect(message).toContain('"lastReadStarted":"2026-07-02T07:00:00.000Z"');
+    expect(message).not.toContain('"currentThrough":"2026-07-02');
+    expect(message).not.toContain("Every other source");
+    expect(message).not.toContain("Loan slips");
+    expect(
+      Buffer.byteLength(
+        renderNearbyTimelineContext({ ...context, behind: [{ sourceId: "<".repeat(5000) }] }).join(
+          "\n",
+        ),
+      ),
+    ).toBeLessThanOrEqual(NEARBY_TIMELINE_PROMPT_MAX_BYTES);
+  });
+
   test("degrades a temporal failure per entry and reports missing metadata honestly", async () => {
     const errors: string[] = [];
     const context = await loadNearbyTimelineContext(

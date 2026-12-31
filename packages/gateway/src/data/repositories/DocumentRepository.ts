@@ -2024,11 +2024,13 @@ export function listDocumentsByIds(db: Db, ids: string[]): ListedDocumentRow[] {
           content_hash: string;
           metadata: string;
           source_created_at: string;
+          source_updated_at: string | null;
           updated_at: string;
         }
       >(
         `SELECT id, source_id, title, content, content_hash, metadata,
-                source_created_at, updated_at
+                source_created_at, updated_at,
+                CASE WHEN octet_length(source_updated_at) <= 64 THEN source_updated_at END AS source_updated_at
          FROM documents WHERE id IN (${placeholders})`,
       )
       .all(...chunk);
@@ -2042,6 +2044,7 @@ export function listDocumentsByIds(db: Db, ids: string[]): ListedDocumentRow[] {
         contentHash: row.content_hash,
         metadata: row.metadata,
         sourceCreatedAt: row.source_created_at,
+        ...(row.source_updated_at ? { sourceUpdatedAt: row.source_updated_at } : {}),
         updatedAt: row.updated_at,
       });
     }

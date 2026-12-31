@@ -53,6 +53,12 @@ and privacy cleanup continue when autonomous synthesis is stopped.
 
 ### Finding originals from a question
 
+When a stored original has a valid source update time with a time zone,
+the read returns `sourceUpdatedAt` separately from `updatedAt`, the local
+write time. A provider can use a fallback such as creation time when it
+cannot observe edits. Neither field proves an edit or when a planned
+event happens.
+
 For an owner conversation the gateway runs page matching and profile selection
 on a reader worker with one shared 200 ms deadline. After cancellation,
 optional lookups stop between queries. A running SQL statement can finish.
@@ -313,6 +319,11 @@ source pointers. Each still has its own traversal limits, time checks and
 decision about what the agent can cite. The next fetch starts again. No
 original body or decision survives in a shared cache.
 
+The life overview and short highlights can also share page inputs in
+one synchronous capture. The reader inspects optional columns and tables
+once per walk. It checks the original bodies and the separate time and
+size limits for each view. See the [opening cost measurement](../evals/brain-life/awareness/COST.md).
+
 The gateway retains proof digests for up to 16 focused claims per page and
 64 per turn. It rechecks them together at citation time, even after an
 ordinary reread. Before returning owner citations, the gateway checks the
@@ -431,6 +442,11 @@ ends that turn, and any answer arrives as a later normal chat turn.
 
 Source writes record a durable change and invalidate affected evidence without
 calling a model. Invalidated claims remain visibly stale until maintenance.
+Knowledge maintenance consumes the journal directly. It does not request
+pre-update document bodies, buffer in-memory wakes or start a second drain
+task. Event-driven checks of temporal evidence still run on the committed
+document. A standalone queue without knowledge maintenance keeps its
+event-driven diff subscriber.
 
 A source deletion never deletes Brain artifacts; everything built on it goes
 stale and is reviewed. A deletion is a change like an edit, whatever caused it:
@@ -622,8 +638,10 @@ unchanged, skipped or deferred outcomes. Only material changes expand repair
 into dependents. Concurrent edits invalidate an obsolete proposal rather than
 letting it overwrite a newer revision. Interrupted work remains durable.
 A backend that shortens tool replies records reads only for content that fits
-in its final reply. A large maintenance `knowledge_fetch` omits the duplicate
-plain text first. If needed, it returns a sequence of `jsonPart` strings.
+in its final reply. Maintenance `knowledge_fetch` and frontier offers
+carry the page body once in `markdown`. Ordinary reads show the text.
+Editing reads and full offers keep the claim tags. If necessary,
+`knowledge_fetch` returns a sequence of `jsonPart` strings.
 Repeat the same id and editing mode with `cursor` set to `nextCursor` until
 it is null. The complete delivered view earns one read. Cursors live only
 in the run, grant no read authority and restart on a changed view or privacy
@@ -1114,7 +1132,7 @@ any source of it is installed. Every consumer reads the list live
 - **Admission.** The engine reads an excluded document as absent: intake
   acknowledges its journal entries without enqueuing work, recent-inventory and
   historical admission skip its source, organization cohorts never select it,
-  the daily batch enqueuer skips it, and the waker ignores it. Each maintenance
+  the daily batch enqueuer skips it, and any fallback waker ignores it. Each maintenance
   tick withdraws pending source work for excluded documents, whatever admitted
   it, after every admission step and before planning, without settling
   coverage, so historical review can admit them once the exclusion is removed.
@@ -1123,9 +1141,12 @@ any source of it is installed. Every consumer reads the list live
   turn. A queued datum, bootstrap or daily run for an excluded subject completes
   in preflight without a model call.
 - **Reading.** A background run's read ports are wrapped
-  (`brain/runtime/source-fence.ts`): search drops excluded hits, their
-  breadcrumbs and any graph-context provenance that touches one, a fetch or URL lookup of an excluded document reads as
-  not found, connection traces, time-index results and entity context omit
+  (`brain/runtime/source-fence.ts`). Search drops excluded hits, their
+  breadcrumbs and any graph context that touches one. It also filters
+  source dates even on an empty result, omits unfiltered candidate counts
+  and rebuilds picture origins from visible hits. Both the initial and
+  final source exclusions apply during search. A fetch or URL lookup of an
+  excluded document reads as missing. Connection traces, time-index results and entity context omit
   excluded documents and sources, and `run_sql` is scoped to the tables of the
   remaining sources, as for a source-restricted grant. The temporal reads that
   build run prompts (datum projections, nearby timeline, digest horizon) are
@@ -1136,6 +1157,10 @@ any source of it is installed. Every consumer reads the list live
   precedes pagination. Hidden items use none of the morning brief's calendar
   allowance. Window totals count visible entries across pages. Changing source
   exclusions requires the background reader to start over with a fresh query.
+  The morning and nearby timeline prompts distinguish a completed read's
+  start from a date through which the source guarantees coverage. The
+  timeline's list of delays is partial. Neither prompt includes the names
+  of missing folders or channels in its freshness summary.
 - **Citation.** Every tool call of a background run is refused with
   `excluded_source` when its arguments name an excluded document, as an id, a
   list entry, an object key or a `source:<id>` reference in text; arguments too
@@ -1860,6 +1885,14 @@ expired coverage must be reconsidered. An offered source with no missing phases 
 `phases: []`, without rewriting coverage; full-source read, current-version and
 dependent-repair obligations still apply. Final writer validation remains authoritative.
 
+A due retry of a gated, deferred or failed organization decision uses
+the review queue. The initial scan can spend its slot on unread evidence.
+Admitting a review leaves the deadline due until the phase is settled,
+including for a newly linked reply or a search that has caught up. Existing
+work at that revision can carry the review. Neither a stale queue read nor
+a low relevance score can clear the obligation, bypass a retry delay or
+restart parked work.
+
 When the tool offers `additionalReviews`, the agent can submit up to four
 independent source decisions together. Each needs an explicit review, a
 complete current read and a current offer. Only the first source can use an
@@ -2309,7 +2342,12 @@ Discovery that searched an incomplete view retains its positive source facts and
 records a pending reconciliation boundary. Once index publication reaches that
 boundary, the bounded organization lane admits one catch-up review per source
 revision without consuming historical admission again. It does not repeatedly
-retry while indexing is still behind. Joint organization decisions retain their
+retry while indexing is still behind. If publication occurs while another review
+is running, the source offer changes. The agent must read the refreshed offer
+before completing discovery. The writer rechecks that offer at settlement.
+This preserves pending deadlines going forward. Previously cleared deadlines
+cannot be distinguished from completed reviews and are not recreated.
+Joint organization decisions retain their
 own search boundary, including searches made after source interpretation. When
 publication reaches it, the same current cohort becomes eligible once without
 waiting for its ordinary repeat interval, whether it created a page or decided
@@ -3406,8 +3444,11 @@ The writer reserves this affinity atomically; older separately admitted batches
 use one deterministic owner, so waiting siblings do not buy a model turn. Seed
 limits still split large groups into bounded chunks. A source-settled chunk can
 finish while siblings remain; the last eligible chunk retains the explicit
-candidate decision. Retry bindings preserve progress, and candidate disposition
-never completes independent source obligations. This prevents new overlapping
+candidate decision. Retry bindings preserve progress. If a source revision was
+parked and new evidence warrants a fresh admission, the candidate starts a new
+decision generation once the previous one has no live work. The old parked work
+cannot block the new decision. Deciding a candidate never completes independent
+source obligations. This prevents new overlapping
 admissions; it does not undo work already paid before an affinity was discovered.
 
 Knowledge claim verification unavailability retains the claim unverified. Operational logs

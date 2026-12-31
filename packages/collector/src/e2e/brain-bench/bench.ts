@@ -5,7 +5,7 @@
  * `BrainBench` — the boot + stimulus half of the brain end-to-end kit.
  *
  * A bench boots a REAL gateway (via {@link SyntheticE2EHarness}) with the
- * whole cognition engine live: waker, queue, rhythm enqueuers, drainer,
+ * whole cognition engine live: intake, queue, rhythm enqueuers, drainer,
  * run driver, tool layer, write gates and cascades all execute. The only
  * substitution is the model itself, wired at the production seam — the
  * `background-agent` inference assignment — so a bench run exercises the
@@ -215,7 +215,7 @@ export interface BenchDoc {
   content: string;
   documentType?: string;
   metadata?: Record<string, unknown>;
-  /** Backdates `sourceCreatedAt`/`sourceUpdatedAt` — the waker's recency gate reads these. */
+  /** Backdates `sourceCreatedAt`/`sourceUpdatedAt` — intake uses the source dates. */
   ageDays?: number;
   /**
    * Absolute source timestamp, in unix ms. Takes precedence over `ageDays`.
@@ -447,10 +447,7 @@ export class BrainBench {
     for (const doc of docs) await this.push(doc);
   }
 
-  /**
-   * Re-push an existing document with changed content — the update
-   * transition the waker turns into a diff-carrying data run.
-   */
+  /** Re-push a changed document to exercise durable revision intake. */
   async update(doc: BenchDoc, content: string): Promise<void> {
     await this.push({ ...doc, content });
   }
@@ -597,11 +594,7 @@ export class BrainBench {
         lastMaintenanceSignature = maintenanceProgress.signature;
         lastProgressAt = Date.now();
       }
-      // A pushed document sits in the waker's buffer, not the queue, until the
-      // waker's next background tick — and a busy gateway (the boot sync's
-      // derivation work, say) can hold that tick back past the confirmation
-      // window below. Idle has to include the buffer, or a push reads as quiet
-      // before its run even exists.
+      // Include buffered wakes for gateways using the fallback queue.
       const idle =
         pulse.counts.queuedRuns === 0 &&
         pulse.counts.bufferedWakes === 0 &&

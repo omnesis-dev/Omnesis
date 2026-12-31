@@ -257,7 +257,7 @@ it.each([true, false])(
     const work = () =>
       db.prepare("SELECT subject_id,generation FROM knowledge_work WHERE reason='review'").all();
     expect(work()).toEqual([{ subject_id: "ack", generation: 1 }]);
-    expect(due()).toBe(now + settings.knowledge.maxReviewIntervalMs);
+    expect(due()).toBe(0); // Enqueueing the review does not resolve the reply.
 
     // A reconnect, a new output revision with the same grammar and a
     // downgrade rejected by the registry cannot wake the reply again.

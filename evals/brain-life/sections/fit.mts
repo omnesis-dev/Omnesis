@@ -68,20 +68,33 @@ export function fit(examples: Example[], ridge: number) {
 
 /** A pair contains enough evidence if either member suffices on its own
  * or both are needed. Charge extra for opening the second original. */
-export function recommend(options: Choice[], weights: readonly number[], extra: number) {
+export function utilities(options: Choice[], weights: readonly number[], extra: number) {
   const p = probabilities(options, weights);
   const one = new Map<string, number>();
   for (const [i, o] of options.entries()) if (o.ids.length === 1) one.set(o.ids[0]!, p[i]!);
+  return p.map((mass, i) => {
+    const ids = options[i]!.ids;
+    return (
+      mass + (ids.length === 2 ? (one.get(ids[0]!) ?? 0) + (one.get(ids[1]!) ?? 0) - extra : 0)
+    );
+  });
+}
+
+export function best(options: Choice[], scores: number[]) {
+  if (options.length !== scores.length || !scores.every(Number.isFinite))
+    throw Error("Invalid utilities");
   let score = 0,
     winner = 0;
   for (let i = 1; i < options.length; i++) {
-    const ids = options[i]!.ids;
-    const value =
-      p[i]! + (ids.length === 2 ? (one.get(ids[0]!) ?? 0) + (one.get(ids[1]!) ?? 0) - extra : 0);
+    const value = scores[i]!;
     if (value > score + 1e-9) {
       score = value;
       winner = i;
     } else if (Math.abs(value - score) < 1e-9) winner = 0;
   }
   return { score: winner ? score : 0, pick: options[winner]! };
+}
+
+export function recommend(options: Choice[], weights: readonly number[], extra: number) {
+  return best(options, utilities(options, weights, extra));
 }

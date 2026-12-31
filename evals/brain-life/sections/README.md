@@ -220,3 +220,11 @@ and 20 of 20 with the new training rows on either. Seven newly eligible
 ordinary training examples can reverse which method looks best.
 This replay uses the same stories and cannot count as an independent
 win. The alternatives remain outside normal chat.
+
+[Combining evidence](SURFACE.md) compares a lexical panel, individual
+text similarities and the information two originals can supply together.
+It uses the updated exports and leaves the eligibility rules unchanged.
+
+[Sharing repeated timestamps](REPEAT.md) tests how much can be saved
+while keeping every record, and checks whether source edits, local
+updates and calendar times remain distinguishable.

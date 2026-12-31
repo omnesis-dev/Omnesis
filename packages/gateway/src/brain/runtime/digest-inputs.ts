@@ -135,8 +135,12 @@ export function renderSourcesBehindLines(
       [
         `- ${fact.sourceId}`,
         fact.paused ? "paused by the user" : null,
-        fact.through === null ? "not read yet" : `current through ${iso(fact.through)}`,
-        fact.notRead ? `could not read: ${fact.notRead.join(", ")}` : null,
+        fact.everythingThrough
+          ? `current through ${fact.everythingThrough}`
+          : fact.lastReadStarted
+            ? `last read started ${fact.lastReadStarted}`
+            : "coverage unknown",
+        fact.notRead?.length ? "partial read" : null,
         fact.waitingOnDevice ? `${fact.waitingOnDevice} items still on the device` : null,
       ]
         .filter(Boolean)

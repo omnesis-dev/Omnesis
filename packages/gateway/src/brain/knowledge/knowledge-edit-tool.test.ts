@@ -791,6 +791,7 @@ it("binds editing and citation receipts to a contiguous, delivered page, even ac
   }
   expect(cursor).toBeNull();
   expect(JSON.parse(value).markdown).toBe(page);
+  expect(JSON.parse(value)).not.toHaveProperty("plainText");
   expect(dependencyReceipts.editingRead("orchard")?.markdown).toBe(page);
   expect(dependencyReceipts.hasRead("wiki:orchard#claim:beds")).toBe(true);
   expect(await get(next)).toMatchObject({ kind: "error" });

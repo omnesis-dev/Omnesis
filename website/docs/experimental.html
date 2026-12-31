@@ -1373,8 +1373,9 @@
           earlier turn, the agent must open the original again. A changed record stays eligible to
           open again. The gateway checks quoted passages against the source before recording these
           citations. The automatic batch skips a record larger than 128 KiB including the title and
-          metadata. The agent can open it separately. Automatic reads leave out generated image
-          descriptions. With
+          metadata. The agent can open it separately. A provider’s update time stays separate from
+          the local write time, even when both have the same value. Automatic reads leave out
+          generated image descriptions. With
           <a href="#image-understanding">Image Understanding</a> enabled, the agent can open a
           picture separately and cite its description with a note. Some models can send a reply and
           its quotations together to save a round trip. The gateway releases that reply only if
@@ -3143,10 +3144,11 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           <li>
             Brain runs cannot read them. Search, fetch, connection traces, time-index reads, entity
             context, SQL over the source's tables and the context a run's prompt is built from leave
-            them out, and a run that names one of its documents is refused. When a dated entry
-            combines multiple sources and one is excluded, the time-index read omits the entire
-            entry, including its label and dates. Hidden entries leave room for appointments from
-            other sources in the morning brief.
+            them out, and a run that names one of its documents is refused. Search excludes their
+            update times and image origins even when it finds no visible documents. When a dated
+            entry combines multiple sources and one is excluded, the time-index read omits the
+            entire entry, including its label and dates. Hidden entries leave room for appointments
+            from other sources in the morning brief.
           </li>
           <li>
             Nothing new cites them. Loops, annotations, dated facts and pages written from then on

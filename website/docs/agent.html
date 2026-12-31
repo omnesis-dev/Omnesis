@@ -181,7 +181,10 @@
         <ul>
           <li>
             <strong>Search</strong> the index, with the same pipeline as
-            <a href="search">Search</a>.
+            <a href="search">Search</a>. The agent checks how current a source is before searching.
+            A recent read can still have gaps. Even with complete coverage, a ranked list can leave
+            out a reply. The agent needs to check the relevant conversation before concluding that
+            nobody replied.
           </li>
           <li><strong>Read documents</strong> in full, not just search snippets.</li>
           <li>
@@ -216,7 +219,9 @@
           Recording a document citation requires the agent to fetch its current contents during the
           turn. Any supplied quote must match the read body exactly. For a partial read, a quote
           from the returned passage is required. This checks which source was read, not whether
-          every conclusion is correct.
+          every conclusion is correct. The agent can distinguish a provider’s update time from the
+          time Omnesis saved the record. Some providers supply a fallback time. Neither date alone
+          proves that someone edited the document or that an event took place.
         </p>
         <p>
           For a deliberate, fully orchestrated research pass, type <code>/</code> in the composer

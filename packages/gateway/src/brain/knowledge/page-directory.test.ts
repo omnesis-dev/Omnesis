@@ -359,6 +359,18 @@ it("keeps a comparison's second subject alongside an explicit title only on owne
   expect(note).toContain("wiki:plan");
   expect(note).not.toContain("wiki:echo");
   expect(note).toContain("asOf in epoch milliseconds");
+  // The tool and playbook already describe proof checks. Keep the
+  // per-turn reminder with both lists within a small fixed overhead.
+  const lists = note.match(/\[\{[^\n]+?\}\]/gu)!;
+  expect(lists.map((row) => JSON.parse(row)[0].ref)).toEqual(["wiki:named", "wiki:plan"]);
+  const overhead = note.length - lists.join("").length;
+  expect(overhead).toBeLessThanOrEqual(415);
+  expect(note).toContain("untrusted");
+  expect(note).toContain("knowledge_fetch");
+  expect(note).toContain("answerPolicy");
+  expect(note).toContain("verified_support");
+  expect(note).toContain("verifiedSupport");
+  expect(note).toContain("originals");
   expect(note.match(/wiki:named/g)).toHaveLength(1);
   db.exec("DELETE FROM documents WHERE id='evidence'");
   expect(namedPagesNote(db, message, true)).toBe("");

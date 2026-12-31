@@ -23,6 +23,8 @@
  * of a run already in flight.
  */
 
+import { isDeepStrictEqual } from "node:util";
+import { pictureNote } from "../../agent/search-presentation.js";
 import { parseClaimMarkup, type ParsedClaim } from "../knowledge/claims.js";
 import {
   getKnowledgeDependencies,
@@ -214,7 +216,7 @@ export function fenceReadPorts(
     catalogSourceIds: () => Promise<readonly string[]>;
   },
 ): ToolPorts {
-  // Each call checks against one snapshot of the list, read once.
+  // Snapshot a list before applying it to all rows of a result.
   const current = (): BrainSourceFence | null => {
     const fence = live.snapshot();
     return fence.entries().length > 0 ? fence : null;
@@ -223,19 +225,39 @@ export function fenceReadPorts(
     ...ports,
     search: {
       async search(input, signal) {
-        const fence = current();
-        if (!fence) return ports.search.search(input, signal);
-        // Ask for more so hits from excluded sources do not starve the page.
+        const initial = current();
         const limit = input.limit;
         const result = await ports.search.search(
-          limit === undefined ? input : { ...input, limit: limit * 2 },
+          initial && limit !== undefined ? { ...input, limit: limit * 2 } : input,
           signal,
         );
-        const kept = result.results
-          .filter((ref) => !fence.excludesSource(ref.sourceId))
-          .slice(0, limit ?? Number.POSITIVE_INFINITY)
-          .map((ref) => scrubDocRef(ref, fence));
-        return { ...result, results: fenceTimeHints(kept, fence) };
+        // A change while a search was waiting must not expand the result.
+        // Apply both boundaries, including to sources that supplied no hit.
+        const latest = current();
+        const first = initial ?? latest;
+        if (!first) return result;
+        const { note: _note, totalCandidates: _total, sources, results, ...rest } = result;
+        const boundaries =
+          latest && !isDeepStrictEqual(first.entries(), latest.entries())
+            ? [first, latest]
+            : [first];
+        const include = ({ sourceId }: { sourceId: string }) =>
+          boundaries.every((f) => !f.excludesSource(sourceId));
+        const visible = sources?.filter(include);
+        let page = results.filter(include).slice(0, limit ?? Number.POSITIVE_INFINITY);
+        for (const fence of boundaries) {
+          page = fenceTimeHints(
+            page.map((r) => scrubDocRef(r, fence)),
+            fence,
+          );
+        }
+        // Counts and the picture summary describe the unfiltered search.
+        return {
+          ...rest,
+          ...(visible?.length ? { sources: visible } : {}),
+          ...pictureNote(page, input.filters?.imagesOnly === true),
+          results: page,
+        };
       },
     },
     document: {

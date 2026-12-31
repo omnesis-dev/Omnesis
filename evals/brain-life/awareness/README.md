@@ -8,6 +8,8 @@ node --import tsx evals/brain-life/awareness/index.mts
 
 There are 42 readings at 24 instants. June follows two groups on the same walk, a recorder loan, disappearing storage permission and a corrected release. Autumn follows an accessible exhibition through the London and New York clock changes. The series includes a private source filter, Tasks switched off, two calendar copies of one booking, a cancelled lift, a cross-midnight transfer, the same local hour twice, a past-dated arrival and a booking removed seconds before handover. The later episodes are a separate synthetic branch of the development story.
 
+[Opening cost](COST.md) compares database work and checks that the entire view stays identical.
+
 ## What the measurement covers
 
 - The fixture writes originals through document ingestion with source-declared projections. It creates owner tasks and accepts, edits or completes suggestions through the task store. It saves short curated pages through the knowledge store. Scripted verifier attestations bind exact statements, placement and versions. One statement stays unverified. A corrected source has a separate checkpoint before its replacement page exists.

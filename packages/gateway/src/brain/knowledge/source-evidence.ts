@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  readSourceEvidenceAuthority,
+  sourceEvidenceForStoredRow,
   attributedSourceStatements,
 } from "../../sources/evidence-authority.js";
 import { selectedPassage } from "../verification-evidence.js";
-import { knowledgeLookup } from "./read-lookups.js";
+import { knowledgeLookup, knowledgeDocumentColumns } from "./read-lookups.js";
 import type { KnowledgeEvidence } from "./storage-evidence.js";
 import type Database from "better-sqlite3";
 
@@ -20,19 +20,25 @@ export interface KnowledgeSourceMetadata {
 /** The caller must have checked that the original is readable. This
  * projection alone never establishes who can testify or which words qualify. */
 export function readSourceWithMetadata(db: Database.Database, id: string) {
-  const columns = new Set(
-    knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)")
-      .all()
-      .map((row) => row.name),
-  );
-  const optional = ["title", "source_created_at", "source_updated_at"].map((name) =>
-    columns.has(name) ? name : `NULL AS ${name}`,
-  );
+  return sourceRow(db, id)?.evidence ?? null;
+}
+
+function sourceRow(db: Database.Database, id: string) {
+  const columns = knowledgeDocumentColumns(db);
+  const optional = [
+    "title",
+    "source_created_at",
+    "source_updated_at",
+    "provider_id",
+    "source_id",
+  ].map((name) => (columns.has(name) ? name : `NULL AS ${name}`));
   const row = knowledgeLookup<
     [string],
     {
       content: string;
       content_hash: string;
+      provider_id: string | null;
+      source_id: string | null;
       title: string | null;
       source_created_at: string | null;
       source_updated_at: string | null;
@@ -45,7 +51,10 @@ export function readSourceWithMetadata(db: Database.Database, id: string) {
     sourceCreatedAt: row.source_created_at,
     sourceUpdatedAt: row.source_updated_at,
   };
-  return { content: row.content, contentHash: row.content_hash, sourceMetadata };
+  return {
+    evidence: { content: row.content, contentHash: row.content_hash, sourceMetadata },
+    identity: { provider_id: row.provider_id, source_id: row.source_id },
+  };
 }
 
 /** Caller has already established reference readability in the same read snapshot. */
@@ -54,8 +63,9 @@ export function readKnowledgeSourceEvidence(
   id: string,
   chosen?: Pick<KnowledgeEvidence, "quote" | "start" | "end">,
 ) {
-  const row = readSourceWithMetadata(db, id);
-  if (!row) return null;
+  const stored = sourceRow(db, id);
+  if (!stored) return null;
+  const row = stored.evidence;
   const { sourceMetadata } = row;
   if (
     chosen &&
@@ -67,7 +77,7 @@ export function readKnowledgeSourceEvidence(
   )
     return null;
   const quote = chosen?.quote;
-  const authority = readSourceEvidenceAuthority(db, id, row.content);
+  const authority = sourceEvidenceForStoredRow(db, id, row.content, stored.identity);
   if (authority) {
     const observed = chosen
       ? [{ offset: chosen.start, length: chosen.quote.length }]

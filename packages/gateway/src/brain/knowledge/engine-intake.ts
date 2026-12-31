@@ -39,6 +39,11 @@ const MAX_RETIRE_PASSES = 8;
  * bound the source is passed over for the pass without being marked exhausted.
  */
 const MAX_BACKLOG_READS = 4;
+// Both initial inventory lanes leave due retries to the organization pass,
+// including when coverage changes while a backlog page is on the reader.
+function inventoryBacklog(now: number) {
+  return { phase: "organization", skipOrganizationReviews: true, now } as const;
+}
 /**
  * How long a source whose admission scan found nothing is left unscanned.
  * When every document of a source within the horizon is covered or queued,
@@ -467,18 +472,17 @@ export class KnowledgeIntake {
       if (this.exhausted.isResting("inventory", sourceId, mark, deps.clock())) continue;
       scanned = true;
       const docs = await knowledgeSelectionReads(deps).knowledgeDiscoveryBacklog({
-        phase: "organization",
+        ...inventoryBacklog(deps.clock()),
         sourceId,
         direction: "recent-first",
         recentInventoryWindowMs: cfg.recentWindowMs,
         notBefore,
         limit: 1,
-        now: deps.clock(),
       });
       if (!docs.length) this.exhausted.rest("inventory", sourceId, mark, deps.clock());
       for (const doc of docs) {
         const now = deps.clock();
-        if (!isInKnowledgeDiscoveryBacklog(deps.db, doc, { phase: "organization", now })) continue;
+        if (!isInKnowledgeDiscoveryBacklog(deps.db, doc, inventoryBacklog(now))) continue;
         await deps.writeGate["knowledge.enqueue"](
           {
             id: this.context.id("kw"),
@@ -641,23 +645,23 @@ export class KnowledgeIntake {
         let docs = read.get(sourceId);
         if (!docs?.length) {
           docs = await knowledgeSelectionReads(this.context.deps).knowledgeDiscoveryBacklog({
-            phase: "organization",
+            ...inventoryBacklog(this.context.deps.clock()),
             sourceId,
             direction: backfill.direction,
             notBefore,
             ...(hasInventory ? { excludeRecentInventoryWindowMs: cfg.recentWindowMs } : {}),
             limit: limit - admitted,
-            now: this.context.deps.clock(),
           });
           read.set(sourceId, docs);
           if (!docs.length) return null;
         }
         for (let doc = docs.shift(); doc; doc = docs.shift())
           if (
-            isInKnowledgeDiscoveryBacklog(this.context.deps.db, doc, {
-              phase: "organization",
-              now: this.context.deps.clock(),
-            })
+            isInKnowledgeDiscoveryBacklog(
+              this.context.deps.db,
+              doc,
+              inventoryBacklog(this.context.deps.clock()),
+            )
           )
             return doc;
       }

@@ -3,7 +3,7 @@
 
 import {
   getKnowledgeDependencies,
-  getKnowledgeNode,
+  getKnowledgePageRoute,
   listKnowledgeNodes,
   readStoredKnowledgeClaims,
 } from "./storage-read.js";
@@ -16,6 +16,7 @@ import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { parseClaimReference } from "./references.js";
 import { orientationObservation, orientationSourceBudget } from "./orientation-claims.js";
+import type { KnowledgeProofInputs } from "./reference-reader.js";
 import type { KnowledgeClaim, KnowledgeDependency } from "./types.js";
 import type Database from "better-sqlite3";
 
@@ -114,6 +115,7 @@ export function ownerLifeOverview(
   check: () => void,
   canOpen = ownerRouteLookup(db).canOpen,
   question = "",
+  inputs?: KnowledgeProofInputs,
 ): { text: string; linked: Set<string>; validUntil?: number } {
   const linked = new Set<string>();
   const root = listKnowledgeNodes(db, { kind: "root", limit: 1 })[0];
@@ -148,6 +150,7 @@ export function ownerLifeOverview(
     ? readQualifiedKnowledgeSupport(db, root.id, {
         now,
         capturedRefs,
+        inputs,
         inCaptureOrder: true,
         allowSourceRead: orientationSourceBudget(db, check),
         inspectDeadline: (ref, end) => limits.set(ref, end),
@@ -234,15 +237,8 @@ export function ownerLifeOverview(
       check();
       seen.add(ref.id);
       if (!canOpen("wiki:" + ref.id)) continue;
-      const child = getKnowledgeNode(db, ref.id);
-      if (
-        !child ||
-        child.kind !== "wiki" ||
-        child.canonicalFields.withdrawn ||
-        child.validity !== "current"
-      )
-        continue;
-      const link = { ref: "wiki:" + child.id, title: child.title };
+      const link = getKnowledgePageRoute(db, ref.id);
+      if (!link) continue;
       pages.push(link);
       if (render({ ...content, relatedPages: pages }).length > maxChars) pages.pop();
       else linked.add(link.ref);

@@ -11,9 +11,9 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { SCOPE_READ } from "@omnesis/types";
+import { ProviderId, SCOPE_READ, SourceId } from "@omnesis/types";
 import { experimentalEnabled } from "@omnesis/core";
 import { InferenceRegistry } from "../inference/registry.js";
 import { setLabFlag } from "../lab/store.js";
@@ -22,9 +22,14 @@ import { createServer } from "../server.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { createToken } from "../data/repositories/TokenRepository.js";
 import { directWriteGate } from "../write-gate.js";
-import { EventBus } from "../events.js";
-import { priorContentRequested } from "../data/document-prior-content.js";
-import { insertTemporalAnnotation } from "../enrichment/temporal-annotations/storage.js";
+import { EventBus, type DocumentUpsertedEvent } from "../events.js";
+import * as priorBodies from "../data/document-prior-content.js";
+import { DocumentService } from "../http/services/DocumentService.js";
+import { EventService } from "../http/services/EventService.js";
+import {
+  insertTemporalAnnotation,
+  listTemporalAnnotationsAwaitingRefile,
+} from "../enrichment/temporal-annotations/storage.js";
 import {
   briefsFeatureStatus as computeBriefsStatus,
   bootBriefs as prepareBriefs,
@@ -32,6 +37,8 @@ import {
   maintenanceContextBudget,
 } from "./feature-gate.js";
 import { resolveBrainSettings, type ResolvedBrainSettings } from "./config.js";
+import { readKnowledgeSourceRevision } from "./knowledge/source-revision.js";
+import { CognitionRunActivity } from "./run-activity.js";
 import { createDocAnnotation } from "./storage/annotations.js";
 import { createObservation } from "./storage/observations.js";
 import { listMorningBriefItems } from "./storage/morning-brief-items.js";
@@ -392,6 +399,13 @@ describe("bootBriefs — the run-queue drainer follows the live model gate", () 
     db = createFreshTestDatabase(dbPath);
     setLabFlag(db, "tasks", true);
     transcriptsDir = mkdtempSync(join(tmpdir(), "omnesis-briefs-boot-"));
+    // Each test boots a separate gateway in the same worker. Release the
+    // actual subscriptions after the test, including when tests shuffle.
+    const registrations = vi.spyOn(priorBodies, "registerPriorContentInterest");
+    return () => {
+      for (const call of registrations.mock.results) if (call.type === "return") call.value();
+      registrations.mockRestore();
+    };
   });
 
   afterEach(async () => {
@@ -806,19 +820,114 @@ describe("bootBriefs — the run-queue drainer follows the live model gate", () 
     expect(schedule.mock.calls.map((call) => (call[0] as { name: string }).name)).toEqual([
       "knowledge.cascade",
     ]);
-    expect(priorContentRequested()).toBe(false);
+    expect(priorBodies.priorContentRequested()).toBe(false);
   });
 
-  // Declared after the off-prong case: an active boot registers
-  // process-lifetime prior-content interest (never released — the
-  // gateway boots once), so every test asserting "no interest" must
-  // run before this one.
-  it("active + event bus: also starts the waker and registers prior-content interest", async () => {
+  it("knowledge maintenance takes corrections without prior bodies or buffered wakes", async () => {
+    process.env.OMNESIS_EXPERIMENTAL = "1";
+    const { deps, schedule, registerAll } = makeBootDeps(assignedResolver);
+    const writeGate = directWriteGate(db);
+    const eventBus = new EventBus();
+    const activity = new CognitionRunActivity();
+    const date = "2032-01-01T12:00:00.000Z";
+    const now = Date.parse(date);
+    await bootBriefs({
+      ...deps,
+      writeGate,
+      runQueue: {
+        ...deps.runQueue,
+        eventBus,
+        activity,
+        clock: () => now,
+        cognition: {
+          searchPipeline: {} as never,
+          syncStatus: {} as never,
+          analyticsDb: {} as never,
+        },
+      },
+    });
+
+    const events: DocumentUpsertedEvent[] = [];
+    eventBus.on("document.upserted", (event) => events.push(event));
+    const documents = new DocumentService({
+      db,
+      writeGate,
+      events: new EventService(db, eventBus, false),
+      sourceDataRemoval: {} as never,
+    });
+    const ingest = (content: string) =>
+      documents.ingest([
+        {
+          providerId: ProviderId("fictional-provider"),
+          sourceId: SourceId("fictional-notes"),
+          externalId: "workshop",
+          title: "Workshop schedule",
+          content,
+          contentHash: createHash("sha256").update(content).digest("hex"),
+          metadata: { documentType: "note" },
+          sourceCreatedAt: date,
+          sourceUpdatedAt: date,
+        },
+      ]);
+    const quote = "The workshop is tomorrow.";
+    await ingest(quote);
+    const docId = events[0]!.after.id;
+    insertTemporalAnnotation(
+      db,
+      {
+        id: "workshop-date",
+        intervalStartMs: Date.UTC(2032, 0, 2),
+        intervalEndMs: Date.UTC(2032, 0, 3) - 1,
+        precision: "day",
+        canonical: "2032-01-02",
+        sentence: quote,
+        documentIds: [docId],
+        evidence: [{ docId, quote }],
+        createdByRun: "fictional-run",
+      },
+      now,
+    );
+    const statements = vi.spyOn(db, "prepare");
+    await ingest("The workshop has been postponed.");
+    const beforeReads = statements.mock.calls.filter(([sql]) =>
+      /SELECT\s+external_id,\s*content\s+FROM\s+documents/iu.test(sql),
+    );
+    statements.mockRestore();
+    expect(beforeReads).toHaveLength(0);
+    expect(events[1]).toMatchObject({ before: { id: docId }, contentChanged: true });
+    expect(listTemporalAnnotationsAwaitingRefile(db, docId, 1)).toMatchObject([
+      { id: "workshop-date", invalidatedAt: now },
+    ]);
+    expect(priorBodies.priorContentRequested()).toBe(false);
+    expect(events[1]).not.toHaveProperty("beforeContent");
+    expect(activity.bufferedWakes()).toBe(0);
+
+    const tasks = schedule.mock.calls.map(([task]) => task as PeriodicTask);
+    const jobs = registerAll.mock.calls.flatMap(([batch]) => batch as BackgroundJob[]);
+    expect(tasks.map((task) => task.name)).not.toContain("briefs.wakerDrain");
+    expect(jobs.map((job) => job.id)).not.toContain("briefs.wakerDrain");
+    const maintenance = tasks.find((task) => task.name === "knowledge.maintenance")!;
+    await maintenance.run(undefined, {
+      signal: new AbortController().signal,
+      shouldYield: () => false,
+      elapsedMs: () => 0,
+      log: deps.log,
+    });
+    expect(
+      db
+        .prepare(
+          "SELECT input_revision FROM knowledge_work WHERE subject_kind='source' AND subject_id=? AND reason='change'",
+        )
+        .all(docId),
+    ).toEqual([{ input_revision: readKnowledgeSourceRevision(db, docId) }]);
+  });
+
+  it("without knowledge maintenance the waker still requests prior content", async () => {
     process.env.OMNESIS_EXPERIMENTAL = "1";
     const { deps, schedule } = makeBootDeps(assignedResolver);
     const bus = new EventBus();
     (deps.runQueue as { eventBus?: Pick<EventBus, "on"> }).eventBus = bus;
-    expect(priorContentRequested()).toBe(false);
+    expect(priorBodies.priorContentRequested()).toBe(false);
     await bootBriefs(deps);
     const names = schedule.mock.calls.map((c) => (c[0] as { name: string }).name);
     expect(names).toEqual([
@@ -839,7 +948,7 @@ describe("bootBriefs — the run-queue drainer follows the live model gate", () 
       "briefs.wakerDrain",
     ]);
     // The diff engine's pre-write body capture is now requested.
-    expect(priorContentRequested()).toBe(true);
+    expect(priorBodies.priorContentRequested()).toBe(true);
   });
 
   it("capacity pressure parks growth while temporal evidence invalidation remains active", async () => {

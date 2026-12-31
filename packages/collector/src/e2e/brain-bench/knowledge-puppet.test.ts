@@ -835,22 +835,22 @@ it("refreshes source review obligations when organization coverage changes after
   let refusal: { kind: "error"; code: unknown; message: string } | undefined;
   try {
     db.exec(
-      "CREATE TABLE knowledge_discovery_coverage(subject_id TEXT,input_revision TEXT,policy_version TEXT,phase TEXT,status TEXT,reconsider_at INTEGER)",
+      "CREATE TABLE knowledge_discovery_coverage(subject_id TEXT,input_revision TEXT,policy_version TEXT,phase TEXT,status TEXT,reconsider_at INTEGER,reviewed_at INTEGER)",
     );
     for (const phase of ["interpretation", "organization"])
-      db.prepare("INSERT INTO knowledge_discovery_coverage VALUES(?,?,?,?,?,NULL)").run(
+      db.prepare("INSERT INTO knowledge_discovery_coverage VALUES(?,?,?,?,?,NULL,1)").run(
         "doc",
         "v1",
         KNOWLEDGE_DISCOVERY_POLICY,
         phase,
         "considered",
       );
-    requiredPhases = requiredKnowledgeDiscoveryPhases(db, "doc", "v1", 100);
+    requiredPhases = requiredKnowledgeDiscoveryPhases(db, "doc", "v1", 100, 100);
     expect(requiredPhases).toEqual([]);
     // Publication rearms organization after the offer, before completion.
     db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=100 WHERE phase='organization'");
     try {
-      assertKnowledgeDiscoveryComplete(db, "doc", "v1", [], 100);
+      assertKnowledgeDiscoveryComplete(db, "doc", "v1", [], 100, 100);
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error)) throw error;
       refusal = { kind: "error", code: error.code, message: error.message };

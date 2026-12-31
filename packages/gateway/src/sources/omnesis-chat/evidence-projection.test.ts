@@ -9,6 +9,7 @@ import { KnowledgeReferenceReader } from "../../brain/knowledge/reference-reader
 import { registerKnowledgeEvidence, saveKnowledgeNode } from "../../brain/knowledge/storage.js";
 import { readQualifiedKnowledgeSupport } from "../../brain/knowledge/qualified-support.js";
 import { readKnowledgeSourceEvidence } from "../../brain/knowledge/source-evidence.js";
+import { withKnowledgeLookups } from "../../brain/knowledge/read-lookups.js";
 import { readKnowledgeSourceRevision } from "../../brain/knowledge/source-revision.js";
 import { parseContextualEntailment } from "../../inference/contextual-entailment.js";
 import { upsertConversationDocument } from "./document-writer.js";
@@ -269,6 +270,24 @@ it("repeated real atomic publication preserves semantic revisions and authority 
     changes,
   );
   expect(readKnowledgeSourceEvidence(db, id)?.authorityAvailable).toBe(true);
+});
+
+it("reads the provider with each body even within one proof walk", async () => {
+  const { db, id, rendered } = await setup();
+  sealConversationEvidence(db, id, conversationEvidenceProjection(rendered));
+  withKnowledgeLookups(db, () => {
+    expect(readKnowledgeSourceEvidence(db, id)?.authorityAvailable).toBe(true);
+    db.prepare("UPDATE documents SET provider_id='fictional-other' WHERE id=?").run(id);
+    const denied = readKnowledgeSourceEvidence(db, id)!;
+    expect(denied).toMatchObject({
+      authorityScope: "attributed_utterances",
+      authorityAvailable: false,
+    });
+    expect(JSON.parse(denied.verifierEvidence)).toMatchObject({
+      sources: [],
+      verifiedReferences: [],
+    });
+  });
 });
 
 it("rejects a sidecar role edit that does not match its sealed digest", async () => {

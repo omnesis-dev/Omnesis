@@ -41,14 +41,8 @@ export class KnowledgeNodePages {
       return view;
     }
 
-    // On long pages the plain text duplicates the markdown. The cursor
-    // fixes the exact serialized view, including verification-only changes.
-    const { plainText: _plainText, ...compact } = view;
-    if (!cursor && size(compact) <= delivery.maxCharacters) {
-      delivery.stage(compact, done);
-      return compact;
-    }
-    const json = JSON.stringify(compact);
+    // The cursor fixes the exact serialized view, including verification-only changes.
+    const json = JSON.stringify(view);
     const version = createHash("sha256").update(audience).update("\0").update(json).digest("hex");
     const progress = cursor ? this.reads.get(key) : undefined;
     if (cursor && (progress?.cursor !== cursor || progress.version !== version))

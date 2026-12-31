@@ -415,6 +415,68 @@ describe("structural pointers for owner recall", () => {
   });
 });
 describe("maintained knowledge read boundary", () => {
+  test("reads the original source's update time separately from local writes and scheduled events", async () => {
+    const id = "scene-card";
+    insertDocument({
+      id,
+      sourceId: "files:scene",
+      title: "Sound check",
+      content: "Replace the broken stand.",
+    });
+    const created = "2026-06-16T12:30:00.000Z",
+      edited = "2026-06-17T01:18:00+05:30",
+      updated = "2026-06-19T15:30:07.000Z",
+      start = "2026-06-25T20:00:00.000Z";
+    db.prepare(
+      "UPDATE documents SET metadata=?, source_created_at=?, source_updated_at=?, updated_at=? WHERE id=?",
+    ).run(
+      JSON.stringify({ documentType: "event", extra: { start } }),
+      created,
+      edited,
+      updated,
+      id,
+    );
+    const docs = createGatewayDocumentPort(db);
+    const original = await docs.fetch(id, { originalsOnly: true });
+    expect(original?.ref).toMatchObject({ ts: Date.parse(created), eventAt: Date.parse(start) });
+    expect(original?.document).toMatchObject({
+      sourceCreatedAt: created,
+      sourceUpdatedAt: edited,
+      updatedAt: updated,
+      metadata: { documentType: "event", extra: { start } },
+    });
+    const ordinary = await docs.fetch(id);
+    expect(ordinary?.document).toMatchObject({ sourceUpdatedAt: edited });
+    expect(ordinary?.readSnapshot).toEqual(original?.readSnapshot);
+    const advance = db.prepare("UPDATE documents SET source_updated_at=? WHERE id=?");
+    advance.run("2026-06-17T02:00:00.000Z", id);
+    const changed = await docs.fetch(id, { originalsOnly: true });
+    expect(changed?.readSnapshot?.version).not.toBe(original?.readSnapshot?.version);
+    expect(changed?.document).toMatchObject({ sourceUpdatedAt: "2026-06-17T02:00:00.000Z" });
+    for (const time of [
+      "2026-06-17T02:00:00+0545",
+      "2026-06-17T02:00Z",
+      "2026-06-17T02:00:00,007Z",
+    ]) {
+      advance.run(time, id);
+      expect((await docs.fetch(id))?.document).toMatchObject({ sourceUpdatedAt: time });
+    }
+    for (const invalid of [
+      "",
+      "unknown",
+      "2026-06-17",
+      "2026-02-31T07:33:11Z",
+      "2026-06-17T02:00:00+22:00",
+      "2026-06-17T02:00:00.1234567890Z",
+      "2026-06-17T02:00:00.000Z" + " ".repeat(5000),
+    ]) {
+      advance.run(invalid, id);
+      const missing = await docs.fetch(id, { originalsOnly: true });
+      expect(missing?.document).not.toHaveProperty("sourceUpdatedAt");
+      expect(missing?.document).toMatchObject({ updatedAt: updated });
+    }
+  });
+
   function seed() {
     seedMemoryDocument();
     insertGatewayAuthoredDocument({

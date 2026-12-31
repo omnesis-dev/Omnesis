@@ -24,7 +24,7 @@ import {
   assertWikiSourceDiversity,
   type WikiPublicationReceipt,
 } from "./wiki-publication.js";
-import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
+import { KNOWLEDGE_DISCOVERY_POLICY, ORGANIZATION_RETRY_SQL } from "./discovery-policy.js";
 import {
   joinedKnowledgeSourceRevisionSql,
   readKnowledgeSourceRevision,
@@ -95,6 +95,8 @@ export interface KnowledgeDiscoveryBacklogOptions {
   limit: number;
   now: number;
   policyVersion?: string;
+  /** Leave retries handled by listOrganizationAdmissions out of initial admission. */
+  skipOrganizationReviews?: boolean;
   direction?: "recent-first" | "oldest-first";
   sourceId?: string;
   /** Explicit initial inventory only; cutoff is fixed to the inventory start. */
@@ -122,10 +124,13 @@ export function recentInventoryDocumentSql(alias: string): string {
  * revision: not covered for the phase and policy, not already pending or
  * batched, and not parked. Binds the phase, the policy version and now.
  */
-function backlogLedgerSql(id: string, revision: string): string {
+function backlogLedgerSql(id: string, revision: string, skipOrganizationReviews = false): string {
+  // A due retry already has its own review path. Counting it as discovery
+  // as well would consume a historical slot before unseen evidence can use it.
+  const reviews = skipOrganizationReviews ? ` OR (${ORGANIZATION_RETRY_SQL})` : "";
   return `NOT EXISTS(SELECT 1 FROM knowledge_discovery_coverage c WHERE c.subject_id=${id}
         AND c.input_revision=${revision} AND c.phase=? AND c.policy_version=?
-        AND (c.reconsider_at IS NULL OR c.reconsider_at>? OR (c.status='considered' AND c.retrieval_reconsidered=1)))
+        AND (c.reconsider_at IS NULL OR c.reconsider_at>? OR (c.status='considered' AND c.retrieval_reconsidered=1)${reviews}))
       AND NOT EXISTS(SELECT 1 FROM knowledge_work w WHERE w.subject_kind='source' AND w.subject_id=${id}
         AND w.input_revision=${revision} AND w.status IN ('pending','batched'))
       AND NOT ${knowledgeWorkParkedSql("'source'", id, revision)}`;
@@ -157,7 +162,7 @@ export function listKnowledgeDiscoveryBacklog(
       ${options.notBefore === undefined ? "" : "AND d.source_created_at>=?"}
       ${options.recentInventoryWindowMs === undefined ? "" : `AND ${recentInventoryDocumentSql("d")}`}
       ${options.excludeRecentInventoryWindowMs === undefined ? "" : `AND NOT ${recentInventoryDocumentSql("d")}`}
-      AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql())}
+      AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql(), options.skipOrganizationReviews)}
     ORDER BY d.source_created_at ${options.direction === "oldest-first" ? "ASC" : "DESC"},d.id LIMIT ?`,
     )
     .all(
@@ -186,13 +191,16 @@ export function listKnowledgeDiscoveryBacklog(
 export function isInKnowledgeDiscoveryBacklog(
   db: Database.Database,
   document: Pick<DiscoveryDocument, "id" | "sourceRevision">,
-  options: Pick<KnowledgeDiscoveryBacklogOptions, "phase" | "now" | "policyVersion">,
+  options: Pick<
+    KnowledgeDiscoveryBacklogOptions,
+    "phase" | "now" | "policyVersion" | "skipOrganizationReviews"
+  >,
 ): boolean {
   return !!db
     .prepare<[string, string, string, string, number], { one: number }>(
       `SELECT 1 AS one FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
         WHERE d.id=? AND ${joinedKnowledgeSourceRevisionSql()}=? AND COALESCE(r.deleted,0)=0${pendingRemovalClause(db)}
-        AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql())}`,
+        AND ${backlogLedgerSql("d.id", joinedKnowledgeSourceRevisionSql(), options.skipOrganizationReviews)}`,
     )
     .get(
       document.id,

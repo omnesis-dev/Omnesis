@@ -1897,15 +1897,73 @@ describe("knowledge coordinator", () => {
     await engine.tick();
     const batch = batchFor("revisit");
     const view = await engine.next(batch.id, batch.runId);
-    expect(view.items).toEqual([expect.objectContaining({ id: "source:revisit", review: true })]);
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        id: "source:revisit",
+        review: true,
+        completionRequirements: { requiredPhases: ["interpretation", "organization"] },
+      }),
+    ]);
     expect(
       db
         .prepare(
           "SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='revisit'",
         )
         .get(),
-    ).toEqual({ reconsider_at: now + settings.knowledge.maxReviewIntervalMs });
+    ).toEqual({ reconsider_at: now });
   });
+
+  it.each([
+    ["before gate", false],
+    ["at commit", false],
+    ["before gate", true],
+    ["at commit", true],
+  ] as const)(
+    "protects a review that became due %s on queued work (implicit deadline %s)",
+    async (when, implicit) => {
+      const reviewed = now - (implicit ? settings.knowledge.maxReviewIntervalMs : 50);
+      source();
+      await engine.tick();
+      const batch = batchFor("input");
+      const expire = () =>
+        recordKnowledgeCoverage(
+          db,
+          {
+            subjectId: "input",
+            inputRevision: "v1",
+            phase: "organization",
+            policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+            status: "gated",
+            ...(implicit ? {} : { reconsiderAt: now }),
+          },
+          reviewed,
+        );
+      if (when === "before gate") expire();
+      else {
+        const settle = writeGate["knowledge.settleFrontier"];
+        vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(
+          async (input, at) => {
+            expire();
+            return settle(input, at);
+          },
+        );
+      }
+      score = 0;
+      const start = decisions;
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(
+        view.items.find((item) => item.source?.id === "input")?.completionRequirements,
+      ).toEqual({ requiredPhases: ["interpretation", "organization"] });
+      expect(decisions - start).toBe(when === "before gate" ? 0 : 1);
+      expect(
+        db
+          .prepare(
+            "SELECT reviewed_at,reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='input'",
+          )
+          .all(),
+      ).toEqual([{ reviewed_at: reviewed, reconsider_at: implicit ? null : now }]);
+    },
+  );
 
   it("revisits legacy gated coverage with no explicit reconsideration timestamp", async () => {
     source("legacy-gated");
@@ -1933,7 +1991,11 @@ describe("knowledge coordinator", () => {
     const batch = batchFor("legacy-gated");
     expect((await engine.next(batch.id, batch.runId)).items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "source:legacy-gated", review: true }),
+        expect.objectContaining({
+          id: "source:legacy-gated",
+          review: true,
+          completionRequirements: { requiredPhases: ["interpretation", "organization"] },
+        }),
       ]),
     );
   });
@@ -3619,7 +3681,8 @@ describe("knowledge coordinator", () => {
     ).toMatchObject({ schedulingClass: "initial-root" });
     expect(view.items[0]!.maintenanceGoal).toBe("root_orientation");
     expect(view.items[0]!.orientation?.map((node) => node.id)).toContain("project");
-    expect(view.items[0]!.node!.plainText).toBe("");
+    expect(view.items[0]!.node!.markdown).toBe("");
+    expect(view.items[0]!.node).not.toHaveProperty("plainText");
     const compact = fitKnowledgeFrontierItem(
       {
         ...view.items[0]!,
@@ -5189,6 +5252,54 @@ describe("explicit initial inventory admission", () => {
       now,
     });
   }
+  it.each([
+    ["recent", 1, "change", 0],
+    ["historical", 40, "discovery", 2],
+  ] as const)(
+    "keeps the next %s inventory slot for unread evidence when a gated review comes due",
+    async (_lane, ageDays, reason, historicalAdmissions) => {
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: true, maxRunsPerDay: 1, maxRuns: 2 },
+      });
+      db.prepare(
+        "INSERT INTO cognition_engine_state(key,value) VALUES('bootstrap_started_at',?)",
+      ).run(String(now));
+      createSourceInventoryTables(db);
+      inventorySource("newer", now - ageDays * 86_400_000);
+      inventorySource("older", now - (ageDays + 1) * 86_400_000);
+      await engine.tick();
+      const first = batchFor("newer");
+      score = 0;
+      expect((await engine.next(first.id, first.runId)).done).toBe(true);
+
+      // The newest revision is due for review on the next scan. The older
+      // revision has never had a turn and there is only one admission left.
+      now += settings.knowledge.maxReviewIntervalMs;
+      score = 0.9;
+      await engine.tick();
+      expect(
+        db
+          .prepare(
+            "SELECT subject_id,reason FROM knowledge_work WHERE subject_kind='source' AND status IN ('pending','batched') ORDER BY subject_id",
+          )
+          .all(),
+      ).toEqual([
+        { subject_id: "newer", reason: "review" },
+        { subject_id: "older", reason },
+      ]);
+      expect(
+        db.prepare("SELECT COALESCE(SUM(count),0) AS n FROM knowledge_historical_admissions").get(),
+      ).toEqual({ n: historicalAdmissions });
+      const next = batchFor("older");
+      const offered = (await engine.next(next.id, next.runId)).items.find(
+        (item) => item.id === "source:older",
+      );
+      expect(offered?.completionRequirements?.requiredPhases).toEqual([
+        "interpretation",
+        "organization",
+      ]);
+    },
+  );
   it("rechecks a recent inventory page after the reader returns", async () => {
     createSourceInventoryTables(db);
     inventorySource("input", now - 86_400_000);
@@ -6213,7 +6324,7 @@ it("excludes archived loops before the bounded review nomination window", async 
   ]);
 });
 
-it("keeps incomplete-search source coverage and releases its reconsideration only after publication", async () => {
+async function coverIncompleteSearch() {
   source();
   await engine.tick();
   const batch = batchFor("input");
@@ -6230,6 +6341,11 @@ it("keeps incomplete-search source coverage and releases its reconsideration onl
     boundary,
   );
   await engine.next(batch.id, batch.runId);
+  return boundary;
+}
+
+it("keeps incomplete-search source coverage and releases its reconsideration only after publication", async () => {
+  const boundary = await coverIncompleteSearch();
   const coverage = () =>
     db
       .prepare(
@@ -6250,7 +6366,83 @@ it("keeps incomplete-search source coverage and releases its reconsideration onl
   publishedRetrievalBoundary = boundary;
   await engine.tick();
   expect(coverage()).toMatchObject({ retrieval_boundary: null, retrieval_reconsidered: 1 });
+  const retry = batchFor("input");
+  const review = (await engine.next(retry.id, retry.runId)).items.find(
+    (item) => item.source?.id === "input",
+  )!;
+  expect(review.completionRequirements).toEqual({ requiredPhases: ["organization"] });
+  const complete = (phases: Array<"organization">) =>
+    engine.completeSource(retry.id, retry.runId, review.id, review.inputFingerprint, false, phases);
+  await expect(complete([])).rejects.toThrow(/organization still requires review/u);
+  await complete(["organization"]);
+  expect(
+    db
+      .prepare(
+        "SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='input' AND phase='organization'",
+      )
+      .get(),
+  ).toEqual({ reconsider_at: null });
 });
+
+it.each(["during offer", "before completion", "at commit"])(
+  "requires a fresh offer when incomplete search publishes %s",
+  async (when) => {
+    const boundary = await coverIncompleteSearch();
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "overlapping-review",
+        subjectId: "input",
+        subjectKind: "source",
+        inputRevision: "v1",
+        reason: "review",
+        tier: "routine",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    const batch = batchFor("input");
+    const offer = async () =>
+      (await engine.next(batch.id, batch.runId)).items.find((item) => item.source?.id === "input")!;
+    const before = listKnowledgeFrontier(db, batch.id).find(
+      (item) => item.nodeId === "source:input",
+    )!;
+    const stale = () =>
+      engine.completeSource(batch.id, batch.runId, before.nodeId, before.inputFingerprint);
+    const publish = () =>
+      writeGate["knowledge.reconsiderRetrieval"]({ publishedThrough: boundary, limit: 1 }, now);
+    if (when === "during offer") {
+      const deliver = writeGate["knowledge.frontierOutcome"];
+      vi.spyOn(writeGate, "knowledge.frontierOutcome").mockImplementationOnce(async (...args) => {
+        expect(await publish()).toBe(1);
+        return deliver(...args);
+      });
+    } else {
+      expect((await offer()).completionRequirements).toEqual({ requiredPhases: [] });
+      if (when === "before completion") expect(await publish()).toBe(1);
+      else {
+        const settle = writeGate["knowledge.settleFrontier"];
+        vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(
+          async (input, at) => {
+            expect(await publish()).toBe(1);
+            return settle(input, at);
+          },
+        );
+      }
+      await expect(stale()).rejects.toMatchObject({ code: "revision_conflict" });
+    }
+    const after = await offer();
+    expect(after.inputFingerprint).not.toBe(before.inputFingerprint);
+    expect(after.completionRequirements).toEqual({ requiredPhases: ["organization"] });
+    await expect(stale()).rejects.toMatchObject({ code: "revision_conflict" });
+    await engine.completeSource(batch.id, batch.runId, after.id, after.inputFingerprint, false, [
+      "organization",
+    ]);
+    expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+    expect(await publish()).toBe(0);
+  },
+);
 
 it("projects a queued canonical update before offering an owner revision", async () => {
   source();

@@ -169,6 +169,80 @@ function ports(): ToolPorts & { searchedLimits: Array<number | undefined> } {
 }
 
 describe("fenceReadPorts", () => {
+  it("limits source freshness and picture origins to readable search results", async () => {
+    const current = {
+      sourceId: "notes",
+      behind: true as const,
+      lastReadStarted: "2026-06-14T10:00:00Z",
+    };
+    const omitted = {
+      sourceId: "codex:remote",
+      behind: true as const,
+      notRead: ["Draft channel"],
+      waitingOnDevice: 37,
+    };
+    const fenced = fenceReadPorts(
+      {
+        ...ports(),
+        search: {
+          search: async ({ query }) => ({
+            query,
+            durationMs: 1,
+            totalCandidates: 18,
+            sources: [omitted, current],
+            ...(query === "pictures"
+              ? {
+                  note: "Image matches from Codex (1), Notes (1)",
+                  results: [
+                    ref("doc-session", "codex:local", { imageMatch: true }),
+                    ref("doc-note", "notes", { imageMatch: true }),
+                  ],
+                }
+              : { results: [] }),
+          }),
+        },
+      },
+      fence,
+    );
+    for (const query of ["pictures", "empty"]) {
+      const hit = await fenced.search.search({ query });
+      expect(hit.sources).toEqual([current]);
+      expect(hit.totalCandidates).toBeUndefined();
+      expect(JSON.stringify(hit)).not.toMatch(/codex|Draft channel/iu);
+      if (query === "pictures") {
+        expect(hit.results.map((r) => r.documentId)).toEqual(["doc-note"]);
+        expect(hit.note).toContain("Notes (1)");
+        expect(hit.note).toContain("cannot see them");
+      } else expect(hit.note).toBeUndefined();
+    }
+  });
+
+  it("checks a source excluded while waiting for search, even when no exclusion existed at launch", async () => {
+    excluded = [];
+    const fenced = fenceReadPorts(
+      {
+        ...ports(),
+        search: {
+          search: async ({ query }) => {
+            excluded = ["notes"];
+            return {
+              query,
+              durationMs: 1,
+              results: [ref("doc-note", "notes")],
+              sources: [{ sourceId: "notes", behind: true as const }],
+              note: "Notes (1)",
+            };
+          },
+        },
+      },
+      fence,
+    );
+    const hit = await fenced.search.search({ query: "studio", filters: { imagesOnly: true } });
+    expect(hit.results).toHaveLength(0);
+    expect(hit).not.toHaveProperty("sources");
+    expect(hit).not.toHaveProperty("note");
+  });
+
   it("checks backing evidence for inline time hints across document, person and entity reads", async () => {
     const hints = linkedTemporalHints();
     const note = ref("doc-note", "notes", { temporalAnnotations: hints });

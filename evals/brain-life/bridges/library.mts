@@ -228,6 +228,7 @@ export async function openLibrary(rows: Rows) {
         measure,
         probes,
         veto,
+        batch: result,
         serialized,
         bytes: Buffer.byteLength(serialized),
         leads: result.unopened ?? [],

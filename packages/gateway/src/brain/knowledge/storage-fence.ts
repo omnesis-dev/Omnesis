@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { knowledgeLookup } from "./read-lookups.js";
+import { knowledgeLookup, knowledgeTablePresent } from "./read-lookups.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { proofPolicyCurrentSql } from "./proof-policy.js";
 import type Database from "better-sqlite3";
@@ -21,13 +21,7 @@ const HIDDEN_RECORD_CONDITION = `
  * from the moment the loop is, before its own physical cascade.
  */
 function relatedLoopPrivacyEdges(db: Database.Database, ownerColumn: string): string {
-  if (
-    !knowledgeLookup(
-      db,
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_related_loops'",
-    ).get()
-  )
-    return "";
+  if (!knowledgeTablePresent(db, "observation_related_loops")) return "";
   return `UNION SELECT brl.loop_id FROM observation_related_loops brl
     WHERE brl.observation_id=${ownerColumn}
       AND (EXISTS (SELECT 1 FROM knowledge_nodes known_loop WHERE known_loop.id=brl.loop_id)
@@ -40,10 +34,7 @@ function relatedLoopPrivacyEdges(db: Database.Database, ownerColumn: string): st
  * Owners without a knowledge mirror retain their existing serving rules.
  */
 export function knowledgeOwnerReadPredicate(db: Database.Database, idColumn: string): string {
-  if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
-  )
-    return "1";
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return "1";
   return `NOT EXISTS (
     WITH records(id) AS (
       SELECT ${idColumn}

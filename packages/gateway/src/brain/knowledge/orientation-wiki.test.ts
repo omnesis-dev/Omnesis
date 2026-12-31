@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
+import Database from "better-sqlite3";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { PreemptBuffer } from "../../scheduler/preempt.js";
@@ -25,7 +26,6 @@ import {
 } from "./storage-source-fence.js";
 import { registerKnowledgeEvidence } from "./storage-evidence.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
-import type Database from "better-sqlite3";
 import type { KnowledgeClaimState } from "./types.js";
 
 let db: Database.Database;
@@ -198,6 +198,48 @@ it("keeps every joint witness, suppresses expired observations and follows curre
   ]);
   db.exec("UPDATE documents SET content_hash='revised' WHERE id='notice'");
   expect(read()).toEqual([]);
+});
+
+it("shares page inputs between the overview and highlights but checks original evidence in each and starts over after a correction", () => {
+  original("notice", recent);
+  page("directory", ["source:notice"]);
+  page("overview", ["wiki:directory#claim:move"], {}, "root");
+  const sql: string[] = [];
+  const store = new Database(db.serialize(), { verbose: (text) => sql.push(String(text)) });
+  try {
+    const read = () =>
+      captureOwnerOrientation(store, {
+        now,
+        timeZone: "UTC",
+        tasks: false,
+        query: "studio",
+        excludedSources: [],
+        rootMaxChars: 8000,
+      });
+    const current = read();
+    expect(current.overview).toContain(statement);
+    expect(current.briefs.today).toMatchObject([{ refs: ["wiki:directory", "source:notice"] }]);
+    const pageReads = sql.filter((text) =>
+      text.startsWith("SELECT * FROM knowledge_nodes WHERE id='directory'"),
+    );
+    expect(
+      sql.filter(
+        (text) =>
+          text.startsWith("SELECT content,content_hash,") && text.endsWith("WHERE id='notice'"),
+      ),
+    ).toHaveLength(2);
+    expect(pageReads).toHaveLength(1);
+    expect(
+      sql.filter(
+        (s) => s.includes("FROM sqlite_master") && s.includes("'observation_related_loops'"),
+      ),
+    ).toHaveLength(1);
+    expect(sql.filter((s) => s.startsWith("PRAGMA table_info(removed_documents)"))).toHaveLength(1);
+    store.exec("UPDATE documents SET content_hash='newer' WHERE id='notice'");
+    expect(read().text).not.toContain(statement);
+  } finally {
+    store.close();
+  }
 });
 
 it("checks the original's stream before serving a wiki update or its proof through the overview", () => {

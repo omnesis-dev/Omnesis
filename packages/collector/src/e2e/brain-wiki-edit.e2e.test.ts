@@ -381,6 +381,35 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
 
   // Every refusal arm is a structured tool error, in order, then one edit lands.
   const tools = await bench.obs.executedTools(editRun!);
+  const reads = tools
+    .filter((step) => step.tool === "knowledge_fetch")
+    .map((step) => structuredData(step.result))
+    .filter((data) => data?.id === pageId && data.revision === 1);
+  expect(reads.length).toBeGreaterThanOrEqual(2);
+  for (const read of reads) {
+    expect(read).toHaveProperty("markdown", expect.stringContaining(OLD_LABEL));
+    expect(read).not.toHaveProperty("plainText");
+  }
+  const offered = tools
+    .filter((step) => step.tool === "knowledge_next_frontier")
+    .flatMap((step) => {
+      const items = structuredData(step.result)?.items;
+      if (!Array.isArray(items)) return [];
+      return items.flatMap((item) => {
+        const parsed = z
+          .object({
+            id: z.literal(pageId),
+            node: z.looseObject({ revision: z.literal(1), markdown: z.string() }),
+          })
+          .safeParse(item);
+        return parsed.success ? [parsed.data.node] : [];
+      });
+    });
+  expect(offered.length).toBeGreaterThan(0);
+  for (const node of offered) {
+    expect(node.markdown).toContain(OLD_LABEL);
+    expect(node).not.toHaveProperty("plainText");
+  }
   const directory = tools.findLast((step) => step.tool === "knowledge_list");
   expect(directory?.result).toMatchObject({
     kind: "structured",

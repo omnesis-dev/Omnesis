@@ -11,6 +11,7 @@ import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { liveOriginals } from "./related-originals.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import { orientationObservation, orientationSourceBudget } from "./orientation-claims.js";
+import type { KnowledgeProofInputs } from "./reference-reader.js";
 import type { OrientationCandidate, OrientationWindow } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
@@ -24,6 +25,7 @@ export function wikiCandidates(
   check: () => void,
   canOpen = ownerRouteLookup(db).canOpen,
   calendar: readonly OrientationCandidate[] = [],
+  inputs?: KnowledgeProofInputs,
 ) {
   const current: OrientationCandidate[] = [];
   if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return { current };
@@ -200,6 +202,7 @@ export function wikiCandidates(
       now: w.now,
       allowSourceRead,
       capturedRefs: [...active.keys()],
+      inputs,
     });
     check();
     for (const entry of support.verifiedSupport) {

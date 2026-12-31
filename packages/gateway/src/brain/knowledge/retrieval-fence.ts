@@ -3,6 +3,7 @@
 
 import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
+import { knowledgeTablePresent } from "./read-lookups.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import {
   isKnowledgeNodeReadable,
@@ -64,17 +65,15 @@ export function knowledgeDocumentsReadable(
   mode?: "page-hint",
 ): boolean[] {
   if (refs.length === 0) return [];
-  const hasTable = (name: string) =>
-    !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const documentSource = db.prepare<[string], { source_id: string }>(
     "SELECT source_id FROM documents WHERE id=?",
   );
-  const deletedSource = hasTable("knowledge_source_revisions")
+  const deletedSource = knowledgeTablePresent(db, "knowledge_source_revisions")
     ? db.prepare<[string]>(
         "SELECT 1 FROM knowledge_source_revisions WHERE document_id=? AND deleted=1",
       )
     : null;
-  const removedSource = hasTable("removed_sources")
+  const removedSource = knowledgeTablePresent(db, "removed_sources")
     ? db.prepare<[string]>("SELECT 1 FROM removed_sources WHERE id=?")
     : null;
   // Prepared only when a ref reaches them, so a store without these tables or
@@ -110,7 +109,7 @@ export function knowledgeDocumentsReadable(
       return !!openLoop.get(row.external_id) && isKnowledgeOwnerReadable(db, row.external_id);
     }
     if (row.source_id !== KNOWLEDGE_SOURCE_ID) return true;
-    hasKnowledgeNodes ??= hasTable("knowledge_nodes");
+    hasKnowledgeNodes ??= knowledgeTablePresent(db, "knowledge_nodes");
     if (!hasKnowledgeNodes) return false;
     knowledgeNode ??= db.prepare("SELECT revision,validity FROM knowledge_nodes WHERE id=?");
     const node = knowledgeNode.get(row.external_id);

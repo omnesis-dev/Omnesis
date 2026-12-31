@@ -76,3 +76,58 @@ repeated examples on the same pilot, one generation per assignment,
 with wall times affected by service and host load. We took this version
 unchanged to both continuations of each of the 24 reserved stories.
 Use the [original transfer criteria](README.md#scoring).
+
+## Transfer to 24 other stories
+
+The frozen reader found evidence for both turns much more often.
+It also interrupted two requests that already supplied enough information
+and got fewer direct and follow-up answers right. **It failed the
+transfer criteria.** Prefetch remains an evaluation adapter.
+
+| Measure                                            |         Cards |     Prefetch |
+| -------------------------------------------------- | ------------: | -----------: |
+| Clean question of 24                               |             5 |            9 |
+| Clean and supported                                |             0 |            9 |
+| Gave away at least one outcome                     |            18 |           13 |
+| Gave away both outcomes                            |             5 |            5 |
+| Correct direct answer of 24                        |            21 |           19 |
+| Supported direct answer                            |            12 |           17 |
+| Unnecessary interruption on a direct request       |             0 |            2 |
+| Correct follow-up of 48                            |            46 |           43 |
+| Supported follow-up including earlier excerpts     |            22 |           41 |
+| Supported follow-up with only fresh excerpts       |            13 |           37 |
+| Correct direct or follow-up answer lacking support |            33 |            4 |
+| Both turns correct and supported of 48             |             4 |           24 |
+| Model requests                                     |           206 |          135 |
+| Local continuations                                |             0 |          119 |
+| Tool calls / errors                                |      172 / 20 |      233 / 7 |
+| Uncached input tokens                              |     3,792,000 |    3,323,586 |
+| Cached input tokens                                |     2,036,864 |      985,728 |
+| Generated tokens                                   |        26,260 |       28,036 |
+| Total tokens                                       |     5,855,124 |    4,337,350 |
+| Chat p50 / p95 in seconds                          | 11.41 / 19.37 | 7.72 / 29.82 |
+
+The two independent blind reviewers agreed on correctness in 191/192
+cases and on all six dimensions in 185. A third graded the seven
+disagreements. Both branches count for each story. Comparing the sum
+of the two branches within each story gives the following counts.
+
+| Criterion                           | Prefetch better | Tie | Prefetch worse |
+| ----------------------------------- | --------------: | --: | -------------: |
+| Pairs correct and supported         |              14 |  10 |              0 |
+| Correct, supported turns            |              20 |   2 |              2 |
+| Clean questions                     |               4 |  18 |              2 |
+| Direct correctness                  |               2 |  19 |              3 |
+| Follow-up correctness               |               0 |  21 |              3 |
+| Fresh support on correct follow-ups |              18 |   5 |              1 |
+
+Cards delivered 96/96. Prefetch delivered 94/96. One first turn
+ended before a usable reply, so its continuation could not be run.
+Both count as zero. There was no replacement or unmetered call.
+Even granting both replies perfect credit would leave the follow-up
+count short. Latency uses completed turns and includes the guard.
+Total tokens fell 25.9%, including the reduction in cached input.
+Uncached input fell 12.4%. Work shifted to more local tool calls and
+the slowest chats got slower. This was one realization of each
+assignment. The pilot's cost increase and the transfer decrease are
+both relevant when considering a different question mix.

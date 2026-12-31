@@ -29,7 +29,11 @@ import {
   type KnowledgeFrontierItem,
 } from "./work.js";
 import { planMaintenanceGroups } from "./planner.js";
-import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
+import {
+  dueOrganizationReview,
+  publishedRetrievalFingerprint,
+  sourceHasDiscoveryObligation,
+} from "./discovery-gate.js";
 import { knowledgeCueTicket, routedSourcesSql } from "./cue-index.js";
 import { reviewableRouteSql } from "./route-outcomes.js";
 import { pendingRouteReview } from "./route-pages.js";
@@ -379,6 +383,7 @@ export class KnowledgeEngine {
     const arrivals: string[] = [];
     let orientation: OrientationHint[] | undefined;
     const versions: Record<string, string | number> = {};
+    let publishedFingerprint: string | undefined;
     if (id.startsWith("source:")) {
       const source = this.readSource<{ sourceRevision: string }>(
         id.slice(7),
@@ -386,6 +391,11 @@ export class KnowledgeEngine {
       );
       if (!source) return null;
       versions[id] = source.sourceRevision;
+      publishedFingerprint = publishedRetrievalFingerprint(
+        this.deps.db,
+        id.slice(7),
+        source.sourceRevision,
+      );
     } else {
       const node = getKnowledgeNodeContent(this.deps.db, id);
       if (
@@ -481,7 +491,7 @@ export class KnowledgeEngine {
       arrivals,
       input: {
         nodeId: id,
-        inputFingerprint: knowledgeHash(versions),
+        inputFingerprint: publishedFingerprint ?? knowledgeHash(versions),
         inputVersions: versions,
         depth,
       },
@@ -876,13 +886,21 @@ export class KnowledgeEngine {
             routing = result;
             ticket = result.ticket;
           }
+          const needsReview = (sourceId: string) =>
+            dueOrganizationReview(
+              this.deps.db,
+              sourceId,
+              String(item.inputVersions[item.nodeId]),
+              this.deps.clock(),
+              cfg.maxReviewIntervalMs,
+            ) || sourceHasDiscoveryObligation(this.deps.db, sourceId);
           const judged = !(
             isReview ||
             isDiscoveryTarget ||
             isInitialRoot ||
             rootContextUnavailable ||
             node?.validity === "stale" ||
-            (source && sourceHasDiscoveryObligation(this.deps.db, source.id))
+            (source && needsReview(source.id))
           );
           // A routine source the gate would judge waits out a decision outage
           // before any agent turn, rather than failing open into a model run.
@@ -975,9 +993,7 @@ export class KnowledgeEngine {
             !isInitialRoot &&
             score !== null &&
             score < settleBelow &&
-            (source
-              ? !sourceHasDiscoveryObligation(this.deps.db, source.id)
-              : node?.validity !== "stale")
+            (source ? !needsReview(source.id) : node?.validity !== "stale")
           ) {
             if (!source) {
               // Skipping inspection is not verification. Its older claim
@@ -1004,7 +1020,7 @@ export class KnowledgeEngine {
             if (
               !retry ||
               !scope.current() ||
-              (!sourceHasDiscoveryObligation(this.deps.db, source.id) && (await gate(retry.ticket)))
+              (!needsReview(source.id) && (await gate(retry.ticket)))
             ) {
               progressed = true;
               continue;
@@ -1069,6 +1085,17 @@ export class KnowledgeEngine {
             ? routing
             : undefined;
         if (excerpt) {
+          // Routing and delivery cross writer turns. If publication won the
+          // race, refresh the frontier before showing the new review phases.
+          const published = publishedRetrievalFingerprint(
+            this.deps.db,
+            excerpt.id,
+            excerpt.sourceRevision,
+          );
+          if (published && published !== item.inputFingerprint) {
+            progressed = true;
+            continue;
+          }
           this.offers.delete(item.nodeId);
           if (observedRoute && observedRoute.ticket !== null) {
             if (this.offers.size >= MAX_SOURCE_FRONTIER_ITEMS)
@@ -1127,6 +1154,7 @@ export class KnowledgeEngine {
                     item.nodeId.slice(7),
                     String(item.inputVersions[item.nodeId]),
                     this.deps.clock(),
+                    this.deps.getSettings().knowledge.maxReviewIntervalMs,
                   ),
                 },
                 candidates: organizationCandidatesForSource(
@@ -1383,6 +1411,7 @@ export class KnowledgeEngine {
       sourceRevision,
       phases,
       this.deps.clock(),
+      this.deps.getSettings().knowledge.maxReviewIntervalMs,
     );
     if (proposedTargets.length)
       await this.deps.writeGate["knowledge.discoveryTargets"](
@@ -1490,7 +1519,11 @@ export class KnowledgeEngine {
           },
           append: children,
           regionNodeIds: region,
-          requiredDiscovery: { subjectId: sourceId, inputRevision: sourceRevision },
+          requiredDiscovery: {
+            subjectId: sourceId,
+            inputRevision: sourceRevision,
+            retryMs: this.deps.getSettings().knowledge.maxReviewIntervalMs,
+          },
           coverage: [...new Set(phases)].map((phase) => ({
             subjectId: sourceId,
             inputRevision: sourceRevision,

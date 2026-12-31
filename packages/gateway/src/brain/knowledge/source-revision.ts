@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { knowledgeLookup } from "./read-lookups.js";
+import { knowledgeLookup, knowledgeDocumentColumns } from "./read-lookups.js";
 import type Database from "better-sqlite3";
 
 const GENERATION_SUFFIX = ":knowledge:";
@@ -64,14 +64,7 @@ export function knowledgeSourceContextSql(
   alias: string,
   available?: ReadonlySet<string>,
 ): string {
-  const columns =
-    available ??
-    new Set(
-      db
-        .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-        .all()
-        .map((row) => row.name),
-    );
+  const columns = available ?? knowledgeDocumentColumns(db);
   const base = ["title", "source_created_at", "source_updated_at"].map((name) =>
     columns.has(name) ? `${alias}.${name}` : "NULL",
   );

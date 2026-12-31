@@ -186,10 +186,9 @@ export interface BriefsRunQueueBootDeps {
    */
   activity?: CognitionRunActivity;
   /**
-   * Gateway event bus. When present, the real-time waker subscribes to
-   * `document.upserted`/`document.deleted` and registers prior-content
-   * interest (the document-diff engine). Omit to run the queue without
-   * the waker (storage-only tests).
+   * Gateway event bus for temporal evidence invalidation. Without the
+   * knowledge engine, the document waker also subscribes and requests
+   * pre-update bodies for diffs.
    */
   eventBus?: Pick<EventBus, "on">;
   clock?: Clock;
@@ -907,22 +906,32 @@ export async function bootBriefs(deps: {
     }
 
     if (rq.eventBus) {
-      // Real-time waker: hot-path-safe subscriber (in-memory buffer
-      // only) + a background drain that enqueues debounced `data` runs.
-      // Lazy-loaded like the drainer — inert builds never touch it.
+      // Temporal evidence is checked against the committed document,
+      // independently of how its changes reach the run queue.
+      const { subscribeTemporalAnnotationInvalidator } =
+        await import("./temporal-annotation-invalidator.js");
+      subscribeTemporalAnnotationInvalidator({
+        db: rq.db,
+        eventBus: rq.eventBus,
+        invalidate: (docId, now) => deps.writeGate.invalidateTemporalAnnotationsForDoc(docId, now),
+        isEnabled: () => briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
+        clock: rq.clock ?? (() => Date.now()),
+        log: log.child("temporal-annotations"),
+      });
+    }
+
+    // Knowledge maintenance consumes the durable source change journal.
+    // Only the per-document queue needs event-time diffs and a wake buffer.
+    if (rq.eventBus && !knowledge) {
       const [
         { createBriefsWakerBuffer, subscribeBriefsWaker },
         { briefsWakerDrainTask },
         { registerPriorContentInterest },
-        { subscribeTemporalAnnotationInvalidator },
       ] = await Promise.all([
         import("./waker/event-handler.js"),
         import("./waker/drain-task.js"),
         import("../data/document-prior-content.js"),
-        import("./temporal-annotation-invalidator.js"),
       ]);
-      // Declare interest in pre-update bodies so `document.upserted`
-      // carries `beforeContent` — what the diff engine feeds on.
       registerPriorContentInterest();
       const wakerLog = log.child("waker");
       const buffer = createBriefsWakerBuffer({ log: wakerLog });
@@ -942,18 +951,6 @@ export async function bootBriefs(deps: {
         },
         clock: rq.clock ?? (() => Date.now()),
       });
-      // Temporal-annotation invalidation: a document content change drops
-      // every live annotation grounded in it — a stale model-authored
-      // interpretation is worse than a gap. Always on while cognition is
-      // active.
-      subscribeTemporalAnnotationInvalidator({
-        db: rq.db,
-        eventBus: rq.eventBus,
-        invalidate: (docId, now) => deps.writeGate.invalidateTemporalAnnotationsForDoc(docId, now),
-        isEnabled: () => briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
-        clock: rq.clock ?? (() => Date.now()),
-        log: log.child("temporal-annotations"),
-      });
       const wakerBundle = briefsWakerDrainTask(
         {
           db: rq.db,
@@ -961,7 +958,6 @@ export async function bootBriefs(deps: {
           buffer,
           log: wakerLog,
           isEnabled: () =>
-            !knowledge &&
             (deps.canGrow?.() ?? true) &&
             briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
           derivationBarrierMs: () => rq.getSettings().derivationBarrierMs,

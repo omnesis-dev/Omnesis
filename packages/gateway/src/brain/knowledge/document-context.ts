@@ -17,7 +17,7 @@ import {
 } from "./answer-policy.js";
 import { proofPending, proofPolicyCurrentSql } from "./proof-policy.js";
 import { ProofRechecks } from "./proof-rechecks.js";
-import { knowledgeLookup, withKnowledgeLookups } from "./read-lookups.js";
+import { knowledgeLookup, withKnowledgeLookups, knowledgeTablePresent } from "./read-lookups.js";
 import { KnowledgeProofInputs } from "./reference-reader.js";
 import { isKnowledgeDocumentReadable } from "./retrieval-fence.js";
 import { parseClaimReference } from "./references.js";
@@ -35,13 +35,7 @@ export function readKnowledgeNodeDocumentContext(
   nodeId: string,
   options: KnowledgeAnswerOptions = {},
 ) {
-  if (
-    !knowledgeLookup(
-      db,
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
-    ).get()
-  )
-    return undefined;
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return undefined;
   const id = projectionId(db, nodeId, "direct");
   if (!id) return undefined;
   const context = readKnowledgeDocumentContext(db, id, options);
@@ -81,13 +75,7 @@ function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string
  * corpus projection — the id a search hit carries. Null for every other document.
  */
 export function knowledgePageRefForDocument(db: Db, documentId: string): string | null {
-  if (
-    !knowledgeLookup(
-      db,
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
-    ).get()
-  )
-    return null;
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return null;
   const node = db
     .prepare<[string, string, string], { id: string }>(
       `SELECT n.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.id=? AND d.provider_id=? AND d.source_id=? AND n.kind IN ('wiki','root') AND ${unwithdrawnNodeSql} LIMIT 1`,
@@ -99,13 +87,7 @@ export function knowledgePageRefForDocument(db: Db, documentId: string): string 
 export function resolveKnowledgeDocumentAlias(db: Db, id: string): string | null {
   if (!id.startsWith("wiki:")) return id;
   if (!/^wiki:[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
-  if (
-    !knowledgeLookup(
-      db,
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'",
-    ).get()
-  )
-    return null;
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return null;
   // Resolve identity only. The fetch port applies source authorization and its
   // byte cap before the ordinary full-read privacy/revision fence materializes it.
   return (

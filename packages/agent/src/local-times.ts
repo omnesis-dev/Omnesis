@@ -80,6 +80,18 @@ function calendarDateExists(match: string): boolean {
   return probe.getUTCMonth() === month - 1 && probe.getUTCDate() === day;
 }
 
+const WHOLE_INSTANT = new RegExp("^(?:" + INSTANT.source + ")$", "u");
+
+function parsedInstant(match: string): Date | undefined {
+  const instant = new Date(match.replace(",", "."));
+  return Number.isNaN(instant.getTime()) || !calendarDateExists(match) ? undefined : instant;
+}
+
+/** Check a single source field against exactly the instants shown in local time. */
+export function isAnnotatableInstant(value: string): boolean {
+  return WHOLE_INSTANT.test(value) && parsedInstant(value) !== undefined;
+}
+
 /**
  * Append the wall-clock time in `timeZone` to every instant in `text`.
  * `timeZone` must already be a resolved IANA name (see `normalizeTimeZone`).
@@ -97,8 +109,8 @@ export function annotateLocalTimes(text: string, timeZone: string): string {
       if (already && already.index === match.length) return match;
     }
     if (insideUrl(text, offset)) return match;
-    const instant = new Date(match.replace(",", "."));
-    if (Number.isNaN(instant.getTime()) || !calendarDateExists(match)) return match;
+    const instant = parsedInstant(match);
+    if (!instant) return match;
     return `${match} (${localTimeLabel(instant, timeZone)})`;
   });
 }

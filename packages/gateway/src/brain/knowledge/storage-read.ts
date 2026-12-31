@@ -38,6 +38,19 @@ export function readKnowledgeNodeRow(db: Db, id: string): KnowledgeNodeRow | und
     "SELECT * FROM knowledge_nodes WHERE id=?",
   ).get(id);
 }
+// Reading a selector or route needs the stored header, never the body.
+// Like readKnowledgeNodeRow this is internal. Check readability at the
+// appropriate scope before using it.
+type KnowledgeHeader = Pick<
+  KnowledgeNodeRow,
+  "id" | "kind" | "title" | "meaning_revision" | "validity" | "fields_json"
+>;
+export function readKnowledgeHeaderRow(db: Db, id: string) {
+  return knowledgeLookup<[string], KnowledgeHeader>(
+    db,
+    "SELECT id,kind,title,meaning_revision,validity,fields_json FROM knowledge_nodes WHERE id=?",
+  ).get(id);
+}
 function nodeFromRow(row: KnowledgeNodeRow): KnowledgeNode {
   return {
     id: row.id,
@@ -55,12 +68,29 @@ function nodeFromRow(row: KnowledgeNodeRow): KnowledgeNode {
     updatedAt: row.updated_at,
   };
 }
-export function getKnowledgeNode(db: Db, id: string): KnowledgeNode | null {
-  const row = readKnowledgeNodeRow(db, id);
+function visibleRow<T extends Pick<KnowledgeNodeRow, "id" | "validity">>(
+  db: Db,
+  row: T | undefined,
+): T | null {
   if (!row) return null;
-  const fence = knowledgeNodeFence(db, id);
+  const fence = knowledgeNodeFence(db, row.id);
   if (fence.hidden) return null;
-  return nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row);
+  return fence.stale ? { ...row, validity: "stale" } : row;
+}
+export function getKnowledgeNode(db: Db, id: string): KnowledgeNode | null {
+  const row = visibleRow(db, readKnowledgeNodeRow(db, id));
+  return row ? nodeFromRow(row) : null;
+}
+export function getKnowledgePageRoute(db: Db, id: string) {
+  const row = visibleRow(db, readKnowledgeHeaderRow(db, id));
+  if (
+    !row ||
+    row.kind !== "wiki" ||
+    row.validity !== "current" ||
+    JSON.parse(row.fields_json).withdrawn
+  )
+    return null;
+  return { ref: "wiki:" + row.id, title: row.title };
 }
 /**
  * A readable node without its effective validity, for callers that read its

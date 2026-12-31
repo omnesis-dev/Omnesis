@@ -19,7 +19,11 @@ import {
   recordKnowledgeCoverage,
   type KnowledgeCoverageInput,
 } from "./discovery.js";
-import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
+import {
+  dueOrganizationReview,
+  publishedRetrievalFingerprint,
+  sourceHasDiscoveryObligation,
+} from "./discovery-gate.js";
 import { knowledgeCueTicket } from "./cue-index.js";
 import { replyTicketsCurrent } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
@@ -814,7 +818,7 @@ export interface SettleKnowledgeFrontierInput {
   append: readonly KnowledgeFrontierInput[];
   coverage?: readonly KnowledgeCoverageInput[];
   /** Trusted source-completion obligation; checked against coverage in this commit. */
-  requiredDiscovery?: { subjectId: string; inputRevision: string };
+  requiredDiscovery?: { subjectId: string; inputRevision: string; retryMs: number };
   /** Every source completion is bound to the last discovery lookup. */
   gate?: KnowledgeDiscoveryGate;
   regionNodeIds?: readonly string[];
@@ -847,6 +851,15 @@ export function settleKnowledgeFrontier(
       (!input.gate || !discoveryGateCurrent(db, input.gate, [input.outcome.nodeId.slice(7)]))
     )
       return "reroute" as const;
+    if (input.requiredDiscovery && input.outcome.status === "changed") {
+      const { subjectId, inputRevision } = input.requiredDiscovery;
+      const published = publishedRetrievalFingerprint(db, subjectId, inputRevision);
+      if (published && published !== input.outcome.inputFingerprint)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Search results changed before discovery completion. Request the next frontier again.",
+        );
+    }
     for (const coverage of input.coverage ?? []) {
       if (coverage.status !== "gated") continue;
       if (
@@ -858,6 +871,18 @@ export function settleKnowledgeFrontier(
           "revision_conflict",
           "Gated coverage requires its exact source completion obligation",
         );
+      // A review can come due while the gate is in flight. Rematch and
+      // offer the original with its overdue phases instead of skipping it.
+      if (
+        dueOrganizationReview(
+          db,
+          coverage.subjectId,
+          coverage.inputRevision,
+          now,
+          input.requiredDiscovery.retryMs,
+        )
+      )
+        return "reroute" as const;
       const review = db
         .prepare(
           `SELECT 1 FROM knowledge_work WHERE batch_id=? AND subject_id=? AND reason='review' LIMIT 1`,
@@ -878,6 +903,7 @@ export function settleKnowledgeFrontier(
         input.requiredDiscovery.inputRevision,
         [],
         now,
+        input.requiredDiscovery.retryMs,
       );
     setKnowledgeFrontierOutcome(db, input.outcome, now);
     appendKnowledgeFrontier(db, input.outcome.batchId, input.append);

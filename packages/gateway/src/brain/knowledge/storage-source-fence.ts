@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
-import { knowledgeLookup } from "./read-lookups.js";
+import {
+  knowledgeLookup,
+  knowledgeDocumentColumns,
+  knowledgeTablePresent,
+} from "./read-lookups.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceContextSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
@@ -16,19 +20,14 @@ export const unsuppressedOriginalSql = `NOT EXISTS (SELECT 1 FROM removed_docume
 /** Legacy readers and partial stores may predate the per-item ledger.
  * Full schemas always check it, including during writer-side validation. */
 export function originalVisibilityClause(db: Database.Database) {
-  return knowledgeLookup(db, "PRAGMA table_info(removed_documents)").get()
-    ? " AND " + unsuppressedOriginalSql
-    : "";
+  return knowledgeTablePresent(db, "removed_documents") ? " AND " + unsuppressedOriginalSql : "";
 }
 
 /** Hide records as soon as either type of removal is registered. Include
  * this on d before ordering or limiting a set of candidates, and when a
  * worker returns to read a queued record. */
 export function pendingRemovalClause(db: Database.Database) {
-  const removed = knowledgeLookup(
-    db,
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'",
-  ).get();
+  const removed = knowledgeTablePresent(db, "removed_sources");
   return (
     originalVisibilityClause(db) +
     (removed ? " AND NOT EXISTS(SELECT 1 FROM removed_sources rs WHERE rs.id=d.source_id)" : "")
@@ -39,12 +38,7 @@ export function pendingRemovalClause(db: Database.Database) {
 export function originalSizeSql(db: Database.Database) {
   // Older, minimal stores can lack metadata, titles and source dates. Use
   // only known columns. SQLite reads byte counts from the record header.
-  const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-      .all()
-      .map((r) => r.name),
-  );
+  const columns = knowledgeDocumentColumns(db);
   if (!columns.has("content")) return null;
   return ["content", "content_hash", "title", "metadata", "source_created_at", "source_updated_at"]
     .filter((name) => columns.has(name))
@@ -82,11 +76,7 @@ export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
 /** Resolve visibility, content identity for passages and current revision in
  * the same seek. A revision alone is not a content hash after a correction. */
 function evidenceTargets(db: Database.Database, batch: boolean) {
-  const columns = new Set(
-    knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)")
-      .all()
-      .map((c) => c.name),
-  );
+  const columns = knowledgeDocumentColumns(db);
   const source = columns.has("source_id");
   const metadata = source && columns.has("metadata");
   return knowledgeLookup<
@@ -135,24 +125,16 @@ export function knowledgeEvidenceAvailability(
     "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
   ).get(documentId);
   if (row?.deleted) return "unavailable";
-  const columns = knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)").all();
-  if (!columns.some((column) => column.name === "source_id")) return "readable";
-  const typeColumn = columns.some((column) => column.name === "metadata")
-    ? "json_extract(metadata,'$.documentType')"
-    : "NULL";
+  const columns = knowledgeDocumentColumns(db);
+  if (!columns.has("source_id")) return "readable";
+  const typeColumn = columns.has("metadata") ? "json_extract(metadata,'$.documentType')" : "NULL";
   const document = knowledgeLookup<[string], { source_id: string; document_type: string | null }>(
     db,
     `SELECT source_id,${typeColumn} AS document_type FROM documents d WHERE id=?${originalVisibilityClause(db)}`,
   ).get(documentId);
   if (!document) return "unavailable";
   if (isGenerated(document)) return "generated";
-  if (
-    !knowledgeLookup(
-      db,
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'",
-    ).get()
-  )
-    return "readable";
+  if (!knowledgeTablePresent(db, "removed_sources")) return "readable";
   return knowledgeLookup(db, "SELECT 1 FROM removed_sources WHERE id=?").get(document.source_id)
     ? "unavailable"
     : "readable";

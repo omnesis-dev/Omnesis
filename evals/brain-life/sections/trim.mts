@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isolate } from "../gateway.mjs";
 import { collections, transfer, collection, type Collection } from "../pockets/cross.mjs";
 import { publishLibrary, supplied } from "../pockets/library.mjs";
+import { project } from "./clock.mjs";
 import { choose, openVolume, type Volume } from "./catalog.mjs";
 import { arms, cutoff, describe, keep, learn, type Arm } from "./risk.mjs";
 
@@ -202,13 +203,80 @@ async function study(independent: boolean) {
   };
 }
 
+const views = ["original", "supplied", "delayed", "edited"] as const;
+type Condition = (typeof views)[number];
+type Hit = Parameters<typeof project>[0];
+
+// Hold ordered results fixed, then vary how the same records reached
+// the index. The library fixtures copy creation into metadata and set
+// every top-level clock to that time. Real imports can happen later.
+function conditions(batch: Hit, kind: Condition) {
+  if (kind === "supplied") return batch;
+  const sample = structuredClone(batch);
+  for (const item of sample.items) {
+    if (item.kind !== "document" || typeof item.ref.ts !== "number" || !item.document.metadata)
+      throw Error("Missing fixture time");
+    const { document: d } = item;
+    if (kind === "original") {
+      delete d.sourceUpdatedAt;
+      continue;
+    }
+    delete d.metadata!.sourceCreatedAt;
+    d.updatedAt = new Date(item.ref.ts + 86400000).toISOString();
+    if (kind === "edited") d.sourceUpdatedAt = new Date(item.ref.ts + 3600000).toISOString();
+  }
+  return sample;
+}
+
+async function sizes() {
+  const stats = new Map(
+    views.map((v) => [
+      v,
+      { queries: 0, documents: 0, changed: 0, repeated: 0, shared: 0, prior: 0 },
+    ]),
+  );
+  const books: (Collection | Volume)[] = [...collections, ...transfer, "ink", "dune", "pool"];
+  for (const book of books) {
+    const { rows, edition, requests } = library(book);
+    const db = await publishLibrary(rows, edition);
+    try {
+      for (const { q } of requests) {
+        const { batch, opened, serialized } = await db.run(q, 6, true);
+        packet(serialized, opened);
+        for (const [view, counts] of stats) {
+          const source = conditions(batch, view);
+          const { shared, repeated } = project(source, "UTC");
+          if (
+            (view === "supplied" && repeated !== serialized) ||
+            Buffer.byteLength(shared) > Buffer.byteLength(repeated)
+          )
+            throw Error("Unexpected rendering");
+          counts.queries++;
+          counts.documents += opened.size;
+          counts.changed += Number(Buffer.byteLength(shared) < Buffer.byteLength(repeated));
+          counts.repeated += Buffer.byteLength(repeated);
+          counts.shared += Buffer.byteLength(shared);
+          counts.prior += Buffer.byteLength(
+            project(conditions(source, "original"), "UTC").repeated,
+          );
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return Object.fromEntries(stats);
+}
+
 if (import.meta.main) {
   const [mode, ...more] = process.argv.slice(2);
-  if (more.length || (mode !== "develop" && mode !== "independent"))
-    throw Error("Expected develop or independent");
+  if (more.length || (mode !== "develop" && mode !== "independent" && mode !== "sizes"))
+    throw Error("Expected develop, independent or sizes");
   const restore = isolate();
   try {
-    process.stdout.write(JSON.stringify(await study(mode === "independent")) + "\n");
+    process.stdout.write(
+      JSON.stringify(mode === "sizes" ? await sizes() : await study(mode === "independent")) + "\n",
+    );
   } finally {
     restore();
   }

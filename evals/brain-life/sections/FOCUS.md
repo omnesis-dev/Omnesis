@@ -58,3 +58,27 @@ and five to none. Those notes added 109,383 bytes across the 150 requests.
 The reader also found the page in every absent-detail case, which says
 nothing about its ability to decline. This shows better placement of
 links under pressure. It establishes no improvement in answer accuracy.
+
+## A shorter note with the same titles
+
+The owner already receives the full evidence policy in the retrieval
+instructions and tool description. Give it a shorter reminder with the
+named pages and the possible matches. Keep both lists separate. Retain
+the warning about titles, the historical lookup, the check for conflicting
+information and the requirement to read originals unless the exact
+returned statements are authorized. Leave other readers unchanged.
+
+Compare the command above at `fb0cd8272` and with the shorter reminder.
+All 1,080 presentations produced the same scripted choices. At 2,000
+characters with links in the overview the note appeared on 145 of 150
+answerable requests. These notes fell from 109,383 to 66,443 bytes.
+The combined view and notes fell from 479,283 to 436,343 bytes. The
+script picked the target 142 times, another page three times, and no
+page five times in both runs. On the 30 missing details the notes went
+from 22,584 to 13,534 bytes. The script found all 30 pages each time.
+
+[TurnCost](https://arxiv.org/abs/2610.15093) motivates separating
+per-turn inputs from total model work. This measures just the text
+above. It excludes tools, history, generation and caching. A script
+reading the same references cannot show whether a model follows shorter
+instructions as well.

@@ -4,7 +4,7 @@
 
 The end-to-end correctness net for the Brain (the "brain").
 
-A bench test boots a **real gateway** with the whole cognition engine live — waker,
+A bench test boots a **real gateway** with the whole cognition engine live — durable intake,
 queue, rhythm enqueuers, drainer, run driver, tool layer, write gates, cascades — drives
 deterministic stimuli, and asserts on what the brain left behind through the same admin
 surface the portal and CLI read. The only substitution is the model, wired at the
@@ -481,9 +481,9 @@ Ordering and limits that shape how a test must read:
   accepted (`not_owned`) or an undo that is not the latest change 409.
 - `pulse.counts.queuedRuns` counts only runs whose `next_attempt_at <= now`, so a run
   sitting inside its debounce window is **not** in it — `upcomingRuns` carries that.
-- A pushed document is not a queue row yet: the waker buffers it in memory and enqueues it
-  on its next background tick. `pulse.counts.bufferedWakes` counts those wakes, and
-  `drainUntilQuiet` waits for them to reach zero.
+- A push enters the durable change journal. The next maintenance tick can schedule work.
+  `drainUntilQuiet` checks pending maintenance as well as queued runs. Only the fallback
+  queue without knowledge maintenance buffers wakes in memory (`pulse.counts.bufferedWakes`).
 - `GET /admin/brain/clock` reports `now` as an **ISO string**, not a number.
 
 For state with no route — consumption edges, engine-state markers, evidence sidecars —

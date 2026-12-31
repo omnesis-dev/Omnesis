@@ -7,7 +7,8 @@ import {
   parseContextualWitnessVerdict,
 } from "../../inference/contextual-segments.js";
 import { parseContextualEntailment } from "../../inference/contextual-entailment.js";
-import { readKnowledgeSourceEvidence } from "./source-evidence.js";
+import { readKnowledgeSourceEvidence, readSourceWithMetadata } from "./source-evidence.js";
+import { withKnowledgeLookups } from "./read-lookups.js";
 const databases: Database.Database[] = [];
 function setup(metadata = true) {
   const db = new Database(":memory:");
@@ -22,6 +23,35 @@ function setup(metadata = true) {
   return db;
 }
 afterEach(() => databases.splice(0).forEach((db) => db.close()));
+it("reuses the document shape within a proof without reusing document text or adding identity fields to evidence", () => {
+  const trace: string[] = [];
+  const db = new Database(":memory:", { verbose: (sql) => trace.push(String(sql)) });
+  databases.push(db);
+  db.exec(
+    "CREATE TABLE documents(id TEXT PRIMARY KEY,content TEXT,content_hash TEXT,source_id TEXT,provider_id TEXT); INSERT INTO documents VALUES('doc','Earlier','v1','fictional','sample')",
+  );
+  withKnowledgeLookups(db, () => {
+    expect(readKnowledgeSourceEvidence(db, "doc")).toMatchObject({ content: "Earlier" });
+    db.prepare("UPDATE documents SET content='Later',content_hash='v2'").run();
+    const value = readKnowledgeSourceEvidence(db, "doc");
+    expect(value).toMatchObject({ content: "Later", contentHash: "v2" });
+    expect(JSON.stringify(value)).not.toContain("fictional");
+    expect(Object.keys(readSourceWithMetadata(db, "doc")!).sort()).toEqual([
+      "content",
+      "contentHash",
+      "sourceMetadata",
+    ]);
+  });
+  expect(trace.filter((s) => s.startsWith("PRAGMA table_info(documents)"))).toHaveLength(1);
+  expect(trace.filter((s) => s.startsWith("SELECT ") && s.includes("FROM documents"))).toHaveLength(
+    3,
+  );
+  db.exec("ALTER TABLE documents ADD COLUMN title TEXT DEFAULT 'Replacement'");
+  expect(
+    withKnowledgeLookups(db, () => readKnowledgeSourceEvidence(db, "doc"))?.sourceMetadata.title,
+  ).toBe("Replacement");
+});
+
 it("exposes trusted record dates separately from the unchanged raw source body", () => {
   const value = readKnowledgeSourceEvidence(setup(), "source")!;
   expect(value.content).toBe("The instrument is ready.");

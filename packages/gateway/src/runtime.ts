@@ -3836,11 +3836,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // render a placeholder glyph. Idempotent — setSourceMeta COALESCEs.
   await seedWebSourceMeta(writeGate);
 
-  // Briefs feature gate (experimental). Seeds the
-  // open-loops system source and starts the Agent Run Queue drainer plus the
-  // real-time waker only when the feature is active (experimental mode on AND
-  // a background-agent model assigned); byte-for-byte inert otherwise. The
-  // decay tasks will start from this same gate once they land.
   // The derivation stages whose producer is actually running. Date extraction is
   // independently gated, and a stage that never stamps would hold every agent run
   // for the full readiness barrier while its drip is nudged for work it will
@@ -4057,6 +4052,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     log: log.child("memory"),
   });
 
+  // Knowledge maintenance consumes the durable document change journal.
+  // The Lab setting and model readiness gate autonomous work at run time.
   await bootBriefs({
     canGrow: storageCanGrow,
     isEnabled: () => labFeatureEnabled(db, "brain"),

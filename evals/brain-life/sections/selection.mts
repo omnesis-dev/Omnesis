@@ -190,7 +190,7 @@ type Row = ReturnType<typeof read>[number];
 // Fit on neighborhoods of different sizes. Draw extra topic competitors
 // from this training book only. For each supported set remove one needed
 // member and keep a separate, deliberately unanswerable example.
-function perturb(book: Row[]) {
+export function perturb(book: Row[], enumerate = choices) {
   const byDoc = new Map<string, Input["candidates"][number]>();
   for (const r of book)
     for (const c of r.sample.candidates) if (!byDoc.has(c.doc)) byDoc.set(c.doc, c);
@@ -214,7 +214,7 @@ function perturb(book: Row[]) {
         .map((x) => x.item);
       const larger = sample.candidates.concat(extra);
       const variant = (candidates: Input["candidates"], complete: boolean) => {
-        const options = choices({ ...sample, candidates });
+        const options = enumerate({ ...sample, candidates });
         const target = complete
           ? Math.max(
               0,
@@ -277,9 +277,9 @@ export function summarize(rows: Forecast[], threshold: number | "original") {
 
 // One fixed operating point. Equal-byte selection is an offline
 // frontier ordered by scores only. It cannot decide an online budget.
-const ridge = 0.5;
-const second = 0.05;
-const threshold = 0.6;
+export const ridge = 0.5;
+export const second = 0.05;
+export const threshold = 0.6;
 export function fitOnce(training: Row[]) {
   const augmented = development.flatMap((b) => perturb(training.filter((r) => r.book === b)));
   return fit([...training, ...augmented], ridge);

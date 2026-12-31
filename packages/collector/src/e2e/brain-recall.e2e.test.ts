@@ -337,6 +337,11 @@ test("compares two current references, then keeps the other detail unopened for 
   await indexed("collection", ids.slice(2));
   const both = await turn(unclear);
   const entries = batch.parse(both.steps[0]!.result);
+  expect(both.steps[0]!.result).toMatchObject({
+    items: entries.items.map(() => ({
+      document: { sourceCreatedAt: expect.any(String), sourceUpdatedAt: expect.any(String) },
+    })),
+  });
   expect(entries.items.map((item) => item.ref.documentId).sort()).toEqual([...ids].sort());
   const selected = await turn(collection);
   const focused = mixedBatch.parse(selected.steps[0]!.result);
@@ -358,7 +363,15 @@ test("compares two current references, then keeps the other detail unopened for 
 }, 120_000);
 
 test("a cold recall follows a ticket to its correction, cites only read originals and respects deletion and Lab opt-out", async () => {
-  await bench.pushAll([request, other, correction]);
+  await bench.pushAll([request, other]);
+  const changedAt = new Date(Date.now() - 11 * 3_600_000).toISOString();
+  await bench.harness.pushDocument({
+    externalId: correction.externalId,
+    title: correction.title,
+    content: correction.content,
+    sourceCreatedAt: new Date(Date.now() - correction.ageDays * 86_400_000).toISOString(),
+    sourceUpdatedAt: changedAt,
+  });
   const originalId = await bench.docId(request.externalId);
   const otherId = await bench.docId(other.externalId);
   const changedId = await bench.docId(correction.externalId);
@@ -371,6 +384,14 @@ test("a cold recall follows a ticket to its correction, cites only read original
   // never an independent preview from the same document.
   expect(JSON.stringify(steps[1]!.result)).not.toContain('"snippet":');
   const found = batch.parse(steps[0]!.result);
+  expect(steps[0]!.result).toMatchObject({
+    items: expect.arrayContaining([
+      expect.objectContaining({
+        ref: expect.objectContaining({ documentId: changedId }),
+        document: expect.objectContaining({ sourceUpdatedAt: expect.stringContaining(changedAt) }),
+      }),
+    ]),
+  });
   expect(found.items.map((item) => item.ref.documentId).sort()).toEqual(
     [originalId, otherId, changedId].sort(),
   );

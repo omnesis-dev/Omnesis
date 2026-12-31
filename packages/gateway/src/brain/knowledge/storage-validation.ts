@@ -26,7 +26,7 @@ import {
   type KnowledgeRevision,
   type SaveKnowledgeNodeInput,
 } from "./types.js";
-import { readKnowledgeNodeRow, type KnowledgeNodeRow } from "./storage-read.js";
+import { readKnowledgeHeaderRow } from "./storage-read.js";
 
 import { prepareKnowledgeEvidenceTarget } from "./storage-source-fence.js";
 import { assertAcyclicKnowledgeClaims } from "./storage-cycles.js";
@@ -68,8 +68,8 @@ export function knowledgeClaimFingerprint(
   ]);
 }
 
-function targetNode(db: Db, ref: ClaimReference): ReturnType<typeof readKnowledgeNodeRow> {
-  const direct = readKnowledgeNodeRow(db, ref.id);
+function targetNode(db: Db, ref: ClaimReference): ReturnType<typeof readKnowledgeHeaderRow> {
+  const direct = readKnowledgeHeaderRow(db, ref.id);
   const kinds =
     ref.kind === "wiki"
       ? ["wiki", "root"]
@@ -85,7 +85,7 @@ function targetNode(db: Db, ref: ClaimReference): ReturnType<typeof readKnowledg
     .all(ref.id)
     .filter((row) => kinds.includes(row.kind));
   if (matches.length !== 1) return undefined;
-  return readKnowledgeNodeRow(db, matches[0]!.id);
+  return readKnowledgeHeaderRow(db, matches[0]!.id);
 }
 
 interface KnowledgeReferenceTarget {
@@ -123,7 +123,7 @@ export function resolveKnowledgeReference(
 function locateKnowledgeReference(
   db: Db,
   ref: ClaimReference,
-): { target: KnowledgeReferenceTarget; node?: KnowledgeNodeRow } {
+): { target: KnowledgeReferenceTarget; node?: ReturnType<typeof readKnowledgeHeaderRow> } {
   if (ref.kind === "source") {
     const row = prepareKnowledgeEvidenceTarget(db)(ref.id);
     if (!row) throw unavailableKnowledgeReference(ref);
@@ -145,20 +145,19 @@ function locateKnowledgeReference(
   }
   const node = targetNode(db, ref);
   if (!node || !isKnowledgeNodeReadable(db, node.id)) throw unavailableKnowledgeReference(ref);
-  if (JSON.parse(node.fields_json).withdrawn === true) throw unavailableKnowledgeReference(ref);
-  if (
-    ref.selector?.kind === "claim" &&
-    !knowledgeLookup(db, "SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?").get(
-      node.id,
-      ref.selector.id,
-    )
-  ) {
+  const fields = JSON.parse(node.fields_json) as Record<string, unknown>;
+  if (fields.withdrawn === true) throw unavailableKnowledgeReference(ref);
+  const claim =
+    ref.selector?.kind === "claim"
+      ? knowledgeLookup<[string, string], { meaning_revision: number }>(
+          db,
+          "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
+        ).get(node.id, ref.selector.id)
+      : undefined;
+  if (ref.selector?.kind === "claim" && !claim) {
     throw unavailableKnowledgeReference(ref);
   }
-  if (
-    ref.selector?.kind === "field" &&
-    !Object.hasOwn(JSON.parse(node.fields_json) as object, ref.selector.id)
-  ) {
+  if (ref.selector?.kind === "field" && !Object.hasOwn(fields, ref.selector.id)) {
     throw unavailableKnowledgeReference(ref);
   }
   return {
@@ -166,13 +165,7 @@ function locateKnowledgeReference(
     target: {
       targetId: node.id,
       targetKind: "node",
-      revision:
-        ref.selector?.kind === "claim"
-          ? knowledgeLookup<[string, string], { meaning_revision: number }>(
-              db,
-              "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
-            ).get(node.id, ref.selector.id)!.meaning_revision
-          : node.meaning_revision,
+      revision: claim?.meaning_revision ?? node.meaning_revision,
     },
   };
 }
