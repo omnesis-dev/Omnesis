@@ -307,6 +307,7 @@ internal sealed class RemarkLine
 /// <summary>Words of someone: a chat bubble when they were said in a conversation, a barred passage otherwise.</summary>
 internal sealed class QuotationView : WinView<QuotationProps>
 {
+    private static readonly AccessibilitySettings Contrast = new();
     private readonly StackingPanel panel = new() { Gap = 3 };
     private readonly Grid frame = new() { MaxWidth = 560 };
     // A shape in a canvas asks for no room, so the words alone decide how large the bubble is.
@@ -317,6 +318,8 @@ internal sealed class QuotationView : WinView<QuotationProps>
     private readonly TextBlock writer = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
     private readonly SpanLabel text;
     private readonly RemarkLine note;
+    private string? color;
+    private string? darkColor;
     private bool own;
 
     public QuotationView(QuotationEvents events)
@@ -334,6 +337,9 @@ internal sealed class QuotationView : WinView<QuotationProps>
         frame.Children.Add(ground);
         frame.Children.Add(words);
         frame.SizeChanged += (_, _) => DrawBubble();
+        panel.ActualThemeChanged += (_, _) => PaintSpeaker();
+        // Only now is the theme of the window known.
+        panel.Loaded += (_, _) => PaintSpeaker();
         panel.Children.Add(frame);
         panel.Children.Add(note.Element);
     }
@@ -351,8 +357,9 @@ internal sealed class QuotationView : WinView<QuotationProps>
         Shrink();
         speaker.Show(spoken ? props.Author : null);
         writer.Show(!spoken && props.Author is { } author ? $"— {author}" : null);
-        if (props.AuthorColor is { } color) speaker.Foreground = new SolidColorBrush(Pictures.ColorFrom(color));
-        else speaker.ClearValue(TextBlock.ForegroundProperty);
+        color = props.AuthorColor;
+        darkColor = props.AuthorDarkColor;
+        PaintSpeaker();
         text.Show(props.Spans ?? [new Span { Text = props.Text }]);
         note.Show(props.NoteSpans ?? [new Span { Text = props.Note ?? "" }]);
         note.Element.Show(!string.IsNullOrEmpty(props.Note));
@@ -379,6 +386,13 @@ internal sealed class QuotationView : WinView<QuotationProps>
     private void Shrink()
     {
         if (Parent is not null && Ancestor<TrailView>() is not null) text.Element.FontSize = TrailView.SmallText;
+    }
+
+    private void PaintSpeaker()
+    {
+        // A contrast theme has colours of its own for words, whichever theme it counts as.
+        if (!Contrast.HighContrast && (panel.ActualTheme == ElementTheme.Dark ? darkColor ?? color : color) is { } ink) speaker.Foreground = new SolidColorBrush(Pictures.ColorFrom(ink));
+        else speaker.ClearValue(TextBlock.ForegroundProperty);
     }
 
     private void DrawBubble()

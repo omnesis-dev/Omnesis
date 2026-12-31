@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentLibrary, testModel } from "../../testing/agent-library.js";
 import { openTestApp, type ShownNode, type TestApplication } from "../../testing/harness.js";
@@ -760,6 +761,40 @@ describe("the sources of an answer", () => {
       ["Me", true, true],
       ["Jamie Lopez", false, false],
     ]);
+  });
+
+  it("name the quoted people in colours that can be read on a light bubble", async () => {
+    await begin();
+    await say("In May.");
+    const people = ["Maya", "Jamie", "David", "Sarah", "Noor", "Theo", "Ines", "Omar"];
+    for (const quoteAuthor of people)
+      cite("chat", { documentType: "conversation" }, { quote: `From ${quoteAuthor}`, quoteAuthor });
+    await finish();
+
+    const palette = JSON.parse(
+      readFileSync(new URL("../../../../../desktop/palette.json", import.meta.url), "utf8"),
+    ) as Record<"surface" | "accent" | "selected", { light: string }>;
+    const channels = (hex: string): number[] =>
+      [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+    const luminance = (color: number[]): number => {
+      const [red, green, blue] = color.map((part) =>
+        part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+      ) as [number, number, number];
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const card = channels(palette.surface.light);
+    // What the owner said stands on a wash of the accent colour, as both applications draw it.
+    const own = channels(palette.accent.light).map((part, at) => part * 0.18 + card[at]! * 0.82);
+    const quotations = kinds("quotation").map(({ props }) => props);
+    expect(new Set(quotations.map(({ authorColor }) => authorColor)).size).toBe(8);
+    for (const { authorColor } of quotations) {
+      for (const bubble of [own, channels(palette.selected.light)]) {
+        const contrast =
+          (luminance(bubble) + 0.05) / (luminance(channels(authorColor as string)) + 0.05);
+        expect(contrast, authorColor as string).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(quotations[0]!.authorDarkColor).toBe("#7AAFCB");
   });
 
   it("show the picture of a cited document that has one", async () => {
