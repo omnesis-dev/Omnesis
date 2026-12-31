@@ -60,6 +60,7 @@
       "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/FileTypeIcon.kt"
     ],
     "macos": [
+      "DesktopCore/ItemAddress.swift",
       "OmnesisDesktop/DesktopDocumentPictures.swift",
       "OmnesisDesktop/DesktopOpenInSource.swift",
       "OmnesisDesktop/DesktopSearchDiagnostics.swift",

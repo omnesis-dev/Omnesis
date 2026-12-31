@@ -65,4 +65,26 @@ final class DesktopAskNoticeTests: XCTestCase {
         XCTAssertEqual(url(app, nil) { _ in false }, app)
         XCTAssertNil(url("file:///tmp/plan", nil) { _ in true })
     }
+
+    /// A Deep Research report names its sources in one list; they stand among the sources with what else is cited.
+    func testTheSourcesOfAReportStandInTheSourcesPane() {
+        func ref(_ id: String, _ title: String) -> AgentDocRef {
+            AgentDocRef(documentId: id, sourceType: "example-notes", sourceId: "example-notes:work", documentType: "note", title: title, ts: 0)
+        }
+        func citation(_ id: String, _ title: String) -> AgentCitation {
+            AgentCitation(documentId: id, ref: ref(id, title), docNote: nil, entries: [])
+        }
+        let cited = AgentTrailAnnotations(byDoc: ["plan": AgentDocAnnotations(ref: ref("plan", "Spring plan"), note: "The dates", quotes: [])])
+        let all = DesktopChatSourcesView.annotations(cited, citations: [citation("plan", "Another title"), citation("list", "Packing list")])
+        XCTAssertEqual(all.byDoc["plan"]?.ref?.title, "Spring plan")
+        XCTAssertEqual(all.byDoc["plan"]?.note, "The dates")
+        XCTAssertEqual(all.byDoc["list"]?.ref?.title, "Packing list")
+        XCTAssertEqual(all.byDoc.count, 2)
+    }
+
+    func testALibraryWithoutPeopleIsNotAskedWhoItsOwnerIs() {
+        XCTAssertFalse(DesktopOwnerQuestion(state: .asking(candidate: nil)).asks(people: 0))
+        XCTAssertTrue(DesktopOwnerQuestion(state: .asking(candidate: nil)).asks(people: 3))
+        XCTAssertTrue(DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com")).asks(people: 0))
+    }
 }
