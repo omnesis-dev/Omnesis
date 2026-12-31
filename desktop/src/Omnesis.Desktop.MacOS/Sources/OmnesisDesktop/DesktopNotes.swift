@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import DesktopCore
 import Omnesis
 import SwiftUI
 
