@@ -415,6 +415,7 @@
     <string name="watch_instruction_change_not_saved">Não foi possível salvar sua decisão. Atualize e tente de novo.</string>
     <string name="privacy_watch_instruction_change_title">%1$s quer mudar o que um Watch faz ao disparar</string>
     <string name="privacy_watch_waiting_for_you">Esperando você</string>
+    <string name="privacy_answers_waiting_error">Não foi possível carregar as respostas que aguardam você: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="one">Um Watch está esperando você</item>
         <item quantity="other">%d Watches estão esperando você</item>

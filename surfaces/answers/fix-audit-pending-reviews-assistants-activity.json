@@ -2,10 +2,5 @@
   "journeys": ["assistants/activity"],
   "notNeeded": {
     "linux-windows": "Audit already lists what waits from the gateway's own list of waiting approvals (waitingGroup), however old it is."
-  },
-  "owed": {
-    "ios": "Pin every held answer: the Audit page pins only those among the loaded answers (pending in PrivacyActivityPane.swift), and AuditTimelineContent.swift also leaves the ones past the pin limit out of the timeline. Read the waiting approvals too, as useHeldBeyondFeed in timeline.js does.",
-    "android": "Pin every held answer: the Audit page pins only those among the loaded answers (pendingReviews in PrivacyViewModel.kt). Read the waiting approvals too, as useHeldBeyondFeed in timeline.js does.",
-    "macos": "Pin every held answer: the Audit page lists only those among the loaded answers (DesktopAuditFeed.waiting). The Approvals page already shows them all."
   }
 }
