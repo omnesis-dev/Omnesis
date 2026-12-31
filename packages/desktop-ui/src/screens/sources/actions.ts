@@ -125,13 +125,17 @@ export class SourceActions extends Model {
   async detach(source: SourceRow, deviceId: string): Promise<boolean> {
     const app = this.#app;
     const where = hereOrThere(app, deviceId);
+    const others =
+      policyOf(app, source).members.length > 2
+        ? "The other computers keep"
+        : "The other computer keeps";
     const agreed = await app.nav.confirm({
       name: "source-detach",
       title: `Stop collecting ${this.#name(source)} on ${deviceInSentence(app, deviceId)}?`,
       message:
         source.multiDeviceMode === "partitioned"
-          ? "What it contributed is deleted. The other computers keep collecting. Your originals are not touched."
-          : "What it already collected stays in your library. The other computers keep collecting.",
+          ? `What it contributed is deleted. ${others} collecting. Your originals are not touched.`
+          : `What it already collected stays in your library. ${others} collecting.`,
       action: where === "here" ? "Stop Collecting Here" : "Stop Collecting There",
       destructive: true,
     });

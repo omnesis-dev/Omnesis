@@ -169,9 +169,7 @@ struct DesktopSourcesView: View {
             Button("Stop Collecting", role: .destructive) { perform(.detach(member.deviceId), on: member.source) }
             Button("Cancel", role: .cancel) {}
         } message: { member in
-            Text(member.source.multiDeviceMode == "partitioned"
-                ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
-                : "What it already collected stays in your library. The other computers keep collecting.")
+            Text(DesktopSourceText.stopping(member.source))
         }
         .confirmationDialog(
             "Remove \(removing.map(name) ?? "this source")?",

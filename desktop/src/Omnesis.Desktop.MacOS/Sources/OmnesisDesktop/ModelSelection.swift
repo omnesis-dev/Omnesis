@@ -478,7 +478,7 @@ enum DesktopAIProviderCatalog {
         guard !models.isEmpty else { return nil }
         let installed = Set(overview.installed.map(\.id))
         return DesktopAIProvider(
-            kind: .local, name: "Local inference",
+            kind: .local, name: "Private models",
             detail: libraryOnThisMac ? "Run a model on this Mac" : "Run a model on your library computer",
             brandId: "local", symbol: "desktopcomputer",
             connected: models.contains { installed.contains($0.id) }

@@ -221,6 +221,14 @@ enum DesktopSourceText {
         return label
     }
 
+    /// What happens to what one computer collected once it stops, and to the others.
+    static func stopping(_ source: DesktopSource) -> String {
+        let others = (source.members?.count ?? 0) > 2 ? "The other computers keep" : "The other computer keeps"
+        return source.multiDeviceMode == "partitioned"
+            ? "What this computer contributed is deleted. \(others) collecting. Your originals are not touched."
+            : "What it already collected stays in your library. \(others) collecting."
+    }
+
     static func computer(_ id: String?, devices: [DesktopDevice], localId: String?, hosts: [DesktopDescriptor.Host] = []) -> String {
         guard let id, !id.isEmpty else { return "Another computer" }
         if id == localId { return "This Mac" }
