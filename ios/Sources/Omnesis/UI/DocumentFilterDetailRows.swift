@@ -27,9 +27,10 @@ func documentFilterDetailRows(_ details: DocumentFilterDetails) -> [DocumentFilt
     return rows + [DocumentFilterDetailRow(key: String(localized: "Source version"), value: "\(details.sourceVersion)")]
 }
 
-/// A timestamp as the document inspector shows it: "14 March 2026, 09:12" in the reader's time zone. A time
-/// written without a zone is read as local; anything that is not a timestamp is shown as it came.
-func inspectorTimestamp(_ raw: String, timeZone: TimeZone = .current) -> String {
+/// A timestamp as the document inspector shows it, in the reader's own format and time zone: "14 March 2026 at
+/// 09:12" or "March 14, 2026 at 9:12 AM". A time written without a zone is read as local; anything that is not a
+/// timestamp is shown as it came.
+func inspectorTimestamp(_ raw: String, timeZone: TimeZone = .current, locale: Locale = .autoupdatingCurrent) -> String {
     let zoned = ISO8601DateFormatter()
     zoned.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let plain = ISO8601DateFormatter()
@@ -39,8 +40,9 @@ func inspectorTimestamp(_ raw: String, timeZone: TimeZone = .current) -> String 
     local.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
     guard let date = zoned.date(from: raw) ?? plain.date(from: raw) ?? local.date(from: raw) else { return raw }
     let shown = DateFormatter()
-    shown.locale = Locale(identifier: "en_GB")
+    shown.locale = locale
     shown.timeZone = timeZone
-    shown.dateFormat = "d MMMM yyyy, HH:mm"
+    shown.dateStyle = .long
+    shown.timeStyle = .short
     return shown.string(from: date)
 }

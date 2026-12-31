@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Unit cover for [AgentTimelineBuilder]. The timeline is built PURELY from what the agent
@@ -30,6 +32,23 @@ class TrailTimelineBuilderTest {
             TrailTimelineFormat.phraseForLinkType("same-resource", "out"),
         )
         assertTrue(TrailTimelineFormat.isDuplicateLikeLinkType("same-resource"))
+    }
+
+    @Test
+    fun a_time_reads_in_the_phones_own_zone_and_format() {
+        val zone = TimeZone.getDefault()
+        val locale = Locale.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
+            Locale.setDefault(Locale.UK)
+            assertEquals("00:30", TrailTimelineFormat.timeLabel("2026-03-14T23:30:00Z"))
+            assertEquals("SUN · MAR 15, 2026", TrailTimelineFormat.dateHeaderLabel("2026-03-14T23:30:00Z"))
+            Locale.setDefault(Locale.US)
+            assertTrue(TrailTimelineFormat.timeLabel("2026-03-14T23:30:00Z").endsWith("AM"))
+        } finally {
+            TimeZone.setDefault(zone)
+            Locale.setDefault(locale)
+        }
     }
 
     @Test

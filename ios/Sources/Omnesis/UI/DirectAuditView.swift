@@ -137,7 +137,7 @@ struct DirectTranscriptEventRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("\(toolName), \(time)")
+        .accessibilityLabel("\(directToolLabel(toolName)), \(time)")
         .onAppear(perform: onAppear)
     }
 

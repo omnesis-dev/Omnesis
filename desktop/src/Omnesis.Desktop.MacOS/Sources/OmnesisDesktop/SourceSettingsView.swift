@@ -352,6 +352,9 @@ extension DesktopSourceSettingsView {
                         DesktopActionButton(title: "Resume", workingTitle: "Resuming…", doneTitle: "Resumed", primary: true) {
                             try await flowAction { await flow.setEnabled(true) }
                         }.disabled(flow.busy).accessibilityIdentifier("source-settings-resume")
+                    } else if let device = policy(source).disconnectedMembers.first {
+                        Button("Reconnect") { store.reconnect(device) { reconnecting = $0 } }
+                            .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
                     }
                 }
             } else if report?.state == "unavailable" {

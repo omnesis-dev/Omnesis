@@ -1361,8 +1361,8 @@ enum TrailTimelineFormat {
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "HH:mm"
+        f.locale = .autoupdatingCurrent
+        f.timeStyle = .short
         return f
     }()
 

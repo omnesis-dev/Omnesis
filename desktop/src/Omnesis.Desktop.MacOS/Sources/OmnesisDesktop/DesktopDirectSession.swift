@@ -171,19 +171,11 @@ struct DesktopDirectSessionView: View {
         let open = expanded.contains(event.id)
         return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
-                Text(event.tool).font(.system(.callout, design: .monospaced).weight(.medium))
+                Text(AskActivityContent.title(event.tool)).font(DesktopDesignTokens.Typography.body.weight(.medium))
                 DesktopStatusBadge(kind: status.0, label: status.1, compact: true)
                 Spacer()
                 Text(DesktopAuditFeed.time(event.createdAt)).font(DesktopDesignTokens.Typography.metadata)
                     .foregroundStyle(DesktopTheme.secondary)
-            }
-            if !event.display.title.isEmpty {
-                Text(event.display.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
-            if let text = event.display.text, !text.isEmpty {
-                Text(text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             Button(open ? "Hide Record" : "Show Record") { toggle(event) }
                 .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).accessibilityIdentifier("direct-raw-\(event.id)")

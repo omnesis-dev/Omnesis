@@ -55,6 +55,7 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
             "GET /devices/account/config": .json(#"{"gatewayFingerprint":""}"#),
         ]) { page in
             try await page.shows("Connect your Omnesis account in Settings")
+            try await page.shows(id: "source-recovery-settings")
         }
     }
 
@@ -97,6 +98,7 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
         let code: Gallery.Object = ["kind": "code", "title": "Enter the code we sent", "expiresAt": SourceRenderFixtures.stamp(5)]
         try await photograph("sign-in-expired", asked(code, answers: true)) { page in
             try await page.shows("This step expired")
+            try await page.shows(id: "source-auth-start-again")
             try await page.shows(id: "source-cancel-sign-in")
             try await page.hides("Enter the code we sent")
         }

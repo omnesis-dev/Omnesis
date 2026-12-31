@@ -80,6 +80,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.http.GatewayStepUpException
+import dev.omnesis.android.transport.phoneDateTime
 import dev.omnesis.android.transport.settings.GatewaySettingsResource
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GatewayErrorView
@@ -91,9 +92,6 @@ import dev.omnesis.android.ui.common.onFirstLine
 import dev.omnesis.android.ui.settings.openInCustomTab
 import java.text.NumberFormat
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -482,6 +480,4 @@ internal fun sizeText(count: Long, locale: Locale): String {
 internal fun number(value: Number): String = NumberFormat.getNumberInstance().format(value)
 
 /** A gateway time, in the reader's own format. */
-internal fun gatewayTime(iso: String?): String? = runCatching { Instant.parse(iso) }.getOrNull()?.let {
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(it)
-}
+internal fun gatewayTime(iso: String?): String? = runCatching { Instant.parse(iso) }.getOrNull()?.let { phoneDateTime(it) }

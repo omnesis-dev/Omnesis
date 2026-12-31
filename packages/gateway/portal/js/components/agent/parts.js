@@ -1297,8 +1297,11 @@ function ToolCallChip({ call }) {
   `;
 }
 
+/** Tools that only agents with Direct access call, so the shared table has no card for them. */
+const DIRECT_TOOL_LABELS = { list_sources: "List sources", list_tables: "List tables" };
+
 export function prettyToolName(tool) {
-  return toolCardLabel(tool);
+  return DIRECT_TOOL_LABELS[tool] ?? toolCardLabel(tool);
 }
 
 function renderToolResult(result) {

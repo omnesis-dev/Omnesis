@@ -546,7 +546,13 @@ export class SignIn extends Model {
         name: "source-auth-expired",
         kind: "attention",
         title: "This step expired",
-        message: "Go back and start again to get a new one.",
+        message: "Start again to get a new one.",
+        actions: ui.button({
+          name: "source-auth-start-again",
+          title: "Start Again",
+          style: "suggested",
+          onActivate: () => this.#startOver([]),
+        }),
       });
     }
     switch (asked.kind) {

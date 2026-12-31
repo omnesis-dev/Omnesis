@@ -10,7 +10,8 @@ import {
   type SourceHealth,
 } from "../../library/health.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { isPhone } from "../devices/kinds.js";
+import { isPhone, needsReconnecting } from "../devices/kinds.js";
+import { openReconnect } from "../devices/reconnect.js";
 import { policyOf, SourceActions, type WaitingDecision } from "./actions.js";
 import { nextSetup, nextSetupTitles } from "./choices.js";
 import {
@@ -212,6 +213,12 @@ export class SourceScreen extends Screen {
       });
     }
     if (!source.enabled) {
+      const lost = policy.canResume
+        ? undefined
+        : app.library.devices?.find(
+            (device) => policy.members.includes(device.id) && needsReconnecting(device),
+          );
+      const away = lost?.id ?? policy.members[0];
       return ui.statusCard({
         name: "source-settings-paused",
         kind: "paused",
@@ -220,11 +227,17 @@ export class SourceScreen extends Screen {
         message: policy.canResume
           ? "What it collected stays searchable."
           : `What it collected stays searchable. Reconnect ${
-              policy.members[0] ? deviceInSentence(app, policy.members[0]) : "a computer"
+              away ? deviceInSentence(app, away) : "a computer"
             } to resume it.`,
-        actions:
-          policy.canResume &&
-          this.#button(source, "resume", "Resume", undefined, { style: "suggested" }),
+        actions: policy.canResume
+          ? this.#button(source, "resume", "Resume", undefined, { style: "suggested" })
+          : lost &&
+            ui.button({
+              name: "source-settings-fix",
+              title: "Reconnect",
+              style: "suggested",
+              onActivate: () => openReconnect(app, lost),
+            }),
       });
     }
     const groups = problemGroups(app, [source]);

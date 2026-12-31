@@ -13,6 +13,8 @@ import dev.omnesis.android.transport.dto.KnownVoice
 import dev.omnesis.android.transport.dto.RecordingConversation
 import dev.omnesis.android.transport.dto.RecordingOverview
 import dev.omnesis.android.transport.http.GatewayStepUpException
+import dev.omnesis.android.transport.phoneDateTime
+import dev.omnesis.android.transport.phoneTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,7 +77,7 @@ internal fun recordingClock(ms: Long): String {
 }
 
 internal fun recordingMoment(at: Long): String =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).format(at.local())
+    phoneDateTime(Instant.ofEpochMilli(at))
 
 internal fun recordingDay(at: Long?): String =
     at?.let { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(it.local()) } ?: "–"
@@ -105,7 +107,7 @@ internal fun Resources.recordingPartsSummary(recording: RecordingOverview): Stri
 /** "10:00 · 12 min": when a conversation started, and how long it went on. */
 internal fun Resources.recordingConversationSpan(conversation: RecordingConversation): String? {
     val start = conversation.startedAt ?: return null
-    val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(start.local())
+    val clock = phoneTime(Instant.ofEpochMilli(start))
     val end = conversation.endedAt ?: return clock
     return "$clock · ${recordingLength(end - start)}"
 }

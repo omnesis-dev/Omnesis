@@ -278,6 +278,11 @@ struct DesktopCodePairingView: View {
         return connections.failure
     }
 
+    /// Setup on this Mac says what is wrong with the library's address, and repairs it.
+    private var repairsHere: Bool {
+        store.state.mode == "home" && connections.readiness?.needsRepair == true
+    }
+
     private var offersMacSignIn: Bool {
         kind == .collector && repairing == nil && computerCodeEpoch != store.apiContextEpoch
     }
@@ -415,8 +420,16 @@ struct DesktopCodePairingView: View {
             }
         } else if needsAddress, !addressReady, advanced || pairing.code == nil {
             if let failure = addressFailure {
-                DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { addressRetry += 1 })
-                    .accessibilityIdentifier("computer-address-failure")
+                DesktopStatusCard(kind: .failed, title: failure) {
+                    if repairsHere {
+                        Button("Open Setup") {
+                            pairing.closePresentation()
+                            store.destination = .setup
+                        }.buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("phone-pairing-setup")
+                    }
+                    Button("Try Again") { addressRetry += 1 }.buttonStyle(DesktopButtonStyle(primary: !repairsHere))
+                }
+                .accessibilityIdentifier("computer-address-failure")
             } else {
                 DesktopStatusCard(
                     kind: .working,

@@ -14,7 +14,12 @@ import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { sourceRow, type DeviceRow, type Library, type SourceRow } from "../../library/library.js";
 import { Model } from "../../runtime/model.js";
 import { AccessCheck } from "./access.js";
-import { CredentialsStep, publicOrigin, type CredentialValues } from "./credentials.js";
+import {
+  CredentialsStep,
+  NeedsOmnesisAccount,
+  publicOrigin,
+  type CredentialValues,
+} from "./credentials.js";
 import { spokenError } from "./health.js";
 import { canCollect, deviceName, thisCollector } from "./identity.js";
 import { sourcePolicy } from "./policy.js";
@@ -131,6 +136,7 @@ export class SetupFlow extends Model {
   #busy = false;
   #started = false;
   #formFailure: string | undefined;
+  #needsAccount = false;
   #notices: SignInResult["notices"] = [];
   #stop = new AbortController();
   #decide: ((decision: Decision) => void) | undefined;
@@ -163,6 +169,11 @@ export class SetupFlow extends Model {
 
   get formFailure(): string | undefined {
     return this.#formFailure;
+  }
+
+  /** Nothing helps until the owner's Omnesis account is connected. */
+  get needsAccount(): boolean {
+    return this.#needsAccount;
   }
 
   get notices(): SignInResult["notices"] {
@@ -375,6 +386,7 @@ export class SetupFlow extends Model {
     this.#busy = true;
     this.#started = true;
     this.#formFailure = undefined;
+    this.#needsAccount = false;
     // The form stays in place while it is checked, so nothing the owner typed goes away.
     if (this.#stage.kind === "form" && !repairs) this.changed();
     else this.#show({ kind: "working", label: options.signedIn ? ADDING : "Getting ready…" });
@@ -447,6 +459,7 @@ export class SetupFlow extends Model {
       });
       return;
     }
+    this.#needsAccount = error instanceof NeedsOmnesisAccount;
     if (this.#stage.kind === "form") {
       this.#formFailure = message;
       this.changed();
@@ -459,7 +472,10 @@ export class SetupFlow extends Model {
       kind: "failed",
       title: signedIn ? `Couldn’t finish connecting ${name}` : `Couldn’t connect ${name}`,
       message,
-      offers: [again, ...(authenticates && !this.target ? (["account"] as const) : [])],
+      offers: [
+        again,
+        ...(authenticates && !this.target && !this.#needsAccount ? (["account"] as const) : []),
+      ],
     });
   }
 

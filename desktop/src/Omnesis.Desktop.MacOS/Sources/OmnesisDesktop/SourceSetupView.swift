@@ -322,6 +322,7 @@ struct SourceSetupView: View {
                 case .credentials, .refusedCredentials: await flow.reviewCredentials()
                 case .registration: await flow.add()
                 case .anotherAccount: await flow.authenticateAnotherAccount()
+                case .omnesisAccount: store.openSettings("general")
                 }
             }
         }
@@ -333,7 +334,7 @@ struct SourceSetupView: View {
 /// What a failed setup step offers: at most one primary fix and one quieter alternative.
 struct SourceSetupRecovery {
     enum Action: Equatable {
-        case signIn, credentials, refusedCredentials, registration, anotherAccount
+        case signIn, credentials, refusedCredentials, registration, anotherAccount, omnesisAccount
 
         var label: String {
             switch self {
@@ -342,6 +343,7 @@ struct SourceSetupRecovery {
             case .refusedCredentials: "Enter Them Again"
             case .registration: "Try Again"
             case .anotherAccount: "Use Another Account"
+            case .omnesisAccount: "Open Settings"
             }
         }
 
@@ -351,6 +353,7 @@ struct SourceSetupRecovery {
             case .credentials, .refusedCredentials: "source-recovery-credentials"
             case .registration: "source-recovery-registration"
             case .anotherAccount: "source-recovery-account"
+            case .omnesisAccount: "source-recovery-settings"
             }
         }
     }
@@ -365,6 +368,12 @@ struct SourceSetupRecovery {
             let declined = flow.error == DesktopSourceFlow.nothingConnected ? "Sign-in cancelled" : "Nothing was connected"
             title = flow.wasCancelled ? declined : "Sign-in didn’t finish"
             primary = flow.wasCancelled ? .signIn : .refusedCredentials
+            secondary = nil
+            return
+        }
+        if flow.error == DesktopSourceFlow.needsOmnesisAccount {
+            title = "Couldn’t connect \(flow.descriptor.name)"
+            primary = .omnesisAccount
             secondary = nil
             return
         }
@@ -450,8 +459,11 @@ struct SourceSignInStep: View {
         if flow.signInReturned {
             waiting("Finishing the sign-in…")
         } else if let id = auth.pendingChallenge?.id, id == expiredQuestion {
-            DesktopStatusCard(kind: .attention, title: "This step expired", message: "Go back and start again to get a new one.")
-                .accessibilityIdentifier("source-auth-expired")
+            DesktopStatusCard(kind: .attention, title: "This step expired", message: "Start again to get a new one.") {
+                Button("Start Again") { Task { await flow.retry() } }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(flow.busy).accessibilityIdentifier("source-auth-start-again")
+            }
+            .accessibilityIdentifier("source-auth-expired")
         } else if let widget = auth.widget {
             SourceWidgetView(flow: flow, widget: widget)
         } else if let challenge = auth.pendingChallenge?.challenge, challenge.kind == "widget",

@@ -507,9 +507,9 @@ enum AskTimelineFormat {
         return "\(format("EEE", date)) · \(format("MMM d, yyyy", date))".uppercased()
     }
 
-    /// "08:00".
+    /// The time of day as this Mac writes it: "08:00" or "8:00 AM".
     static func time(_ iso: String?) -> String? {
-        date(iso).map { format("HH:mm", $0) }
+        date(iso)?.formatted(date: .omitted, time: .shortened)
     }
 
     private static func format(_ pattern: String, _ date: Date) -> String {
