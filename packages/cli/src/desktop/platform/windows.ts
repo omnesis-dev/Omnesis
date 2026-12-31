@@ -19,7 +19,7 @@ export const windowsDesktop: DesktopPlatform = {
   secretBackend: "windows-credential-manager",
   supportName: "Omnesis Desktop",
   codeOwner: "installer",
-  // Listening beyond loopback asks the owner about Windows Firewall, which the installer settles.
+  // Listening beyond loopback needs a Windows Firewall rule, which only an administrator can add.
   offersLan: false,
   supportDirectory: (home, env) => win32.join(localAppData(home, env), "Omnesis Desktop"),
   logDirectory: (home, env) => win32.join(localAppData(home, env), "Omnesis Desktop Logs"),

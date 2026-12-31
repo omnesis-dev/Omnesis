@@ -1,0 +1,9 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "The page only places the Nearby connection row; the row is its own journey, and the Mac's page has it already.",
+    "ios": "The page only places the Nearby connection row; the row is its own journey, and the Mac's page has it already.",
+    "android": "The page only places the Nearby connection row; the row is its own journey, and the Mac's page has it already.",
+    "macos": "The page only places the Nearby connection row; the row is its own journey, and the Mac's page has it already."
+  }
+}

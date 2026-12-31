@@ -25,7 +25,6 @@
       "DesktopCore/SetupProgress.swift",
       "OmnesisDesktop/DesktopStartingView.swift",
       "OmnesisDesktop/LibraryConnection*.swift",
-      "OmnesisDesktop/NearbyConnectionView.swift",
       "OmnesisDesktop/Onboarding*.swift",
       "OmnesisDesktop/RuntimeInteractionView.swift"
     ],

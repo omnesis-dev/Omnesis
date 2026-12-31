@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices/waiting"],
-  "notNeeded": {
-    "portal": "A Tailscale request already shows the name, the machine, the account and the time before it is approved.",
-    "phones": "A Tailscale request already shows the name, the machine, the account and the time before it is approved.",
-    "linux-windows": "device-request.ts already has the page this one follows."
-  }
-}

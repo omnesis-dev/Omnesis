@@ -27,6 +27,17 @@
     "linux-windows": ["screens/settings/"]
   },
   "journeys": {
+    "nearby": {
+      "title": "Finding the library on the same network",
+      "where": {
+        "portal": "no: The portal opens at an address the browser was given.",
+        "phones": "no: A phone goes by the addresses its library gave it and searches for nothing."
+      },
+      "files": {
+        "macos": ["OmnesisDesktop/NearbyConnectionView.swift"],
+        "linux-windows": ["screens/settings/nearby.ts"]
+      }
+    },
     "instructions": {
       "title": "Standing instructions",
       "files": {

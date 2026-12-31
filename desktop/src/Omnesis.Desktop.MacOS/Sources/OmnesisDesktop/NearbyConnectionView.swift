@@ -46,10 +46,12 @@ struct DesktopNearbyConnectionView: View {
         }
     }
 
+    /// Finding nothing is no fault: the library may be on another network, or kept on a computer that
+    /// does not announce it.
     private var badge: (DesktopStatusKind, String) {
         switch status {
         case .ready: (.ready, "On")
-        case .finding: (.working, "Looking")
+        case .finding: (.off, "Not in use")
         case .denied: (.attention, "Needs permission")
         case .unavailable: (.off, "Not available")
         }
@@ -57,10 +59,10 @@ struct DesktopNearbyConnectionView: View {
 
     private var detail: String {
         switch status {
-        case .finding: "Looking for your library on this network."
+        case .finding: "Omnesis connects directly when it finds your library on this network."
         case .ready: "Used when your library is on the same network."
         case .denied: "Allow Omnesis to find your library on this network."
-        case .unavailable: "Omnesis tries again by itself."
+        case .unavailable: "Omnesis can’t look for your library on this network."
         }
     }
 }

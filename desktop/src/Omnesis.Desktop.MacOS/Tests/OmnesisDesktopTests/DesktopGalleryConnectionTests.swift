@@ -143,7 +143,7 @@ final class DesktopGalleryConnectionTests: XCTestCase {
     // MARK: Ways to the library
 
     func testTheNearbyConnection() async throws {
-        for (state, badge) in [("finding", "Looking"), ("ready", "On"), ("denied", "Needs permission"), ("unavailable", "Not available")] {
+        for (state, badge) in [("finding", "Not in use"), ("ready", "On"), ("denied", "Needs permission"), ("unavailable", "Not available")] {
             try await DesktopGallery.photograph("gallery-connection-nearby-" + state) {
                 try DesktopGalleryBackground.scene(#"{"phase":"waiting","mode":"joined","nearby":"\#(state)"}"#)
             } prepare: { page in

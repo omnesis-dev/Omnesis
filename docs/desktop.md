@@ -214,15 +214,18 @@ Account discovery, Bonjour and transport selection have different trust roles:
   connections. Routine setup does not require selecting an IP address.
 
 The managed home keeps its primary HTTPS listener on loopback. After account linking,
-the Mac daemon also accepts private peers on the first physical RFC 1918 IPv4
+the Mac or Linux daemon also accepts private peers on the first physical RFC 1918 IPv4
 address at the same port. The listener hands the original socket to the same TLS
 server, preserving the remote address, SNI, device authorization and upgrade checks.
 Only a successfully bound address is advertised. Unlinking, losing the interface
 or stopping the gateway withdraws the advertisement and closes direct sockets.
 A failed bind leaves the loopback listener and relay available. A relay outage
 does not remove a saved account link. No headless service opts into this listener.
+A library kept on Windows has neither the listener nor the advertisement, because
+both need a firewall rule that only an administrator can add. Its joined computers
+reach it through the relay, on the same network too.
 
-The native background helper owns the desktop Bonjour browser. Its private,
+On macOS the native background helper owns the Bonjour browser. Its private,
 signed-client-only cache query carries bounded ephemeral numeric addresses and
 ports; it carries no credential or trusted gateway selection. The interactive
 controller reads through its fixed DATA-free native adapter. The collector asks
@@ -233,6 +236,16 @@ advertisements appear only in the transient dial list; only that gateway's
 response can reach the paired-record credential CAS. Known and discovered dials
 rotate fairly within existing connection budgets. Unsupported gateways and
 ordinary headless behavior retain their existing paths.
+
+Linux and Windows have no such helper and keep no browser open. The controller and
+the daemon each run a search of at most two seconds (`findNearbyServices` in core),
+no more than once in 30 seconds and only while a connection asks for addresses. On
+Linux it speaks multicast DNS itself and needs no Avahi. On Windows it asks the
+system's DNS client through the native worker, which opens no socket, so Windows
+Firewall neither asks the owner nor gains a rule. Only the private address and port
+of a compatible announcement leave the search, and they enter the same transient
+dial list as on macOS. A computer that cannot search reports "not available" and
+keeps every other route.
 
 Browser cancellation invalidates cached generations before native ref teardown.
 A timed-out close retains its provider, callback contexts, runtime lease and
@@ -431,7 +444,7 @@ with `OMNESIS_DESKTOP_TEST_PLATFORM`.
 | ChatGPT sign-in    | Secret Service, one entry                                | An encrypted file in the library; its key in Credential Manager |
 | Control endpoint   | Unix socket in a private folder under `$XDG_RUNTIME_DIR` | Named pipe with a random name recorded in the profile           |
 | Background service | `omnesis-desktop-<id>.service` of the user's systemd     | A keeper process, started at sign-in by the `Run` key           |
-| Local network      | Offered                                                  | Not offered until the installer adds a firewall rule            |
+| Local network      | Finds a library and offers its own                       | Finds a library, but offers none: that needs a firewall rule    |
 | Private files      | Mode bits, owner and `O_NOFOLLOW`                        | Access lists checked through `packages/platform`                |
 
 None of these names collides with a headless installation, whose service, data
