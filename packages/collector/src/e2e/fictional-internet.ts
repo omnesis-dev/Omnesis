@@ -168,6 +168,8 @@ syncBuiltinESMExports();
     const { cert, key } = this.issue(host);
     const sockets = new Set<TLSSocket>();
     const server = createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (client) => {
+      // Loopback only, to the gateway this test started.
+      // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
       const gateway = tlsConnect({
         host: "localhost",
         port: gatewayPort,
@@ -201,6 +203,8 @@ syncBuiltinESMExports();
     const { host, port, servername } = this.dial(origin);
     return new Promise((resolve) => {
       const socket = tlsConnect(
+        // Loopback only; the point is to see whichever certificate answers, trusted or not.
+        // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
         {
           host,
           port,
@@ -233,6 +237,8 @@ syncBuiltinESMExports();
     const { pathname, host: named } = new URL(url);
     return new Promise((resolve, reject) => {
       const sent = request(
+        // Loopback only; `meet` judges the certificate, and this reads the answer behind it.
+        // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
         {
           host,
           port,
