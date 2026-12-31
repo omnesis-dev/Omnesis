@@ -477,7 +477,7 @@ extension DesktopModelCapabilityPage {
 
     /// A service in the picker, with what sets it apart.
     static func title(of service: DesktopModelChoiceGroup) -> String {
-        [service.provider, service.available ? service.confidential ? "Private" : nil : "Not responding"]
-            .compactMap(\.self).joined(separator: " · ")
+        if !service.available { return "\(service.provider) · Not responding" }
+        return service.confidential ? "\(service.provider) · Private" : service.provider
     }
 }
