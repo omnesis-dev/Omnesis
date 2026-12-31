@@ -3175,6 +3175,17 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.instance._state.cursor("hermes"), 4)
         self.assertEqual(len(reports()), 5, "an older gateway is asked no further")
 
+        failure = adapter_module._gateway_http_error(403, b"{}")
+        health = {"status": "ok", "capabilities": {"sourceFrontiers": {"min": 1, "max": 1}}}
+        self.instance._frontier_support = None
+        for identifier in (5, 6):
+            say(identifier)
+            await self.instance._sweep_transcripts()
+        self.assertEqual(self.instance._state.cursor("hermes"), 6)
+        self.assertEqual(
+            len(reports()), 6, "nor one that keeps the source under another device"
+        )
+
     async def test_api_completion_notice_is_excluded_after_restart_without_hiding_human_replies(self):
         wake, _source, _entry, _adapter, _session_module = self._completion_chat()
         state_db = Path(self.temp.name) / "state.db"
