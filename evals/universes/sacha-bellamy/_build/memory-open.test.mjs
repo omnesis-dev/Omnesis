@@ -402,9 +402,41 @@ it.each(["guard", "model"])("cancels the in-flight %s when the episode ends", as
   await started.promise;
   deadline.abort();
   await expect(pending).rejects.toThrow(phase === "guard" ? /quota/ : /inference/);
+  if (phase === "model") expect(gate.failure).toBe("inference-cancelled");
   expect(run).toHaveBeenCalledTimes(phase === "guard" ? 0 : 1);
   expect(existsSync(join(root, "start-1"))).toBe(phase === "model");
   expect(existsSync(join(root, "finish-1"))).toBe(false);
+});
+
+it("keeps an expired model request separate from an external stop", async () => {
+  const timer = new AbortController();
+  const { gate, run } = fixture({ limit: timer.signal });
+  run.mockImplementationOnce(async () => {
+    timer.abort(new DOMException("private diagnostic", "TimeoutError"));
+    throw timer.signal.reason;
+  });
+  await expect(gate.complete(packet(), signal)).rejects.toThrow("inference-timeout");
+  expect(gate.failure).toBe("inference-timeout");
+});
+
+it("fails a transport interruption once without exposing provider data", async () => {
+  for (const [fault, stage] of [
+    [new Error("private message"), "inference"],
+    [Object.assign(Error("private details"), { category: "leak me" }), "inference"],
+    [Object.assign(Error("Codex turn failed"), { category: "exit" }), "inference-exit"],
+    [Object.assign(Error("Codex turn failed"), { category: "protocol" }), "inference-protocol"],
+  ]) {
+    const { gate, root, check, run } = fixture({ actions: [fault] });
+    await expect(gate.complete(packet(), signal)).rejects.toThrow(
+      "Brain transport halted at " + stage,
+    );
+    expect(gate.failure).toBe(stage);
+    expect(existsSync(join(root, "start-1"))).toBe(true);
+    expect(existsSync(join(root, "finish-1"))).toBe(false);
+    await expect(gate.complete(packet(), signal)).rejects.toThrow();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(1);
+  }
 });
 
 it("checks both caps before invoking a guard", async () => {

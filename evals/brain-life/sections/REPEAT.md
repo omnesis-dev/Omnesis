@@ -157,3 +157,101 @@ renderer to this benchmark, all 72 assignment hashes, including
 the exact instructions, bytes and keys, matched the original run.
 The source contract changes when code moves. Use a fresh directory
 to reproduce this comparison.
+
+## Put the names beside the value
+
+The missed timestamps all required using a legend located far from
+the record. [Lost in the Middle](https://arxiv.org/abs/2307.03172)
+motivates a check for this kind of separation. The new variant labels
+the shared instant inside each record, for example
+`sourceCreatedAt = sourceUpdatedAt = updatedAt = ref.ts`.
+Dates that differ or are absent remain as before. A document must have
+an exact source creation match. Leave an existing compound key alone.
+Do not change content, order, calendar fields, IDs or the available
+evidence. This is a local experiment on model-facing JSON.
+
+Reuse the same twelve stories as development tasks. Compare with a
+new explicit reader, interleaving the two arms over all 36 questions
+in a new fixed order. Use every assignment including any failures.
+Check exact expansion before running. Require at least 33/36 correct
+and all versions right for at least 11/12 stories. Neither number may
+decline against the explicit reader. Allow no wrong records or invented
+missing timestamps, require a reduction of at least 15% from explicit
+bytes in the original 720 lookups, and no growth in total model tokens.
+Even a pass on these repeated examples would need confirmation on
+independent material before use. Run the commands above using
+`beside` as the bank in a separate private directory.
+
+### Development result with labels next to the value
+
+| 36 questions per reader             | Explicit | Same record |
+| ----------------------------------- | -------: | ----------: |
+| All fields correct                  |       33 |          36 |
+| Stories correct in every version    |       11 |          12 |
+| Wrong ID or supplied a missing time |        0 |           0 |
+| Result bytes                        |  199,851 |     178,185 |
+| Uncached input                      |  251,526 |     237,355 |
+| Cached input                        |  211,712 |     215,424 |
+| Output                              |    2,856 |       3,068 |
+| Total tokens                        |  466,094 |     455,847 |
+
+The three mistakes with explicit labels were local times off by an
+hour on one story. This does not establish a general advantage over
+explicit fields. All 72 assignments completed and were metered.
+Over the separate 720 lookups the new view used 3,265,837 bytes
+instead of 3,854,424 (15.3% less). With a supplied update timestamp
+it saved 19.4%, with delayed local writes 10.7% and with distinct
+edits 5.1%. Every machine expansion matched. This passed the first
+check on repeated material.
+
+### Independent confirmation plan
+
+Use 24 new stories written separately from the selector and its
+scoring logic. Each story has six related notes. Read each in three
+conditions. Some notes are imported late, some include a distinct
+source update, and others lack either an event or provider update.
+In one version a source with a missing update has a local write at
+exactly the creation time. The timestamp still has to be omitted.
+Use a different mix of time zones and dates, including local clock
+changes. Vary equal and distinct fields within each result. Give
+each reader the same question, in a fixed interleaved order.
+
+Use `transfer` as the bank in a fresh directory. Require 66/72
+complete responses, 22/24 stories with all three correct, and no
+decline on either measure. Require no invented time or wrong record.
+Count interrupted calls as misses. Include cached input and output in
+the token comparison, which must improve. Require exact restoration
+for all queries and keep the 15% threshold on the original 720 lookups.
+Changes to how the model sees a result must leave tool records,
+citations and unannotated results intact. These are narrow timestamp
+extraction checks, not general question answering.
+
+### Confirmation result
+
+| 72 questions per reader          | Explicit | Same record |
+| -------------------------------- | -------: | ----------: |
+| All fields correct               |       68 |          63 |
+| Stories correct in every version |       20 |          17 |
+| Wrong ID                         |        0 |           0 |
+| Supplied a missing time          |        0 |           3 |
+| Result bytes                     |  394,189 |     346,304 |
+| Uncached input                   |  339,852 |     327,616 |
+| Cached input                     |  583,040 |     571,904 |
+| Output                           |    5,604 |       6,451 |
+| Total tokens                     |  928,496 |     905,971 |
+
+All 144 assignments completed with usage and matched the planned
+input digests on replay. Both readers found the right records. On
+three records with no provider update the compact reader treated a
+shared creation and local write time as a provider update. That
+failure matters more than the smaller prompt. **Keep explicit
+timestamps.** Both compression variants stay in this evaluation.
+
+Both readers also stumbled around clock changes and New Year.
+For example, an instant written on December 31 can be January 1 in
+the owner's time zone. At the tested revision the annotation gave
+the local hour, day and month but left the year implicit. A model
+could copy the year of the original instant. This is a separate
+problem from keeping the fields distinct. These scores describe
+the original local labels. Check out the revision of this experiment
+to replay the old inputs after a change to the time formatter.

@@ -106,6 +106,12 @@ export async function prepareCodex(cwd: string, models: string[]) {
 
 // Only synthetic prompts cross this boundary. Keep model input off argv and
 // keep CLI diagnostics and the user's CLI configuration out of recordings.
+// Keep the exit boundary distinct from a malformed completed stream.
+// A process error or parser exception may contain an entire private turn.
+function turnFailure(category: "exit" | "protocol") {
+  return Object.assign(new Error("Codex turn failed"), { category });
+}
+
 export async function codexTurn(
   { command, cwd, path }: Awaited<ReturnType<typeof prepareCodex>>,
   model: string,
@@ -153,10 +159,14 @@ export async function codexTurn(
           LANG: process.env.LANG,
         },
       },
-      (err, out) => (err ? reject(new Error("Codex turn failed")) : resolve(out)),
+      (err, out) => (err ? reject(turnFailure("exit")) : resolve(out)),
     );
-    child.stdin?.on("error", reject);
+    child.stdin?.on("error", () => reject(turnFailure("exit")));
     child.stdin?.end(JSON.stringify({ system, input: prompt }));
   });
-  return parse(stdout);
+  try {
+    return parse(stdout);
+  } catch {
+    throw turnFailure("protocol");
+  }
 }

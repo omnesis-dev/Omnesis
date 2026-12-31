@@ -122,6 +122,29 @@ it("credits a reconnect only on a successful completed dialogue turn", async () 
   expect(exec).toHaveBeenCalledTimes(2);
 });
 
+it("distinguishes a failed CLI from unreadable output without retaining diagnostics", async () => {
+  for (const [failure, output, expected] of [
+    [Error("private diagnostic"), "private stdout", "exit"],
+    [null, "private diagnostic", "protocol"],
+    [
+      null,
+      JSON.stringify({ type: "turn.failed", error: { message: "private diagnostic" } }),
+      "protocol",
+    ],
+  ]) {
+    exec.mockImplementationOnce((_cmd, _args, _opts, callback) => {
+      callback(failure, output);
+      return {};
+    });
+    await withModel(process.execPath, async (run, _check, signal) => {
+      const error = await run("system", "question", signal).catch((err) => err);
+      expect(error).toMatchObject({ message: "Codex turn failed", category: expected });
+      expect(JSON.stringify(error)).not.toContain("private");
+      expect(error.cause).toBeUndefined();
+    });
+  }
+});
+
 const question = "Who has the costumes?";
 const signal = new AbortController().signal;
 const reply = (result) => ({

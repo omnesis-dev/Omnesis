@@ -68,3 +68,80 @@ it("preserves all records, local dates and time distinctions between the two vie
   expect(positions.size).toBeGreaterThanOrEqual(4);
   expect(zones.size).toBe(6);
 });
+
+it("shows the date roles on their own record and preserves every unshared time", () => {
+  const pairs = Map.groupBy(tasks("beside"), ({ unit }) => unit.episode + "/" + unit.version);
+  expect(pairs.size).toBe(36);
+  for (const pair of pairs.values()) {
+    const control = pair.find((p) => p.arm === "repeated").unit;
+    const changed = pair.find((p) => p.arm === "beside").unit;
+    expect(control.key).toEqual(changed.key);
+    const items = (u) => JSON.parse(u.input.split("\n").at(-1)).items;
+    const original = items(control);
+    const local = items(changed);
+    expect(local).toHaveLength(6);
+    expect(changed.bytes).toBeLessThan(control.bytes);
+    for (const [i, { ref, document }] of local.entries()) {
+      const before = original[i];
+      expect(ref.documentId).toBe(before.ref.documentId);
+      expect(document.content).toBe(before.document.content);
+      const same = changed.version === "same";
+      const field = same
+        ? "sourceCreatedAt = sourceUpdatedAt = updatedAt = ref.ts"
+        : "sourceCreatedAt = ref.ts";
+      expect(document[field]).toBe(before.ref.ts);
+      if (!same) {
+        expect(document.sourceUpdatedAt).toBe(before.document.sourceUpdatedAt);
+        expect(document.updatedAt).toBe(before.document.updatedAt);
+      }
+      expect(ref.eventAt).toBe(before.ref.eventAt);
+    }
+  }
+});
+
+it("keeps the confirmation questions blind to which fields are joined", () => {
+  const calls = tasks("transfer");
+  expect(calls).toHaveLength(144);
+  const pairs = Map.groupBy(calls, ({ unit }) => unit.episode + "/" + unit.version);
+  expect(pairs.size).toBe(72);
+  const scenes = new Set(),
+    zones = new Set(),
+    positions = new Set();
+  let noEdit = 0,
+    noEvent = 0;
+  for (const pair of pairs.values()) {
+    const left = pair.find(({ arm }) => arm === "repeated").unit;
+    const right = pair.find(({ arm }) => arm === "beside").unit;
+    expect(left.key).toEqual(right.key);
+    expect(left.input.split("\n").slice(0, -1)).toEqual(right.input.split("\n").slice(0, -1));
+    const { items } = JSON.parse(left.input.split("\n").at(-1));
+    const local = JSON.parse(right.input.split("\n").at(-1));
+    expect(items).toHaveLength(6);
+    expect(local.items).toHaveLength(6);
+    const idx = items.findIndex(({ ref }) => ref.documentId === left.key.documentId);
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const selected = items[idx];
+    positions.add(idx);
+    scenes.add(selected.document.content);
+    zones.add(selected.ref.ts.split(", ").at(-1));
+    expect(local.items[idx].document.content).toBe(selected.document.content);
+    if (left.key.edited === "unknown") {
+      expect(selected.document.sourceUpdatedAt).toBeUndefined();
+      expect(selected.document.updatedAt).toBe(selected.ref.ts);
+      expect(local.items[idx].document["sourceCreatedAt = updatedAt = ref.ts"]).toBe(
+        selected.ref.ts,
+      );
+      noEdit++;
+    }
+    if (left.key.scheduled === "unknown") {
+      expect(selected.ref.eventAt).toBeUndefined();
+      noEvent++;
+    }
+    expect(right.bytes).toBeLessThan(left.bytes);
+  }
+  expect(scenes.size).toBe(24);
+  expect(zones.size).toBe(8);
+  expect(positions.size).toBeGreaterThanOrEqual(4);
+  expect(noEdit).toBe(12);
+  expect(noEvent).toBe(12);
+});

@@ -353,7 +353,19 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
             completion_tokens: tokens.outputTokens,
           },
         };
-      } catch {
+      } catch (error) {
+        if (stage === "inference") {
+          if (signal.aborted)
+            return halt(
+              signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
+                ? "inference-timeout"
+                : "inference-cancelled",
+            );
+          if (error instanceof Error && "category" in error) {
+            if (error.category === "exit") return halt("inference-exit");
+            if (error.category === "protocol") return halt("inference-protocol");
+          }
+        }
         return halt(stage);
       } finally {
         busy = false;

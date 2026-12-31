@@ -232,7 +232,7 @@ async function sizes() {
   const stats = new Map(
     views.map((v) => [
       v,
-      { queries: 0, documents: 0, changed: 0, repeated: 0, shared: 0, prior: 0 },
+      { queries: 0, documents: 0, changed: 0, repeated: 0, shared: 0, beside: 0, prior: 0 },
     ]),
   );
   const books: (Collection | Volume)[] = [...collections, ...transfer, "ink", "dune", "pool"];
@@ -245,10 +245,11 @@ async function sizes() {
         packet(serialized, opened);
         for (const [view, counts] of stats) {
           const source = conditions(batch, view);
-          const { shared, repeated } = project(source, "UTC");
+          const { shared, repeated, beside } = project(source, "UTC");
           if (
             (view === "supplied" && repeated !== serialized) ||
-            Buffer.byteLength(shared) > Buffer.byteLength(repeated)
+            Math.max(Buffer.byteLength(shared), Buffer.byteLength(beside)) >
+              Buffer.byteLength(repeated)
           )
             throw Error("Unexpected rendering");
           counts.queries++;
@@ -256,6 +257,7 @@ async function sizes() {
           counts.changed += Number(Buffer.byteLength(shared) < Buffer.byteLength(repeated));
           counts.repeated += Buffer.byteLength(repeated);
           counts.shared += Buffer.byteLength(shared);
+          counts.beside += Buffer.byteLength(beside);
           counts.prior += Buffer.byteLength(
             project(conditions(source, "original"), "UTC").repeated,
           );
