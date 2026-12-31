@@ -14,11 +14,14 @@ struct DesktopAIKeyPage: View {
         case preset(String)
         /// A service whose key Omnesis keeps in its credential store.
         case credential(String)
+        /// A connected service outside the general list, by the name of its connection.
+        case backend(String)
     }
 
     let provider: DesktopAIProvider
     let target: Target
     let model: DesktopAISettingsModel
+    @Environment(DesktopStore.self) private var store
     @State private var values: [String: String] = [:]
     @State private var selectedModel = ""
     /// Models the service offered after connecting, when it lists none in advance.
@@ -59,6 +62,7 @@ struct DesktopAIKeyPage: View {
     }
 
     private var backendKey: String? {
+        if case .backend(let key) = target { return model.overview?.inference.backends[key] == nil ? nil : key }
         guard let preset, let overview = model.overview else { return nil }
         return DesktopAIProviderCatalog.backendKey(for: preset, in: overview)
     }
@@ -104,20 +108,22 @@ struct DesktopAIKeyPage: View {
     private var identifierKey: String {
         switch target {
         case .preset(let id): id
-        case .credential(let key): key
+        case .credential(let key), .backend(let key): key
         }
     }
 
     var body: some View {
         DesktopSettingsSubpage(
-            title: connected ? provider.name : "Connect \(provider.name)",
+            title: connected || own ? provider.name : "Connect \(provider.name)",
             subtitle: subtitle,
             icon: AnyView(DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 44, context: model.context))
         ) {
             if connected && !replacing {
                 connectedCard
+                if provider.confidential { DesktopPrivateExplanation() }
                 if choosesModel { answerModelSection }
-            } else {
+            } else if connected || !own {
+                if provider.confidential { DesktopPrivateExplanation() }
                 keyForm
             }
             if let done { DesktopInlineNotice(tone: .success, text: done) }
@@ -138,7 +144,17 @@ struct DesktopAIKeyPage: View {
         })
     }
 
+    /// Whether this is a service that is only listed while it is connected.
+    private var own: Bool {
+        if case .backend = target { true } else { false }
+    }
+
+    private var silent: Bool {
+        DesktopAIProviderCatalog.isSilent(backendKey ?? credential?.providerType, model.overview ?? .empty)
+    }
+
     private var subtitle: String {
+        if own { return "At \(provider.detail)." }
         if preset?.isLocal == true { return "Use models running on your own computer." }
         return "Answers use your \(provider.name) account. \(provider.name) receives what each answer needs and may charge for use."
     }
@@ -178,6 +194,10 @@ struct DesktopAIKeyPage: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("model-credential-cancel-" + identifierKey)
                     }
+                    if let page = credential?.spec.keyPage {
+                        Button("Get a Key", systemImage: "arrow.up.forward.square") { store.openBrowser(page) }
+                            .accessibilityIdentifier("service-get-key")
+                    }
                     if working { DesktopActivityIndicator().controlSize(.small) }
                 }
             }
@@ -212,7 +232,11 @@ struct DesktopAIKeyPage: View {
     }
 
     private var connectedCard: some View {
-        DesktopStatusCard(kind: .ready, title: "\(provider.name) is connected", message: inUse) {
+        DesktopStatusCard(
+            kind: silent ? .attention : .ready,
+            title: silent ? "\(provider.name) is connected, but it isn’t responding" : "\(provider.name) is connected",
+            message: silent ? "Check that the service is available." : inUse
+        ) {
             Menu {
                 Button("Replace Key…") {
                     problem = nil
@@ -267,7 +291,7 @@ struct DesktopAIKeyPage: View {
             fieldProblem = invalid
             return
         }
-        if preset != nil, !allowing, model.needsPermission(toReach: address) {
+        if credential == nil, !allowing, model.needsPermission(toReach: address) {
             askingToReach = true
             return
         }
@@ -291,10 +315,15 @@ struct DesktopAIKeyPage: View {
                 if !models.contains(where: { $0.id == chosen }) { offered = available }
                 if answers { try await useForAnswers(chosen) }
                 selectedModel = chosen
+            } else if let backendKey {
+                try await model.replaceKey(of: backendKey, with: typed["apiKey"] ?? "", allowing: allowing)
+                values.removeAll()
             }
             replacing = false
         } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
             fieldProblem = "\(provider.name) didn’t accept that key. Check it and try again."
+        } catch DesktopAISettingsModel.ConnectFailure.unreachable {
+            problem = "\(provider.name) didn’t answer. Check that it is available, then try again."
         } catch DesktopAISettingsModel.ConnectFailure.noModels {
             problem = "That key works, but \(provider.name) offers no model for answers on this account."
         } catch is CancellationError {} catch {
@@ -316,8 +345,8 @@ struct DesktopAIKeyPage: View {
     }
 
     private func useForAnswers(_ chosen: String) async throws {
-        if let preset {
-            try await model.useForAnswers(preset: preset, model: chosen)
+        if let backendKey {
+            try await model.useForAnswers(backend: backendKey, model: chosen)
         } else if credential?.providerType == "anthropic" {
             try await model.apply(DesktopModelChoice(
                 id: "anthropic/" + chosen, title: chosen, onHost: false,

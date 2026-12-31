@@ -104,6 +104,21 @@ it("chooses a person after asking", async () => {
   expect(app.nav.top).toBe(host);
 });
 
+it("reads the people again after they could not be loaded", async () => {
+  await open();
+  library.on("GET", "/people", () => {
+    throw refusal(500);
+  });
+  await ui.act("owner-question-choose");
+  library.on("GET", "/people", { items: [{ id: "x1", canonicalName: "Maya", documentCount: 1 }] });
+  await ui.act("owner-people-retry");
+  await vi.waitFor(async () => {
+    await ui.settle();
+    expect(ui.find("owner-choice-x1")).toBeDefined();
+  });
+  expect(ui.find("owner-people-retry")).toBeUndefined();
+});
+
 it("tells an address from a number", () => {
   expect(typedOwner(" maya@example.com ")).toEqual({ email: "maya@example.com" });
   expect(typedOwner("maya@example")).toBeUndefined();

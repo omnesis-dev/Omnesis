@@ -55,12 +55,30 @@ final class DesktopAuditExchangeTests: XCTestCase {
     }
 
     func testTraceShowsOnlyObservablePartsAndPairsResultsAtTheToolCall() throws {
-        let parts = DesktopAuditPart.parts(trace)
+        let parts = DesktopAuditPart.parts(trace.messages)
         XCTAssertEqual(parts.count, 3)
         guard parts.count == 3, case .tool(let call) = parts[1], case .object(let fields) = call.record else {
             return XCTFail("The tool belongs between the question and the answer.")
         }
         XCTAssertEqual(fields["result"], .string("Friday"))
+    }
+
+    /// The attempt that runs is shown until the record stores it: an attempt more, or one it leaves out, replaces it.
+    func testARunningAttemptGivesWayToTheRecord() {
+        func record(_ status: PrivacyTaskAuditStatus, omitted: Int = 0) -> PrivacyExchangePresentation {
+            PrivacyExchangePresentation(
+                taskId: "selected", conversationId: "conversation", workflowId: "workflow",
+                externalAgent: .init(displayName: "Workshop coordinator", source: .principal),
+                workflow: .init(name: "Scheduling", purpose: ""), question: "When is the workshop?", status: status,
+                outcome: status == .running ? .checking : .shared, createdAt: start, resolvedAt: nil,
+                sharedAnswer: nil, pendingCandidate: nil, reductions: [], approval: nil, userDecision: nil, review: nil,
+                agentTraces: [trace], agentTraceOmittedAttempts: omitted
+            )
+        }
+        let live = DesktopAuditLiveAttempt(transcript: .init(taskId: "selected", startedAt: start), stored: 1)
+        XCTAssertNotNil(live.shown(in: record(.running)))
+        XCTAssertNil(live.shown(in: record(.running, omitted: 1)))
+        XCTAssertNil(live.shown(in: record(.released)))
     }
 
     func testAuditExchangeShowsLocalAndReleasedContentSeparately() async throws {

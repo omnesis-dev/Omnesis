@@ -67,7 +67,7 @@ struct DesktopDocumentView: View {
 
     private var originalURL: URL? {
         DesktopOpenInSourceIcon.url(appUrl: document?.appUrl, sourceUrl: document?.sourceUrl)
-            ?? (document?.id == selection.id ? selection.originalURL.flatMap { DesktopAnswerBlock.allowsLink($0) ? $0 : nil } : nil)
+            ?? (document?.id == selection.id ? ItemAddress.original(selection.originalURL?.absoluteString) : nil)
     }
 
     private var title: String {
@@ -185,7 +185,7 @@ struct DesktopDocumentView: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 DesktopTitleWithOpenInSource(
                     url: document == nil ? nil : originalURL, sourceName: source?.name, iconSize: 16, lift: 8,
-                    identifier: "chat-document-original"
+                    identifier: "chat-document-original", open: { store.open($0) }
                 ) {
                     Text(title)
                         .font(DesktopDesignTokens.Typography.pageTitle)
@@ -234,7 +234,7 @@ struct DesktopDocumentView: View {
     }
 
     private func inspector(_ loaded: DesktopDocumentContent) -> some View {
-        DesktopDocumentInspector(content: loaded, context: context) { list in
+        DesktopDocumentInspector(content: loaded, context: context, loading: loading) { list in
             guard let context else { return }
             let next = try await context.perform { api in try await DesktopDocumentLoader.loadMore(list, of: loaded, api: api) }
             guard next.document.id == content?.document.id else { return }
@@ -253,11 +253,16 @@ struct DesktopDocumentView: View {
         loading = true
         defer { loading = false }
         do {
-            let loaded = try await context.perform { api in
-                try await DesktopDocumentLoader.load(id: selection.id, itemId: selection.itemId, api: api)
+            let record = try await context.perform { api in
+                try await DesktopDocumentLoader.read(id: selection.id, itemId: selection.itemId, api: api)
             }
             guard !Task.isCancelled, context.isCurrent else { return }
-            content = loaded
+            let first = DesktopDocumentContent(record: record)
+            // Files take their place above the text, which would move the message the reader came for.
+            if content == nil, selection.itemId == nil || first.facts.attachmentInfos.isEmpty { content = first }
+            let whole = try await context.perform { api in try await DesktopDocumentLoader.surroundings(of: record, api: api) }
+            guard !Task.isCancelled, context.isCurrent else { return }
+            content = whole
         } catch {
             guard !DesktopPlainFailure.isCancellation(error), context.isCurrent, !Task.isCancelled else { return }
             self.error = DesktopPlainFailure.message(
@@ -279,6 +284,7 @@ struct DesktopDocumentView: View {
                 guard !DesktopPlainFailure.isCancellation(error) else { throw CancellationError() }
                 throw DesktopAPIError.message(DesktopPlainFailure.message(error, fallback: "This document could not be deleted. Try again."))
             }
+            store.forgetDocument(document.id)
             navigator?.close(.document(selection))
         }
     }

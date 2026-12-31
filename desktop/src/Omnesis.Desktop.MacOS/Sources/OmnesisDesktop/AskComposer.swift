@@ -28,9 +28,7 @@ struct AskComposer: View {
         matchSlashCommands(chat.input)
     }
 
-    private var question: String {
-        chat.input.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var question: String { chat.question }
 
     private var canSend: Bool {
         !question.isEmpty && !chat.needsModel && !chat.checkingModel && !chat.opening && !chat.sendingFirst &&
@@ -80,7 +78,7 @@ struct AskComposer: View {
                         }
                         .buttonStyle(DesktopButtonStyle(primary: true, iconOnly: true))
                         .accessibilityLabel(chat.busy ? "Send after this answer" : "Send message")
-                        .disabled(!canSend)
+                        .disabled(!canSend && !chat.canHold)
                         .accessibilityIdentifier("chat-send").help(chat.busy ? "Send after this answer" : "Send message")
                     }
                 }
@@ -101,8 +99,7 @@ struct AskComposer: View {
             choose(command)
             return
         }
-        guard canSend else { return }
-        chat.requestSend(in: context)
+        if canSend { chat.requestSend(in: context) } else if chat.canHold { chat.sendPreparedDraft(in: context) }
     }
 
     private func choose(_ command: SlashCommand) {

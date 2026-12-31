@@ -5,6 +5,22 @@ import Omnesis
 import SwiftUI
 
 enum AskResearch {
+    enum State { case working, done, stopped }
+
+    static func state(_ status: String?) -> State {
+        switch status {
+        case nil, "running": .working
+        case "complete", "completed", "done": .done
+        default: .stopped
+        }
+    }
+
+    static func reference(_ doc: AgentResearchDoc) -> AgentDocRef {
+        AgentDocRef(
+            documentId: doc.documentId, sourceType: String(doc.sourceId.prefix { $0 != ":" }), sourceId: doc.sourceId, title: doc.title
+        )
+    }
+
     /// A researcher's state in plain words.
     static func status(_ status: String?, documents: Int) -> String {
         switch status {
@@ -20,6 +36,7 @@ enum AskResearch {
 /// Deep Research at work: one panel per researcher, each with the documents it has reached. It folds into
 /// the written report when the run ends.
 struct AskResearchWorkspace: View {
+    @Environment(AskNavigation.self) private var navigation
     let panels: [AgentResearchPanel]
 
     var body: some View {
@@ -42,10 +59,12 @@ struct AskResearchWorkspace: View {
     }
 
     private func panelView(_ panel: AgentResearchPanel) -> some View {
-        let running = panel.status == nil || panel.status == "running"
+        let state = AskResearch.state(panel.status)
+        let running = state == .working
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Circle().fill(running ? DesktopTheme.accent : DesktopTheme.success).frame(width: 6, height: 6)
+                Circle().fill(running ? DesktopTheme.accent : state == .done ? DesktopTheme.success : DesktopTheme.warning)
+                    .frame(width: 6, height: 6)
                     .phaseAnimator(running ? [0.35, 1.0] : [1.0]) { dot, value in dot.opacity(value) }
                 Text(panel.title.isEmpty ? panel.task : panel.title).font(DesktopDesignTokens.Typography.metadata.weight(.semibold))
                     .lineLimit(2)
@@ -54,13 +73,17 @@ struct AskResearchWorkspace: View {
                 .foregroundStyle(DesktopTheme.tertiary)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(panel.docs.suffix(3)) { doc in
-                    HStack(spacing: 6) {
-                        DesktopDocumentIcon(documentId: doc.documentId, size: 12, pictureSize: 17) {
-                            AskSourceIcon(sourceId: doc.sourceId, size: 12)
-                        }
-                        Text(doc.title ?? "Document").font(DesktopDesignTokens.Typography.caption)
-                            .foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                    Button { navigation.document = AskResearch.reference(doc) } label: {
+                        HStack(spacing: 6) {
+                            DesktopDocumentIcon(documentId: doc.documentId, size: 12, pictureSize: 17) {
+                                AskSourceIcon(sourceId: doc.sourceId, size: 12)
+                            }
+                            Text(doc.title ?? "Document").font(DesktopDesignTokens.Typography.caption)
+                                .foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                        }.contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain).help("Read this document")
+                    .accessibilityIdentifier("chat-research-document-" + doc.documentId)
                 }
             }
         }

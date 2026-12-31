@@ -30,6 +30,19 @@ enum DesktopImageDescriptions {
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
+    /// What turning it on would do, while no model describes pictures.
+    static func whatItDoes(_ status: ImageCaptionsStatus) -> String {
+        [
+            "Turning this on writes a short description of each photo and picture attachment, so searching by words and the assistant can use "
+                + "what it shows. The model reads the small copy your library keeps of each picture. Originals stay where they are.",
+            "It needs a chat model that can read pictures. Omnesis checks this with a test picture before using a model.",
+            PictureCopy.writtenByAI,
+            status.images > 0
+                ? "Your library already keeps \(DesktopImageSearch.count(status.images)). "
+                + "You choose whether they are described too when you choose a model." : nil,
+        ].compactMap(\.self).joined(separator: "\n\n")
+    }
+
     /// How many were described before the model stopped answering, then why it did.
     /// `counts` is whether to say how many are described, which waiting work says already.
     static func unavailable(_ status: ImageCaptionsStatus, counts: Bool = true) -> String {
@@ -63,7 +76,11 @@ struct DesktopImageDescriptionsSection: View {
     @State private var problem: String?
 
     var body: some View {
-        if model.imageDescriptions?.state == .off, let waiting { DesktopModelPendingCard(pending: waiting) }
+        if let status = model.imageDescriptions, status.state == .off {
+            DesktopStatusCard(kind: .off, title: "Image descriptions are off", message: DesktopImageDescriptions.whatItDoes(status))
+                .accessibilityIdentifier("image-descriptions-state")
+            if let waiting { DesktopModelPendingCard(pending: waiting) }
+        }
         if let status = model.imageDescriptions, status.state != .off {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 if let problem { DesktopInlineNotice(tone: .error, text: problem) }

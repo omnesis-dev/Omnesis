@@ -171,6 +171,44 @@ final class DesktopDocumentPageTests: XCTestCase {
         XCTAssertEqual(content.externalLinks.map(\.rawTarget), ["https://example.org/rates"])
     }
 
+    /// The page shows the title above the text, so a text that starts with it does not repeat it.
+    func testTheTextDoesNotRepeatTheTitle() {
+        func text(_ markdown: String) -> String { DesktopDocumentContent.text(markdown, without: "Trail plans") }
+        XCTAssertEqual(text("# Trail plans\n\nMeet at nine."), "Meet at nine.")
+        XCTAssertEqual(text("\n## Trail plans \nMeet at nine."), "Meet at nine.")
+        XCTAssertEqual(text("# Trail plans"), "")
+        for kept in ["# Trail plans for spring\nMeet", "Trail plans\nMeet", "#Trail plans\nMeet", "Meet\n# Trail plans"] {
+            XCTAssertEqual(text(kept), kept)
+        }
+    }
+
+    /// A document's own files are listed as what it contains, and a file says which document it came with.
+    func testADocumentAndItsFilesAreNotListedAsLinks() throws {
+        var content = try richContent()
+        content.outbound += try decode([OutboundRef].self, """
+        [{"linkType":"contains","rawTarget":"att-1","normalizedTarget":"att-1","targetDocId":"att-1","targetTitle":"budget.pdf"},
+         {"linkType":"contains","rawTarget":"doc-1","normalizedTarget":"doc-1","targetDocId":"doc-1","targetTitle":"Minutes"}]
+        """)
+        content.inbound += try decode([InboundRef].self, """
+        [{"sourceDocId":"att-1","sourceTitle":"budget.pdf","sourceSourceId":"mail-1","linkType":"contains"}]
+        """)
+        XCTAssertEqual(content.linkedDocuments.map(\.targetDocId), ["doc-9"])
+        XCTAssertEqual(content.wholes.map(\.targetDocId), ["doc-1"])
+        XCTAssertEqual(content.linkingDocuments.map(\.sourceDocId), ["doc-4"])
+    }
+
+    func testALinkInTheTextOpensTheLibrarysOwnDocument() throws {
+        var content = try richContent()
+        content.outbound += try decode([OutboundRef].self, """
+        [{"linkType":"url","rawTarget":"https://example.org/plan?utm=1","normalizedTarget":"https://example.org/plan",
+          "targetDocId":"doc-12","targetTitle":"Plan"}]
+        """)
+        for address in ["https://example.org/plan?utm=1", "https://example.org/plan"] {
+            XCTAssertEqual(try content.document(linkedAs: XCTUnwrap(URL(string: address)))?.targetDocId, "doc-12")
+        }
+        XCTAssertNil(try content.document(linkedAs: XCTUnwrap(URL(string: "https://example.org/rates"))), "The library does not have it")
+    }
+
     // MARK: Inspector
 
     private let itemizedDocument = #"""

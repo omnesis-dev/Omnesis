@@ -11,6 +11,8 @@ enum DesktopGalleryModelsAnswers {
     typealias Answers = DesktopGalleryLibrary.Answers
 
     static let overview = "GET /admin/models"
+    /// The short test of a model of Acme AI.
+    static let verify = "POST /admin/inference/backends/acme/verify"
 
     static func json(_ value: Json) -> PortalFixture.Reply {
         .json(String(decoding: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), as: UTF8.self))
@@ -139,7 +141,8 @@ enum DesktopGalleryModelsAnswers {
         [
             "GET /admin/model-credentials": keys(), "GET /admin/models/recent/agent": recent,
             "GET /admin/models/recent/transcriber": nothingRecent, "GET /admin/models/recent/embedder": nothingRecent,
-            "PATCH /admin/config": .json("{}"), "GET /admin/instructions": instructions("Keep answers short."),
+            "PATCH /admin/config": .json("{}"), verify: json(["supported": true]),
+            "GET /admin/instructions": instructions("Keep answers short."),
         ]
     }
 }

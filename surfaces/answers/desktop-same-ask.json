@@ -1,0 +1,17 @@
+{
+  "journeys": [
+    "ask",
+    "library",
+    "notes",
+    "people",
+    "people/merging",
+    "models",
+    "settings/instructions",
+    "assistants/activity"
+  ],
+  "notNeeded": {
+    "portal": "The Mac app and the Linux and Windows apps take over from each other what one of them already did. The browser already tries a model before it is used, marks private services, limits standing instructions and follows an answer while it is written.",
+    "phones": "The Mac app and the Linux and Windows apps take over from each other what one of them already did. The phones already try a model before it is used, mark private services, limit standing instructions and follow an answer while it is written.",
+    "linux-windows": "Merging, models, standing instructions and Activity already work this way there; the Mac app follows them."
+  }
+}

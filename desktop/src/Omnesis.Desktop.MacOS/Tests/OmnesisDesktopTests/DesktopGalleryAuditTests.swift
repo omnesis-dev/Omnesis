@@ -69,6 +69,29 @@ final class DesktopGalleryAuditTests: XCTestCase {
         return .json(#"{"events":[\#(events.joined(separator: ","))]}"#)
     }
 
+    // MARK: The attempt that runs
+
+    private static let live = "GET /admin/privacy/answers/t1/live/events"
+    private static let nothingYet =
+        #"{"taskId":"t1","state":"running","startedAt":\#(Access.millis(-20)),"messages":[],"omittedParts":0}"#
+
+    private static func sent(_ event: String, _ data: String) -> String {
+        "event: \(event)\ndata: \(data)\n\n"
+    }
+
+    /// One search is done, and a document is being read.
+    private static let working = sent("snapshot", nothingYet)
+        + sent("begin", #"{"provider":"example","model":"model-one"}"#)
+        + sent(
+            "messages",
+            #"{"from":0,"omittedParts":0,"messages":["#
+                + #"{"role":"user","parts":[{"kind":"text","text":"When does the ferry leave?"}]},"#
+                + #"{"role":"assistant","parts":[{"kind":"tool_use","toolCallId":"u1","tool":"search_many","args":{"q":"ferry"}}]},"#
+                + #"{"role":"user","parts":[{"kind":"tool_result","toolCallId":"u1","result":"timetable"}]},"#
+                + #"{"role":"assistant","parts":[{"kind":"text","text":"The timetable was sent by mail."},"#
+                + #"{"kind":"tool_use","toolCallId":"u2","tool":"fetch_document","args":{"id":"d1"}}]}]}"#
+        )
+
     private static func answers(_ outcome: String = "shared_with_reductions") -> Access.Answers {
         let session = #"""
         {"id":"s1","ownerId":"owner","principalId":"p2","principalName":"Shell helper","credentialId":"k2","grantId":"g2","explicitKey":null,
@@ -186,6 +209,19 @@ final class DesktopGalleryAuditTests: XCTestCase {
         }
         try await photograph("question-running", Self.answers("checking")) { page in
             try await self.open(page)
+        }
+        try await photograph("question-live", Self.answers("checking").merging([Self.live: .events(Self.working)]) { $1 }) { page in
+            try await self.open(page)
+            try await page.reveal("audit-attempt-1")
+            try await page.shows("Running")
+            try await page.shows("The timetable was sent by mail.")
+            try await page.shows("fetch_document")
+        }
+        try await photograph("question-live-waiting", Self.answers("checking").merging([
+            Self.live: .events(Self.sent("snapshot", Self.nothingYet)),
+        ]) { $1 }) { page in
+            try await self.open(page)
+            try await page.shows("Waiting for the first step.")
         }
         try await photograph("question-delete") { page in
             try await self.open(page)

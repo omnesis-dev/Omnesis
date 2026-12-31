@@ -35,13 +35,33 @@ struct AskActivityLine: Identifiable, Equatable {
 enum AskActivityContent {
     static let maximumLines = 12
 
+    /// What a step is called. One from a newer library, which this version has no words for, reads as its name.
+    static func title(_ tool: String) -> String {
+        guard AgentToolCards.card(for: tool) == nil else { return AgentToolCards.label(for: tool) }
+        let words = tool.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// What a step works on, in the person's words where there are any. Identifiers and settings tell them nothing.
     static func argument(_ call: AgentToolCall) -> String {
         if let object = call.args.value as? [String: Any] {
-            for key in ["query", "url", "title"] {
-                if let value = object[key] as? String, !value.isEmpty { return value }
+            for key in ["query", "question", "url", "title", "sql", "name"] {
+                if let value = object[key] as? String {
+                    let words = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    if !words.isEmpty { return String(words.prefix(200)) }
+                }
             }
         }
-        return call.argsSummary
+        let summary = call.argsSummary.split(whereSeparator: \.isWhitespace)
+            .filter { !$0.contains("=") }.joined(separator: " ")
+        let identifier = summary.count >= 16 && summary.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_,".contains($0)) }
+            || summary.count >= 8 && summary.allSatisfy { $0.isHexDigit || $0 == "-" || $0 == "," }
+        return identifier || summary.hasPrefix("{") || summary.hasPrefix("[") ? "" : String(summary.prefix(200))
+    }
+
+    static func failed(_ call: AgentToolCall) -> Bool {
+        if case .error = call.result { return true }
+        return false
     }
 
     /// The one source a search was limited to, from its source filter or a `source:` term in its query.
@@ -76,9 +96,13 @@ enum AskActivityContent {
             for ref in results {
                 add(ref.title ?? ref.snippet, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId)
             }
-        case .document(let ref, let content, _):
-            add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId)
-            for line in (content ?? "").split(separator: "\n").prefix(10) {
+        case .document, .documentBatch:
+            // A wiki read answers with the batch shape, even for one page.
+            let items = if case .documentBatch(let items) = result { items } else { [result] }
+            for case .document(let ref, _, _) in items {
+                add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId)
+            }
+            for line in (agentDocumentRead(result)?.content ?? "").split(separator: "\n").prefix(10) {
                 add(String(line), symbol: "text.alignleft")
             }
         case .documentByUrl(_, _, let ref):
@@ -170,7 +194,7 @@ struct AskActivityCard: View {
                 Image(systemName: AgentToolCards.symbol(for: call.tool))
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(DesktopTheme.accent)
                     .frame(width: 14)
-                Text(AgentToolCards.label(for: call.tool)).font(.system(size: 11, weight: .semibold))
+                Text(AskActivityContent.title(call.tool)).font(.system(size: 11, weight: .semibold))
                     .layoutPriority(1)
                     .foregroundStyle(DesktopTheme.secondary)
                 if let scoped = AskActivityContent.scopedSource(call) {
@@ -183,6 +207,10 @@ struct AskActivityCard: View {
                 }
                 Spacer(minLength: 0)
                 if call.result == nil { AskActivitySpinner() }
+                if AskActivityContent.failed(call) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(DesktopTheme.warning)
+                        .help("This step didn’t work. Omnesis carried on without it.")
+                }
             }
             if call.result != nil, !lines.isEmpty {
                 AskRollingSlot(lines: lines, index: frozen ? (currentIndex ?? 0) : currentIndex)
@@ -194,7 +222,9 @@ struct AskActivityCard: View {
         .documentPictures(for: lines.compactMap(\.documentId))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ask-tool-activity")
-        .accessibilityLabel(Text("\(AgentToolCards.label(for: call.tool)) \(AskActivityContent.argument(call))"))
+        .accessibilityLabel(Text(
+            "\(AskActivityContent.title(call.tool)) \(AskActivityContent.argument(call))\(AskActivityContent.failed(call) ? ", didn’t work" : "")"
+        ))
     }
 
     private func run() async {

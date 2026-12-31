@@ -106,10 +106,6 @@ public enum DesktopAnswerBlock: Equatable, Sendable {
         return blocks
     }
 
-    public static func allowsLink(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host != nil && url.user == nil && url.password == nil
-    }
-
     private static func isRule(_ trimmed: String) -> Bool {
         let compact = trimmed.filter { $0 != " " }
         guard compact.count >= 3, let first = compact.first, "-*_".contains(first) else { return false }

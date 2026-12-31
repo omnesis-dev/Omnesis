@@ -237,6 +237,7 @@ describe("a document", () => {
               { filename: "b.pdf", mimeType: "application/pdf", size: 1200, attachmentId: "b" },
               { filename: "a.jpg", mimeType: "image/jpeg", extracted: true, attachmentId: "a" },
               { filename: "deck", reason: "reference-only", url: "https://example.com/deck" },
+              { filename: "c.txt", extracted: true },
             ],
           },
         }),
@@ -274,7 +275,9 @@ describe("a document", () => {
     });
     const { ui } = await open();
     expect(ui.get("document-file-0").props.subtitle).toBe("1 kB · Skipped");
+    expect(ui.get("document-file-1").props.subtitle).toContain("Indexed");
     expect(ui.get("document-file-2").props).toMatchObject({ external: true });
+    expect(ui.get("document-file-3").props.subtitle).toBe("Extracted");
     expect(ui.find("document-connection-linked-from-file-a")).toBeUndefined();
     const tile = ui.get("document-attachment-file-a");
     expect(tile.props.detail).toBe("JPG · 2 kB");

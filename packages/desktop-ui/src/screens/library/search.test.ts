@@ -316,6 +316,21 @@ describe("search", () => {
     );
   });
 
+  it("asks again with explanations when they are turned on over results", async () => {
+    library.on("POST", "/search", answer([result("a")]));
+    const { ui } = await open();
+    await ui.act("library-search-diagnostics");
+    expect(library.to("POST", "/search")).toHaveLength(0);
+    await ui.act("library-search-diagnostics");
+    await ui.act("library-search-input", "submit", "budget");
+    await ui.act("library-search-diagnostics");
+    await ui.act("library-search-diagnostics");
+    expect(library.to("POST", "/search").map(({ body }) => body)).toMatchObject([
+      { text: "budget", verbose: false },
+      { text: "budget", verbose: true },
+    ]);
+  });
+
   it("says why a stage of a search was left out", async () => {
     library.on(
       "POST",

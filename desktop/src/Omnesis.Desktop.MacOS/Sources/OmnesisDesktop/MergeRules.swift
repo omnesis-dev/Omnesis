@@ -135,6 +135,8 @@ final class DesktopMergeRulesModel {
             }
         } catch {
             if DesktopPlainFailure.isCancellation(error) { throw error }
+            // Some of several may be undone even when another failed.
+            await load(kind: kind, query: query, context: context)
             throw DesktopAPIError.message(DesktopPlainFailure.message(error, fallback: "The merge could not be undone. Try again."))
         }
         await load(kind: kind, query: query, context: context)

@@ -21,6 +21,10 @@ struct DesktopModelChoice: Identifiable, Equatable {
     /// Whether the service's probe says the model can do this work. A model it does not is offered
     /// only behind "Show other models", as the portal does, and is used anyway on request.
     var typical = true
+    /// How large a private model that is not on the library's computer yet is, in bytes. It is downloaded before use.
+    var download: Int?
+    /// Whether the service answers without being able to read what it receives.
+    var confidential = false
 
     /// Only the first slash separates a backend from its (possibly namespaced) model.
     var backend: String { String(id.prefix { $0 != "/" }) }
@@ -34,6 +38,22 @@ struct DesktopModelChoiceGroup: Identifiable, Equatable {
     let choices: [DesktopModelChoice]
     var others: [DesktopModelChoice] = []
     let id: String
+    /// Whether the service is answering. One that is not lists no models.
+    var available = true
+    /// Whether the service answers without being able to read what it receives.
+    var confidential = false
+    /// For a server that doesn’t say which models it has: a choice without a name, which the person types.
+    var unnamed: DesktopModelChoice?
+
+    /// The model the person typed, of a server that lists none.
+    func named(_ name: String) -> DesktopModelChoice? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let unnamed else { return nil }
+        return DesktopModelChoice(
+            id: id + "/" + name, title: "\(provider) · \(name)", onHost: unnamed.onHost, apply: .assign(id + "/" + name),
+            provider: provider, model: name, brandId: brandId, confidential: confidential
+        )
+    }
 
     func matching(_ query: String) -> Self {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,12 +62,18 @@ struct DesktopModelChoiceGroup: Identifiable, Equatable {
             choice.model.localizedCaseInsensitiveContains(term) ||
                 String(choice.id.dropFirst(id.count + 1)).localizedCaseInsensitiveContains(term)
         }
-        return Self(provider: provider, brandId: brandId, choices: choices.filter(matches), others: others.filter(matches), id: id)
+        return Self(
+            provider: provider, brandId: brandId, choices: choices.filter(matches), others: others.filter(matches), id: id,
+            available: available, confidential: confidential, unnamed: unnamed
+        )
     }
 
-    var onHost: Bool { (choices + others).allSatisfy(\.onHost) }
-    /// The model the service recommends, else its first.
-    var recommended: DesktopModelChoice? { choices.first(where: \.recommended) ?? choices.first }
+    var onHost: Bool { available && (choices + others + [unnamed].compactMap(\.self)).allSatisfy(\.onHost) }
+    /// The model the service recommends, else its first, of those that can be used now.
+    var recommended: DesktopModelChoice? {
+        let ready = choices.filter { $0.download == nil }
+        return ready.first(where: \.recommended) ?? ready.first
+    }
 }
 
 enum DesktopModelSelection {
@@ -85,7 +111,7 @@ enum DesktopModelSelection {
             }
             return DesktopModelChoiceGroup(
                 provider: name, brandId: first.brandId,
-                choices: rows.filter(\.typical), others: rows.filter { !$0.typical }, id: key
+                choices: rows.filter(\.typical), others: rows.filter { !$0.typical }, id: key, confidential: first.confidential
             )
         }
     }
@@ -109,7 +135,7 @@ enum DesktopModelSelection {
         let choices = groups.flatMap { $0.choices + $0.others }
         var seen = Set<String>()
         return entries.compactMap { entry in
-            guard let choice = choices.first(where: { $0.id == entry.assignment }) else { return nil }
+            guard let choice = choices.first(where: { $0.id == entry.assignment }), choice.download == nil else { return nil }
             switch choice.apply {
             case .assign(let value):
                 guard entry.apply.type == "assign", entry.apply.value == value else { return nil }
@@ -150,7 +176,8 @@ enum DesktopModelSelection {
                     provider: DesktopAIProviderCatalog.plainProviderName(name),
                     model: model,
                     brandId: preset?.brandId ?? key,
-                    typical: false
+                    typical: false,
+                    confidential: backend.isConfidential || preset?.isConfidential == true
                 ))
             }
         }
@@ -178,16 +205,7 @@ enum DesktopModelSelection {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {
                 if entry.kind == "gguf", installed.contains(entry.id), CapabilityMeta.offersLocalModels(for: role) {
-                    choices.append(.init(
-                        id: "local/" + entry.id,
-                        title: "\(entry.name) · On your library server",
-                        onHost: true,
-                        apply: .activate(entry.id, catalogRole),
-                        provider: "Private model",
-                        model: entry.name,
-                        brandId: "local",
-                        recommended: entry.recommended == true
-                    ))
+                    choices.append(privateChoice(entry, catalogRole: catalogRole))
                 } else if entry.kind == "anthropic-api", overview.inference.backends["anthropic"]?.hasApiKey == true,
                           overview.inference.backends["anthropic"]?.status == "ok" {
                     choices.append(.init(
@@ -220,7 +238,8 @@ enum DesktopModelSelection {
                     provider: DesktopAIProviderCatalog.plainProviderName(name),
                     model: model,
                     brandId: preset?.brandId ?? key,
-                    recommended: model == suggested
+                    recommended: model == suggested,
+                    confidential: backend.isConfidential || preset?.isConfidential == true
                 ))
             }
         }
@@ -350,6 +369,8 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
         case credential(fileKey: String)
         /// An OpenAI-compatible provider preset, connected as a backend with a key.
         case preset(id: String)
+        /// A connected service outside the general list, by the name of its connection.
+        case backend(key: String)
         /// Models that run on the computer that keeps the library.
         case local
         /// A service offered for one kind of work, or a server at an address the person types.
@@ -364,6 +385,10 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
     let brandId: String
     let symbol: String
     var connected = false
+    /// Whether it is connected and not answering.
+    var silent = false
+    /// Whether it answers without being able to read what it receives.
+    var confidential = false
 
     /// Whether connecting it adds a server under a name of its own.
     var isServer: Bool {
@@ -376,6 +401,7 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
         case .claudeCode: "claude-code"
         case .credential(let key): "credential-" + key
         case .preset(let id): "preset-" + id
+        case .backend(let key): "backend-" + key
         case .local: "local"
         case .server(let preset): preset.map { "server-" + $0.id } ?? "server"
         case .more: "more"
@@ -397,14 +423,17 @@ enum DesktopAIProviderCatalog {
     static func featured(
         _ overview: ModelsOverview,
         credentials: [ModelCredentialEntry],
-        libraryOnThisMac: Bool
+        libraryOnThisMac: Bool,
+        roleProviders: [ProviderPreset] = []
     )
         -> [DesktopAIProvider] {
         var tiles: [DesktopAIProvider] = []
-        if let codex = overview.inference.codex, codex.runtime?.supported == true {
+        // One whose program on the library's computer is too old is listed, and its page says what to update.
+        if let codex = overview.inference.codex, let supported = codex.runtime?.supported {
             tiles.append(.init(
                 kind: .chatGPT, name: "ChatGPT", detail: "Sign in with your plan", brandId: "openai",
-                symbol: "bubble.left.fill", connected: codex.loggedIn
+                symbol: "bubble.left.fill", connected: supported && codex.loggedIn,
+                silent: supported && codex.loggedIn && codex.status == "unreachable"
             ))
         }
         // The app's own library never runs Claude Code; one kept on another computer can.
@@ -417,17 +446,18 @@ enum DesktopAIProviderCatalog {
         if let claude = claudeCredential(credentials), !claudeModels(overview).isEmpty {
             tiles.append(.init(
                 kind: .credential(fileKey: claude.fileKey), name: "Claude", detail: "Anthropic API key", brandId: "anthropic",
-                symbol: "asterisk", connected: claude.configured
+                symbol: "asterisk", connected: claude.configured, silent: claude.configured && isSilent(claude.providerType, overview)
             ))
         }
         for (presetId, name, symbol) in featuredPresets {
             guard let preset = overview.presets.first(where: { $0.id == presetId && $0.defaultUrl != nil }) else { continue }
+            let backend = backendKey(for: preset, in: overview)
             tiles.append(.init(
                 kind: .preset(id: preset.id), name: name, detail: "\(plainProviderName(preset.name)) API key", brandId: preset.brandId,
-                symbol: symbol, connected: backendKey(for: preset, in: overview) != nil
+                symbol: symbol, connected: backend != nil, silent: isSilent(backend, overview), confidential: preset.isConfidential
             ))
         }
-        let others = more(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac)
+        let others = more(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac, roleProviders: roleProviders)
         if !others.isEmpty {
             let names = others.prefix(3).map(\.name).joined(separator: ", ")
             tiles.append(.init(kind: .more, name: "More AI services", detail: names, brandId: "", symbol: "square.grid.2x2"))
@@ -448,17 +478,24 @@ enum DesktopAIProviderCatalog {
     }
 
     /// Every other service Omnesis can connect, by name: OpenAI-compatible services, then services
-    /// whose key Omnesis keeps itself, then local inference.
-    static func more(_ overview: ModelsOverview, credentials: [ModelCredentialEntry], libraryOnThisMac: Bool) -> [DesktopAIProvider] {
+    /// whose key Omnesis keeps itself, then the connected services outside the general list, then local inference.
+    static func more(
+        _ overview: ModelsOverview,
+        credentials: [ModelCredentialEntry],
+        libraryOnThisMac: Bool,
+        roleProviders: [ProviderPreset] = []
+    )
+        -> [DesktopAIProvider] {
         let keyed = credentials
             .filter { !$0.spec.fields.isEmpty && $0.providerType != claudeProviderType }
             .map { entry in
                 DesktopAIProvider(
                     kind: .credential(fileKey: entry.fileKey), name: plainProviderName(entry.providerName), detail: "API key",
-                    brandId: entry.providerType, symbol: "key.fill", connected: entry.configured
+                    brandId: entry.providerType, symbol: "key.fill", connected: entry.configured,
+                    silent: entry.configured && isSilent(entry.providerType, overview)
                 )
             }
-        var services = presetServices(overview) + keyed
+        var services = presetServices(overview) + keyed + connectedElsewhere(overview, roleProviders: roleProviders)
         if let local = localInference(overview, libraryOnThisMac: libraryOnThisMac) { services.append(local) }
         return services
     }
@@ -470,13 +507,16 @@ enum DesktopAIProviderCatalog {
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { preset in
-                DesktopAIProvider(
+                let backend = backendKey(for: preset, in: overview)
+                return DesktopAIProvider(
                     kind: .preset(id: preset.id),
                     name: plainProviderName(preset.name),
                     detail: preset.isLocal ? "Runs on your own computer" : "API key",
                     brandId: preset.brandId,
                     symbol: preset.isLocal ? "desktopcomputer" : "key.fill",
-                    connected: backendKey(for: preset, in: overview) != nil
+                    connected: backend != nil,
+                    silent: isSilent(backend, overview),
+                    confidential: preset.isConfidential
                 )
             }
     }
@@ -490,9 +530,9 @@ enum DesktopAIProviderCatalog {
         libraryOnThisMac: Bool
     ) -> [DesktopAIProvider] {
         let catalogRole = CapabilityMeta.catalogRole(for: role)
-        var all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
+        // Private models are listed with the others, to be downloaded there.
+        let all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
             + presetServices(overview)
-        if let local = localInference(overview, libraryOnThisMac: libraryOnThisMac) { all.append(local) }
         return all.filter { provider in
             guard !provider.connected else { return false }
             switch provider.kind {
@@ -506,9 +546,7 @@ enum DesktopAIProviderCatalog {
             case .preset(let id):
                 guard let catalogRole else { return false }
                 return overview.presets.first { $0.id == id }?.capabilities.contains(catalogRole) == true
-            case .local:
-                return role == "agent"
-            case .server, .more:
+            case .backend, .local, .server, .more:
                 return false
             }
         }
@@ -521,7 +559,7 @@ enum DesktopAIProviderCatalog {
                 kind: .server(preset: preset),
                 name: preset.isLocal ? "Your own server (\(preset.name))" : preset.name,
                 detail: preset.isLocal ? "Runs on a computer you choose" : "API key",
-                brandId: preset.brandId, symbol: preset.isLocal ? "server.rack" : "key.fill"
+                brandId: preset.brandId, symbol: preset.isLocal ? "server.rack" : "key.fill", confidential: preset.isConfidential
             )
         } + [DesktopAIProvider(
             kind: .server(preset: nil), name: "Other server", detail: "Any server with an OpenAI-compatible address",
@@ -537,7 +575,7 @@ enum DesktopAIProviderCatalog {
         case .credential: "Claude"
         case .preset(let id): plainProviderName(overview.presets.first { $0.id == id }?.name ?? id)
         case .local: "Private model"
-        case .server, .more: provider.name
+        case .backend, .server, .more: provider.name
         }
     }
 
@@ -560,10 +598,19 @@ enum DesktopAIProviderCatalog {
     /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged. The service a
     /// ChatGPT plan answers through is "ChatGPT" to the person, who signed in with ChatGPT and never chose the
     /// program the library runs for it.
+    /// A label that only says how the library reaches a model reads as whose model it is.
     static func plainProviderName(_ name: String) -> String {
         let base = withoutQualifier(name)
-        return base.lowercased().hasPrefix("codex") ? "ChatGPT" : base
+        return switch base.lowercased() {
+        case "local": privateModel
+        case "http": ownServer
+        case let label where label.hasPrefix("codex"): "ChatGPT"
+        default: base
+        }
     }
+
+    static let privateModel = "Private model"
+    static let ownServer = "Your own server"
 
     /// "Claude Sonnet 4.6 (Anthropic API)" reads as "Claude Sonnet 4.6".
     static func plainModelName(_ name: String) -> String {

@@ -6,6 +6,16 @@ import DesktopCore
 import Omnesis
 import SwiftUI
 
+private struct DesktopLibraryLinkKey: EnvironmentKey { static let defaultValue: ((URL) -> Bool)? = nil }
+
+extension EnvironmentValues {
+    /// Opens the library's own document for a link in the text; false when the library has none.
+    var desktopLibraryLink: ((URL) -> Bool)? {
+        get { self[DesktopLibraryLinkKey.self] }
+        set { self[DesktopLibraryLinkKey.self] = newValue }
+    }
+}
+
 /// An answer's Markdown: headings, nested lists, quotes, tables and code with a copy button.
 struct DesktopAnswerText: View {
     let text: String
@@ -14,6 +24,7 @@ struct DesktopAnswerText: View {
     var streaming = false
     @State private var parse = DesktopAnswerParse()
     @Environment(\.askTranscriptTextRegistration) private var transcriptRow
+    @Environment(\.desktopLibraryLink) private var libraryLink
 
     var body: some View {
         // Asks for the text on every render. Several deltas can land in one frame, and a change handler
@@ -27,7 +38,9 @@ struct DesktopAnswerText: View {
         }.font(DesktopDesignTokens.Typography.body).lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
             .transaction { if streaming { $0.animation = nil } }
             .tint(DesktopTheme.primary)
-            .environment(\.openURL, OpenURLAction { url in DesktopAnswerBlock.allowsLink(url) ? .systemAction : .handled })
+            .environment(\.openURL, OpenURLAction { url in
+                libraryLink?(url) != true && ItemAddress.isFollowed(url) ? .systemAction : .handled
+            })
             .onDisappear { parse.cancel() }
     }
 
@@ -230,7 +243,7 @@ struct DesktopPreparedAnswer: Sendable {
             if showsDestinations { value = markdownShowingDestinations(value) }
             let links = value.runs.compactMap { run in run.link.map { (run.range, $0) } }
             for (range, url) in links {
-                if DesktopAnswerBlock.allowsLink(url) {
+                if ItemAddress.isFollowed(url) {
                     value[range].underlineStyle = .single
                 } else {
                     // Like the portal, a link the app does not open reads as its own text, not as a dead link.
