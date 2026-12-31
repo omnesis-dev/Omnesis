@@ -180,8 +180,8 @@ struct DesktopSignInsSection: View {
     }
 
     static func detail(_ signIn: AccessCredentialSummary) -> String {
-        let since = signIn.createdAt.flatMap { DesktopFriendlyDate.short(DesktopFriendlyDate.date(milliseconds: $0)) }
-        let used = signIn.lastUsedAt.flatMap { DesktopFriendlyDate.relative(Date(timeIntervalSince1970: Double($0) / 1000)) }
+        let since = signIn.createdAt.flatMap { DesktopFriendlyDate.relative(DesktopFriendlyDate.date(milliseconds: $0)) }
+        let used = signIn.lastUsedAt.flatMap { DesktopFriendlyDate.relative(DesktopFriendlyDate.date(milliseconds: $0)) }
         return [since.map { "Signed in \($0)" }, used.map { "last used \($0)" } ?? "not used yet"].compactMap { $0 }.joined(separator: " · ")
     }
 

@@ -44,10 +44,22 @@ final class DesktopGalleryAccessTests: XCTestCase {
             try await page.press(titled: "Rename")
             try await page.shows("This assistant could not be renamed. Try again.")
         }
-        try await photograph("assistant-policy") { page, _ in
+        let policy = "GET /admin/privacy/policies/balanced"
+        try await photograph("assistant-policy", [
+            policy: .json(#"""
+            {"policy":"Share plans. Ask about health.","revision":"r1","generation":2,"familyId":"balanced","familyName":"Balanced",
+             "familyVersion":2,"updatedAt":\#(Access.millis(-172_800))}
+            """#),
+            policy + "/history": .json(#"{"versions":[],"nextBefore":null}"#),
+        ]) { page, _ in
             try await self.openAssistant(page)
             try await page.press("assistant-policy-open")
-            try await page.shows("Balanced")
+            try await page.shows("Ask about health.")
+        }
+        try await photograph("assistant-policy-gone", [policy: .status(404, #"{"error":"not_found"}"#)]) { page, _ in
+            try await self.openAssistant(page)
+            try await page.press("assistant-policy-open")
+            try await page.shows("This policy could not be opened.")
         }
         try await photograph("disconnect-question") { page, _ in
             try await self.openAssistant(page)

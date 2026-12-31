@@ -125,8 +125,9 @@ struct DesktopPolicyLink: View {
     var body: some View {
         Button(title) { reading = true }
             .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
-            .padding(DesktopDesignTokens.Space.medium)
             .accessibilityIdentifier(identifier)
+            .padding(DesktopDesignTokens.Space.medium)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .desktopPage(isPresented: $reading) { DesktopPrivacyPolicyView(familyId: familyId, name: name).environment(store) }
     }
 }
