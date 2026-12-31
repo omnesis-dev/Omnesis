@@ -176,11 +176,16 @@ export class SourceActions extends Model {
     if (app.library.failure) throw new OwnerError(app.library.failure);
     const source = app.library.sources?.find((row) => row.id === id);
     if (!source) return;
-    const { canReadAgain, members, startsOver } = policyOf(app, source);
-    if (!canReadAgain || (deviceId !== undefined && !members.includes(deviceId))) return;
+    const policy = policyOf(app, source);
+    const alone = deviceId !== undefined;
+    if (!policy.canReadAgain) return;
+    if (alone && !(policy.readsAgainAlone && policy.members.includes(deviceId))) return;
+    // Computers that share what they collect have nothing of their own to delete or to read by kind.
+    const whole = !alone || policy.keepsItsOwn;
+    const startsOver = policy.startsOver && whole;
     const name = this.#name(source);
     const where = deviceId === undefined ? "" : ` on ${deviceInSentence(app, deviceId)}`;
-    const contents = contentsOf(source);
+    const contents = whole ? contentsOf(source) : [];
     if (contents.length > 0) {
       const answer = await askWhatToRead(app, { name, where, startsOver, contents });
       if (answer) await this.#read(source, name, answer, deviceId);

@@ -9,7 +9,7 @@ struct SourceSetupOutcome: Equatable {
     var message: String?
 
     static let collecting = Self(title: "Collecting now", message: "New items appear in your library as Omnesis reads them.")
-    static let pausedAfterMove = Self(title: "Moved and still paused", message: "Resume it from Sources when you’re ready.")
+    static let pausedAfterMove = Self(title: "Still paused", message: "Resume it from Sources when you’re ready.")
 
     @MainActor init(flow: DesktopSourceFlow, sources: [DesktopSource]) {
         guard !flow.keptPausedAfterMove else {

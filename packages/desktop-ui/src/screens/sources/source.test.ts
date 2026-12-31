@@ -543,6 +543,48 @@ describe("the page of a source", () => {
     expect(library.to("DELETE", `${PATH}/members/${THERE}`)).toHaveLength(1);
   });
 
+  it("reads a shared source again on one computer without deleting anything", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.sources = [
+      source("notes", {
+        multiDeviceMode: "replicated",
+        members: [HERE, THERE],
+        resyncModes: ["in-place", "from-scratch"],
+      }),
+    ];
+    library.on("POST", `${PATH}/resync`, {});
+    await open();
+    await ui.act(`source-settings-computer-${THERE}`, "menu", "again");
+    expect(ui.get("source-read-again").props.message).toContain("Nothing is deleted");
+    await ui.act("source-read-again", "choose", "in-place");
+    expect(library.to("POST", `${PATH}/resync`)[0]!.body).toEqual({
+      mode: "in-place",
+      deviceId: THERE,
+    });
+  });
+
+  it("offers to read again on one computer only where that means something", async () => {
+    library.devices.push(computer(THERE, "Studio"), {
+      ...computer("phone", "Pocket"),
+      kind: "ios",
+    });
+    const offered = (id: string): string[] =>
+      ((ui.find(`source-settings-computer-${id}`)?.props.menu ?? []) as { id: string }[]).map(
+        (item) => item.id,
+      );
+    // Its computers take turns, so what one reads is what they all have.
+    library.sources = [source("notes", { multiDeviceMode: "handoff", members: [HERE, THERE] })];
+    await open();
+    expect(offered(THERE)).toEqual(["detach"]);
+    await app.close();
+    library.sources = [
+      source("notes", { multiDeviceMode: "partitioned", members: [HERE, "phone"] }),
+    ];
+    await open();
+    expect(offered(HERE)).toEqual(["again", "detach"]);
+    expect(offered("phone")).toEqual(["detach"]);
+  });
+
   it("tries again what failed", async () => {
     library.on("PATCH", PATH, () => {
       throw refusal(502);

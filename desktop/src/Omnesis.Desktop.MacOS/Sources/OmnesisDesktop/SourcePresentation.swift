@@ -89,6 +89,8 @@ struct DesktopSourceStatus: Equatable {
         case access(deviceId: String?)
         /// The account must be signed in again on this computer.
         case signIn(deviceId: String)
+        /// The sign-in on this computer runs out soon. Collection goes on until then.
+        case expiring(deviceId: String)
         /// Collection stopped for another reason.
         case failed
     }
@@ -99,7 +101,7 @@ struct DesktopSourceStatus: Equatable {
     var progress: Double?
 
     var needsPerson: Bool {
-        problem != nil
+        kind == .attention || kind == .failed
     }
 
     /// A missing report or a stale snapshot cannot promise the whole library is current.
@@ -108,7 +110,7 @@ struct DesktopSourceStatus: Equatable {
         guard reachable else { return Self(kind: .off, label: "Last known status") }
         guard !rows.isEmpty else { return Self(kind: .working, label: "Removing sources") }
         let reported = rows.compactMap { $0 }
-        let needing = reported.filter { $0.needsPerson || $0.kind == .attention }.count
+        let needing = reported.filter(\.needsPerson).count
         if needing > 0 {
             return Self(kind: .attention, label: needing == 1 ? "1 source needs you" : "\(needing) sources need you")
         }
@@ -137,27 +139,27 @@ struct DesktopSourceStatus: Equatable {
             let device = access.deviceId ?? (policy.members.count == 1 ? policy.members.first : nil)
             return Self(kind: .attention, label: "Needs permission", problem: .access(deviceId: device))
         }
-        let signIns = reports.filter(\.needsSignIn)
-        if !signIns.isEmpty {
-            // A report without a computer is never attributed to the source's owner when several report.
-            let repairable = signIns.lazy.compactMap { report -> (DesktopSourceHealth, String)? in
-                policy.signInDevice(report, reportCount: reports.count).map { (report, $0) }
-            }.first
-            let expiring = (repairable?.0 ?? signIns[0]).state == "auth-expiring"
-            return Self(
-                kind: .attention,
-                label: expiring ? "Sign in soon" : "Sign in again",
-                problem: repairable.map { .signIn(deviceId: $0.1) }
-            )
+        /// A report without a computer is never attributed to the source's owner when several report.
+        func signInDevice(_ asks: (DesktopSourceHealth) -> Bool) -> String? {
+            reports.lazy.filter(asks).compactMap { policy.signInDevice($0, reportCount: reports.count) }.first
+        }
+        if reports.contains(where: \.needsSignIn) {
+            return Self(kind: .attention, label: "Sign in again", problem: signInDevice(\.needsSignIn).map { .signIn(deviceId: $0) })
         }
         if reports.contains(where: \.failed) {
             return Self(kind: .failed, label: "Error", problem: .failed)
         }
+        let expiring = signInDevice(\.signInExpires).map { Problem.expiring(deviceId: $0) }
         if reports.contains(where: \.waitingForConnection) {
-            return Self(kind: .working, label: "Retrying soon")
+            return Self(kind: .working, label: "Retrying soon", problem: expiring)
         }
         if let syncing = reports.first(where: { $0.state == "syncing" }) {
-            return Self(kind: .working, label: "Collecting", progress: reports.count == 1 ? syncing.progress?.fraction : nil)
+            return Self(
+                kind: .working, label: "Collecting", problem: expiring, progress: reports.count == 1 ? syncing.progress?.fraction : nil
+            )
+        }
+        if reports.contains(where: \.signInExpires) {
+            return Self(kind: .attention, label: "Sign in soon", problem: expiring)
         }
         if health.isBehind { return Self(kind: .attention, label: "May be behind") }
         switch health.state {

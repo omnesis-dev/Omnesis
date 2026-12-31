@@ -137,6 +137,10 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(syncing.progress ?? 0, 0.25, accuracy: 0.001)
         XCTAssertFalse(syncing.needsPerson)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"synced"}"#)?.label, "Up to date")
+        let expiring = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d1","state":"auth-expiring"}"#))
+        XCTAssertEqual(expiring.label, "Sign in soon")
+        XCTAssertEqual(expiring.problem, .expiring(deviceId: "d1"))
+        XCTAssertTrue(expiring.needsPerson)
         let paused = try decode(
             DesktopSource.self,
             #"{"id":"s","type":"t","accountId":"a","enabled":false,"deviceId":"d1","members":["d1"]}"#

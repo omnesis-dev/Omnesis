@@ -93,6 +93,15 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
         }
     }
 
+    func testAStepExpires() async throws {
+        let code: Gallery.Object = ["kind": "code", "title": "Enter the code we sent", "expiresAt": SourceRenderFixtures.stamp(5)]
+        try await photograph("sign-in-expired", asked(code, answers: true)) { page in
+            try await page.shows("This step expired")
+            try await page.shows(id: "source-cancel-sign-in")
+            try await page.hides("Enter the code we sent")
+        }
+    }
+
     func testStepsDoneElsewhere() async throws {
         try await photograph("sign-in-code", asked(["kind": "qr", "title": "Scan with the app", "data": "invented-code"])) { page in
             try await page.shows("Scan this code with the app you are connecting")

@@ -121,6 +121,7 @@ struct SourceSetupView: View {
 
     private var title: String {
         let name = flow.descriptor.name
+        if flow.complete, flow.moved { return "\(name) moved" }
         if flow.complete { return flow.addedAccounts.isEmpty ? "\(name) is connected" : "\(name) added" }
         if flow.movingSource != nil { return "Move \(name)" }
         if flow.isRepair { return "Sign in to \(name) again" }
@@ -226,6 +227,7 @@ struct SourceSetupView: View {
                 }
             }
         }
+        SourceAddTimeSettingsView(flow: flow)
         Button(primaryLabel) { Task { await flow.begin() } }
             .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("source-setup-continue")
@@ -291,10 +293,23 @@ struct SourceSetupView: View {
                 if let primary = recovery.primary { recoveryButton(primary, primary: true) }
                 if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
                 Spacer()
-                if flow.auth != nil, !flow.wasCancelled {
+                if flow.auth != nil, !flow.signInEnded {
                     Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("source-cancel-sign-in")
                 }
+            }
+            if flow.signInEnded { leaving }
+        }
+    }
+
+    /// Away from a sign-in that stopped, or back to its form.
+    private var leaving: some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            Button(flow.wasCancelled ? "Close" : flow.isRepair ? "Cancel Sign-In" : "Cancel") { dismiss() }
+                .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-setup-cancel")
+            if !flow.isRepair, flow.canChooseHost || flow.asksForDetails {
+                Button(flow.asksForDetails ? "Change What You Entered" : "Start Over") { Task { await flow.startOver() } }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-setup-form")
             }
         }
     }
@@ -381,6 +396,8 @@ struct SourceSignInStep: View {
     @State private var showingWays = false
     /// The person chose to paste the address of the last page.
     @State private var pasting = false
+    /// The question that waited too long for its answer.
+    @State private var expiredQuestion: String?
 
     init(
         flow: DesktopSourceFlow,
@@ -414,6 +431,11 @@ struct SourceSignInStep: View {
             if flow.hasAnotherWay { showingWays = true }
         }
         .task(id: auth.pendingChallenge?.id) {
+            guard let pending = auth.pendingChallenge, pending.expectsAnswer, let deadline = pending.challenge.expiration else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
+            expiredQuestion = pending.id
+        }
+        .task(id: auth.pendingChallenge?.id) {
             guard flow.opensNextPage, let pending = auth.pendingChallenge else { return }
             flow.opensNextPage = false
             guard pending.challenge.kind == "redirect", let url = pending.challenge.url, !endsElsewhere(pending, url: url) else { return }
@@ -427,6 +449,9 @@ struct SourceSignInStep: View {
         }
         if flow.signInReturned {
             waiting("Finishing the sign-in…")
+        } else if let id = auth.pendingChallenge?.id, id == expiredQuestion {
+            DesktopStatusCard(kind: .attention, title: "This step expired", message: "Go back and start again to get a new one.")
+                .accessibilityIdentifier("source-auth-expired")
         } else if let widget = auth.widget {
             SourceWidgetView(flow: flow, widget: widget)
         } else if let challenge = auth.pendingChallenge?.challenge, challenge.kind == "widget",
@@ -737,6 +762,8 @@ struct SourceParameterField: View {
     var list: DesktopDescriptor.Setting?
     /// The value is a number or a few characters, as a depth or a duration is.
     var short = false
+    /// What a choice nobody made says.
+    var unset = "Choose…"
     /// What is wrong with the value, shown under it.
     var problem: String?
     @State private var rejectedSelection = false
@@ -748,9 +775,9 @@ struct SourceParameterField: View {
                 .accessibilityIdentifier("source-param-\(param.name)") }
             else if param.type == "select" {
                 Picker(param.label, selection: $value) {
-                    Text("Choose…").tag("")
+                    Text(unset).tag("")
                     ForEach(param.options ?? []) { option in Text(option.label).tag(option.value) }
-                }.labelsHidden().fixedSize()
+                }.labelsHidden().fixedSize().accessibilityIdentifier("source-param-\(param.name)")
             } else {
                 HStack(alignment: list == nil ? .center : .top) {
                     if list != nil {

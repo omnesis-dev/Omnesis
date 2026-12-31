@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "notNeeded": {
+    "linux-windows": "The state of a source whose sign-in runs out soon counts as collecting, as the shared interface already has it."
+  }
+}

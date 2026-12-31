@@ -464,7 +464,7 @@ final class DesktopStore {
             }
             guard let own,
                   own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local],
-                  !own.needsAttention, ["idle", "syncing", "synced", "completed"].contains(own.state)
+                  !own.needsAttention, ["idle", "syncing", "synced", "completed", "auth-expiring"].contains(own.state)
             else { return .needsAction }
         }
         return result

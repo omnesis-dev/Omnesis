@@ -56,6 +56,24 @@ final class DesktopSourceSignInAnswerTests: XCTestCase {
         }
     }
 
+    func testStartingOverKeepsWhatWasTypedAndForgetsSecrets() async throws {
+        let stopped = Gallery.reply(["state": "error", "errorMessage": "It ended.", "errorDetail": ["code": "expired"]])
+        let (flow, library) = try signIn(stopped, kind: ["params": [
+            ["name": "server", "label": "Server", "type": "string"], ["name": "password", "label": "Password", "type": "secret"],
+        ]])
+        defer { library.cleanup() }
+        flow.params = ["server": "mail.example.com", "password": "invented"]
+        await flow.begin()
+        try await wait("the end", flow) { flow.error != nil }
+        XCTAssertTrue(flow.signInEnded)
+        XCTAssertTrue(flow.asksForDetails)
+        await flow.startOver()
+        XCTAssertNil(flow.auth)
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.params, ["server": "mail.example.com"])
+        XCTAssertFalse(paths(library).contains("/admin/sources/add"))
+    }
+
     // MARK: Accounts
 
     func testSigningInToAnotherAccountAddsNothingAndCanBeTriedAgain() async throws {

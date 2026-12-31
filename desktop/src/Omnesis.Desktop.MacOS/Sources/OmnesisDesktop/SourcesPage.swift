@@ -172,7 +172,9 @@ struct DesktopSourcesView: View {
             Button("Remove", role: .destructive) { perform(.remove, on: source) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Omnesis stops collecting it and deletes what it collected. Your original accounts and files are not touched.")
+            Text(
+                "Omnesis stops collecting it and deletes what it collected, on every computer. Your original accounts and files are not touched."
+            )
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if navigator?.path.isEmpty == false { navigator?.path.removeAll() }
@@ -232,6 +234,7 @@ struct DesktopSourcesView: View {
             summary
             if let actionFailure {
                 DesktopStatusCard(kind: .failed, title: actionFailure.title, message: actionFailure.message) {
+                    Button("Close") { self.actionFailure = nil }.accessibilityIdentifier("source-failure-close")
                     Button("Try Again") { perform(actionFailure.action, on: actionFailure.source) }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                 }
@@ -239,7 +242,9 @@ struct DesktopSourcesView: View {
             if health.failure != nil {
                 outOfReach
             }
-            ForEach(DesktopSourceProblemGroup.groups(rows)) { group in problemCard(group) }
+            if !usesLibraryOnly {
+                ForEach(DesktopSourceProblemGroup.groups(rows)) { group in problemCard(group) }
+            }
             if !store.sources.isEmpty {
                 DesktopSourcesTable(lines: rows.map(line), open: { open($0) }) { source in
                     if usesLibraryOnly {
@@ -264,6 +269,8 @@ struct DesktopSourcesView: View {
             title: "This Mac only uses your library",
             message: store.sources.isEmpty
                 ? "Sources are added on the computers that collect for your library."
+                : store.sources.allSatisfy { DesktopSourceActionPolicy(source: $0, devices: store.devices).historical }
+                ? "No computer collects these sources any more. What they collected stays searchable."
                 : "Your other computers collect these sources. This Mac adds nothing of its own."
         ) {
             Button("Collect from This Mac") { showCollecting = true }
@@ -295,6 +302,7 @@ struct DesktopSourcesView: View {
         let name = row.name
         let art = AnyView(DesktopIdentityIcon(art: row.art, size: 28))
         let problem = group.problem
+        let retryable = retryable(group)
         switch row.status?.problem {
         case .reconnect(let device):
             DesktopSourceReconnectCard(
@@ -316,16 +324,9 @@ struct DesktopSourcesView: View {
                     .accessibilityIdentifier("source-fix-\(row.source.id)")
             }
         case .signIn(let device):
-            DesktopStatusCard(
-                kind: .attention,
-                title: "Sign in to \(name) again",
-                message: "Omnesis can’t collect \(row.account ?? name) until you do.",
-                icon: art
-            ) {
-                Button("Sign In Again") { repairing = DesktopSourceRepair(source: row.source, deviceId: device) }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("source-reauth-\(row.source.id)-\(device)")
-            }
+            signInCard(group, on: device, expiring: false)
+        case .expiring(let device):
+            signInCard(group, on: device, expiring: true)
         case .access, .failed:
             DesktopSourceProblemCard(
                 problem: problem,
@@ -333,7 +334,9 @@ struct DesktopSourcesView: View {
                 name: group.others.isEmpty ? name : "\(group.others.count + 1) sources",
                 icon: AnyView(DesktopIdentityIcon(art: row.art, size: 20)),
                 attention: row.status?.kind == .attention,
-                overview: true
+                overview: true,
+                tryNow: retryable.isEmpty ? nil : { retryable.forEach { perform(.sync, on: $0) } },
+                trying: retryable.contains { running.isWorking($0.id) }
             ) {
                 ForEach([row] + group.others) { item in
                     Button("Details — \(item.sortKey)") { open(item.source) }
@@ -343,6 +346,24 @@ struct DesktopSourcesView: View {
             .accessibilityIdentifier("source-problem-\(row.source.id)")
         case nil:
             EmptyView()
+        }
+    }
+
+    private func signInCard(_ group: DesktopSourceProblemGroup, on device: String, expiring: Bool) -> some View {
+        let row = group.first
+        return DesktopSourceSignInCard(
+            name: group.name, account: group.others.isEmpty ? row.account : nil, expiring: expiring,
+            icon: AnyView(DesktopIdentityIcon(art: row.art, size: 28)), identifier: "source-reauth-\(row.source.id)-\(device)"
+        ) {
+            repairing = DesktopSourceRepair(source: row.source, deviceId: device)
+        }
+    }
+
+    /// The sources of `group` that can be collected again at once. A phone sends its items when it can.
+    private func retryable(_ group: DesktopSourceProblemGroup) -> [DesktopSource] {
+        guard collects(group.problem?.deviceId) else { return [] }
+        return ([group.first] + group.others).map(\.source).filter {
+            DesktopSourceMenu(source: $0, devices: store.devices, descriptor: nil).canCollectNow
         }
     }
 
@@ -363,7 +384,7 @@ struct DesktopSourcesView: View {
         let id = row.source.id
         if let action = runningAction[id] {
             switch running.phase(id) {
-            case .working: state = (.working, action.workingLabel(imageUnderstanding: store.imageUnderstanding))
+            case .working: state = (.working, action.workingLabel)
             case .done: state = (.ready, action.doneLabel)
             case .idle, .failed: break
             }
@@ -631,9 +652,14 @@ struct DesktopSourcesView: View {
         open(source, focusing: focus.deviceId)
     }
 
-    /// Opens a source's page. In the library it is opened by value, so a document its page opens
-    /// stacks above it; on its own, without a library stack, the page is pushed by a flag.
+    /// Opens a source's page, or what it collected lately on a Mac that only uses the library. In the library
+    /// it is opened by value, so a document its page opens stacks above it; on its own, without a library
+    /// stack, the page is pushed by a flag.
     private func open(_ source: DesktopSource, focusing deviceId: String? = nil) {
+        guard !usesLibraryOnly else {
+            browsingRecent = source
+            return
+        }
         guard let navigator else {
             openedDeviceId = deviceId
             opened = source
@@ -694,13 +720,13 @@ enum DesktopSourceAction: Equatable {
     }
 
     /// What the source's state says while the action runs.
-    func workingLabel(imageUnderstanding: Bool) -> String {
+    var workingLabel: String {
         switch self {
         case .sync: "Collecting…"
         case .pause: "Pausing…"
         case .resume: "Resuming…"
         case .remove: "Removing…"
-        case .resync(let choice): choice.deletes || !imageUnderstanding ? "Starting over…" : "Starting…"
+        case .resync(let choice): choice.deletes ? "Starting over…" : "Starting…"
         case .join: "Adding computer…"
         case .detach: "Stopping…"
         }

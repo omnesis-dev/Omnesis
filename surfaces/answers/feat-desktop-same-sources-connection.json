@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "linux-windows": "The Mac app now decodes what the shared interface already reads: the settings a computer applies while it adds a source."
+  }
+}

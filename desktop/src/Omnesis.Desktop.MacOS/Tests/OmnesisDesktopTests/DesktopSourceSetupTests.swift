@@ -659,16 +659,25 @@ final class DesktopSourceSetupTests: XCTestCase {
                 }
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-advanced-setup" })
                 var previous: NSRect?
-                for identifier in repairs + ["source-cancel-sign-in"] {
+                for identifier in repairs {
                     let control = try DesktopAccessibilityDriver.element(identifier, in: root)
                     XCTAssertEqual(control.accessibilityRole(), .button)
                     XCTAssertTrue(control.isAccessibilityEnabled())
                     let frame = visibleFrame(control)
                     XCTAssertGreaterThanOrEqual(reasonFrame.minY, frame.maxY, "The reason reads before the actions")
                     if let previous {
-                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX, "The fix comes first, cancellation last")
+                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX, "The fix comes first")
                     }
                     previous = frame
+                }
+                for identifier in ["source-setup-cancel", "source-setup-form"] {
+                    let control = try DesktopAccessibilityDriver.element(identifier, in: root)
+                    XCTAssertTrue(control.isAccessibilityEnabled())
+                    XCTAssertGreaterThanOrEqual(
+                        (previous ?? reasonFrame).minY,
+                        visibleFrame(control).maxY,
+                        "Leaving stands below the fixes"
+                    )
                 }
             }
         }

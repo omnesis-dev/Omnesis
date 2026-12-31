@@ -1,7 +1,0 @@
-{
-  "journeys": ["library"],
-  "notNeeded": {
-    "portal": "Both already send the time zone with a search: searchDocuments in js/api.js and Search in screens/library/search.ts.",
-    "linux-windows": "Both already send the time zone with a search: searchDocuments in js/api.js and Search in screens/library/search.ts."
-  }
-}

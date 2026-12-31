@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices/waiting"],
-  "notNeeded": {
-    "portal": "Approvals waiting is where a list that could not be read is said, and it covers device requests: the desktop apps say it there already and the portal does in this change. The phone files here only carry that a device list could not be read to that page.",
-    "macos": "Approvals waiting is where a list that could not be read is said, and it covers device requests: the desktop apps say it there already and the portal does in this change. The phone files here only carry that a device list could not be read to that page.",
-    "linux-windows": "Approvals waiting is where a list that could not be read is said, and it covers device requests: the desktop apps say it there already and the portal does in this change. The phone files here only carry that a device list could not be read to that page."
-  }
-}
