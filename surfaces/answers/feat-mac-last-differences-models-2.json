@@ -1,7 +1,0 @@
-{
-  "journeys": ["models"],
-  "owed": {
-    "portal": "Removing a service leaves the jobs that used it assigned to it: only the decision model is cleared. Clear every job in the same write, as removeBackend in ai-settings.ts and SettingsAIModel.swift do.",
-    "phones": "Removing a service leaves the jobs that used it assigned to it: only the decision model is cleared. Clear every job in the same write, as removeBackend in ai-settings.ts and SettingsAIModel.swift do."
-  }
-}

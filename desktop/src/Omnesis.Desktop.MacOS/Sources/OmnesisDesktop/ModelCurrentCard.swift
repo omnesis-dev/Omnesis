@@ -29,10 +29,14 @@ struct DesktopModelCurrentCard: View {
         return DesktopModelSelection.isOnHost(url) ? "On your library’s computer" : URL(string: url)?.host
     }
 
+    static func nextStep(_ reason: String) -> String {
+        reason + (reason.hasSuffix(".") ? "" : ".") + " Choose another model below."
+    }
+
     var body: some View {
         let choice = model.overview.flatMap { capability?.modelChoiceLabel(in: $0) }
-        if let overview = model.overview, let reason = capability?.unresolvedModelReason(in: overview) {
-            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: reason)
+        if let overview = model.overview, let reason = capability?.brokenModelReason(in: overview) {
+            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: Self.nextStep(reason))
                 .accessibilityIdentifier("model-current-" + role)
         } else if let display = model.overview?.assignmentDisplays[role], display.configured {
             using(display, choice: choice)

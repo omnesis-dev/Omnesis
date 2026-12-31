@@ -1,7 +1,0 @@
-{
-  "journeys": ["people/merging"],
-  "owed": {
-    "portal": "When every suggestion loaded so far is settled but more exist, the page says there are none above its Load more: read the next page instead, as MergeReview.swift does (merge-candidates.js, MergeCandidatesScreen.kt).",
-    "android": "When every suggestion loaded so far is settled but more exist, the page says there are none above its Load more: read the next page instead, as MergeReview.swift does (merge-candidates.js, MergeCandidatesScreen.kt)."
-  }
-}

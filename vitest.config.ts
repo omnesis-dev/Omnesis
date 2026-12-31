@@ -35,6 +35,7 @@ export default defineConfig({
       "evals/brain-tasks/src/**/*.test.ts",
       "evals/briefs/src/**/*.test.ts",
       "evals/image-captions/src/**/*.test.ts",
+      "evals/privacy/*.test.ts",
       "evals/search/src/**/*.test.ts",
       "evals/speakers/src/**/*.test.ts",
       "evals/watch/*.test.ts",

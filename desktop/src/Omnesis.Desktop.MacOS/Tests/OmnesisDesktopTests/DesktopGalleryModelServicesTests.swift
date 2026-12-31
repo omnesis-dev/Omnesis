@@ -119,16 +119,29 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
         }
     }
 
-    func testRemovingAServiceAlsoForgetsWhatItsModelsWereChosenFor() async throws {
+    /// Work with no choice saved goes to the model for answers, so removing a service clears no choice.
+    func testRemovingAServiceChangesNoChoiceOfAModel() async throws {
         let library = try await DesktopGalleryLibrary(Models.usual.merging([Models.overview: Models.answering()]) { $1 })
         let model = try DesktopAISettingsModel(context: XCTUnwrap(library.store.apiContext))
         await model.load()
         try await model.removeBackend(key: "acme")
+        XCTAssertEqual(Self.changes(library).count, 1)
         let change = try XCTUnwrap(Self.changes(library).last)
+        XCTAssertEqual(Set(change.keys), ["backends"])
         XCTAssertTrue((change["backends"] as? Models.Json)?["acme"] is NSNull)
-        let forgotten = try XCTUnwrap(change["assignments"] as? Models.Json)
-        XCTAssertEqual(Set(forgotten.keys), ["agent"], "Search has a private model, which stays")
-        XCTAssertTrue(forgotten["agent"] is NSNull)
+    }
+
+    func testWorkWhoseServiceIsGoneSaysSoAndCanBeGivenAnother() async throws {
+        let gone: Models.Json = ["kind": "unresolved", "available": false, "reason": "Unknown service: gone"]
+        let answers = Models.models(["assignments": ["embedder": Models.search, "agent": gone] as Models.Json])
+        try await Gallery.photograph("service-gone", answers) { page, _ in
+            try await page.shows("Unavailable")
+        }
+        try await Gallery.photograph("service-gone-choice", answers) { page, _ in
+            try await page.press("model-capability-agent")
+            try await page.shows("Unknown service: gone. Choose another model below.")
+            try await page.shows("Don’t use a model for this")
+        }
     }
 
     func testAConnectedService() async throws {
